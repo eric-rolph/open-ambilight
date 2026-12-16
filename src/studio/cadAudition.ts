@@ -9,8 +9,13 @@ import { sampleCadCue } from './mvrCadPreview';
 import { PLAYER_RATE } from './playerPackage';
 import { signalLabels, channelName, slotAddress } from './outputReview';
 import { clock } from './ui';
+import { cadLoop } from './cadLoop';
+import { channelPanel, type ChannelOwners } from './cadChannelPanel';
+import { packCadChannels, type CadChannels } from './cadChannels';
+import { buildPatch, encodeDmx } from './patch';
 
-type Plot = (before: Frame, after: Frame) => void;
+type Plot = (before: Frame, after: Frame, owners?: ChannelOwners) => void;
+type Recall = ReturnType<typeof sampleCadCue>;
 type View = { after: Show; row: CadCue; draw: Plot };
 export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, signal: AbortSignal) {
   const find = <T extends HTMLElement = HTMLElement>(name: string) => host.querySelector<T>('#mi-' + name)!;
@@ -36,6 +41,56 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   let timer = 0,
     last = 0;
   let scrub = 0;
+  const loop = cadLoop(find('loop'));
+  let pair: { a: Recall; b: Recall } | undefined;
+  let serial = 0;
+  let selection: ChannelOwners | undefined;
+  function draw(owners?: ChannelOwners) {
+    selection = owners;
+    if (sample) view?.draw(sample.before, sample.after, owners);
+    else if (pair) view?.draw(pair.a.frame, pair.b.frame, owners);
+  }
+  const channels = channelPanel(find<HTMLDetailsElement>('channels'), pause, draw);
+  function receive(packet: CadChannels, request: number) {
+    if (!view || request !== serial || playing || pending || !channels.open) return;
+    const { after, row } = view;
+    channels.show({
+      before,
+      after,
+      packet,
+      row,
+      proposal: find('proposed-label').textContent ?? 'Proposed',
+      age: sample?.age ?? packet.at,
+    });
+  }
+  function inspect() {
+    if (!view || !channels.open || pending || playing || !details.open || details.hidden) return;
+    const request = ++serial;
+    if (worker && sample) worker.postMessage({ kind: 'channels', request } satisfies CadRequest);
+    else if (pair) {
+      try {
+        const { a, b } = pair;
+        const left = buildPatch(before.fixtures),
+          right = buildPatch(view.after.fixtures);
+        receive(
+          packCadChannels(
+            left,
+            right,
+            encodeDmx(left, a.frame.rgb, false, a.outputAim),
+            encodeDmx(right, b.frame.rgb, false, b.outputAim),
+            a.age,
+          ),
+          request,
+        );
+      } catch (error) {
+        channels.clear(error instanceof Error ? error.message : 'Cannot compare these channels.');
+      }
+    }
+  }
+  function pause() {
+    stop();
+    inspect();
+  }
   const message = (s: string) => {
     source.textContent = s;
   };
@@ -54,6 +109,10 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     worker = undefined;
     pending = false;
     sample = undefined;
+    pair = undefined;
+    serial++;
+    channels.clear();
+    loop.pending();
     step.disabled = false;
   }
   function clearPlots() {
@@ -66,6 +125,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     discard();
     clearPlots();
     step.disabled = true;
+    channels.clear('Review stopped');
     message('Review stopped');
     delta.textContent = error instanceof Error ? error.message : String(error);
   }
@@ -76,7 +136,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     position = fraction;
     age.value = String(Math.round(fraction * 1000));
     timing.textContent = '+' + offset.toFixed(3) + ' s';
-    draw(sample.before, sample.after);
+    draw(sample.before, sample.after, selection);
     const peak = d.peak;
     const change = peak
       ? [
@@ -107,11 +167,23 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       .join('   /   ');
   }
   function advance() {
-    if (!worker || pending || sample?.last) return;
+    if (!worker || pending || !sample) return;
+    const back = playing ? loop.next(sample.age) : undefined;
+    if (back === undefined && sample.last) return pause();
+    if (back !== undefined && Math.abs(back - sample.fraction) < 1e-12) {
+      // A one-frame loop holds its pose without starting a new pair of players.
+      timer = window.setTimeout(advance, 1000 / PLAYER_RATE);
+      return;
+    }
+    if (!playing) channels.clear();
     pending = true;
     step.disabled = true;
     last = performance.now();
-    worker.postMessage({ kind: 'next' } satisfies CadRequest);
+    worker.postMessage(
+      back !== undefined
+        ? ({ kind: 'locate', fraction: back } satisfies CadRequest)
+        : ({ kind: 'next' } satisfies CadRequest),
+    );
   }
   async function start() {
     if (!view || view.row.slot !== undefined) return;
@@ -140,18 +212,20 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       w.onmessage = ({ data }: MessageEvent<CadResponse>) => {
         if (!current()) return;
         if ('error' in data) return failure(data.error);
+        if ('channels' in data) return receive(data.channels, data.request);
         pending = false;
         sample = data.sample;
         try {
+          loop.sample(sample.age);
           paint();
         } catch (error) {
           failure(error);
           return;
         }
         step.disabled = sample.last;
-        if (sample.last) stop();
-        else if (playing)
-          timer = window.setTimeout(advance, Math.max(0, 1000 / PLAYER_RATE - (performance.now() - last)));
+        if (sample.last && !loop.enabled) stop();
+        if (!playing) inspect();
+        else timer = window.setTimeout(advance, Math.max(0, 1000 / PLAYER_RATE - (performance.now() - last)));
       };
       last = performance.now();
       w.postMessage({
@@ -180,28 +254,31 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       clearPlots();
       const from = before.cues[row.index].time;
       const length = (before.cues[row.index + 1]?.time ?? before.duration) - from;
+      loop.cue(row.index, length);
       timing.textContent = '+' + (position * length).toFixed(3) + ' s';
       void start();
     } else {
+      loop.clear();
       const a = sampleCadCue(before, row, position);
       const b = sampleCadCue(after, row, position);
       timing.textContent = '+' + a.age.toFixed(3) + ' s';
       message('Playback ' + row.slot + ' · isolated');
+      pair = { a, b };
       draw(a.frame, b.frame);
+      inspect();
     }
   }
   play.onclick = () => {
-    if (playing) {
-      stop();
-      return;
-    }
-    if ((!worker && !pending) || sample?.last) {
+    if (playing) return pause();
+    if ((!worker && !pending) || (sample?.last && !loop.enabled)) {
       position = 0;
       age.value = '0';
       seek();
     }
     if (!worker && !pending) return;
     playing = true;
+    serial++;
+    channels.clear('Pause rehearsal to inspect the current frame.');
     play.textContent = 'Pause';
     play.setAttribute('aria-pressed', 'true');
     advance();
@@ -227,23 +304,26 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   function close() {
     discard();
     view = undefined;
+    channels.reset();
+    loop.clear();
   }
   signal.addEventListener('abort', close, { once: true });
   document.addEventListener(
     'visibilitychange',
     () => {
-      if (document.hidden) stop();
+      if (document.hidden && playing) pause();
     },
     { signal },
   );
   return {
     close,
-    pause: stop,
+    pause,
     show(next: View) {
       const changed = !view || next.after !== view.after || next.row !== view.row;
       view = next;
       if (!details.open || details.hidden) return close();
-      if (changed || next.row.slot !== undefined) seek();
+      if (changed) seek();
+      else if (pair) draw(selection);
       else paint();
     },
   };

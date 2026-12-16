@@ -138,13 +138,13 @@ def run(page, base):
         panel = detail.locator('.mi-channel-sides > div').filter(has_text=side)
         for label in ['Fixed gobo', 'Tracked target', 'Cue 1', 'Move', 'Operator', 'Next instruction']:
             expect(panel).to_contain_text(label)
-    for width in [390, 1440]:
+    for width in [320, 390, 768, 1440]:
         page.set_viewport_size(dict(width=width, height=920))
         for selector in ['#mi-audition', '#mi-loop', '#mi-channels', '#mi-channel-detail', '#mi-body']:
             assert q(selector).evaluate('el => el.scrollWidth <= el.clientWidth + 1'), (selector, width)
         screenshot(f'channel-source-{width}')
     expect(seconds).to_have_text(frozen)
-    print('PASS U1.035 recalled a tracked operator gobo from cue 1 at 390 and 1440 px.')
+    print('PASS U1.035 recalled a tracked operator gobo from cue 1 at 320, 390, 768 and 1440 px.')
     detail.get_by_role('button', name='Close detail').click()
     expect(rows.first).to_be_focused()
     expect(detail).to_be_hidden()
@@ -197,6 +197,28 @@ def run(page, base):
     expect(q('#mi-delta')).to_contain_text('65 added', timeout=25000)
     assert check_added('muted') == muted, 'Returning to the muted preview changed the frame'
     print('PASS 65 U102 added rows, blank before bytes, explicit zeros and virtual spare round trip.')
+    filters.select_option('all')
+    search.fill('DMX U1.002')
+    expect(rows).to_have_count(1)
+    search.press('ArrowDown')
+    expect(rows.first).to_be_focused()
+    rows.first.press('Enter')
+    expect(detail.locator('button')).to_be_focused()
+    expect(detail).to_contain_text('16-bit value')
+    expect(detail).to_contain_text('Coarse #1')
+    expect(detail).to_contain_text('Fine #2')
+    q('#mi-step').click()
+    advanced = f"+{float(frozen.split()[0]) + .025:.3f} s"
+    expect(seconds).to_have_text(advanced)
+    expect(q('#mi-channel-status')).to_contain_text(advanced)
+    expect(detail).to_contain_text('16-bit value')
+    expect(rows.first).to_have_attribute('aria-pressed', 'true')
+    screenshot('channel-word')
+    search.fill('U26.086')
+    rows.first.click()
+    expect(detail).to_contain_text('Cell 20 red')
+    expect(detail).to_contain_text('Cell 20 color')
+    print('PASS 16-bit paired pan stayed selected across a step and cell 20 showed independent inputs.')
     q('#dialog footer [data-act=close]').click()
     expect(q('#dialog')).to_be_hidden()
     assert download('button.project', 'save') == before, 'Cancel changed the original Studio file'

@@ -230,11 +230,19 @@ dialog.show-menu {
     font-size: 12px;
   }
   & .sm-progress progress {
-    height: 7px;
+    height: 5px;
+    border: 0;
+    border-radius: 4px;
+    appearance: none;
+    overflow: hidden;
+    background: #464b60;
     width: clamp(52px, 9vw, 126px);
     accent-color: #76e6d7;
     margin-right: 4px;
   }
+  & .sm-progress progress::-webkit-progress-bar { background: #464b60; }
+  & .sm-progress progress::-webkit-progress-value { background: #76e6d7; }
+  & .sm-progress progress::-moz-progress-bar { background: #76e6d7; }
   & .sm-progress output { margin-right: auto; font-variant-numeric: tabular-nums; }
   & .sm-progress button { min-height: 32px; }
   & .sm-progress [data-resume] { color: #aff4ef; }

@@ -204,6 +204,7 @@ export function openMvrImport(
           <button type="button" id="mi-play" aria-pressed="false">Play cue</button>
           <button type="button" id="mi-step" title="Advance both plots 25 ms" class="box">+25 ms</button>
         </div>
+        <div id="mi-loop" hidden></div>
         <span id="mi-signal"></span>
       </div>
       <label id="mi-simulate" hidden><input type="checkbox" id="mi-virtual"> Rehearse replacement fixtures virtually. Plots and DMX differences reflect the simulation. Apply keeps replacements muted.</label>
@@ -214,6 +215,7 @@ export function openMvrImport(
         <figure><figcaption id="mi-proposed-label">Proposed</figcaption><canvas id="mi-after" aria-label="Revised cue"></canvas></figure>
       </div>
       <p id="mi-delta"></p>
+      <details id="mi-channels"></details>
       <div id="mi-dependencies" hidden></div>
       ${scoreChoice}
       <p id="mi-reference"></p>
@@ -356,9 +358,11 @@ export function openMvrImport(
       preview.show({
         after: next,
         row,
-        draw(before, after) {
-          drawMvr(el<HTMLCanvasElement>('before'), show.venue, [], show.fixtures, camera, undefined, before, changed);
-          drawMvr(el<HTMLCanvasElement>('after'), next.venue, [], next.fixtures, camera, undefined, after, changed);
+        draw(before, after, owners) {
+          const marks = (id?: string) => owners ? new Set(id ? [id] : []) : changed;
+          el('highlight').hidden = !!owners;
+          drawMvr(el<HTMLCanvasElement>('before'), show.venue, [], show.fixtures, camera, undefined, before, marks(owners?.before));
+          drawMvr(el<HTMLCanvasElement>('after'), next.venue, [], next.fixtures, camera, undefined, after, marks(owners?.after));
         },
       });
       el('reference').textContent = [

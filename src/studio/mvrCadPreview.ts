@@ -9,6 +9,7 @@ import type { CadCue } from './mvrCadChoreography';
 export function sampleCadCue(show: Show, row: CadCue, fraction: number) {
   const engine = new ShowEngine();
   engine.prepare(show.fixtures);
+  for (const f of show.fixtures) if (!f.enabled) engine.outputAim.delete(f.id);
   const executor = show.executors?.find((x) => x.slot === row.slot);
   const cue = executor ? executor.steps[row.index] : show.cues[row.index];
   const start = executor ? 0 : cue.time;
@@ -25,5 +26,5 @@ export function sampleCadCue(show: Show, row: CadCue, fraction: number) {
     executors: executor ? [isolatedExecutor(executor, show.bpm, age, row.index + 1)] : undefined,
     audio: EMPTY_AUDIO_ANALYSIS,
   });
-  return { frame, age };
+  return { frame, age, outputAim: engine.outputAim };
 }

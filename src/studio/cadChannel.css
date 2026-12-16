@@ -1,0 +1,204 @@
+dialog.mi-panel {
+  & #mi-loop-range {
+    font-size: 12px;
+    color: var(--hint);
+  }
+  & #mi-loop-enable[aria-pressed='true'] {
+    background: #193c40;
+    color: var(--aqua);
+    border-color: #409999;
+  }
+  & #mi-channels {
+    margin: 8px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: #151821;
+    font-size: 12px;
+    container-type: inline-size;
+    scroll-margin-block: 65px 80px;
+  }
+  & #mi-channels summary {
+    color: #e7ebfa;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  & #mi-channels[open] summary span {
+    display: none;
+  }
+  & #mi-channels summary span {
+    font-weight: 400;
+    margin-left: 6px;
+    color: var(--hint);
+  }
+  & #mi-channel-status {
+    margin-top: 7px;
+    color: var(--aqua);
+  }
+  & .mi-channel-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 7px 0;
+  }
+  & #mi-channel-count,
+  & .mi-channel-bar > b {
+    flex: 1 1 auto;
+  }
+  & #mi-channels :is(input, select, .box) {
+    font-size: 12px;
+    min-height: 32px;
+    padding: 5px 8px;
+    border: 1px solid #444e64;
+    border-radius: 5px;
+    min-width: 0;
+    max-width: 100%;
+    color: #eff3ff;
+  }
+  & #mi-channels :is(input, select) {
+    background: #10131c;
+  }
+  & #mi-channels #mi-channel-export {
+    color: var(--aqua);
+  }
+  &
+    #mi-channels
+    #mi-channel-tools:has(#mi-channel-prev:disabled):has(#mi-channel-next:disabled)
+    :is(#mi-channel-prev, #mi-channel-next) {
+    display: none;
+  }
+  & #mi-channel-search {
+    flex: 1 1 202px;
+  }
+  & #mi-channel-detail {
+    background: #1f2b38;
+    border-left: 2px solid var(--aqua);
+    padding: 4px 10px 9px;
+    margin-bottom: 8px;
+    scroll-margin-block: 70px;
+  }
+  & .mi-channel-sides {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  & .mi-channel-sides strong {
+    display: block;
+    margin: 7px 0 2px;
+    color: #e4d6ff;
+  }
+  & .mi-channel-sides p {
+    color: #cfdaea;
+  }
+  & #mi-channel-list {
+    max-height: 252px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  & :is(.mi-channel-row, .mi-channel-head) {
+    display: grid;
+    grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1fr) 116px;
+    width: 100%;
+    text-align: left;
+    justify-items: stretch;
+    align-items: center;
+    padding: 7px;
+    gap: 7px;
+    border-radius: 0;
+    font-size: 12px;
+    font-weight: 400;
+  }
+  & .mi-channel-head {
+    position: sticky;
+    top: 0;
+    background: #262b3b;
+    color: #cbd3e6;
+    z-index: 1;
+  }
+  & .mi-channel-row {
+    background: transparent;
+    color: #d7ddeb;
+    min-height: 36px;
+    height: auto;
+    border: 0;
+    border-bottom: 1px solid #2b3041;
+    white-space: normal;
+    scroll-margin-top: 34px;
+    line-height: 1.45;
+    & > span {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    & > span:first-child {
+      color: #bca9ff;
+      font-family: monospace;
+    }
+    & > span:last-child {
+      color: var(--aqua);
+    }
+    & b {
+      color: white;
+      min-width: 3ch;
+      text-align: right;
+    }
+    & span span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    &:hover {
+      background: #222839;
+    }
+    &[aria-pressed='true'] {
+      background: #224049;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+      outline: 2px solid var(--aqua);
+    }
+  }
+  @container (max-width:420px) {
+    & #mi-channel-filter {
+      flex: 1 0 100%;
+    }
+    & #mi-channel-search {
+      flex: 1 1 130px;
+    }
+    & #mi-channel-count {
+      flex-basis: 100%;
+    }
+  }
+  @container (max-width:580px) {
+    & .mi-channel-sides {
+      grid-template-columns: 1fr;
+    }
+    & .mi-channel-head {
+      display: none;
+    }
+    & .mi-channel-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 3px;
+      & > span:last-child {
+        grid-area: 1/2;
+      }
+      & > span:nth-child(2),
+      & > span:nth-child(3) {
+        grid-column: 1/-1;
+      }
+      & > span:nth-child(2)::before {
+        content: 'Studio';
+        min-width: 56px;
+        color: var(--hint);
+      }
+      & > span:nth-child(3)::before {
+        content: 'Proposed';
+        min-width: 56px;
+        color: var(--hint);
+      }
+    }
+  }
+}
