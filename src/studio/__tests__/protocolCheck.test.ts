@@ -68,8 +68,14 @@ it('emits individual MSC addresses and only accepts directed STOP/RESUME for the
   expect(() => cueMidi(show, 112, '')).toThrow();
   expect(() => cueMidi(show, 0, '1.')).toThrow();
 });
-it('exports a complete millisecond-resolution MIDI track with markers and timed GO messages', () => {
-  const file = cueMidi(show, 7, '2');
+it.each([false,true])('exports a full MIDI track with markers and GO messages, decimal labels %s', (decimal) => {
+  const score = structuredClone(show);
+  if (decimal) {
+    score.cues[1].callNumber = 1.5;
+    score.cues[2].callNumber = 2;
+    score.cues[3].callNumber = 54321.012;
+  }
+  const file = cueMidi(score, 7, '2');
   expect([...file.slice(0, 18)]).toEqual([
     77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 3, 232, 77, 84, 114, 107,
   ]);
@@ -89,13 +95,14 @@ it('exports a complete millisecond-resolution MIDI track with markers and timed 
     return [...part];
   }
   expect(take(7)).toEqual([0, 255, 81, 3, 15, 66, 64]);
-  show.cues.forEach((q, i) => {
+  score.cues.forEach((q, i) => {
+    const label = q.callNumber ?? i + 1;
     at += vlq();
     expect(at).toBe(Math.round(q.time * 1000));
     expect(take(2)).toEqual([255, 6]);
-    expect(new TextDecoder().decode(Uint8Array.from(take(vlq())))).toBe(i + 1 + ' ' + q.name);
+    expect(new TextDecoder().decode(Uint8Array.from(take(vlq())))).toBe(label + ' ' + q.name);
     expect(take(2)).toEqual([0, 240]);
-    expect(take(vlq())).toEqual([127, 7, 2, 1, 1, ...strToU8(String(i + 1)), 0, 50, 247]);
+    expect(take(vlq())).toEqual([127, 7, 2, 1, 1, ...strToU8(String(label)), 0, 50, 247]);
   });
   expect(at + vlq()).toBe(182720);
   expect(take(3)).toEqual([255, 47, 0]);

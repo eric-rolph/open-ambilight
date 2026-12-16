@@ -1,6 +1,7 @@
 import { children, readScene } from './mvr';
 import { type Show } from './model';
 import { encodeMSC, readMSCCommand, validMSCList } from './msc';
+import { callNumber, validateCallNumbers } from './callNumbers';
 import { ArtClock } from './artTimeCode';
 import { MtcReader } from './mtc';
 import { formatCode, fps, framesPerDay } from './timecode';
@@ -19,15 +20,16 @@ function vlq(value: number) {
 }
 
 /** Type 0 SMF. 1,000 ticks per quarter at 60 BPM gives one millisecond per tick.
- * Track starts at elapsed zero, cue numbers are one based and directed. */
+ * Track starts at elapsed zero. Markers and directed GO use the same cue label. */
 export function cueMidi(show: Show, device: number, list: string) {
   if (!show.cues.length || !validMSCList(list)) throw Error('Select a cue list with a valid address.');
+  validateCallNumbers(show.cues);
   const data = [0, 0xff, 0x51, 3, 0x0f, 0x42, 0x40];
   let at = 0;
   for (const [i, cue] of show.cues.entries()) {
-    const event = encodeMSC(i, device, list);
+    const event = encodeMSC(i, device, list, 1, cue);
     const time = Math.round(cue.time * 1000);
-    const marker = new TextEncoder().encode(i + 1 + ' ' + cue.name);
+    const marker = new TextEncoder().encode(callNumber(cue, i) + ' ' + cue.name);
     data.push(
       ...vlq(time - at),
       255,
@@ -54,7 +56,7 @@ export async function checkClocks(show: Show, device: number, list: string) {
   const cases = supported.filter((r) => r === rate);
   const results = [];
   for (const [i, q] of show.cues.entries()) {
-    const decoded = readMSCCommand(encodeMSC(i, device, list), device, show.cues.length, list);
+    const decoded = readMSCCommand(encodeMSC(i, device, list, 1, q), device, show.cues, list);
     if (decoded?.cue !== i || decoded.command !== 'go') throw Error('MSC address mismatch at ' + q.name);
   }
   results.push(

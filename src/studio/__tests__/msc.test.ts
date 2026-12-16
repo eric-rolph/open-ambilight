@@ -1,10 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { parseMSC, validMSCList } from '../msc';
+import { encodeMSC, parseMSC, readMSCCommand, validMSCList } from '../msc';
+import { createShow } from '../presets';
 
 const go = (payload: string, id = 6, format = 1, command = 1) =>
   Uint8Array.of(0xf0, 0x7f, id, 2, format, command, ...new TextEncoder().encode(payload), 0xf7);
 
 describe('MIDI Show Control input', () => {
+  it('follows decimal call numbers through a cue insertion for GO, STOP and RESUME', () => {
+    const cues = createShow('desk').cues.slice(0, 5);
+    const calls = [1, 1.5, 2, 0.001, 99999.999];
+    cues.forEach((c, i) => {
+      c.callNumber = calls[i];
+    });
+    for (const cmd of [1, 2, 3] as const) {
+      for (const [i, cue] of cues.entries()) {
+        const packet = encodeMSC(i, 6, '1.20', cmd, cue);
+        expect(packet).toEqual(go(calls[i] + '\0' + '1.20', 6, 1, cmd));
+        expect(readMSCCommand(packet, 6, cues, '1.20')?.cue).toBe(i);
+        expect(readMSCCommand(packet, 6, cues, '1.2')).toBeUndefined();
+      }
+    }
+    expect(parseMSC(go('2.000'), 6, cues)?.cue).toBe(2);
+    expect(parseMSC(go('001.500'), 6, cues)?.cue).toBe(1);
+    for (const text of ['3', '1.499', '1.5000', '1.500.1', '1.501', '2.001', '0'])
+      expect(parseMSC(go(text), 6, cues)).toBeUndefined();
+    cues[0].callNumber = 1.5;
+    expect(parseMSC(go('1.5'), 6, cues)).toBeUndefined();
+  });
   it('maps a complete directed lighting GO to one zero-based Studio cue without mutating input', () => {
     const packet = Uint8Array.of(0xf0, 0x7f, 6, 0x02, 0x01, 0x01, 0x34, 0x2e, 0x30, 0x30, 0x30, 0xf7);
     const before = packet.slice();

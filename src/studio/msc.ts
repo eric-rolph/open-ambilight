@@ -1,12 +1,18 @@
 // Incoming Universal Real Time SysEx, MIDI Show Control (RP-002).
 // Directed, numbered lighting commands on the selected cue list.
 // This decoder has no port access, callbacks, state, or transport side effects.
+import { callNumber } from './callNumbers';
+import type { Cue } from './model';
+
+// A count represents an unnumbered stack. Studio supplies the actual stack
+// so inserting a decimal cue cannot redirect an existing transport address.
+type CueList = number | readonly Cue[];
 
 export function validMSCList(list: string): boolean {
   return typeof list === 'string' && list.length <= 24 && (!list || /^\d+(?:\.\d+)*$/.test(list));
 }
 
-export function encodeMSC(cue: number, device: number, list = '', command: 1 | 2 | 3 = 1) {
+export function encodeMSC(cue: number, device: number, list = '', command: 1 | 2 | 3 = 1, entry?: Cue) {
   if (
     !Number.isInteger(cue) ||
     cue < 0 ||
@@ -18,24 +24,32 @@ export function encodeMSC(cue: number, device: number, list = '', command: 1 | 2
     ![1, 2, 3].includes(command)
   )
     throw Error('Check the MSC cue, command, list and device ID.');
-  const address = String(cue + 1) + (list ? '\0' + list : '');
+  const label = entry ? callNumber(entry, cue) : cue + 1;
+  if (
+    !Number.isFinite(label) ||
+    label <= 0 ||
+    label > (entry ? 99999.999 : 999999) ||
+    Math.round(label * 1000) / 1000 !== label
+  )
+    throw Error('Invalid MSC cue number.');
+  const address = String(label) + (list ? '\0' + list : '');
   return Uint8Array.of(0xf0, 0x7f, device, 2, 1, command, ...new TextEncoder().encode(address), 0xf7);
 }
 
 /** STOP and RESUME may only address a numbered cue in the preview. */
-export function readMSCCommand(data: Uint8Array, device: number, count: number, list = '') {
+export function readMSCCommand(data: Uint8Array, device: number, cues: CueList, list = '') {
   const code = data[5];
   if ((code !== 1 && code !== 2 && code !== 3) || data.length > 48) return;
   const go = data.slice();
   go[5] = 1;
-  const hit = parseMSC(go, device, count, list);
+  const hit = parseMSC(go, device, cues, list);
   if (hit) return { ...hit, command: code === 1 ? 'go' : code === 2 ? 'stop' : 'resume' };
 }
 
 export function parseMSC(
   data: Uint8Array,
   deviceId: number,
-  cueCount: number,
+  cues: CueList,
   list = '',
 ): { cue: number; format: 'general' | 'moving' } | undefined {
   // 00–6F are individual devices. Do not respond to groups, all-call IDs,
@@ -44,8 +58,7 @@ export function parseMSC(
     !Number.isInteger(deviceId) ||
     deviceId < 0 ||
     deviceId > 0x6f ||
-    !Number.isSafeInteger(cueCount) ||
-    cueCount < 1 ||
+    (typeof cues === 'number' ? !Number.isSafeInteger(cues) || cues < 1 : !Array.isArray(cues)) ||
     !validMSCList(list) ||
     data.length < 8 ||
     data.length > 48 ||
@@ -64,8 +77,20 @@ export function parseMSC(
   // equivalent to the default list, and unknown bytes cannot become digits.
   const payload = String.fromCharCode(...data.subarray(6, -1));
   const [label, destination, ...path] = payload.split('\0');
-  if (path.length || destination !== (list || undefined) || !/^\d{1,6}(?:\.0{1,3})?$/.test(label)) return;
+  if (path.length || destination !== (list || undefined) || !/^\d{1,6}(?:\.\d{1,3})?$/.test(label)) return;
   const number = Number(label);
-  if (number >= 1 && number <= cueCount)
-    return { cue: number - 1, format: data[4] === 0x01 ? 'general' : 'moving' };
+  if (number <= 0) return;
+  const format = data[4] === 0x01 ? 'general' : 'moving';
+  if (typeof cues === 'number') {
+    if (Number.isInteger(number) && number <= cues) return { cue: number - 1, format };
+    return;
+  }
+  if (number > 99999.999) return;
+  let cue = -1;
+  for (const [i, entry] of cues.entries()) {
+    if (callNumber(entry, i) !== number) continue;
+    if (cue !== -1) return; // Ambiguous address. Never guess a destination.
+    cue = i;
+  }
+  if (cue >= 0) return { cue, format };
 }
