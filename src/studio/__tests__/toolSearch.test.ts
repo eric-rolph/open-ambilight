@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { directLookup, exactTool, rankTools, type Command } from '../toolSearch';
+
+const tools: Command[] = [
+  ['create', 'Plus', 'Add lights', 'Select a profile', '', 'fixture'],
+  ['tools', 'Search', 'Review gear', 'Profile for lights'],
+  ['patch', 'Search', 'Lights', 'Check patch'],
+  ['list', 'Search', 'Lights and groups', 'Select the rig'],
+];
+
+describe('Studio tool search', () => {
+  it('keeps common operations distinct from mentions in other descriptions', () => {
+    expect(exactTool('Undo')).toBe('undo');
+    expect(exactTool('ADD light')).toBe('addFixture');
+    expect(exactTool('save as')).toBe('showFiles');
+    expect(exactTool('Export show')).toBe('save');
+    expect(exactTool('undo history')).toBeUndefined();
+  });
+  it('reserves explicit locators for the active production', () => {
+    for (const query of ['cue 7', 'fixture #400', 'dmx 1.001', 'DMX 2 / 46', 'cue:.5', 'mvr id LX3'])
+      expect(directLookup(query)).toBe(true);
+    for (const query of ['Cue timing', 'dmx output', 'MVR', 'fixture groups', 'Cue7'])
+      expect(directLookup(query)).toBe(false);
+  });
+  it('puts names above descriptions, allows partial tokens and keeps stable ties', () => {
+    expect(rankTools(tools, 'lights').map(([id]) => id)).toEqual(['patch', 'list', 'create', 'tools']);
+    expect(rankTools(tools, 'lights prof').map(([id]) => id)).toEqual(['create', 'tools']);
+    expect(rankTools(tools, 'fixture')[0][0]).toBe('create');
+    expect(rankTools(tools, '/')).toEqual([]);
+  });
+});
+
