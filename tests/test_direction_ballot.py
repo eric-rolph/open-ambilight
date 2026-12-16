@@ -62,6 +62,19 @@ def moving_strip():
 
 
 class TestBallot(unittest.TestCase):
+    def test_only_local_audio_fingerprint_enters_the_matching_case(self):
+        report = fixture()
+        digest = hashlib.sha256(b"original bytes").hexdigest()
+        first = report["cases"][0]
+        first.update(wavSha256=digest, filename="private-track.wav", rawAudio="private-PCM")
+        public, _ = ballot.prepare(report)
+        self.assertEqual([s["wavSha256"] for s in public["stages"].values() if "wavSha256" in s], [digest])
+        self.assertNotIn("private", json.dumps(public))
+        for invalid in [digest.upper(), digest[:-1], None, "<script>", 12]:
+            first["wavSha256"] = invalid
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                ballot.prepare(report)
+
     def test_opposite_chases_do_not_collapse_into_identical_means(self):
         report = moving_strip()
         public, key = ballot.prepare(report)

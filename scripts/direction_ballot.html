@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Lighting review · Blind comparison</title>
 <style>
 *{box-sizing:border-box}
@@ -29,6 +29,11 @@ canvas{display:block;width:100%;aspect-ratio:2/1}
 #play{min-width:6em}
 input[type=range]{width:100%;min-width:0;padding:0;margin:0;height:36px;cursor:ew-resize;accent-color:var(--mint)}
 .row{justify-content:flex-start}
+[hidden]{display:none!important}
+#music{border-top:1px solid var(--line);padding-top:10px;margin:10px 0}
+#volume{width:100px}
+#audioStatus{flex:1 1 240px;line-height:1.4}
+#audioStatus[data-error=true]{color:#ffbc9e}
 #scene{color:var(--mint);overflow-wrap:anywhere;max-width:100%}
 #moment{max-width:min(100%,350px)}
 fieldset{border:0;padding:0;margin:22px 0 12px}
@@ -62,6 +67,17 @@ summary{color:#d7daeb}
 <small id="scene"></small>
 </div>
 <p>Playback smooths changes across a second. Scrub to pause. Inspect a single recorded frame for detail. Playback can still contain light changes.</p>
+<div id="music" class="row" hidden>
+<button id="choose">Attach WAV or MP3</button>
+<input type="file" id="wav" accept=".wav,.mp3,audio/wav,audio/mpeg" aria-label="Choose local recording" hidden>
+<audio id="song" preload="metadata" hidden></audio>
+<div id="listening" class="row" hidden>
+<button id="mute">Mute</button>
+<label for="volume">Volume</label><input id="volume" type="range" min="0" max="100" value="20">
+</div>
+<button id="clearAudio" hidden>Clear</button>
+<small id="audioStatus" role="status"></small>
+</div>
 <fieldset><legend>Which study fits the brief better?</legend>
 <div class="row"><label><input type="radio" name="pick" value="A">A</label><label><input type="radio" name="pick" value="B">B</label><label><input type="radio" name="pick" value="tie">Tie</label><label><input type="radio" name="pick" value="unsure">Unsure</label></div>
 </fieldset>
@@ -88,6 +104,74 @@ const $=id=>document.getElementById(id);
 const {pairs,stages,samples,reference}=JSON.parse($('data').textContent);
 const answers=pairs.map(({id})=>({id,winner:null,notes:{}}));
 let index=0,stage,series,seconds=0,playing=false,previous=0,exact=false,raf,frames,histories;
+const song=$('song'),attachment=$('wav');
+let audioURL='',ready=false,loadId=0,playId=0;
+function audioNote(text,error=false){
+ $('audioStatus').textContent=text;
+ $('audioStatus').dataset.error=String(error);
+}
+function clearAudio(){
+ stop();loadId++;ready=false;
+ song.onloadedmetadata=song.onerror=song.onended=null;
+ if(audioURL){
+  song.removeAttribute('src');song.load();
+  URL.revokeObjectURL(audioURL);audioURL='';
+ }
+ attachment.value='';
+ $('play').disabled=false;
+ $('listening').hidden=$('clearAudio').hidden=true;
+ audioNote('Optional. Use the original file. Audio stays on this device and clears when you switch comparisons.');
+}
+function failAudio(reason){
+ clearAudio();audioNote(reason+' Silent preview is available.',true);
+}
+$('clearAudio').onclick=clearAudio;
+$('choose').onclick=()=>{stop();attachment.click()};
+attachment.onchange=async()=>{
+ const file=attachment.files[0];
+ if(!file||!stage.wavSha256)return;
+ clearAudio();
+ const ticket=loadId,expected=stage.wavSha256;
+ if(!/\.(wav|mp3)$/i.test(file.name)||file.size<44||file.size>256*1024*1024)
+  return failAudio('Choose a WAV or MP3 up to 256 MiB.');
+ if(!globalThis.crypto?.subtle)return failAudio('This browser cannot verify local files.');
+ $('play').disabled=true;$('clearAudio').hidden=false;
+ audioNote('Checking the recording locally…');
+ try{
+  const data=await file.arrayBuffer();
+  if(ticket!==loadId)return;
+  const view=new DataView(data);
+  const wave=/\.wav$/i.test(file.name);
+  const waveHeader=view.getUint32(0)===0x52494646&&view.getUint32(8)===0x57415645;
+  const mp3Header=(view.getUint32(0)>>>8)===0x494433||(view.getUint16(0)&0xffe6)===0xffe2;
+  if(!(wave?waveHeader:mp3Header))return failAudio('The file header does not match its WAV or MP3 extension.');
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+  if(ticket!==loadId)return;
+  if(Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')!==expected)
+   return failAudio('Recording mismatch. Choose the exact original audio file for this comparison.');
+  // Decode only bytes that passed the hash check. Neither a path nor a
+  // filename is exposed as the media URL or included in the exported data.
+  audioURL=URL.createObjectURL(new Blob([data],{type:wave?'audio/wav':'audio/mpeg'}));
+  song.volume=Number($('volume').value)/100;
+  song.onloadedmetadata=()=>{
+   if(ticket!==loadId||song.readyState<1)return;
+   if(!Number.isFinite(song.duration)||song.duration<=0||Math.abs(song.duration-stage.duration)>.1)
+    return failAudio('Recording duration differs from the lighting timeline.');
+   ready=true;$('play').disabled=false;$('listening').hidden=false;
+   song.currentTime=Math.min(song.duration,seconds);
+   audioNote('Verified locally. Play uses the recording clock for both studies.');
+  };
+  song.onerror=()=>{if(ticket===loadId&&song.error)failAudio('This browser cannot decode the recording.')};
+  song.onended=()=>{if(ticket===loadId&&song.ended){stop();seconds=stage.duration;render()}};
+  song.src=audioURL;
+ }catch(e){if(ticket===loadId)failAudio('Unable to verify this file. Choose a readable local WAV or MP3.')}
+};
+$('volume').oninput=()=>{song.volume=Number($('volume').value)/100};
+$('mute').onclick=()=>{
+ song.muted=!song.muted;
+ $('mute').textContent=song.muted?'Unmute':'Mute';
+};
+$('speed').onchange=()=>{if(ready)song.playbackRate=Number($('speed').value)};
 function stamp(t){
  const cs=Math.round(t*100),pad=v=>String(v).padStart(2,'0');
  return pad(Math.floor(cs/6000))+':'+pad(Math.floor(cs/100)%60)+'.'+pad(cs%100);
@@ -206,6 +290,7 @@ function draw(side){
  $('level'+side).textContent=label||(lit+' / '+n+' lit');
 }
 function render(){
+ if(ready&&!playing)song.currentTime=Math.min(song.duration,seconds);
  $('time').value=seconds;
  $('clock').textContent=stamp(seconds)+' / '+stamp(stage.duration);
  const moment=at(stage.moments,seconds);
@@ -222,17 +307,27 @@ function render(){
  }
  draw('A');draw('B');
 }
-function stop(){playing=false;cancelAnimationFrame(raf);$('play').textContent='Play'}
+function stop(){
+ playId++;playing=false;cancelAnimationFrame(raf);
+ song.pause();$('play').textContent='Play';
+}
 function tick(now){
  if(!playing)return;
- seconds=Math.min(stage.duration,seconds+(now-previous)*Number($('speed').value)/1000);
+ seconds=Math.min(stage.duration,ready?song.currentTime:seconds+(now-previous)*Number($('speed').value)/1000);
  previous=now;render();
  if(seconds>=stage.duration)stop();else raf=requestAnimationFrame(tick);
 }
 $('play').onclick=()=>{
  if(playing)return stop();
- if(seconds>=stage.duration)seconds=0;
+ if(seconds>=stage.duration||(ready&&seconds>=song.duration))seconds=0;
  exact=false;playing=true;previous=performance.now();$('play').textContent='Pause';
+ if(ready){
+  const request=++playId;
+  song.currentTime=seconds;song.playbackRate=Number($('speed').value);
+  song.play().catch(()=>{
+   if(request===playId)failAudio('Playback failed. Check browser audio permissions.');
+  });
+ }
  raf=requestAnimationFrame(tick);
 };
 $('sample').onclick=()=>{stop();exact=!exact;if(exact)seconds=sample(frames,seconds)[0];render()};
@@ -252,6 +347,7 @@ $('time').onkeydown=event=>{
 };
 $('moment').onchange=()=>seek(Number($('moment').value));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+window.addEventListener('pagehide',clearAudio);
 window.addEventListener('resize',render);
 function count(){
  const done=answers.filter(a=>a.winner).length;
@@ -263,8 +359,9 @@ const notes=['timing','palette','rhythm','arc'],picks=document.querySelectorAll(
 for(const id of notes)$(id).oninput=()=>{answers[index].notes[id]=$(id).value;count()};
 for(const item of picks)item.onchange=()=>{answers[index].winner=item.value;count()};
 function open(i){
- stop();index=i;seconds=0;exact=false;
+ clearAudio();index=i;seconds=0;exact=false;
  const pair=pairs[index];stage=stages[pair.stage];
+ $('music').hidden=!stage.wavSha256;
  frames=samples[pair.A];
  histories=stage.pixelCount?{A:historyImage(frames),B:historyImage(samples[pair.B])}:null;
  $('stages').classList.toggle('strip',!!stage.pixelCount);
@@ -274,7 +371,8 @@ function open(i){
  $('brief').textContent=stage.brief;
  $('scope').textContent=(stage.pixelCount?
  '120 pixels in wiring order. The top strip follows the playhead. History runs left to right with pixel 1 at the top and 120 at the bottom.':
- stage.fixtures.length+' units · Simulated average RGB per fixture.')+' Silent preview without optical or beam modeling.';
+ stage.fixtures.length+' units · Simulated average RGB per fixture.')+
+ (stage.wavSha256?' Optional local music.':' Silent preview.')+' No optical or beam modeling.';
  $('moment').replaceChildren(new Option('Start',0));
  for(const [time,label] of stage.moments)$('moment').add(new Option(stamp(time)+' · '+label,time));
  $('time').max=stage.duration;

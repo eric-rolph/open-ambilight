@@ -12,6 +12,11 @@ For a single 120-pixel strip, include a pixels field on every frame to show
 the individual cells. RGB is six lowercase hex digits per pixel in wiring order.
 The rgb field still carries the rounded arithmetic mean. Other rigs show one
 mean per fixture. A moving playhead overlays the static strip history.
+An optional case.wavSha256 enables a reviewer to attach the exact recording
+locally using the SHA-256 of the entire WAV or MP3 file. Supply lowercase hex only.
+No audio bytes, names or paths are embedded. Omit the digest if the recording
+must remain unidentifiable to someone who possesses a copy. Silence is the
+default. No listening history or file details go into the response.
 
 Use a new output folder for each reviewer. Keep the matching original HTML
 next to its key when decoding. CSV results include both assignments, choices
@@ -131,6 +136,13 @@ def prepare(report):
             moments=moments,
             pixelCount=120 if strip else 0,
         )
+        if "wavSha256" in case:
+            digest = case["wavSha256"]
+            require(
+                isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest),
+                "Expected a lowercase SHA-256 digest of the original WAV or MP3.",
+            )
+            ballot["stages"][stage]["wavSha256"] = digest
         code = {}
         times = None
         for label, frames in choices.items():
