@@ -18,6 +18,13 @@ describe('Studio tool search', () => {
     expect(exactTool('Workspace')).toBe('workspace');
     expect(exactTool('Second screen')).toBe('monitor');
   });
+  it('keeps reading, merging and returning an MVR distinct', () => {
+    expect(exactTool('Compare MVR')).toBe('compareMvr');
+    for (const query of ['CAD revision', 'Resume CAD review', 'merge MVR'])
+      expect(exactTool(query)).toBe('importMvr:cad');
+    expect(exactTool('update MVR')).toBe('reviseMvr');
+    expect(exactTool('venue.mvr')).toBeUndefined();
+  });
   it('reserves explicit locators for the active production', () => {
     for (const query of ['cue 7', 'fixture #400', 'dmx 1.001', 'DMX 2 / 46', 'cue:.5', 'mvr id LX3'])
       expect(directLookup(query)).toBe(true);

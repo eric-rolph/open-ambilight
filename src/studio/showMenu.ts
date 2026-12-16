@@ -243,7 +243,8 @@ const groups: { name: string; items: Command[] }[] = [
       ['exchange:native', 'Repeat2', 'Native projects', 'Pair originals and exports, verify returns', '', 'round trip handoff return compare projects revisions native.zip'],
       ['workspace', 'LayoutGrid', 'Workspace layout', 'Resize, swap and save panels on this desktop', 'Shift+W', 'workspace arrangement resize sidebar timeline dock panels inspector'],
       ['monitor', 'Monitor', 'Cue monitor', 'Send cue notes and timing to a second window', '', 'second screen operator dual display projector next standby countdown'],
-      ['compareMvr', 'Grid3x3', 'Compare a returned MVR', 'Check mounts, profiles and addresses', '', 'mvr cad drawing exchange return'],
+      ['compareMvr', 'Grid3x3', 'Compare a returned MVR', 'Read-only checks and a difference report', '', 'mvr cad drawing exchange return mounts profiles addresses'],
+      ['importMvr:cad', 'Box', 'CAD revision', 'Open a returned MVR and keep your cues', '', 'match fixtures resume review reconcile drawing changes merge plot patch spare substitution'],
       ['reviseMvr', 'FileText', 'Update an MVR plot', 'Return a revised copy with original assets', '', 'mvr cad drawing exchange revision'],
       ['rigModes', 'SlidersHorizontal', 'Touring fixture modes', 'Review manufacturers and channel counts', '', 'personality rivale extended compact generic rig dmx'],
       ['outputs', 'Radio', 'Output settings', 'Review connections and devices', '', 'preview connect network controllers usb wled dmx adalight serial hardware'],
@@ -353,10 +354,10 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
     ['Stage & rig', 'addFixture', 'venue', 'profiles', 'rigModes', 'tour', 'circuits', 'motorAudit'],
     ['Workspace', 'workspace', 'monitor'],
     ['Rehearse & run', 'workerDesk', 'rigLab', 'sync', 'setlist', 'signals', 'followSpot', 'coverage', 'audience', 'routes', 'outputs'],
-    ['Save & share', 'showFiles', 'packages', 'compareMvr', 'reviseMvr', 'changes', 'rehearsalRoom', 'independent', 'files', 'legacy'],
+    ['Save & share', 'showFiles', 'packages', 'compareMvr', 'importMvr:cad', 'reviseMvr', 'changes', 'rehearsalRoom', 'independent', 'files', 'legacy'],
   ],
   draft: [
-    ['Build the space', 'workspace', 'venue', 'buildSet', 'exchange', 'compareMvr', 'tour', 'media'],
+    ['Build the space', 'workspace', 'venue', 'buildSet', 'exchange', 'compareMvr', 'importMvr:cad', 'tour', 'media'],
     ['Add lights', 'addFixture', 'profiles', 'patchStudio', 'rigModes', 'equipment', 'circuits', 'routes'],
     ['Check the plot', 'preflight', 'coverage', 'motorAudit', 'rigLab', 'audience'],
   ],
@@ -372,7 +373,8 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
     ['Hand off & run', 'independent', 'rehearsalRoom', 'changes', 'exchange', 'files', 'packages', 'outputs'],
   ],
   exchange: [
-    ['Work with other apps', 'exchange', 'exchange:native', 'compareMvr', 'reviseMvr', 'profiles', 'legacy'],
+    ['Work with other apps', 'exchange', 'exchange:native', 'profiles', 'legacy'],
+    ['Revise a drawing', 'compareMvr', 'importMvr:cad', 'reviseMvr'],
     ['Save & collaborate', 'showFiles', 'packages', 'files', 'changes', 'rehearsalRoom', 'independent'],
   ],
 };

@@ -238,6 +238,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   );
   return {
     close,
+    pause: stop,
     show(next: View) {
       const changed = !view || next.after !== view.after || next.row !== view.row;
       view = next;

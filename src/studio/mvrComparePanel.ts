@@ -1,5 +1,5 @@
 import type { Show } from './model';
-import { byId, dialog, download, esc, icon, open } from './ui';
+import { dialog, download, esc, icon, open } from './ui';
 import { mvrComparisonCsv, type ComparisonRow, type MvrComparison } from './mvrCompare';
 import './mvrCompare.css';
 
@@ -55,12 +55,10 @@ function line(r: ComparisonRow) {
  ${[r.studio, r.returned].map((m, i) => (m?.issues.length ? `<div class="mc-warn">${i ? 'Returned' : 'Studio'} · ${esc(m.issues.join(' '))}</div>` : '')).join('')}</article>`;
 }
 
-export function openMvrCompare(show: Show, source?: File) {
-  open(
-    'Compare an MVR return',
-    `
+export function openMvrCompare(show: Show, source?: File, revise?: (file: File) => void) {
+  const content = `
  <div class="mc-line"><span id="mc-title">Studio · ${show.fixtures.length} patch rows</span>
- <input type="file" accept=".mvr" hidden id="mc-file"><button id="mc-pick" class="box" type="button">${icon('Box')} Choose MVR</button></div>
+ <input type="file" accept=".mvr" hidden id="mc-file"><button id="mc-pick" class="box" type="button" ${source ? 'hidden' : ''}>${icon('Box')} Choose MVR</button></div>
  <p>Read-only review. Only unique UUIDs establish identity. Confirm number and name candidates manually. World coordinates use X, Y, Z in millimetres.</p>
  <p id="mc-state" role="status">Choose a returned MVR to inspect changes, even with missing GDTFs.</p>
  <div id="mc-review" hidden>
@@ -70,27 +68,49 @@ export function openMvrCompare(show: Show, source?: File) {
  <button id="mc-json" class="box" type="button">${icon('Download')} JSON</button></div>
  <div class="mc-scroll" tabindex="0"><header><b>Comparison</b><b>Studio</b><b>Returned MVR</b></header><div id="mc-list"></div></div>
  <div class="mc-line"><span id="mc-count" aria-live="polite"></span><button type="button" id="mc-prev" class="box">Previous</button><button type="button" id="mc-next" class="box">Next</button></div>
- <p>Downloads include the full inventory. Compare fixture placement and patch here. Use the import checks separately to assess compatibility.</p></div>`,
-    true,
-  );
-  dialog.classList.add('mc-panel');
-  const picker = byId<HTMLInputElement>('mc-file'),
-    state = byId('mc-state'),
-    title = byId('mc-title'),
-    review = byId('mc-review'),
-    filter = byId<HTMLSelectElement>('mc-filter'),
-    search = byId<HTMLInputElement>('mc-search'),
-    list = byId('mc-list'),
-    prev = byId<HTMLButtonElement>('mc-prev'),
-    next = byId<HTMLButtonElement>('mc-next'),
-    json = byId('mc-json'),
-    csv = byId('mc-csv');
+ <div class="mc-line"><span>Downloads include the full inventory. ${source ? 'Your pending choices are preserved.' : 'The revision editor checks compatibility before any changes.'}</span>
+ ${revise ? '<button id="mc-revise" type="button" class="primary">Review CAD revision</button>' : ''}</div></div>`;
+  // When inspecting a pending revision, leave the entire editor mounted.
+  // Its original, conflicts, score and transport all belong to the parent.
+  const panel = source ? document.createElement('dialog') : dialog;
+  if (source) {
+    panel.className = 'wide mc-panel';
+    panel.setAttribute('aria-label', 'Compare an MVR return');
+    panel.innerHTML = `<div class="bar"><h2>Compare MVR</h2>
+      <button id="mc-back" class="box" type="button">Back to review</button></div><section>${content}</section>`;
+    document.body.append(panel);
+    const close = () => panel.close();
+    panel.querySelector<HTMLButtonElement>('#mc-back')!.onclick = close;
+    dialog.addEventListener('close', close, { once: true });
+    panel.addEventListener('close', () => {
+      dialog.removeEventListener('close', close);
+      panel.remove();
+    }, { once: true });
+    panel.showModal();
+  } else {
+    open('Compare an MVR return', content, true);
+    panel.classList.add('mc-panel');
+  }
+  const get = <T extends HTMLElement = HTMLElement>(id: string) => panel.querySelector<T>('#mc-' + id)!;
+  const edit = panel.querySelector<HTMLButtonElement>('#mc-revise');
+  const picker = get<HTMLInputElement>('file'),
+    state = get('state'),
+    title = get('title'),
+    review = get('review'),
+    filter = get<HTMLSelectElement>('filter'),
+    search = get<HTMLInputElement>('search'),
+    list = get('list'),
+    prev = get<HTMLButtonElement>('prev'),
+    next = get<HTMLButtonElement>('next'),
+    json = get('json'),
+    csv = get('csv');
   let worker: Worker | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   function release() {
     worker?.terminate();
     worker = undefined;
     clearTimeout(timer);
     search.oninput = filter.onchange = prev.onclick = next.onclick = json.onclick = csv.onclick = null;
+    if (edit && revise) edit.onclick = null;
   }
   function display(report: MvrComparison, file: File) {
     const { rows, totals: t } = report;
@@ -171,7 +191,7 @@ export function openMvrCompare(show: Show, source?: File) {
         end = Math.min(start + size, visible.length);
       list.innerHTML = visible.slice(start, end).map(line).join('') || '<p>No matching rows.</p>';
       list.parentElement!.scrollTop = 0;
-      byId('mc-count').textContent = visible.length
+      get('count').textContent = visible.length
         ? start + 1 + '–' + end + ' of ' + visible.length
         : '0 results';
       prev.disabled = page === 0;
@@ -192,6 +212,12 @@ export function openMvrCompare(show: Show, source?: File) {
     const name = file.name.replace(/\.mvr$/i, '') + ' · comparison';
     csv.onclick = () => download(name + '.csv', mvrComparisonCsv(report), 'text/csv;charset=utf-8');
     json.onclick = () => download(name + '.json', JSON.stringify(report, null, 2));
+    if (edit && revise) edit.onclick = () => {
+      panel.addEventListener('close', () => {
+        if (!dialog.open) revise(file);
+      }, { once: true });
+      panel.close();
+    };
     review.hidden = false;
     render();
   }
@@ -203,10 +229,10 @@ export function openMvrCompare(show: Show, source?: File) {
     const fail = (message: string) => {
       release();
       state.textContent = message;
-      state.classList.add('mc-warn');
+      state.classList.add('warn');
     };
     if (file.size > 128 * 1024 * 1024) return fail('Choose an MVR up to 128 MiB.');
-    state.classList.remove('mc-warn');
+    state.classList.remove('warn');
     state.textContent = 'Checking placement, addresses and profiles…';
     try {
       const job = (worker = new Worker(new URL('./mvrCompare.worker.ts', import.meta.url), {
@@ -228,13 +254,13 @@ export function openMvrCompare(show: Show, source?: File) {
       fail(e instanceof Error ? e.message : 'Cannot start comparison.');
     }
   }
-  byId('mc-pick').onclick = () => {
+  get('pick').onclick = () => {
     picker.value = '';
     picker.click();
   };
   picker.onchange = () => {
     if (picker.files?.[0]) load(picker.files[0]);
   };
-  dialog.addEventListener('close', release, { once: true });
+  panel.addEventListener('close', release, { once: true });
   if (source) load(source);
 }

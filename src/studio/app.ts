@@ -1421,7 +1421,7 @@ function addFixtures(list: Fixture[], copyTimingFrom?: string) {
   }
   commit(true, true);
 }
-function load(type: string, accept: string, supplied?: File): void {
+function load(type: string, accept: string, supplied?: File, revisionOnly = false): void {
   const file = byId<HTMLInputElement>('importFile');
   file.value = '';
   file.accept = accept;
@@ -1537,7 +1537,7 @@ function load(type: string, accept: string, supplied?: File): void {
           scene.prepare(s.fixtures);
           dirty = true;
           toast('Linked models for ' + count + ' fixtures this session · show unchanged');
-        }, exchangeMusic(s), () => s.beatSha256 === recordingHash ? recordingMap() : undefined);
+        }, exchangeMusic(s), () => s.beatSha256 === recordingHash ? recordingMap() : undefined, revisionOnly);
       }
     });
   if (supplied) return read(supplied);
@@ -3940,7 +3940,15 @@ async function act(action: string, reviewed?: Director) {
       notLive();
       const {openMvrCompare}=await import('./mvrComparePanel');
       notLive();
-      if(!dialog.open) openMvrCompare(s);
+      if (!dialog.open) {
+        const stamp = JSON.stringify(s);
+        openMvrCompare(s, undefined, director ? undefined : (file) => safe(() => {
+          notLive();
+          if (director || history.changedElsewhere || JSON.stringify(s) !== stamp)
+            throw Error('The show changed. Compare the file again before continuing.');
+          load('mvr', '.mvr', file, true);
+        }));
+      }
       return;
     }
     case 'rehearsalRoom': {
@@ -4002,7 +4010,7 @@ async function act(action: string, reviewed?: Director) {
     }
     case 'importMvr':
       notLive();
-      return load('mvr', '.mvr');
+      return load('mvr', '.mvr', undefined, v === 'cad');
     case 'consoleOptions':
       return menus.consoleOptions();
     case 'startConsole':

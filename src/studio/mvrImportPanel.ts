@@ -56,6 +56,7 @@ export function openMvrImport(
   linkOnly: (bind: () => void, count: number) => void,
   music: TraceMusic,
   song: () => SongMap | undefined,
+  revisionOnly = false,
 ) {
   open(
     'Review MVR',
@@ -95,7 +96,14 @@ export function openMvrImport(
       baseError = '';
     let cadPage = 0;
     const canMerge = rig?.cadMatch || rig?.cadBase || !!partial;
-    let mode: MvrMode = canMerge && (!partial || partial.related) ? 'cad' : rig ? (hasSet ? 'both' : 'rig') : 'set';
+    if (revisionOnly && !canMerge) {
+      host.innerHTML = `<p role="alert">No compatible Studio profile or fixture match for ${esc(file.name)}.
+        The current show is unchanged. Check the drawing and its embedded GDTF files, or use Open file to inspect a separate rig.</p>
+        <button id="mi-compare" type="button" class="box">Compare MVR</button>`;
+      button('compare').onclick = () => openMvrCompare(show, file);
+      return;
+    }
+    let mode: MvrMode = canMerge && (revisionOnly || !partial || partial.related) ? 'cad' : rig ? (hasSet ? 'both' : 'rig') : 'set';
     let camera: 'iso' | 'plan' | 'front' = 'iso';
     const geometryFile = hasSet && study.geometryOnly;
     const models = study.equipment?.profiles ?? [];
@@ -134,7 +142,7 @@ export function openMvrImport(
     <div id="mi-modes" class="${canMerge ? 'mi-with-cad' : ''}" role="group" aria-label="Import options">${(
       Object.keys(modes) as MvrMode[]
     )
-      .filter((k) => k !== 'cad' || canMerge)
+      .filter((k) => revisionOnly ? k === 'cad' : k !== 'cad' || canMerge)
       .map(
         (key) =>
           `<button type="button" data-mi="${key}" ${unavailable[key] ? 'disabled' : ''}>${modes[key]}</button>`,
@@ -255,15 +263,14 @@ export function openMvrImport(
       };
     if (notes.length)
       button('notes').onclick = () => download('MVR import notes.txt', notes.join('\r\n'), 'text/plain');
+    if (revisionOnly) {
+      dialog.querySelector('h2')!.textContent = 'CAD revision';
+      dialog.setAttribute('aria-label', 'CAD revision');
+      el('modes').hidden = true;
+    }
     button('compare').onclick = () => {
-      dialog.addEventListener(
-        'close',
-        () => {
-          if (!dialog.open) openMvrCompare(show, file);
-        },
-        { once: true },
-      );
-      dialog.close();
+      if (!blocked) preview.pause();
+      openMvrCompare(show, file);
     };
     if (blocked) return;
     const target = button('apply');

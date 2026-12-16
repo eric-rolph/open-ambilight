@@ -17,6 +17,7 @@ const names = new Map([
     ['export show', 'save'], ['export project', 'save'], ['save', 'showFiles'], ['save as', 'showFiles'],
     ['undo', 'undo'], ['redo', 'redo'], ['add light', 'addFixture'], ['add lights', 'addFixture'],
     ['add fixture', 'addFixture'], ['add fixtures', 'addFixture'], ['compare mvr', 'compareMvr'],
+    ['cad revision', 'importMvr:cad'], ['resume cad review', 'importMvr:cad'], ['merge mvr', 'importMvr:cad'],
     ['update mvr', 'reviseMvr'], ['native projects', 'exchange:native'], ['file exchange', 'exchange'],
     ['ai director', 'conduct'], ['show director', 'conduct'], ['tracking', 'tracking'],
     ['help', 'help'], ['shortcuts', 'help'],
