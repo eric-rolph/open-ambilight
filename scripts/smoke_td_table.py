@@ -122,8 +122,11 @@ def run(page, url):
     exchange()
     expected = deepcopy(original)
     expected['cues'][0]['name'] = TITLE
+    # Applying a reviewed external edit makes only the accepted field operator-owned.
+    expected['cues'][0]['program']['fields'] = {'name': 'operator'}
     for cue, row in zip(expected['cues'][1:], revised[2:]):
         cue['time'] = float(row[3])
+        cue['program']['fields'] = {'time': 'operator'}
     assert project() == expected
     review(proposed)
     count(0)
