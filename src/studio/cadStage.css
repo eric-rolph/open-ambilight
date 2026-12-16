@@ -131,6 +131,23 @@ dialog.mi-panel {
     border: 1px solid #fff9;
     background: #141526c9;
   }
+  & #mi-mounts {
+    margin-block: 6px;
+    border: 1px solid var(--border);
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  & #mi-mounts summary { cursor: pointer; padding-block: 7px; color: #ffdb98; }
+  & #mi-mounts label { display: flex; align-items: center; gap: 8px; }
+  & #mi-mount-select { min-width: 0; max-width: 100%; min-height: 32px; }
+  & #mi-mount-hint, & #mi-mounts small { color: var(--hint); }
+  & #mi-mounts small { display: block; padding-bottom: 8px; }
+  & #mi-mount-coordinates { font-variant-numeric: tabular-nums; margin-block: 4px; }
+  & #mi-mount-before { color: #ffdb98; }
+  & #mi-mount-after { color: var(--aqua); }
   & #mi-locator { color: #ffdb98; font-size: 12px; }
   & #mi-view-status:not(:empty) { color: #ffcb91; margin-bottom: 6px; }
   @media (max-width: 760px) {

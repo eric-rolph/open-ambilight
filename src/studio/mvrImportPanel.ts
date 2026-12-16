@@ -160,7 +160,7 @@ export function openMvrImport(
        </span></div>
        <p id="mi-ancestor" role="status">${partial ? 'The incoming rig differs. Choose the original exported MVR to verify the common patch before matching fixtures.' : 'Every fixture UUID, mode and embedded profile matches. Choose the original export to protect local changes made since delivery.'}</p>
        <div>${(Object.keys(cadFields) as CadField[]).map((k) => `<label><input type="checkbox" data-cad="${k}" ${cad[k] ? 'checked' : ''}>${cadFields[k]} <b id="mi-count-${k}"></b></label>`).join('')}</div>
-       <div class="mi-title"><label id="mi-focus"><input id="mi-reaim" type="checkbox"> Preserve deck hits of unlocked cue focuses on moved heads</label><button type="button" id="mi-find" class="box" hidden>Find unresolved edit</button></div>
+       <div class="mi-title"><label id="mi-focus"><input id="mi-reaim" type="checkbox"> Preserve deck hits of unlocked cue focuses on moved heads</label><button type="button" id="mi-find" class="box" hidden>Find unresolved edit</button><button type="button" id="mi-jump-stage" class="box" hidden>Preview in 3D</button></div>
        <div class="mi-resume">
          <button type="button" id="mi-save-review" class="box">Save CAD review</button>
          <button type="button" id="mi-resume-review" class="box">Resume review…</button>
@@ -295,6 +295,14 @@ export function openMvrImport(
     const auditionAdded = el<HTMLInputElement>('virtual-add');
     let simulation: { source: Show; show: Show } | undefined;
     auditionAdded.onchange = compareCue;
+    const jumpStage = button('jump-stage');
+    jumpStage.onclick = () => {
+      if (audition.hidden) return;
+      audition.open = true;
+      button('view-stage').click();
+      cue.focus({ preventScroll: true });
+      cue.scrollIntoView({ block: 'center' });
+    };
     let rows: CadCue[] = [];
     const dependencies = cadImpactPanel(el('dependencies'), show, cue, compareCue);
     const production = productionPanel(host, show, controller.signal, song, () => refresh(true), (index) => {
@@ -599,7 +607,7 @@ export function openMvrImport(
       el('pairing').hidden = mode !== 'cad' || !pairing;
       el('layout').hidden = false;
       if (matchedCount) el('connect').hidden = revisionOnly || (!!pairing && mode === 'cad');
-      audition.hidden = true;
+      jumpStage.hidden = audition.hidden = true;
       button('find').hidden = true;
       if (models.length) el('detail').hidden = !ready || (mode !== 'both' && mode !== 'rig');
       target.textContent = mode === 'cad' ? 'Apply revision' : 'Import selection';
@@ -688,7 +696,7 @@ export function openMvrImport(
             : impact.dynamic;
           dependencies.prepare(routing, draft.next, rows);
           if (rows.length) {
-            audition.hidden = false;
+            jumpStage.hidden = audition.hidden = false;
             el('impact').textContent = supportOnly
               ? 'Check support transfer · No affected cues detected · Compare any cue'
               : 'Preview impact · ' +

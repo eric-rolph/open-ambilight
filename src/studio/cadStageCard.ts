@@ -1,3 +1,4 @@
+import { mountDescription, type MountChange } from './cadMountReview';
 import type { Viewpoint } from './gpu/camera';
 import type { Show } from './model';
 import { houseLabel } from './redBowl';
@@ -17,6 +18,8 @@ export interface StageCard {
   proposal: string;
   delta: string;
   owners?: ChannelOwners;
+  mountSummary?: string;
+  mount?: MountChange;
 }
 
 export function cameraDescription(pose: Viewpoint, angle: string) {
@@ -58,6 +61,7 @@ export function stageCard(left: HTMLCanvasElement, right: HTMLCanvasElement, car
   const stamp = [Math.floor(time / 60000), Math.floor(time / 1000) % 60]
     .map(n => String(n).padStart(2, '0')).join(':') + '.' + String(time % 1000).padStart(3, '0');
   ctx.textAlign = 'right';
+  text(card.mountSummary ?? '', 1328, 35, 740, gold, 15, true);
   text((card.isolated ? 'Isolated step   +' : 'Show time   ') + stamp, 1328, 73, 320, aqua, 21, true);
   ctx.textAlign = 'left';
   const camera = cameraDescription(card.pose, card.angle);
@@ -90,10 +94,14 @@ export function stageCard(left: HTMLCanvasElement, right: HTMLCanvasElement, car
   };
   side(card.before, 32, left, 'Studio', gold, card.owners?.before, channel?.before);
   side(card.after, 688, right, card.proposal, aqua, card.owners?.after, channel?.after);
-  text(card.delta || 'Isolated playback step · direct recall without song effects', 32, card.owners ? 624 : 603, 1296);
+  if (card.mount) {
+    text(mountDescription(card.mount.before), 32, 616, 640, muted);
+    text(mountDescription(card.mount.after), 688, 616, 640, muted);
+  }
+  text(card.delta || 'Isolated playback step · direct recall without song effects', 32, card.mount ? 645 : card.owners ? 624 : 603, 1296);
   ctx.fillStyle = '#35394a';
-  ctx.fillRect(32, 644, 1296, 1);
+  ctx.fillRect(32, 657, 1296, 1);
   text('Simulated lighting   /   Approximate sightlines and shadows   /   External video and live inputs excluded',
-    32, 676, 1296, muted, 15);
+    32, 684, 1296, muted, 15);
   return sheet;
 }

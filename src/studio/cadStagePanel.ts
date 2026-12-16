@@ -5,6 +5,7 @@ import type { ChannelOwners } from './cadChannelPanel';
 import { endSeat, houseLabel, housePoint, seatAt, type HouseView } from './redBowl';
 import { changeSeat, comparisonPose, houseAngles, locateMount, pairedAngles } from './cadCamera';
 import { CadStageRenderer } from './cadStageRenderer';
+import { mountChanges, mountDescription } from './cadMountReview';
 import { stageCard } from './cadStageCard';
 import { download, icon, opts } from './ui';
 import './cadStage.css';
@@ -44,6 +45,16 @@ export const cadStageControls = `
       Proposed
     </label>
     <p id="mi-locator"></p>
+    <details id="mi-mounts" hidden>
+      <summary>Inspect mounts · <span id="mi-mount-summary"></span></summary>
+      <label>Fixture <select id="mi-mount-select"></select></label>
+      <div id="mi-mount-hint"></div>
+      <div id="mi-mount-coordinates" aria-live="polite">
+        <div id="mi-mount-before"></div>
+        <div id="mi-mount-after"></div>
+      </div>
+      <small>Offsets in millimetres from each support’s centre. X, Y and Z rotate with the support. Drawing coordinates only. Verify loads and clearances separately.</small>
+    </details>
     <small>Shared camera · <span id="mi-wall-source"></span> · External video and live inputs excluded. Sightlines and shadows are approximate.</small>
   </div>`;
 
@@ -65,6 +76,42 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
   const haze = input('haze'), fit = input('fit'), standing = input('standing');
   const wall = input('wall');
   const save = get<HTMLButtonElement>('save-pair');
+  const mounts = get<HTMLDetailsElement>('mounts');
+  const selector = get<HTMLSelectElement>('mount-select');
+  let compared: Show | undefined;
+  let changes: ReturnType<typeof mountChanges>;
+  let located: ChannelOwners | undefined;
+  function inspectMounts(after: Show, owners?: ChannelOwners) {
+    if (compared !== after) {
+      const previous = selector.value;
+      changes = mountChanges(before, after);
+      compared = after;
+      mounts.hidden = !changes.rows.size;
+      get('mount-summary').textContent = changes.summary;
+      selector.replaceChildren(...Array.from(changes.rows.values(), row => new Option(row.name, row.id)));
+      if (changes.rows.has(previous)) selector.value = previous;
+    }
+    if (!mounts.open || mounts.hidden) return owners;
+    const reference = owners?.before === owners?.after ? owners?.before : undefined;
+    const following = !!reference && changes.rows.has(reference);
+    selector.disabled = !!owners;
+    if (owners) {
+      if (following) selector.value = reference!;
+      else selector.selectedIndex = -1;
+    } else if (selector.selectedIndex < 0) selector.selectedIndex = 0;
+    const row = changes.rows.get(selector.value);
+    const hint = owners?.channel ? 'Clear the channel selection to inspect other mounts.' :
+      owners ? 'Following the highlighted fixture.' : '';
+    const update = (key: string, value: string) => {
+      const node = get('mount-' + key);
+      if (node.textContent !== value) node.textContent = value;
+    };
+    update('hint', owners && !row ? 'No matching mount change for this selection. ' + hint : hint);
+    update('before', row ? 'Studio · ' + mountDescription(row.before) : '');
+    update('after', row ? 'Proposed · ' + mountDescription(row.after) : '');
+    return owners ?? (row && { before: row.id, after: row.id });
+  }
+  mounts.ontoggle = selector.onchange = () => render();
   let running = false;
   const updateSave = () => { save.disabled = !active || running || !snapshot || !painted; };
   const showWall = before.fixtures.length === 400 && !!demoTrack(before);
@@ -105,6 +152,8 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
     updateSave();
     pair.classList.add('mi-wait');
     get('locator').textContent = '';
+    mounts.hidden = true;
+    compared = undefined;
     for (const canvas of canvases()) delete canvas.dataset.seconds;
   }
   function release() {
@@ -141,7 +190,8 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
   }
   function render() {
     if (!active || !snapshot) return;
-    const { after, a, b, at, isolated, owners } = snapshot;
+    const { after, a, b, at, isolated } = snapshot;
+    const owners = located = inspectMounts(after, snapshot.owners);
     const pose = comparisonPose(camera.value, house);
     const [left, right] = canvases();
     try {
@@ -209,6 +259,8 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
         angle: camera.selectedOptions[0].textContent ?? '', haze: haze.checked,
         cue, source: get('wall-source').textContent ?? '', proposal: proposed.textContent ?? 'Proposed',
         delta: get('delta').textContent ?? '',
+        owners: located, mountSummary: changes.summary,
+        mount: located?.before && located.before === located.after ? changes.rows.get(located.before) : undefined,
       });
       const name = 'Stage comparison · ' + cue.slice(0, 60) + ' · ' + Math.round(at * 1000) + 'ms.png';
       sheet.toBlob(blob => {

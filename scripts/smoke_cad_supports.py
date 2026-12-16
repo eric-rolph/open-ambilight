@@ -175,6 +175,13 @@ def run(page, base):
     q('#mi-view-stage').click()
     expect(q('#mi-stage-before')).to_be_visible()
     expect(q('#mi-locator')).to_contain_text('Mount position')
+    expect(q('#mi-mount-summary')).to_have_text('1 support change')
+    q('#mi-mounts summary').press('Enter')
+    expect(q('#mi-mount-before')).to_contain_text(old['name'])
+    expect(q('#mi-mount-after')).to_contain_text(new['name'])
+    expect(q('#mi-mount-before')).to_contain_text('Z 0 mm')
+    expect(q('#mi-mount-after')).to_contain_text('Z -11400 mm')
+    q('#mi-mounts summary').press('Enter')
     q('#mi-stage-pair').evaluate("el=>el.scrollIntoView({block:'center'})")
     def surface(which):
         # Exclude the two locator rings, which identify each side by color.
