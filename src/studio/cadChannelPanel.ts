@@ -17,7 +17,11 @@ import { channelName } from './outputReview';
 import { download, esc, opts } from './ui';
 import './cadChannel.css';
 
-export type ChannelOwners = { before?: string; after?: string };
+export type ChannelOwners = {
+  before?: string;
+  after?: string;
+  channel?: { address: string; before?: number; after?: number };
+};
 const size = 12;
 
 export function channelPanel(
@@ -112,7 +116,10 @@ export function channelPanel(
     selection = pinned = address;
     target.setAttribute('aria-pressed', 'true');
     detail.hidden = false;
-    highlight({ before: before.fixtures[r.beforeOwner]?.id, after: after.fixtures[r.afterOwner]?.id });
+    highlight({
+      before: before.fixtures[r.beforeOwner]?.id, after: after.fixtures[r.afterOwner]?.id,
+      channel: { address, before: r.from < 0 ? undefined : r.from, after: r.to < 0 ? undefined : r.to },
+    });
     if (reveal) {
       detail.querySelector('button')!.focus({ preventScroll: true });
       detail.scrollIntoView({ block: 'nearest' });

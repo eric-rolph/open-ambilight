@@ -38,6 +38,15 @@ dialog.mi-panel {
     font-size: 12px;
     padding: 3px 6px;
   }
+  & #mi-save-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    min-height: 32px;
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
   & #mi-house { flex: 1 0 100%; border-top: 1px solid var(--border); padding-top: 8px; }
   & #mi-sightline { color: var(--aqua); }
   & #mi-house input[type=number] { width: 58px; }

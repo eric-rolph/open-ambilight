@@ -112,6 +112,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   };
   function stop() {
     playing = false;
+    stage.busy(pending);
     clearTimeout(timer);
     play.textContent = 'Play cue';
     play.setAttribute('aria-pressed', 'false');
@@ -193,6 +194,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       return;
     }
     if (!playing) channels.clear();
+    stage.busy(true);
     pending = true;
     step.disabled = true;
     last = performance.now();
@@ -231,6 +233,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
         if ('error' in data) return failure(data.error);
         if ('channels' in data) return receive(data.channels, data.request);
         pending = false;
+        stage.busy(playing);
         sample = data.sample;
         try {
           loop.sample(sample.age);
@@ -280,6 +283,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       const b = sampleCadCue(after, row, position);
       timing.textContent = '+' + a.age.toFixed(3) + ' s';
       message('Playback ' + row.slot + ' · isolated');
+      stage.busy(false);
       pair = { a, b };
       draw(selection);
       inspect();
@@ -294,6 +298,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     }
     if (!worker && !pending) return;
     playing = true;
+    stage.busy(true);
     serial++;
     channels.clear('Pause rehearsal to inspect the current frame.');
     play.textContent = 'Pause';

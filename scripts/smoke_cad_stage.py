@@ -81,6 +81,23 @@ def run(page, base, gpu):
         expect(q('#dialog')).to_be_hidden()
         return saved.value.path().read_bytes()
 
+    def save_pair(name):
+        with page.expect_download() as pending:
+            q('#mi-save-pair').click()
+        data = pending.value.path().read_bytes()
+        card = Image.open(BytesIO(data)).convert('RGB')
+        assert card.size == (1360, 700)
+        panels = []
+        for x in (32, 688):
+            image = card.crop((x, 158, x + 640, 558))
+            assert max(ImageStat.Stat(image).stddev) > 5, 'Blank GPU capture'
+            panels.append(image)
+        assert difference(*panels) > .1
+        if folder := os.environ.get('OA_SHOTS'):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            (Path(folder) / f'pair-{name}.png').write_bytes(data)
+        return data
+
     def mvr(name, data):
         return dict(name=name, mimeType='application/zip', buffer=data)
 
@@ -171,6 +188,7 @@ def run(page, base, gpu):
         assert min(difference(x,y) for x,y in zip((a,b), with_wall)) > .1
         stamp(6, 0)
         capture('wall')
+        save_pair('wall')
         wall.uncheck()
         expect(q('#mi-wall-source')).to_have_text('Fixture pixels')
         assert max(difference(x,y) for x,y in zip((a,b),(picture(left),picture(right)))) < .2
@@ -212,6 +230,7 @@ def run(page, base, gpu):
         haze.set_checked(not haze.is_checked())
         stamp(6, 0)
         capture('seat')
+        save_pair('seat')
         expect(q('#mi-sightline')).to_contain_text('Row 50 · Seat 124')
         print('PASS row 50 seat 124, eye height, lens and haze changed both images without advancing time')
 
@@ -302,6 +321,7 @@ def run(page, base, gpu):
             window.observer.observe(canvas, {attributes:true, attributeFilter:['data-seconds']});
         }""")
         q('#mi-play').click()
+        expect(q('#mi-save-pair')).to_be_disabled()
         page.wait_for_function('window.framesSeen.length >= 7')
         frames = page.evaluate('() => { window.observer.disconnect(); return window.framesSeen.slice(0, 7) }')
         assert all(a == b for a, b in frames), frames
@@ -330,6 +350,10 @@ def run(page, base, gpu):
         top = markers.evaluate_all("nodes => nodes.map(el => parseFloat(el.style.top))")
         assert top[1] > top[0] + 3, ('Proposed mount was not lower', top)
         capture('mount-trace')
+        card = save_pair('channel')
+        assert card == save_pair('repeat'), 'Repeated export changed a frozen view'
+        stamp(7, frozen + .025)
+        print('PASS matched PNGs for both views and repeat capture on the same selected channel')
         print('PASS cue 8 paired canvas loop', times, 'ms. Selected fine pan tracked both frames.')
 
         # The graphics resources must be replaceable without resetting the

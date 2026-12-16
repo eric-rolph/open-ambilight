@@ -5,7 +5,8 @@ import type { ChannelOwners } from './cadChannelPanel';
 import { endSeat, houseLabel, housePoint, seatAt, type HouseView } from './redBowl';
 import { changeSeat, comparisonPose, houseAngles, locateMount, pairedAngles } from './cadCamera';
 import { CadStageRenderer } from './cadStageRenderer';
-import { icon, opts } from './ui';
+import { stageCard } from './cadStageCard';
+import { download, icon, opts } from './ui';
 import './cadStage.css';
 
 export const cadStageControls = `
@@ -19,6 +20,7 @@ export const cadStageControls = `
       <label>Compare <select id="mi-compare-mode"><option value="pair">Side by side</option><option value="wipe">Split view</option></select></label>
       <label><input id="mi-haze" type="checkbox" checked>Haze</label>
       <label id="mi-wall-field" hidden title="Use the built-in screen when both panel layouts match. Programmed matrix pixels take priority."><input id="mi-wall" type="checkbox">Demo wall</label>
+      <button type="button" class="box" id="mi-save-pair" title="Pause to save both views with the cue, camera and selected DMX address" disabled>${icon('Download', 14)} Save pair</button>
     </div>
     <div id="mi-house" hidden>
       <label id="mi-row-field">Row <input type="number" id="mi-row" min="1" max="70" step="1"></label>
@@ -62,6 +64,9 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
   const crowd = get<HTMLSelectElement>('crowd');
   const haze = input('haze'), fit = input('fit'), standing = input('standing');
   const wall = input('wall');
+  const save = get<HTMLButtonElement>('save-pair');
+  let running = false;
+  const updateSave = () => { save.disabled = !active || running || !snapshot || !painted; };
   const showWall = before.fixtures.length === 400 && !!demoTrack(before);
   const showHouse = before.venue.backdrop === 'rock';
   const canvases = () => ['stage-before', 'stage-after'].map(k => get<HTMLCanvasElement>(k));
@@ -97,6 +102,7 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
   }
   function clear() {
     snapshot = painted = undefined;
+    updateSave();
     pair.classList.add('mi-wait');
     get('locator').textContent = '';
     for (const canvas of canvases()) delete canvas.dataset.seconds;
@@ -113,6 +119,7 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
   }
   function switchTo(useStage: boolean) {
     active = useStage;
+    updateSave();
     plot.setAttribute('aria-pressed', String(!active));
     stage.setAttribute('aria-pressed', String(active));
     plots.hidden = active;
@@ -154,6 +161,7 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
         const badge = get('wall-source');
         if (badge.textContent !== description) badge.textContent = description;
         painted = a;
+        updateSave();
         left.dataset.seconds = right.dataset.seconds = String(at);
         pair.classList.remove('mi-wait');
       }
@@ -185,6 +193,32 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
     house = changeSeat(house, key, field.valueAsNumber);
     changeCamera();
   };
+  save.onclick = () => {
+    if (!active || running || !snapshot) return;
+    // WebGL buffers expire after presentation. Redraw the same borrowed pair
+    // synchronously, without requesting a new sample or resetting the fade.
+    painted = undefined;
+    render();
+    if (!active || !painted) return;
+    const [left, right] = canvases();
+    const at = snapshot.at;
+    const cue = get<HTMLSelectElement>('cue').selectedOptions[0].textContent ?? '';
+    try {
+      const sheet = stageCard(left, right, {
+        ...snapshot, before, pose: comparisonPose(camera.value, house),
+        angle: camera.selectedOptions[0].textContent ?? '', haze: haze.checked,
+        cue, source: get('wall-source').textContent ?? '', proposal: proposed.textContent ?? 'Proposed',
+        delta: get('delta').textContent ?? '',
+      });
+      const name = 'Stage comparison · ' + cue.slice(0, 60) + ' · ' + Math.round(at * 1000) + 'ms.png';
+      sheet.toBlob(blob => {
+        if (blob) download(name, blob, 'image/png');
+        else status.textContent = 'Unable to save the stage image.';
+      }, 'image/png');
+    } catch {
+      status.textContent = 'Unable to save the stage image.';
+    }
+  };
   const images = pair.querySelector<HTMLElement>('.mi-stage-images')!;
   const splitAt = (event: PointerEvent) => {
     if (mode.value !== 'wipe' || !event.isPrimary) return;
@@ -211,6 +245,10 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
       return active;
     },
     clear,
+    busy(value: boolean) {
+      running = value;
+      updateSave();
+    },
     close() {
       clear();
       if (renderer) release();
