@@ -1,6 +1,6 @@
 /**
  * Run with jiti scripts/check_native_returns.ts <private working directory>
- * [REAPER run directory] [--media]. The private working directory must contain outputs/
+ * [REAPER run directory] [--media] [--populated]. The private working directory must contain outputs/
  * and work/checked-etc/. This verifier reads existing native exports locally.
  * It never launches a console, runs embedded commands or writes modified shows.
  */
@@ -11,7 +11,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { createShow } from '../src/studio/presets';
 import { productionNightfall } from '../src/studio/nightfallRig';
-import { saveMaObjects } from '../src/studio/maObjects';
+import { maLabelLines, maLabelPlan } from '../src/studio/maLabelPlan';
+import { parseMaObjectXml, saveMaObjects } from '../src/studio/maObjects';
 import { readMvrDocument } from '../src/studio/mvr';
 import { scanReaper } from '../src/studio/reaperExchange';
 import { augmentInventory, readAugment, saveAugment } from '../src/studio/augmentExchange';
@@ -20,7 +21,7 @@ import { readResolume, videoKey } from '../src/studio/resolume';
 import { writeWireConstant, writeWireLayout } from '../src/studio/wireProject';
 
 const args = process.argv.slice(2);
-const [workspace, run] = args.filter((arg) => arg !== '--media');
+const [workspace, run] = args.filter((arg) => arg !== '--media' && arg !== '--populated');
 if (!workspace) throw Error('Pass the private working directory containing outputs/ and work/checked-etc/.');
 const outputs = join(resolve(workspace), 'outputs');
 const root = realpathSync(join(outputs, 'native-roundtrip'));
@@ -110,6 +111,132 @@ function maReload(prefix: string, count: number, rig: typeof show) {
 }
 audit('grandMA3', () => maReload('OA_Round_', 3, show));
 audit('grandMA3Nightfall', () => maReload('OA_Full_', 32, productionNightfall(false, 'redrocks')));
+
+// Compare the two console workflows against an unedited XML import control.
+// Passing this test requires detecting the known drift, not accepting it as a clean import.
+if (args.includes('--populated')) {
+  audit('grandMA3 populated sequence', () => {
+    const load = (name: string) => readFileSync(join(root, 'grandma3', name));
+    const [source, revision, imported, reopened, control, first, labeled, returned] = [...'ABCDEFGH'].map(
+      (letter) => load('OA_DemoSeq_' + letter + '.xml'),
+    );
+    const importBackup = load('OA_DemoSeq_Reviewed.show'),
+      labelBackup = load('OA_Labels_Only.show');
+    assert(
+      importBackup.length && labelBackup.length && !importBackup.equals(labelBackup),
+      'Expected two distinct backups',
+    );
+    const rig = productionNightfall(false, 'redrocks');
+    assert(revision.equals(saveMaObjects(rig, source)), 'Studio revision differs from B');
+    assert(imported.equals(reopened), 'Imported sequence changed on reload');
+    assert(first.equals(saveMaObjects({ ...rig, cues: rig.cues.slice(0, 1) }, source)), 'Cue 1 differs from F');
+    assert(labeled.equals(saveMaObjects(rig, first)), 'Remaining cue labels differ from G');
+    assert(revision.equals(labeled) && revision.equals(returned), 'In-place labels or reload changed B');
+    // Verify the printable plan against the actual intermediate export. Never execute these lines.
+    function instructions(before: Buffer, after: Buffer) {
+      const plan = maLabelPlan(before, after);
+      assert(plan && !plan.blocked, 'Expected an eligible direct label plan');
+      return maLabelLines(plan, '1');
+    }
+    const plan = instructions(source, revision);
+    const staged = [...instructions(source, first), ...instructions(first, labeled)];
+    assert(plan.length === 6 && staged.length === 6 && plan.every((line, i) => line === staged[i]));
+    assert.throws(() => instructions(source, reopened), /Only cue labels/);
+
+    function importDrift(before: Buffer, after: Buffer) {
+      const result = checkReturn(rig, 'xml', before, after);
+      assert.equal(result.expected, 6);
+      assert.equal(result.returned, 6);
+      assert.equal(result.issues.length, 2945, 'Unexpected number of import differences');
+      assert(
+        result.issues.every((s) => /^Cue [1-6] \/ Part #1 \/ Phaser .* · .* → /.test(s)),
+        'Expected changed phasers only',
+      );
+      return result.issues;
+    }
+    const changes = importDrift(revision, imported);
+    const baseline = importDrift(source, control);
+    assert(changes.every((s, i) => s === baseline[i]), 'Import differences diverged from the unedited control');
+    // Check all stored attributes independently of the comparator's abbreviated issue text.
+    function sequence(bytes: Buffer) {
+      const parsed = parseMaObjectXml(bytes);
+      assert(parsed?.kind === 'sequence' && parsed.labels.length === 6);
+      return parsed.object;
+    }
+    // Different spare slots have different pool names and object GUIDs. After the six
+    // intended edits, require every other byte of the control to equal the reopened XML.
+    const relabeledControl = saveMaObjects(rig, control);
+    function withoutPoolIdentity(bytes: Uint8Array) {
+      const text = Buffer.from(bytes).toString('utf8');
+      assert.equal(text.match(/<(?:Sequence|Part) [^>]*?\bGuid="[^"]+"/g)?.length, 9);
+      assert.equal(text.match(/<Sequence [^>]*?\bName="[^"]+"/g)?.length, 1);
+      return text
+        .replace(/(<(?:Sequence|Part) [^>]*?)\bGuid="[^"]+"/g, '$1')
+        .replace(/(<Sequence [^>]*?)\bName="[^"]+"/, '$1');
+    }
+    assert(
+      withoutPoolIdentity(relabeledControl) === withoutPoolIdentity(reopened),
+      'Unexpected changes beyond the labels, pool name and object GUIDs',
+    );
+    const from = sequence(revision),
+      to = sequence(imported);
+    const counts: Record<string, number> = {};
+    for (const [tag, count] of [['Phaser', 4066], ['Step', 5623]] as const) {
+      const left = Array.from(from.getElementsByTagName(tag));
+      const right = Array.from(to.getElementsByTagName(tag));
+      assert.equal(left.length, count);
+      assert.equal(right.length, count);
+      for (const [i, el] of left.entries()) {
+        const other = right[i];
+        const fields = new Set(
+          [...Array.from(el.attributes), ...Array.from(other.attributes)].map((a) => a.name),
+        );
+        for (const field of fields) {
+          if (el.getAttribute(field) === other.getAttribute(field)) continue;
+          const key = tag + '.' + field;
+          counts[key] = (counts[key] ?? 0) + 1;
+        }
+      }
+    }
+    assert.deepEqual(counts, {
+      'Phaser.GridPos': 2365,
+      'Phaser.GridPosMatr': 2365,
+      'Phaser.Speed': 100,
+      'Step.Accel': 1454,
+      'Step.Decel': 1454,
+      'Step.Absolute': 101,
+      'Step.AbsolutePhys': 32,
+    });
+    const files = {
+      source, revision, imported, reopened, control, first, labeled, returned, importBackup, labelBackup,
+    };
+    return {
+      method: 'Existing exports of a six-cue sequence without dependencies. Backups fingerprinted only.',
+      hashes: Object.fromEntries(Object.entries(files).map(([key, bytes]) => [key, sha(bytes)])),
+      revision: compare('xml', source, revision, 6, 6),
+      spareSlotImport: {
+        programmingPreserved: false,
+        phasers: 4066,
+        steps: 5623,
+        changedPhasers: changes.length,
+        changedAttributes: counts,
+        uneditedImportChangedPhasers: baseline.length,
+        editsVersusControl: compare('xml', control, reopened, 6, 6),
+        afterApplyingSameLabels: compare('xml', relabeledControl, reopened, 6),
+        identicalExceptPoolNameAndNineGuids: true,
+        reload: compare('xml', imported, reopened, 6),
+      },
+      inPlaceLabels: {
+        verifiedInstructions: plan.length,
+        rejectedImportedProgramming: true,
+        firstCue: compare('xml', source, first, 6, 1),
+        remainingCues: compare('xml', first, labeled, 6, 5),
+        againstRevision: compare('xml', revision, labeled, 6),
+        reload: compare('xml', labeled, returned, 6),
+      },
+    };
+  });
+}
 
 // Explicit opt-in so a missing evidence directory cannot masquerade as a pass.
 if (args.includes('--media')) {
