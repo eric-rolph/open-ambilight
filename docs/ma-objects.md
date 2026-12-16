@@ -17,6 +17,14 @@ For a blank sequence exported by onPC, Studio retains its own names on import. A
 
 Saving a Sequence alone updates the cue name and direct parts carrying exactly the same old name. Independent part labels, notes, timing, tracking, recipes, command strings, identifiers and fixture data stay in the file. This single-file operation does **not** update a separate timecode export. Use paired exchange when both files need to follow the same edits.
 
+### Change names on a populated sequence
+
+For label changes alone, prefer the desk's [Label keyword](https://help.malighting.com/grandMA3/2.5/HTML/keyword_label.html) on the existing sequence in an **offline show copy**. In the [populated sequence test](#populated-sequence-test), this preserved every stored programming field. Importing the sequence into a spare slot rewrote some values even with an untouched source.
+
+1. Check the data pool, sequence number and cue numbers against a fresh export. Keep the Studio revision as the expected result.
+2. Review each label against the desk's naming rules. Address one cue explicitly, for example `Label Sequence 1 Cue 1 "First light"`. Export the sequence again and check that the intended cue and any matching part names changed. Inspect independent part names before continuing.
+3. Apply the remaining labels individually. Save a new backup, switch to a blank show, reload the backup and export the same sequence with the original export settings. Compare the returned XML with the Studio revision. Investigate any additional changes before using the show.
+
 ### Check programming after a native reload
 
 In the native project review, compare the XML sent to the desk with an export from the saved and reopened show. A linked Sequence and Timecode pair uses the same Sequence check. The row total counts positive integer cue slots. The checker also compares the following records without inflating the cue count. One cue can produce several differences.
@@ -60,7 +68,7 @@ Choose **absolute** to use the file's event seconds. If the first command occurs
 
 ## Evidence and limits
 
-Run `npm test -- src/studio/__tests__/maProgramming.test.ts` for the programming comparison. The three-cue and 32-cue onPC reload examples matched 12 and 70 additional records respectively, including sequence settings, special cues and part attributes. The 32-cue import changed the pool label while preserving the cue and part programming. These native files had an empty patch. Populated value records, tracking spans, opaque extensions and deliberate changes are covered by synthetic tests. A comparison cannot establish that a console produced the files or that the show played correctly.
+Run `npm test -- src/studio/__tests__/maProgramming.test.ts` for the programming comparison. The synthetic tests cover stored values, tracking spans, opaque extensions and deliberate changes. A comparison cannot establish that a console produced the files or that the show played correctly.
 
 The parser accepts the tested layouts of 1.x and 2.x object exports up to 16 MiB. Limits include 8,192 named integer cues or 512 tracks with 16,384 command events in supported tracks. For the patch, use MVR. Native `.show` restore, synthesizing a console show, emulating playback and physical output qualification are outside this workflow.
 
@@ -77,4 +85,25 @@ Additional manual file checks used these pinned external examples. No third-part
 
 An independent XML reader checked the four single-object copies against the original elements and attributes. A second test paired the TrigIT files. Both labels and both corresponding Goto names changed together. One Goto moved and the one-hour origin stayed fixed. A synthetic 400-fixture Nightfall exercise changed six cue labels and corresponding part and destination names alongside 31 revised times. The independent reader verified those fields and found all remaining element names and attributes unchanged. Reopening each pair in Studio returned zero pending edits against the intended revision. Native timecode imports and console playback remain unverified.
 
-In a separate Windows test, onPC 2.5.1.1 exported three named cues and a second sequence of 32 empty cues. After Studio wrote the labels, onPC [imported each sequence into a spare slot](https://help.malighting.com/grandMA3/2.1/HTML/ok_nodependencies.html), exported that slot and saved a new backup. We switched to the original blank show, reloaded the revised backup and exported the new slot again. The first and second exports of each imported sequence were byte-identical, including all cue and default part labels. The import allocated new GUIDs relative to the Studio copy. This test used an empty patch with no fixture playback.
+### Empty patch tests
+
+On Windows, onPC 2.5.1.1 exported three named cues and a second sequence of 32 empty cues. After Studio wrote the labels, onPC [imported each sequence into a spare slot](https://help.malighting.com/grandMA3/2.1/HTML/ok_nodependencies.html), exported that slot and saved a new backup. We switched to the original blank show, reloaded the revised backup and exported the new slot again. Both exports of each imported sequence were byte-identical, including all cue and default part labels. The import allocated new GUIDs and changed the pool name for the 32-cue sequence. Studio matched 12 and 70 additional records respectively, including sequence settings, special cues and part attributes. This test used an empty patch with no fixture playback.
+
+### Populated sequence test
+
+We exported demo Sequence 1 from grandMA3 onPC 2.5.1.1 with `/NoDependencies`. Its XML contained 4,066 Phaser records and 5,623 steps across 176 distinct `(IDType, ID)` pairs and 11 attributes. An independent XML comparison confirmed that Studio changed only six cue names and six matching part names. We tested two ways of bringing those names back into the desk offline.
+
+| Workflow | Result |
+| --- | --- |
+| Direct Label on Sequence 1 | The first command changed only cue 1 and its corresponding part name. The remaining five commands changed the other five pairs. We exported the sequence, saved the show, switched to a blank show, reloaded the backup and exported again. Both exports were **byte-identical** to the Studio revision, including GUIDs. |
+| XML import into a spare slot | We imported the Studio revision into slot 9001 and the untouched original into slot 9002 as a control. The two exports of slot 9001 before and after a show reload were byte-identical. Compared with the control, the only differences were the expected 12 labels, the sequence copy name and nine GUIDs. |
+
+Both spare-slot imports rewrote the same **7,871 programming fields in 2,945 Phaser records** relative to their respective inputs. The independent comparison counted literal XML attribute changes, so a single record could contribute several differences.
+
+| Fields | Changes observed in both imports |
+| --- | --- |
+| GridPos and GridPosMatr | 2,365 changes each. The meaning of the encoded grid values remains unverified. |
+| Accel, Decel and Speed | 3,008 values lost a leading `*`. The numeric text stayed the same. |
+| Absolute and AbsolutePhys | 101 and 32 changes respectively, all on color records in cues 3–5 with unchanged AbsPreset references. |
+
+The control reproduced these changes without any Studio edits. Keep them visible for desk review. This test covers one sequence and one software version. It does not establish equivalent playback, preservation of external preset contents, behavior of arbitrary multipart cues or physical output. Only onPC saved and reopened the native backup. The independent check hashed the backup and compared the exported Sequence XML.
