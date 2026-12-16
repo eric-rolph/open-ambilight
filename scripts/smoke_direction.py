@@ -2,6 +2,7 @@
 import argparse
 import json
 import threading
+from collections import Counter
 from functools import partial
 from http.server import ThreadingHTTPServer
 
@@ -39,7 +40,25 @@ def run(p, local_model):
     cues = q('#eq-graph button')
     expect(cues).to_have_count(32, timeout=25000)
     cues.nth(6).click()
-    expect(q('#eq-optical-note')).to_contain_text('120 programmed')
+    # Count physical prism selectors independently of the production scorer.
+    # VL3600 Flat Prism joins Rivale Prism 2 and Lucius Linear Prism.
+    baseline = exported(p, '#eq-export')
+    assert baseline['patch']['valid'] and len(baseline['fixtures']) == 400
+    modes = Counter(tuple(f['mode']) for f in baseline['fixtures'] if f['enabled'])
+    prisms = {
+        ('Ayrton', 'Rivale Profile', 'Extended 65 ch · V117'): 96,
+        ('Vari-Lite', 'VL3600 Profile IP', '16-bit Extended 54 ch'): 48,
+        ('Elation', 'Proteus Lucius', 'Extended 68 ch'): 24,
+    }
+    assert sum(modes.values()) == 400 and all(modes[k] == n for k, n in prisms.items()), modes
+    supported = sum(prisms.values())
+    unsupported = len(baseline['fixtures']) - supported
+    impact = baseline['cues'][6]['decision']
+    assert impact['intent'] == 'fan' and impact['optics']['applied'] == supported, impact
+    assert impact['optics']['unavailable'] == unsupported and impact['optics']['kept'] == 0, impact
+    expect(q('#eq-optical-note')).to_have_text(
+        f'Linear prism · {supported} programmed · {unsupported} unsupported')
+    print('Linear prism check passed on 96 Rivale, 48 VL3600 and 24 Lucius units.')
     expect(q('#eq-story')).to_contain_text('Impact')
     expect(q('#eq-proposed')).to_have_attribute('aria-pressed', 'true')
     expect(q('#eq-time')).to_contain_text('00:30')
