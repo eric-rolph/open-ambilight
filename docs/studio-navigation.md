@@ -10,9 +10,11 @@ In Preview, open **Tools → Choose a task**. Select any step. Reopen Tools to r
 | --- | --- |
 | Light a song | Choose audio, generate a draft and refine one passage. A single strip gets a pixel mapping step. |
 | Build a rig | Set the space, place equipment and check its patch. Use **New show** for a template. |
-| Program a cue stack | Record a look, trace carried values, time the transition and rehearse GO. |
+| Program a cue stack | Record a look, trace carried values, time the transition and rehearse GO. Rigs without moving heads or saved marks offer cue balance in place of motion preparation. |
 | Review a venue drawing | Inspect a return, reconcile changes, check programming and export a new plot. |
 | Rehearse offline | Check the show, inspect virtual output and prepare a handoff. |
+
+An empty plot starts with the rig guide. After adding lights, reopen Tools to see the other tasks. All tools and search remain available.
 
 ## Create your first look
 
