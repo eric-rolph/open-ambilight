@@ -16,7 +16,7 @@ import { partStudy } from './partStudy';
 import { cueDuration } from './transition';
 import { readTimingProbe } from './timingProbe';
 import { individualStudy } from './individualTime';
-import { copyFixtureTiming, removeFixtureTiming } from './fixtureTimingRefs';
+import { copyFixtureTiming } from './fixtureTimingRefs';
 import { openFraming } from './framePanel';
 import { refreshBeam, refreshBeamCurve } from './beamInspector';
 import { openCircuitBook } from './circuitBookPanel';
@@ -101,7 +101,7 @@ import { openLyrics } from './lyricPanel';
 import { scaleLyrics } from './lyrics';
 import { scoreFx } from './fxScore';
 import { PlaybackDesk } from './executorPanel';
-import { detachEdits, trimLibrary, unlinkLayer, selection as layerSelection } from './library';
+import { detachEdits, unlinkLayer, selection as layerSelection } from './library';
 import { SetRun, filesForSet, reference, fileKey } from './setRun';
 import { openSetlist } from './setlistPanel';
 import { type SetList, createSetItem, emptySet } from './setlist';
@@ -112,7 +112,7 @@ import { seedLibrary, lead as leadIndex } from './paletteDesk';
 import { openLibrary } from './libraryPanel';
 import { designSongPage } from './songPlaybacks';
 import { generatePage } from './executorDesign';
-import { scaleTake } from './executors';
+import { scaleTake, resolveSequence } from './executors';
 import { PlaybackRack, auditionExecutor, isolatedBackground, isolatedExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
 import { songGrid, snapBeat, restoreSongGrid, savedTiming, matchesRecording } from './songTiming';
@@ -2229,7 +2229,7 @@ function assistantStage(now: number, t: number) {
       : bus
         ? [
             (isolatedStep ? isolatedExecutor : auditionExecutor)(
-              bus,
+              resolveSequence(bus, show.executors!),
               show.bpm,
               isolatedStep ? at : running ? (now - (rehearsal.started ?? now)) / 1000 : at,
               executorStep,
@@ -4411,14 +4411,7 @@ async function act(action: string) {
     case 'removeFixture':
       if (f) {
         notLive();
-        s.fixtures.splice(s.fixtures.indexOf(f), 1);
-        if (s.take) s.take = s.take.filter((e) => e.target?.fixture !== f.id);
-        if (s.library) s.library = trimLibrary(s.library, new Set(s.fixtures.map((f) => f.id)));
-        for (const c of [...s.cues, ...(s.executors ?? []).flatMap((x) => x.steps)]) {
-          delete c.focus[f.id];
-          removeFixtureTiming(c, f.id);
-          for (const l of c.layers) if (l.mask) l.mask = l.mask.filter((id) => id !== f.id);
-        }
+        s = history.show = mergeRig(s, s.fixtures.filter((item) => item.id !== f.id));
         selected = '';
         commit(true, true);
       }

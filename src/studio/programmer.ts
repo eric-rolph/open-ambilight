@@ -75,7 +75,7 @@ export function beginProgrammer(show: Show, index: number, selected?: string): S
 export function sequenceCues(s: Session): Cue[] {
   if (s.sequence === 1) return s.show.cues;
   const x = s.show.executors?.find((x) => x.slot === s.sequence - 1);
-  if (!x || x.trackingPriority !== undefined) throw Error('Choose the main stack or a layer playback.');
+  if (!x || x.trackingPriority !== undefined || x.sequenceSource !== undefined) throw Error('Choose the main stack or a layer playback.');
   return x.steps;
 }
 export const currentCue = (s: Session) => sequenceCues(s)[s.index];

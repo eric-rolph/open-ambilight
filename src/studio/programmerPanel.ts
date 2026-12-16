@@ -265,7 +265,7 @@ export function openProgrammer(
     field('seq').innerHTML =
       opt(1, '1 · Main stack', s.sequence) +
       (original.executors ?? [])
-        .filter((x) => x.trackingPriority === undefined)
+        .filter((x) => x.trackingPriority === undefined && x.sequenceSource === undefined)
         .map((x) => opt(x.slot + 1, x.slot + 1 + ' · ' + x.name, s.sequence))
         .join('');
     field('cue').innerHTML = cues()
