@@ -20,6 +20,7 @@ import { returnTypes } from './nativeReturn';
 import { touchBridge } from './touchNative';
 import { decodeTouchDat, encodeTouchDat } from './touchDat';
 import { graphReview } from './touchGraphReview';
+import { maLabelLines, maLabelPlan, type LabelPlan } from './maLabelPlan';
 
 const button = (id: string, text: string, primary = false) =>
   `<button type="button" class="${primary ? 'primary' : 'box'}" id="np-${id}">${esc(text)}</button>`;
@@ -40,6 +41,18 @@ function comparisonNotes(lines: string[]) {
     parts.push(both ? line.slice(7) : line);
   }
   return [...new Set(parts)];
+}
+function labelPanel(plan: LabelPlan, slot: string) {
+  if (plan.blocked) return `<small>${esc(plan.blocked)}</small>`;
+  return `<details class="np-labels" open>
+    <summary>Apply ${plan.edits.length === 1 ? 'one label' : plan.edits.length + ' labels'} in grandMA3</summary>
+    <p>Importing a sequence can change stored fixture values. To keep the existing programming, use the label lines in an offline copy of the original show. Confirm the data pool and sequence number on the desk.</p>
+    <div class="np-line"><label for="np-slot">Sequence number</label>
+      <input id="np-slot" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="From desk" value="${esc(slot)}">
+      ${button('labels', 'Save label text')}</div>
+    <pre id="np-preview" class="np-issues"></pre>
+    <small>Review each line before entry. Studio sends nothing. Save, reload and export the same sequence to compare with this revision.</small>
+  </details>`;
 }
 type Graph = Awaited<ReturnType<typeof graphReview>>;
 function graphView(graph?: Graph) {
@@ -85,6 +98,8 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
   let graph: Graph | undefined;
   let control = 0;
   let scalar: string | undefined;
+  let plan: LabelPlan | undefined;
+  let slot = '';
   const get = <T extends HTMLElement = HTMLElement>(id: string) => body.querySelector<T>('#np-' + id)!;
   const on = (id: string, fn: () => void) => {
     const b = get(id);
@@ -132,6 +147,8 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     });
   }
   function resetRevision() {
+    plan = undefined;
+    slot = '';
     sent = undefined;
     report = undefined;
     summary = '';
@@ -219,6 +236,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
          sent
            ? `<div class="np-ready"><div class="np-file">${row(sent)}</div><small>${esc(summary)}</small>
          ${notes(transferNotes)}
+         ${plan ? labelPanel(plan, slot) : ''}
          ${changes.length ? `<details><summary>Review ${differenceCount(changes.length)}</summary><div class="np-issues">${notes(changes.slice(0, 100))}</div>${changes.length > 100 ? button('diff', 'Download all differences') : ''}</details>` : ''}
          <div class="fe-actions">${button('save', 'Save revision')}${button('zip', 'Save handoff ZIP', true)}${p.kind === 'wire' ? '' : button('inspect', 'Inspect revision')}</div>
          <p>The ZIP contains your original project and the revision. Keep the ZIP private. Review scripts and console commands offline.</p>
@@ -237,7 +255,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         <strong>${report.differences ? differenceCount(report.differences) : 'Compared fields match'} · ${report.expected} sent / ${report.returned} returned</strong>
         <small>${esc(report.returnedFile.name)} · ${esc(report.scope)}</small>
         ${notes(comparisonNotes(report.notes).slice(0, 20))}${report.notes.length > 20 ? '<small>See the full report for additional notes.</small>' : ''}${report.identical ? '<p>Identical bytes. This could be the same file. A reload cannot be inferred.</p>' : ''}
-        ${report.issues.length ? `<div class="np-issues">${notes(report.issues.slice(0, 50))}</div>` : ''}
+        ${report.issues.length ? `<div class="np-issues">${notes(report.issues.slice(0, 50))}</div>${report.issues.length > 50 ? '<small>Showing the first 50 differences. Save the full report to review every changed record.</small>' : ''}` : ''}
         ${button('report', 'Save full report')}</div>`
       : '';
     body.innerHTML = `<div class="fe-review np">
@@ -257,7 +275,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     if (error) get('status').scrollIntoView({ block: 'nearest' });
     if (busy) {
       for (const node of body.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-        '.np button:not(#np-back),.np select,#np-value',
+        '.np button:not(#np-back),.np select,#np-value,#np-slot',
       ))
         node.disabled = true;
       return;
@@ -332,12 +350,42 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
           const draft = actions[action].prepare(control, value);
           const copy = revised(input!.original, draft.data);
           const comparison = await compareFiles(show, input!.original, copy, p);
+          if (p.kind === 'show' && extension(copy.name) === 'xml')
+            plan = maLabelPlan(new Uint8Array(await input!.original.arrayBuffer()), draft.data);
           sent = copy;
           changes = comparison.issues;
-            transferNotes = comparisonNotes([...draft.notes, ...comparison.notes]);
+          transferNotes = comparisonNotes([...draft.notes, ...comparison.notes]);
           summary = draft.summary + ' · ' + differenceCount(comparison.differences) + ' from original.';
         });
       });
+      if (plan && !plan.blocked && get('slot')) {
+        const update = () => {
+          slot = get<HTMLInputElement>('slot').value;
+          const save = get<HTMLButtonElement>('labels');
+          save.disabled = true;
+          const preview = get('preview');
+          try {
+            const lines = maLabelLines(plan!, slot);
+            preview.textContent =
+              lines.slice(0, 100).join('\n') +
+              (lines.length > 100 ? '\n… See the text file for all lines.' : '');
+            save.disabled = false;
+          } catch {
+            preview.textContent = slot
+              ? 'Use a positive sequence number up to five digits.'
+              : 'Enter a sequence number to preview the label lines.';
+          }
+        };
+        get('slot').oninput = update;
+        update();
+        on('labels', () =>
+          download(
+            'Sequence-' + slot + '-labels.txt',
+            maLabelLines(plan!, slot).join('\r\n') + '\r\n',
+            'text/plain;charset=utf-8',
+          ),
+        );
+      }
       on('zip', () =>
         run('Packing handoff…', async () => {
           const zip = await packageProject(p, sent!);

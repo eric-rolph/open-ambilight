@@ -51,6 +51,8 @@ function sequence(obj: Element, raw: string, warnings: string[]): Parsed {
   }
   if (!labels.length || labels.length > 8192) fail('Choose 1–8,192 positive integer cues.');
   if (blank) warnings.push(blank + ' blank cue labels keep Studio names on import. A copy fills them by cue number.');
+  if (obj.getElementsByTagName('Phaser').length)
+    warnings.push('Sequence import can change stored fixture values. For label changes use Native projects with the original SHOW and sequence XML to prepare label text for an offline copy.');
   warnings.push(
     'Labels only. Cue No. 1 maps to Studio cue 1. A copy updates matching part labels too. Check external name references separately.',
   );

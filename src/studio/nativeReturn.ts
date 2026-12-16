@@ -107,6 +107,51 @@ function changeText(before: string, after: string) {
   return excerpt(before) + ' → ' + excerpt(after);
 }
 
+// Count changed fields across the whole phaser, even when an earlier
+// grid rewrite would hide a changed step beyond the first text excerpt.
+function phaserChanges(a: unknown, b: unknown, totals: Map<string, number>) {
+  type Values = { through: string; settings: Record<string, unknown>; values: unknown[] };
+  const left = a as Values,
+    right = b as Values;
+  const details: string[] = [];
+  const compare = (where: string, from: Record<string, unknown>, to: Record<string, unknown>) => {
+    for (const key of new Set([...Object.keys(from), ...Object.keys(to)])) {
+      const before = Object.hasOwn(from, key) ? JSON.stringify(from[key]) : 'absent';
+      const after = Object.hasOwn(to, key) ? JSON.stringify(to[key]) : 'absent';
+      if (before === after) continue;
+      totals.set(key, (totals.get(key) ?? 0) + 1);
+      if (details.length < 8) details.push(where + key + ' ' + changeText(before, after));
+    }
+  };
+  if (!Array.isArray(left?.values) || !Array.isArray(right?.values) || !left.settings || !right.settings)
+    return '';
+  const steps = (record: Values) =>
+    record.values.filter(
+      (step): step is [string, Record<string, unknown>, unknown[]] =>
+        Array.isArray(step) && step[0] === 'Step',
+    );
+  const first = steps(left),
+    second = steps(right);
+  if (first.length === second.length)
+    first.forEach((step, i) => compare('Step ' + (i + 1) + ' · ', step[1], second[i][1]));
+  compare('', left.settings, right.settings);
+  if (
+    !details.length ||
+    first.length !== second.length ||
+    left.through !== right.through ||
+    first.length !== left.values.length ||
+    second.length !== right.values.length ||
+    first.some((step, i) => step[2].length || second[i][2].length)
+  )
+    return '';
+  return (
+    details.join(' · ') +
+    (details.length === 8 ? ' · Compare full XML for additional fields.' : '') +
+    ' · through ' +
+    right.through
+  );
+}
+
 function diff(a: Inventory, b: Inventory, redact = false) {
   if (!a.rows.length || a.scope !== b.scope) throw Error('Choose matching, non-empty export types.');
   const left = new Map([...a.rows, ...(a.guards ?? [])]),
@@ -117,15 +162,24 @@ function diff(a: Inventory, b: Inventory, redact = false) {
   )
     throw Error('Ambiguous record identities.');
   const issues: string[] = [];
+  const counts = new Map<string, number>();
+  const sequence = a.scope === returnTypes.zip || a.scope.startsWith('Sequence cues,');
   for (const [id, value] of left) {
     if (!right.has(id)) issues.push(id + ' · missing');
     else {
       const before = JSON.stringify(value),
         after = JSON.stringify(right.get(id));
-      if (before !== after)
+      if (before !== after) {
+        const detail =
+          sequence && /^Cue [\d.]+ \/ Part [^/]+ \/ Phaser \[/.test(id)
+            ? phaserChanges(value, right.get(id), counts)
+            : '';
         issues.push(
-          id + ' · ' + (redact && id.startsWith('Settings / ') ? 'changed' : changeText(before, after)),
+          id +
+            ' · ' +
+            (detail || (redact && id.startsWith('Settings / ') ? 'changed' : changeText(before, after))),
         );
+      }
     }
   }
   for (const id of right.keys()) if (!left.has(id)) issues.push(id + ' · added');
@@ -133,6 +187,14 @@ function diff(a: Inventory, b: Inventory, redact = false) {
     ...(a.notes ?? []).map((n) => 'Sent · ' + n),
     ...(b.notes ?? []).map((n) => 'Returned · ' + n),
   ];
+  if (counts.size)
+    notes.unshift(
+      'Changed phaser fields · ' +
+        Array.from(counts, ([k, n]) => k + ' × ' + n)
+          .slice(0, 24)
+          .join(' · ') +
+        '. Check the affected cues on the desk.',
+    );
   return { scope: a.scope, expected: a.rows.length, returned: b.rows.length, issues, notes };
 }
 

@@ -12,6 +12,8 @@
 
 ## Compare after reload
 
+For a grandMA3 **Sequence** XML, start with a duplicate show and a fresh sequence export. After **Prepare revision**, enter the sequence number from that duplicate to preview and save the label text. Studio only offers lines for a revision it can reproduce as label edits. It leaves multipart cues, independent part labels and unsupported text for manual review. Use the Studio XML as the expected file when comparing the new export. A direct label test preserved the entire populated demo sequence byte for byte. Reimporting the XML changed 2,945 phaser records even in the untouched control. The [populated test](ma-objects.md) records both outcomes.
+
 Open the saved `.native.zip` in **File exchange**, or use **Choose sent file** without a native project. Choose **Compare return** and select the new export. The report lists missing and changed records, comparison scope, metadata notes and SHA-256 values. Keep the JSON report with your own reload evidence. Reopening a ZIP verifies the original and revision against its internal manifest. This detects accidental corruption. It cannot authenticate a sender or establish that an application ran.
 
 | Application | Supported edits and checks | What stays in the original application |
@@ -37,4 +39,4 @@ Open the saved `.native.zip` in **File exchange**, or use **Choose sent file** w
 
 Run `python scripts/smoke_native_projects.py http://127.0.0.1:5297/` against a local preview. It uses synthetic files. The separate `scripts/check_native_returns.ts` verifier reads the private test corpus described in its header. Native project files, recordings and credentials are excluded from the repository. The [gateway comparison](stage-gateway-check.md) checks supplied captures offline. Neither a file pass nor a local network rehearsal establishes physical equipment performance.
 
-For the extended private corpus use `npx jiti scripts/check_native_returns.ts <workspace> --media`. This also reproduces both submitted Resolume revisions, compares their two native saves and checks the TouchDesigner test report against the deliberately changed network. The flag requires the recorded files. It cannot substitute an unrelated demo or perform another native save. The [independent Arena audit](resolume.md) provides an additional check of XML normalization.
+For the extended private corpus use `npx jiti scripts/check_native_returns.ts <workspace> --media --populated`. This reproduces both submitted Resolume revisions, compares their two native saves and checks the TouchDesigner test report against the deliberately changed network. The populated check compares the two grandMA3 label workflows and the unedited control. Both flags require the recorded files. The [independent Arena audit](resolume.md) provides an additional check of XML normalization.

@@ -137,6 +137,18 @@ def run(page, base):
     assert not selected["issues"] and selected["differences"] == 0 and selected["identical"]
     print("grandMA3 XML labels, ZIP integrity, changed part and comparison report passed", flush=True)
 
+    simple = xml.replace(b'<Part Name="Side"/>', b'')
+    load("np-open", project, upload("Simple.xml", simple))
+    q("#np-prepare").click()
+    expect(q("#np-labels")).to_be_disabled()
+    q("#np-slot").fill("1;")
+    expect(q("#np-labels")).to_be_disabled()
+    q("#np-slot").fill("9001")
+    expect(q("#np-preview")).to_contain_text('Label Sequence 9001 Cue 1 "First light"')
+    lines = save("np-labels")[1].decode().splitlines()
+    assert lines == [f'Label Sequence 9001 Cue {i} "{name}"' for i, name in enumerate(names, 1)]
+    responsive()
+
     avc = (b'<Composition numDecks="1" currentDeckIndex="0" uniqueId="12">'
            b'<versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29"/>'
            b'<Deck uniqueId="13" numColumns="1" deckIndex="0" numLayers="1">'
