@@ -6,6 +6,14 @@
 
 Exercise additions and removals as explicit patch operations with group, selection, recipe, fade and live ownership impact. Require a replacement or an approved resolution for each dependent instruction. Save, reopen and reimport the revised rig, including a nested scenic parent that changes without moving its lights. Give the operator a way to recover a draft after an interruption and carry reviewed identities into the next delivery. Repeat with a real Spotlight round trip and a constrained model request on the revised rig. Continue the outstanding device, native application and artistic evaluations.
 
+### Independent-host redundancy
+
+**High priority · Open.** Run the [standby rehearsal](automatic-standby.md) with the primary and backup players on separate physical computers. Use the same 400-fixture Nightfall show on both. Capture output at a physical gateway on an isolated test network.
+
+The [single-host simulation](https://github.com/eric-rolph/open-ambilight/actions/runs/49745287299) recorded maximum sync gaps of 263.385 ms on primary loss and 266.745 ms on failback. It enforced no gap limit.
+
+Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
+
 ## Cycle 3 · Partial CAD returns and shared plot focus
 
 [Match a returned drawing](mvr-comparison.md#match-a-partial-fixture-return) now separates matching, mode approval, fixture fields and cue intent. The original must pass the complete rig check. Partial incoming rows never count as a verified original. Existing Studio groups and IDs remain authoritative. The downloadable match report records exceptions for handoff.
