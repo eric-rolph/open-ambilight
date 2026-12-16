@@ -1,4 +1,5 @@
 import type { AudioAnalysisFrame, RGB, StageGroupRole } from '../types';
+import { SpeedMasters } from './speedMasters';
 import { nativeLanes } from './nativeFrame';
 import { ModularConcertEngine } from '../engine/concertRig';
 import { hexToRgb, hsvToRgb } from '../engine/math';
@@ -567,6 +568,7 @@ class RecallMix {
 // Only compositing scales with the pixel count. Compute color and movement
 // from small lookup tables, reusing one RGB buffer per fixture.
 export class ShowEngine {
+  readonly speedMasters = new SpeedMasters();
   readonly frame: Frame = { rgb: new Map(), aim: new Map() };
   private spatial = new Map<string, { geometry: string; maps: Projection }>();
   private tables = new Map<Layer, Tables>();
@@ -611,6 +613,7 @@ export class ShowEngine {
   }
 
   prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
+    this.speedMasters.clear();
     this.bindPixels(fixtures);
     this.projections = projections;
     this.recalls = new RecallMix();

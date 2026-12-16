@@ -581,6 +581,11 @@ const trackTime = () => (chase ? chase.position(s.duration) : (audio.time / audi
 const playAt = (t: number) => audio.seek((t / s.duration) * audio.duration);
 const val = (key: string) => dialog.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!.value;
 const playbacks = new PlaybackDesk({
+  learnSpeed: (master) => {
+    const bpm = engine.speedMasters.tap(master, performance.now());
+    toast('Speed master ' + master + (bpm ? ' · ' + bpm + ' BPM' : ' · tap again'));
+    dirty = true;
+  },
   setTakes: () => run?.replayTakes ?? false,
   stopSetTakes: () => run?.stopTakes(),
   show: () => s,
@@ -2094,7 +2099,7 @@ async function midi() {
       )}
       ${btn('listen', 'Keyboard', 'Use notes and faders', 'Use notes and faders', 'box')}
       <h3>Playback page</h3>
-      <p>On the visible page, notes 36–43 launch, 44–51 hold full and 52–59 release. CC 20–27 set playback levels. Choose a dedicated MIDI channel.</p>
+      <p>Notes 36–43, 44–51 and 52–59 press the left, middle and right playback buttons. CC 20–27 control levels. Configure actions and encoder mode in each playback. Choose a dedicated MIDI channel.</p>
       ${field('Channel', input('playbackChannel', playbackChannel || 1, 'Playback MIDI channel', 1, 16, 1))}
       ${btn('playbackMidi', 'SlidersHorizontal', 'Use playback controls', 'Use playback controls', 'box')}
       <h3>MIDI timecode</h3>
