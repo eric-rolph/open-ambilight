@@ -1,3 +1,4 @@
+import { rehearsalSignal } from './replayMusic';
 import { type Explanation, type ExplainQuery } from './explainOutput';
 import { editTargets, explainView } from './explainView';
 import { clamp, type Show } from './model';
@@ -9,6 +10,7 @@ import './explainPanel.css';
 
 type Host = {
   show: Show; panel: HTMLElement; music: TraceMusic;
+  compare(): void;
   draft(): Show|undefined;
   seek(after:boolean,time:number): void;
   now(): number;
@@ -18,6 +20,7 @@ type Peak = { peak:TracePeak; start:number; music:TraceMusicData };
 export function explainPanel(host:Host) {
   const { panel }=host, desk=panel.parentElement!;
   let task:AbortController|undefined, returnTo:HTMLElement|undefined;
+  let sampled: TraceMusicData|undefined;
   let after=false, peakInfo:Peak|undefined, show:Show, q:ExplainQuery;
   let fixtureId:string|undefined, preview:import('./engine').Frame|undefined;
   const $=<T extends HTMLElement=HTMLElement>(id:string)=>panel.querySelector<T>('#why-'+id)!;
@@ -27,7 +30,7 @@ export function explainPanel(host:Host) {
   function close(restore=false) {
     if (panel.hidden) return;
     task?.abort();
-    task=peakInfo=preview=undefined;
+    sampled=task=peakInfo=preview=undefined;
     panel.hidden=true;
     panel.replaceChildren();
     desk.classList.remove('why-open');
@@ -35,7 +38,7 @@ export function explainPanel(host:Host) {
     returnTo=undefined;
   }
   function busy(message:string) {
-    preview=undefined;
+    sampled=preview=undefined;
     $('result').replaceChildren();
     $('status').textContent=message;
   }
@@ -43,6 +46,14 @@ export function explainPanel(host:Host) {
     const f=show.fixtures[r.fixture-1], draft=host.draft();
     $('status').textContent='';
     $('result').innerHTML=explainView(r,f,after,!draft||after,peakInfo?.peak);
+    if (draft) {
+      const compare=document.createElement('button');
+      compare.id='why-frames';
+      compare.type='button';
+      compare.innerHTML=icon('Columns2',14)+' Compare frames';
+      compare.onclick=host.compare;
+      $('result').prepend(compare);
+    }
     button('save').onclick=()=>download('Fixture '+r.fixture+' '+r.attr+' '+r.time+'s.json',
       JSON.stringify({view:after?'proposed':'original',...r},null,2));
     const field=input('value');
@@ -100,10 +111,11 @@ export function explainPanel(host:Host) {
     busy('Preparing the player…');
     try {
       host.seek(after,q.time);
-      const music=peakInfo?.music??await host.music(check.signal,n=>{
+      const input=peakInfo?.music??await host.music(check.signal,n=>{
         if (!check.signal.aborted) busy('Analyzing the recording · '+Math.round(n*100)+'%');
       });
       if (check.signal.aborted) return;
+      const music=peakInfo?.music??rehearsalSignal(host.show,show,show,input);
       const worker=new Worker(new URL('./explainOutput.worker.ts',import.meta.url),{type:'module'});
       check.signal.addEventListener('abort',()=>worker.terminate(),{once:true});
       worker.onerror=worker.onmessageerror=()=>fail('Could not load the player. Reopen Studio and try again.');
@@ -113,6 +125,7 @@ export function explainPanel(host:Host) {
         if (!data.report) return fail(data.error??'Could not trace this output.');
         check.abort();
         task=undefined;
+        sampled=music;
         preview=data.preview;
         render(data.report);
       };
@@ -213,6 +226,7 @@ export function explainPanel(host:Host) {
     button('back').focus({preventScroll:true});
   }
   return {open,close:()=>close(),
+    snapshot:()=>panel.hidden || !sampled ? undefined : { music:sampled, start:peakInfo?.start },
     selected:()=>panel.hidden || !q.fixture ? undefined : q,
     frame:(visible:Show,time:number)=>visible===show && q?.time===time ? preview : undefined,
     cancel(e:Event) {

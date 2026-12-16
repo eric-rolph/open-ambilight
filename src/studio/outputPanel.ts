@@ -1,3 +1,4 @@
+import { rehearsalSignal } from './replayMusic';
 import { cueAt, groups, roles, type Fixture, type Show } from './model';
 import { addressOf, attributeLabels, layerCoverage, outside, signalLabels, slotAddress, slotLabel, traceCsv, type Attribute } from './outputReview';
 import type { TraceMusicData, TracePeak, TraceReport, TraceRequest, TraceRow, TraceScope, TraceUpdate } from './outputTrace';
@@ -278,7 +279,8 @@ export function outputPanel(host: Host) {
     button('stop').onclick = () => fail('Check cancelled. Select a scope to run it again.');
     progress('Preparing both patches…',0);
     try {
-      const music = await host.music(check.signal,p => progress('Analyzing the recording…',p));
+      const input = await host.music(check.signal,p => progress('Analyzing the recording…',p));
+      const music = rehearsalSignal(original,original,plan.show,input);
       if (task !== check) return;
       const worker = new Worker(new URL('./outputTrace.worker.ts',import.meta.url), { type:'module' });
       check.signal.addEventListener('abort',() => worker.terminate(),{once:true});

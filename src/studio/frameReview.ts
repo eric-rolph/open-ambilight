@@ -1,4 +1,7 @@
 import { cueAt, type Show } from './model';
+import { loadPlaybackPair, type PlaybackPair } from './playbackPair';
+import { PLAYER_RATE } from './playerPackage';
+import { rehearsalSignal } from './replayMusic';
 import { rehearsalInput } from './rehearsalInput';
 import type { TraceMusic } from './outputPanel';
 import { frameViews, pairedFrame, readPixels, type PairedFrame } from './pairedFrames';
@@ -11,7 +14,9 @@ type Review = {
   original: Show; draft: Show; at: number; music: TraceMusic; name: string; camera: string;
   versions: { name: string; read(): Show }[];
   seekLabel?: string;
-  seek(time: number): void;
+  source?: Show;
+  inspected?: { music: Awaited<ReturnType<TraceMusic>>; start?: number };
+  seek(time: number, playback?: PlaybackPair, originalLeft?: boolean): void;
 };
 
 function timecode(t: number) {
@@ -62,7 +67,7 @@ const tool = (id: string, symbol: Icon, title: string, label = '') =>
   `<button type="button" id="fr-${id}" title="${title}" aria-label="${title}">${icon(symbol)}${label}</button>`;
 
 /** Two immutable timeline snapshots. Only "Go to frame" moves the Assistant cursor. */
-export function openFrameReview({ original, draft, at, music, name, camera, versions, seek, seekLabel }: Review) {
+export function openFrameReview({ original, draft, at, music, name, camera, versions, seek, seekLabel, inspected, source = original }: Review) {
   const view = document.createElement('dialog');
   view.className = 'frame-review';
   view.setAttribute('aria-labelledby', 'fr-title');
@@ -71,6 +76,10 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
     <div class="fr-head">
       <h2 id="fr-title">${icon('Columns2', 18)}Compare frames</h2>
       <div class="fr-lens">
+        <select id="fr-playback" aria-label="Playback history" title="Include recorded actions and choose how much movement to reconstruct">
+          <option value="score">Cue stack</option><option value="take">Take · seek</option>
+          <option value="cue">Take · from cue</option><option value="start">Take · from start</option>
+        </select>
         <select id="fr-camera" aria-label="Comparison camera">${opts(frameViews, initial)}</select>
         <select id="fr-wall" aria-label="Video wall source">
           <option value="show">Show wall</option><option value="patch">Patch pixels</option>
@@ -101,7 +110,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       <div id="fr-a"></div><strong id="fr-change" title="Share of pixels differing by at least 8 of 255 in any RGB component"></strong><div id="fr-b"></div>
     </div>
     <div class="fr-transport">
-      <div class="fr-track"><div id="fr-ticks"></div>
+      <div class="fr-track"><div id="fr-ticks"></div><div id="fr-marks" aria-hidden="true"></div>
         <input id="fr-scrub" type="range" min="0" step="0.001" aria-label="Comparison time in seconds">
       </div>
       <select id="fr-cue" aria-label="Draft cue"></select>
@@ -112,7 +121,9 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       </div>
       <button type="button" id="fr-go">${esc(seekLabel ?? 'Go to frame')} ${icon('ChevronRight')}</button>
     </div>
-    <div class="fr-note"><span id="fr-source"></span><span>Timeline stills · No live inputs or external media</span></div>`;
+    <div class="fr-note"><span id="fr-source"></span><span id="fr-history"></span>
+      <select id="fr-event" aria-label="Jump to recorded action" hidden></select>
+      <span id="fr-limits">Timeline stills · No live inputs or external media</span></div>`;
   const get = <T extends HTMLElement = HTMLElement>(id: string) => view.querySelector<T>('#fr-' + id)!;
   const base = get<HTMLSelectElement>('base'), cues = get<HTMLSelectElement>('cue');
   const lens = get<HTMLSelectElement>('camera'), wall = get<HTMLSelectElement>('wall');
@@ -149,15 +160,34 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
     message.textContent = text;
     message.hidden = false;
     get('wipe').hidden = true;
-    for (const el of [images, get('a'), get('b'), get('change'), get('source')]) el.replaceChildren();
+    for (const el of [images, get('a'), get('b'), get('change'), get('history'), get('source')]) el.replaceChildren();
   }
 
-  function draw() {
+  let job: AbortController | undefined;
+  let capture: { key: string; frames: PlaybackPair } | undefined;
+  let anchor: number | undefined;
+  let modeChosen = false;
+  const mode = get<HTMLSelectElement>('playback'), actions = get<HTMLSelectElement>('event');
+  if (inspected?.start !== undefined) mode.add(new Option('From report', 'report'));
+
+  async function draw() {
     if (!view.open || !input) return;
+    const task = job = new AbortController();
     try {
-      const key = [base.selectedIndex, lens.value, wall.value, time].join('/');
+      const moment = [base.selectedIndex, mode.value, anchor, time].join('/');
+      const key = [moment, lens.value, wall.value].join('/');
+      const signal = rehearsalSignal(source, left, draft, input);
+      if (mode.value !== 'score' && capture?.key !== moment) {
+        const frames = await loadPlaybackPair(left, draft, time, { start: anchor, music: signal },
+          task.signal, (done, total) => {
+            if (!task.signal.aborted) message.textContent = 'Replaying ' + done.toLocaleString() + ' / ' + total.toLocaleString() + ' frames…';
+          });
+        if (task.signal.aborted || !view.open) return;
+        capture = { key: moment, frames };
+      }
+      const playback = capture?.key === moment ? capture.frames : undefined;
       pair = recent.get(key) ?? pairedFrame(renderer, left, draft, time, lens.value as RehearsalCamera,
-        sample?.(time), wall.value as RehearsalWallMode);
+        playback ? undefined : sample?.(time), wall.value as RehearsalWallMode, playback);
       recent.delete(key);
       recent.set(key, pair);
       if (recent.size > 4) recent.delete(recent.keys().next().value!);
@@ -165,18 +195,41 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       images.setAttribute('aria-label', base.value + ' versus ' + name + ' at ' + timecode(time));
       get('a').innerHTML = meter(m.before, m.beforeCue);
       get('b').innerHTML = meter(m.after, m.afterCue);
-      get('source').textContent = audio + ' · ' + m.source;
+      const history = playback?.history;
+      const driver = history ? {
+        clock: 'Show clock', measured: 'Nightfall analysis', nightfall: 'Demo score', recording: 'Local recording',
+      }[history.audio] + ' · ' + history.sensitivity + '×' : audio;
+      get('source').textContent = driver + ' · ' + m.source;
+      get('history').textContent = history ? (anchor === undefined ? 'Point seek' :
+        'From ' + timecode(history.start) + ' · ' + history.frames.toLocaleString() + ' frames at ' + history.rate + ' Hz') : '';
       layout(stage.dataset.mode!);
       images.dataset.time = timecode(m.time);
       message.hidden = true;
       go.disabled = save.disabled = false;
     } catch (error) {
-      pending((error as Error).message);
+      if (!task.signal.aborted) pending((error as Error).message);
     }
   }
 
-  function position(value: number) {
+  function position(value: number, event = false) {
+    job?.abort();
     time = Math.max(0, Math.min(until, value));
+    // A cue can start between regular song ticks. Snap relative to that GO.
+    const cue = cueAt(draft.cues, time);
+    if (mode.value === 'report' && time < inspected!.start!) mode.value = 'take';
+    anchor = mode.value === 'cue' ? draft.cues[cue].time : mode.value === 'start' ? 0 :
+      mode.value === 'report' ? inspected!.start : undefined;
+    if (anchor !== undefined) {
+      const end = Math.min(until + .001, mode.value === 'cue' ? draft.cues[cue + 1]?.time ?? Infinity : Infinity);
+      const last = Math.max(0, Math.ceil((end - anchor) * PLAYER_RATE - 1e-9) - 1);
+      const step = (time - anchor) * PLAYER_RATE;
+      const n = Math.min(last, event ? Math.ceil(step - 1e-9) : Math.round(step));
+      // Fall back to a point seek if the event falls between the last tick and the end.
+      if (event && step > last + 1e-9) { mode.value = 'take'; anchor = undefined; }
+      else time = (anchor * 1000 + n * (1000 / PLAYER_RATE)) / 1000;
+    }
+    if (!event) actions.selectedIndex = 0;
+    get('marks').hidden = mode.value === 'score';
     scrub.value = String(time);
     scrub.style.setProperty('--pct', (100 * time / (until || 1)) + '%');
     scrub.setAttribute('aria-valuetext', timecode(time));
@@ -184,11 +237,39 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
     get('time').textContent = timecode(time);
     clearTimeout(timer);
     if (!input || base.selectedIndex < 0) return;
-    pending('Rendering…');
+    pending(anchor !== undefined ? 'Replaying…' : 'Rendering…');
     timer = window.setTimeout(draw, 65);
   }
 
+  function events(end: number) {
+    const rows = new Map<string, { at: number; label: string; side: string }>();
+    for (const [s, side] of [[left, 'A'], [draft, 'B']] as const) {
+      const slots = new Map(s.executors?.map(x => [x.id, x.slot]));
+      for (const e of s.take ?? []) {
+        if (e.at >= end || !slots.has(e.executor)) continue;
+        const key = [e.at, slots.get(e.executor), e.action, e.value].join('/');
+        const found = rows.get(key);
+        if (found) { if (found.side !== side) found.side = 'A+B'; continue; }
+        const amount = e.value === undefined ? '' : ' ' + Math.round(e.value * 100) + '%';
+        rows.set(key, { at: e.at, side, label: 'Executor ' + slots.get(e.executor) + ' · ' + e.action.toUpperCase() + amount });
+      }
+    }
+    const entries = [...rows.values()].sort((a, b) => a.at - b.at);
+    if (!modeChosen) mode.value = inspected?.start !== undefined ? 'report' : inspected || entries.length ? 'take' : 'score';
+    actions.hidden = !entries.length;
+    get('limits').hidden = !!entries.length;
+    actions.replaceChildren(new Option('Jump to action · ' + entries.length, ''));
+    const marks = new Set<number>(), options = document.createDocumentFragment();
+    for (const e of entries) {
+      marks.add(Math.round(1200 * e.at / end));
+      options.append(new Option(timecode(e.at) + ' · ' + e.side + ' · ' + e.label, String(e.at)));
+    }
+    actions.append(options);
+    get('marks').innerHTML = Array.from(marks, mark => `<i style="left:${mark / 12}%"></i>`).join('');
+  }
+
   function loadBase() {
+    job?.abort();
     clearTimeout(timer);
     try {
       left = base.selectedIndex ? versions[base.selectedIndex - 1].read() : original;
@@ -198,7 +279,8 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       const shared = draft.cues.filter(c => c.time <= until);
       cues.replaceChildren(...shared.map((c, i) => new Option((i + 1) + ' · ' + c.name, String(c.time))));
       get('ticks').innerHTML = shared.slice(1).map(c => `<i style="left:${100 * c.time / end}%"></i>`).join('');
-      if (input) ({ sample, audio } = rehearsalInput(original, left, draft, input));
+      events(end);
+      if (input) ({ sample, audio } = rehearsalInput(source, left, draft, input));
       position(time);
     } catch (error) {
       base.selectedIndex = -1;
@@ -208,6 +290,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
 
   view.onclose = () => {
     clearTimeout(timer);
+    job?.abort();
     controller.abort();
     recent.clear();
     renderer.dispose();
@@ -221,6 +304,13 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
     images.style.setProperty('--split', split.value + '%');
     split.setAttribute('aria-valuetext', split.value + '% left');
   };
+  mode.onchange = () => { modeChosen = true; position(time); };
+  actions.onchange = () => {
+    if (!actions.value) return;
+    if (mode.value === 'score') mode.value = 'take';
+    modeChosen = true;
+    position(Number(actions.value), true);
+  };
   base.onchange = loadBase;
   lens.onchange = wall.onchange = () => {
     wall.disabled = lens.value === 'pixels';
@@ -232,18 +322,20 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
   get('next').onclick = () => position(time + .025);
   get('back-beat').onclick = () => position(time - 60 / draft.bpm);
   get('next-beat').onclick = () => position(time + 60 / draft.bpm);
-  save.onclick = () => { if (pair) savePair(pair, base.value, name, get('source').textContent!); };
+  save.onclick = () => { if (pair) savePair(pair, base.value, name, [get('source'), get('history')].map(x => x.textContent).filter(Boolean).join(' · ')); };
   go.onclick = () => {
     if (!pair) return;
     view.close();
-    seek(time);
+    seek(time, pair.metrics.history ? capture?.frames : undefined, base.selectedIndex === 0);
   };
   document.body.append(view);
   view.showModal();
   wall.disabled = lens.value === 'pixels';
   layout(window.matchMedia('(max-aspect-ratio: 3/4)').matches ? 'pair' : 'split');
   pending('Preparing frames…');
+  if (inspected) input = inspected.music;
   loadBase();
+  if (inspected) return;
   void music(controller.signal, progress => {
     message.textContent = 'Analysing recording ' + Math.round(progress * 100) + '%';
   }).catch(() => ({ audio: 'clock' as const, sensitivity: 1 })).then(q => {

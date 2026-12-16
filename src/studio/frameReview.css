@@ -127,9 +127,26 @@ dialog.frame-review {
   .fr-steps, #fr-modes { grid-column: 1 / -1; grid-row: 2; justify-self: center }
   .fr-stats { font-size: 11px }
   .fr-stats > div { flex-wrap: wrap; gap: 4px }
-  .fr-stats > div span:first-child, .fr-note span + span { display: none }
+  .fr-stats > div span:first-child, .fr-note #fr-limits { display: none }
   .fr-colors i { width: 13px }
   #fr-go { white-space: nowrap }
   .fr-head #fr-save span { display: none }
   #fr-message { font-size: 12px }
+}
+
+#fr-playback { color: #c8beff; max-width: 165px }
+#fr-history { color: #8aded4; font-variant-numeric: tabular-nums }
+#fr-marks { position: absolute; inset: 0 7px; pointer-events: none }
+#fr-marks i { position: absolute; top: 0; width: 2px; height: 5px; background: #76dbca; border-radius: 1px }
+#fr-event { width: 195px; color: #9de6d8; height: 29px }
+@media (max-width: 870px) {
+  .fr-head, .fr-note { flex-wrap: wrap }
+  .fr-lens { order: 1; width: 100% }
+  .fr-lens select { flex: 1; padding-left: 5px }
+  #fr-limits { display: none }
+}
+@media (max-width: 540px) {
+  #fr-event { flex: 1 1 140px; min-width: 0 }
+  #fr-history:not(:empty) { order: 1; flex: 0 0 100% }
+  .fr-lens select { font-size: 11px }
 }

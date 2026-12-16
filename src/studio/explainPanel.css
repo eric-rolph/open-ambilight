@@ -80,3 +80,4 @@
   #sa-explain { padding-inline:12px; scrollbar-gutter:auto; }
   .why-entry { margin-bottom:10px; }
 }
+#sa-explain #why-frames { display:flex; align-items:center; justify-content:center; gap:7px; color:#d7ceff; }

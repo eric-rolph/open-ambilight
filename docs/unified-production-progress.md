@@ -14,6 +14,13 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 20 · Rehearse a recorded performance
+
+- [Rehearse output](studio-mcp.md#rehearse-the-recorded-take) runs both versions of a frame, cue or show through the player. [Compare frames](show-assistant.md#compare-frames) can jump to a recorded action or reproduce the history of a reported peak. An operator can share analysis for a single snapshot. Studio keeps control of Apply.
+- A full Nightfall Showcase comparison with a 25% master covered 400 fixtures and 7,309 simulated frames per side, with changes in 32 cues. Replaying 151.375 seconds from zero reproduced 186 and 55 on universe 36 channel 97, fixture 193, emitter 33. A separate Chrome rehearsal compared a cue 7 edit through 182.700 seconds. Repeated images at 31 seconds matched and the final sample was unchanged.
+- With a synthetic 120-emitter strip, Chrome blocked a change affecting a protected cell. A correction on the adjacent emitter changed the recorded take while the underlying stack stayed identical. A generated WAV changed the simulated output when analysis was shared. Reopening the player file reproduced its spectrum and gain. Replacing an active share invalidated the older rehearsal.
+- The 40 Hz comparison measures encoded values in memory. Frames are rendered only at requested instants. Manual controls, external media, measured photometry, physical outputs, independent hosts and autonomous artistic direction still need separate qualification.
+
 ## Cycle 19 · Explain and correct an output
 
 - [Explain output](show-assistant.md#explain-output) and [MCP](studio-mcp.md#explain-a-simulated-channel) share the player, mixer and encoder. Tests cover tracked moves, playback bids and interrupted transitions, per-cell timing, fixture fallback, linked recipes, movement targets, pixel feeds, zoom, 16-bit optics and rolled batten movement. The browser replays peaks with the original analysis and history. The MCP tool performs an independent seek and returns a bounded report.

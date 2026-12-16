@@ -344,7 +344,9 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   const stageView = () => {
     if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '1';
   };
+  let parked: { show: Show; time: number; frame: import('./engine').Frame } | undefined;
   function audition(slot?: number, step?: number) {
+    parked = undefined;
     requestedSlot = slot;
     requestedStep = step;
     const playback = visible.executors?.find((e) => e.slot === slot);
@@ -383,6 +385,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
     transport();
   }
   const explanation = explainPanel({
+    compare:()=>action('frames').click(),
     show, music, panel:$('explain'), draft:()=>plan?.show, now:()=>at, seek:seekOutput,
     append(line,time) {
       if (controller || (!plan && lines.value.trim())) throw Error('Preview your pending steps first.');
@@ -538,6 +541,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   let editGeneration = 0;
   function clearPlan() {
     editGeneration++;
+    parked = undefined;
     explanation.close();
     outputs.clear();
     plan = undefined;
@@ -857,22 +861,22 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
     const draft = plan;
     const currentVersion = $<HTMLSelectElement>('compare').value;
     openFrameReview({
-      original: show, draft: draft.show, at, music, name: currentVersion || 'Working draft',
+      original: show, draft: draft.show, at, music, inspected: explanation.snapshot(), name: currentVersion || 'Working draft',
       versions: versions.comparisons().filter(v => v.name !== currentVersion),
       camera: camera.value,
-      seek(time) {
+      seek(time, playback) {
         if (!dialog.open || plan !== draft) return;
+        explanation.close();
+        outputs.close();
         requestedSlot = requestedStep = undefined;
-        at = time;
-        display(true);
-        playing = sync = false;
-        stamp = 0;
-        transport();
+        seekOutput(true, time);
+        if (playback) parked = { show: visible, time: at, frame: playback.after };
+        else audition();
       },
     });
   };
   const studioLink = linkPanel({
-    dialog,show,map,
+    dialog,show,map,music,
     open() { explanation.close(); outputs.close(); },
     capture() {
       if (sourceCurrent && !sourceCurrent()) throw Error('The project changed. Reopen the assistant to share it.');
@@ -906,15 +910,15 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       transport();
       const reference=plan;
       openFrameReview({
-        original, draft, at:Math.min(time,original.duration-.00001), name:offer.name,
+        source:show, original, draft, at:Math.min(time,original.duration-.00001), name:offer.name,
         music, camera:camera.value,
         versions:others.map(o=>({ name:o.name,read:()=>read(o) })),
         seekLabel:'Inspect here',
-        seek(t) {
+        seek(t, playback, originalLeft) {
           if (!lines.isConnected || !dialog.open || plan!==reference) return;
-          at=clamp(t,0,visible.duration-.00001);
-          refreshIndex(cueAt(visible.cues,at));
-          transport();
+          seekOutput(!!reference,t);
+          if (playback && originalLeft) parked={ show:visible,time:at,frame:playback.before };
+          else if (!playback) audition();
         },
       });
     },
@@ -1642,6 +1646,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       needle.style.left = Number(scrub.value) * 100 + '%';
     }
     const inspected = explanation.selected();
+    if (playing || sync || parked?.time !== at || parked.show !== visible) parked = undefined;
     return {
       show: visible,
       at,
@@ -1649,7 +1654,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       camera: camera.value,
       fixture: inspected ? inspected.fixture-1 : proposed ? plan!.position.fixture : pos.fixture,
       inspectedCell: inspected?.cell,
-      inspectedFrame: inspected && !playing ? explanation.frame(visible,at) : undefined,
+      inspectedFrame: inspected && !playing ? explanation.frame(visible,at) : parked?.frame,
       running: playing,
       executor,
       executorStep,
