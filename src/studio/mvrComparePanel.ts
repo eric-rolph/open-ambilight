@@ -117,7 +117,6 @@ export function openMvrCompare(show: Show, source?: File, revise?: (file: File) 
   function display(report: MvrComparison, file: File) {
     const { rows, totals: t } = report;
     const labelsOnly = rows.filter(metadataOnly).length;
-    const supports = rows.filter((r) => r.changes.includes('Support')).length;
     const filters: [string, (r: ComparisonRow) => boolean][] = [
       ['All rows', () => true],
       ['Review issues', hasIssue],
@@ -136,22 +135,34 @@ export function openMvrCompare(show: Show, source?: File, revise?: (file: File) 
       ['Unexpected', (r) => r.match === 'unexpected'],
       ['Support changes', (r) => r.changes.includes('Support')],
     ];
+    const count = (n: number, label: string, plural = label + 's') => n + ' ' + (n === 1 ? label : plural);
+    const unresolved = rows.length - t.uuid;
+    const needsReview = (row: ComparisonRow) => row.match !== 'uuid' || hasIssue(row);
+    const attention = rows.filter(needsReview).length;
+    const changed = t.changed - labelsOnly;
+    const changes = (field: string) => rows.filter(r => r.match === 'uuid' && r.changes.includes(field)).length;
+    const moved = changes('Position'), repatched = changes('DMX'), turned = changes('Orientation');
+    const modes = changes('Mode');
+    const supports = changes('Support');
+    filters.push(['Needs review', needsReview]);
+    state.classList.toggle('mc-warn', !!attention || !!report.warnings.length);
     state.textContent = [
-      report.returnedMounts + ' mounts returned',
-      t.uuid + ' UUID matches',
-      t.changed - labelsOnly + ' rig changes',
-      labelsOnly && labelsOnly + ' with only ID or filename changes',
-      rows.filter((r) => r.match === 'uuid' && r.changes.includes('DMX')).length + ' repatched',
-      rows.filter((r) => r.match === 'uuid' && r.changes.includes('Position')).length + ' moved',
-      rows.filter((r) => r.match === 'uuid' && r.changes.includes('Orientation')).length + ' reoriented',
-      rows.filter((r) => r.match === 'uuid' && r.changes.includes('Mode')).length + ' mode changes',
-      supports && supports + (supports === 1 ? ' support change' : ' support changes'),
-      t.number && t.number + ' ID candidates',
-      t.name && t.name + ' name candidates',
+      attention && count(attention, 'row needs review', 'rows need review'),
+      t.number && count(t.number, 'ID candidate'),
+      t.name && count(t.name, 'name candidate'),
       t.ambiguous && t.ambiguous + ' ambiguous',
       t.missing && t.missing + ' missing',
       t.unexpected && t.unexpected + ' unexpected',
-      t.issues + ' with issues',
+      t.issues && t.issues + ' with issues',
+      count(report.returnedMounts, 'mount returned', 'mounts returned'),
+      count(t.uuid, 'UUID match', 'UUID matches'),
+      changed ? count(changed, 'rig change') + ' among matches' : !attention && 'No rig changes among matches',
+      labelsOnly && labelsOnly + ' with only ID or filename changes',
+      repatched && repatched + ' repatched',
+      moved && moved + ' moved',
+      turned && turned + ' reoriented',
+      modes && count(modes, 'mode change'),
+      supports && count(supports, 'support change'),
       ...report.warnings,
     ]
       .filter(Boolean)
@@ -159,11 +170,10 @@ export function openMvrCompare(show: Show, source?: File, revise?: (file: File) 
     filter.innerHTML = filters
       .map(([name, test], i) => `<option value="${i}">${name} · ${rows.filter(test).length}</option>`)
       .join('');
-    filter.value = t.issues
-      ? '1'
-      : labelsOnly && t.changed > labelsOnly && t.uuid === rows.length
-        ? '2'
-        : '0';
+    // A manual candidate can also have a patch issue. Show it once with
+    // the missing and unexpected rows before the operator starts pairing.
+    const initial = unresolved ? needsReview : t.issues ? hasIssue : changed ? rigChange : undefined;
+    filter.selectedIndex = initial ? filters.findIndex(([, test]) => test === initial) : 0;
     search.value = '';
     const indexed = rows.map((r) =>
       [r.studio, r.returned]
@@ -236,10 +246,10 @@ export function openMvrCompare(show: Show, source?: File, revise?: (file: File) 
     const fail = (message: string) => {
       release();
       state.textContent = message;
-      state.classList.add('warn');
+      state.classList.add('mc-warn');
     };
     if (file.size > 128 * 1024 * 1024) return fail('Choose an MVR up to 128 MiB.');
-    state.classList.remove('warn');
+    state.classList.remove('mc-warn');
     state.textContent = 'Checking placement, addresses and profiles…';
     try {
       const job = (worker = new Worker(new URL('./mvrCompare.worker.ts', import.meta.url), {

@@ -90,6 +90,9 @@ def run(page, base):
 
     def comparison():
         expect(q('#mc-state')).to_contain_text('1 support change', timeout=25000)
+        expect(q('#mc-state')).to_contain_text('1 rig change among matches')
+        expect(q('#mc-filter option:checked')).to_contain_text('Rig changes')
+        expect(q('#mc-list article')).to_have_count(1)
         q('#mc-filter').select_option(label='Support changes · 1')
         expect(q('#mc-list article')).to_have_count(1)
         for piece in (old, new):
