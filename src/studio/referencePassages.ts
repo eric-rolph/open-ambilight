@@ -1,4 +1,5 @@
 import type { Show } from './model';
+import { recordEdits } from './programFields';
 import type { Placement, Study } from './referenceScore';
 import { readStudy, saveStudy } from './referenceFormat';
 import { maxScoreSize } from './referenceTrack';
@@ -56,6 +57,14 @@ export function cuesInside(show: Show, place: Placement) {
 }
 export function overlaps(a: Placement, b: Placement) {
   return a.start < endOf(b) && b.start < endOf(a);
+}
+
+/** Draft exports must carry exactly the same programming sources as Apply.
+ * Keep the uncommitted score and prior undo states free of side effects. */
+export function recordedPassage(source: Show, draft: Show) {
+  const next = structuredClone(draft);
+  recordEdits(source, next, 'operator');
+  return next;
 }
 
 /** Call after compiling the native cues, once per apply or export. */

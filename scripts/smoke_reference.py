@@ -102,8 +102,12 @@ with sync_playwright() as pw:
         assert sum("transition" in f for f in frames) == sum(
             not f["cut"] for f in frames[1:]
         )
-        for f in frames:
+        for i, f in enumerate(frames):
             assert f["afterGap"]["loss"] <= f["draftGap"]["loss"] + 1e-8
+            assert ("transition" in f) == (i > 0 and not f["cut"])
+            if "transition" in f:
+                edge = f["transition"]
+                assert edge["after"]["loss"] <= edge["draft"]["loss"] + 1e-8
             if amd:
                 assert f["renderer"] == "WebGL 2"
         print(

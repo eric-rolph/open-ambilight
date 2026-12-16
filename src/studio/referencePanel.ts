@@ -49,7 +49,8 @@ import type { ReferenceSong } from './referenceSong';
 import { alignMusic, musicLabels, sampleTime, videoClock } from './referenceTiming';
 import { canMonitor, TourMonitor } from './tourMonitor';
 import { fileProbe } from './fileProbe';
-import { embedPassage, overlaps, cuesInside, type ReferencePassage } from './referencePassages';
+import { embedPassage, overlaps, cuesInside, recordedPassage, type ReferencePassage } from './referencePassages';
+import { fitContinuousShots, type FitOption } from './referenceSequence';
 import { ReferenceConflict, type LinkedPassage } from './referenceMerge';
 import { serializeTourShow } from './tourShow';
 import './motionPanel.css';
@@ -838,7 +839,7 @@ export function openReferenceStudio(
     const data: Result[] = [],
       revised = frames().slice(),
       times = schedule();
-    let improved = 0;
+    const options: FitOption[][] = [];
     for (let j = 0; j < revised.length; j++) {
       const f = revised[j],
         t = times[j].at,
@@ -858,6 +859,8 @@ export function openReferenceStudio(
         candidate = f;
       const baselineGap = compareVisual(target, before.visual),
         draftGap = compareVisual(target, mid.visual);
+      const choices: FitOption[] = [{ frame: f, visual: mid.visual, gap: draftGap }];
+      options.push(choices);
       let afterGap = draftGap;
       if (fit && !f.locked && f.design.style !== 'blackout' && f.design.gain && draftGap.loss >= 0.006) {
         async function testFrame(proposal: StudyFrame) {
@@ -878,6 +881,8 @@ export function openReferenceStudio(
           }
           const test = await shot(trial, t);
           const gap = compareVisual(target, test.visual);
+          if (gap.loss + 0.0005 < draftGap.loss)
+            choices.push({ frame: proposal, visual: test.visual, gap });
           if (gap.loss + 0.0005 < afterGap.loss) {
             candidate = proposal;
             best = test;
@@ -896,10 +901,7 @@ export function openReferenceStudio(
             design: { ...candidate.design, gain: +(candidate.design.gain * 0.45).toFixed(5) },
           });
       }
-      if (candidate !== f) {
-        revised[j] = candidate;
-        improved++;
-      }
+      if (candidate !== f) revised[j] = candidate;
       data.push({
         label: f.label,
         cut: f.cut,
@@ -916,6 +918,16 @@ export function openReferenceStudio(
       });
     }
     job.throwIfAborted();
+    let improved = 0;
+    if (fit) {
+      const selected = fitContinuousShots(options);
+      for (const [j, option] of selected.entries()) {
+        if (option.frame !== frames()[j]) improved++;
+        revised[j] = option.frame;
+        data[j].after = option.visual;
+        data[j].afterGap = option.gap;
+      }
+    }
     if (improved) install({ ...state, study: { ...state.study, frames: revised } });
     for (let j = 1; j < data.length; j++) {
       const a = data[j - 1],
@@ -1101,7 +1113,7 @@ export function openReferenceStudio(
       key,
       field('embed').checked,
     );
-    return { show, json: serializeTourShow(show) };
+    return { show, json: serializeTourShow(recordedPassage(source, show)) };
   }
   function save() {
     const text = [el('rf-impact').textContent, el('rf-replace').textContent].filter(Boolean).join(' ');

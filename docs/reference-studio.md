@@ -10,7 +10,7 @@
 4. Select a frame to edit its name, three colors, gesture, intensity, zoom, movement, fade or map contrast. Zero map contrast evens the bank weights. Higher values deepen shadows in areas where the reference is dark. Flag an edit into a frame as a camera cut to omit the incoming pair from the change score. Use **Lock** to protect an intentional choice from automated revisions.
 5. Choose **Direct** on the web or **AI** in the [Windows launcher](../STUDIO.md). Use **Current**, **All** or **From** and **Through** to choose looks. Locked looks keep their original numbers and stay out of the request. **Light & motion** adjusts gesture, intensity, zoom, fade and travel. **Color** changes the three swatches independently of those settings.
 6. Play the **Proposal** on stage and switch to **Draft** to compare. **Original** shows the project before this editing session. Uncheck rows to exclude them. Choose **Keep** to put the checked suggestions in the draft and continue editing. Undo reverses the batch. The × beside Keep discards the suggestions. If you apply or download the show while **Proposal** is selected, the checked changes are included.
-7. **Fit draft** tests bounded changes to gain, zoom and map contrast, retaining lower combined error at the sampled times. Individual aspects can regress. Amber values flag a worse result than the original. The complete edit is one undo step. **Stop** cancels the operation.
+7. **Fit draft** tests bounded changes to gain, zoom and map contrast. It chooses the lowest combined frame and transition error across each continuous shot. A change must improve its frame and preserve or improve the draft’s transition scores on both sides. A cut starts a separate optimization. Individual aspects can regress. Amber values flag a worse result than the original. The complete edit is one undo step. **Stop** cancels the operation.
 8. **Score** places the passage at the selected cue by default. Change start and length to fit your song. The first look cuts in. Subsequent fades finish at the sampled instants when possible. Timed concert triggers measure seconds from the previous GO. Theatre cues wait for manual GO. Timeline playback always follows the show clock. Inspect transitions, playback triggers and marks outside the passage.
 9. Save a portable **.reference.json** to adapt the measurements and decisions to a different patch. The score omits show placement and media. Imported scores ignore external URLs. The top download button saves the complete **.show.json** with placement. **Apply** replaces the main cues in the stated interval after confirmation. The prior look resumes on a fresh cue clock when the passage ends inside a cue. FX and executors remain independent. Studio Undo restores the previous project.
 
@@ -72,6 +72,18 @@ Open [Of The Trees 2024](https://eric-rolph.github.io/open-ambilight/?show=refer
 - **Fit fades** tries earlier or later starts, a cut and different fade curves on continuous stage views. Both endpoint looks must be unlocked. Each accepted change must improve the mean error by more than 0.002, avoid worsening any checked intervening sample by more than 0.010, and keep arrival error within 0.002. Review the movement and use Undo to reverse the pass. A single still, a score without intervening samples or a sequence of separate shots cannot establish how the original fade happened.
 - Use **Make key frame** to program a missed accent. In **Look**, set the duration, curve, direction and stagger, then **Play fade** to stop at the arrival. Direction follows physical position or fixture order and carries into the show as native transition settings. Increasing stagger leaves less travel time for the last fixture.
 - Local scores retain reduced measurements for the complete scan, including skipped frames. They carry no video. Scores from the first release can still be opened. Rescan the source to add intermediate observations to a legacy score.
+
+### Comparing continuous shots
+
+On the five included studies in Chrome 159 on an RTX 5090, Reference Studio measured a 916 × 586 WebGL 2 preview from the front. All 42 frame distances improved relative to the original project. Of 37 adjacent pairs, 17 crossed camera cuts, including all eight Broadway pairs. Lower distance is closer. The averages weight each observed frame or eligible pair equally.
+
+| Measurement | Original | Initial draft | Independent frame fit | Continuous shot fit |
+| --- | ---: | ---: | ---: | ---: |
+| Mean frame distance | 0.22146 | 0.14649 | 0.12297 | 0.12663 |
+| Mean change distance | 0.06170 | 0.04797 | 0.03964 | 0.03475 |
+| Pairs worse than the original | — | 5 | 5 | 3 |
+
+The sequence fit trades some still-frame accuracy for movement between endpoints. All 20 eligible pair distances matched or improved on the initial draft. One 2024 Of The Trees pair and two LSZEE pairs remained worse than the original. Spatial distribution was still worse in 18 of 42 frames. These observations also guided fitting. They cannot establish artistic preference on unfamiliar shows, performance between samples, or the quality of an AI model.
 
 ### Independent replay at other times
 

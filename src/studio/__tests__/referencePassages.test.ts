@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { createShow } from '../presets';
 import { validateShow } from '../model';
-import { embedPassage, cuesInside } from '../referencePassages';
+import { embedPassage, cuesInside, recordedPassage } from '../referencePassages';
+import { recordEdits, templateSources } from '../programFields';
 import { compileStudy, readStudy, referenceCompiler } from '../referenceScore';
 import { filmStudy, films, type Film } from '../referenceStudies';
 
@@ -17,6 +18,21 @@ function sample(key: Film = 'cabin') {
   const rebuild = () => compileStudy(show, study, place, link);
   return { show, study, link, place, live, rebuild };
 }
+it('downloads the same programming origins as Apply without modifying drafts or the undo source', () => {
+  const source = createShow('theatre');
+  templateSources(source);
+  const study = filmStudy('play');
+  const place = { start: 0, length: 18 };
+  const built = embedPassage(compileStudy(source, study, place), study, place);
+  const prior = structuredClone([source, built]);
+  const downloaded = recordedPassage(source, built);
+  const applied = structuredClone(built);
+  recordEdits(source, applied, 'operator');
+  expect(downloaded).toEqual(applied);
+  expect(downloaded.cues[0].layers[0].program?.origin).toBe('operator');
+  expect([source, built]).toEqual(prior);
+  expect(recordedPassage(downloaded, downloaded)).toEqual(downloaded);
+});
 it.each(Object.keys(films) as Film[])('reopens %s without changing a native cue or carrying a URL', (key) => {
   const { show, rebuild, link } = sample(key);
   expect(link.passage.score).not.toContain('https:');
