@@ -14,17 +14,25 @@ const real = (s: string, what: string) =>
 const integer = (s: string, what: string) =>
   /^\d+$/.test(s) && Number(s) <= 2147483647 ? Number(s) : fail('Invalid ' + what + '.');
 type Point = { name: string; time: number; start: number; end: number; flags: number };
+type Wave = { path: string; start: number; end: number };
+// Only edit ordinary, direct track item wave takes. Subprojects, plug-ins,
+// nested sources and every other FILE field are opaque.
+const waveFile = /^FILE[ \t]+("[^"]+"|'[^']+'|`[^`]+`|[^"'` \t][^ \t]*)(?:[ \t]|$)/;
 const marker =
   /^MARKER[ \t]+(\d+)[ \t]+([^ \t]+)[ \t]+(?:"([^"]*)"|'([^']*)'|`([^`]*)`|([^"'` \t][^ \t]*))[ \t]+(\d+)(?:[ \t]|$)/;
 
-// RPP is a line-oriented tree. Treat all subordinate chunks as opaque, including
-// take markers, notes, nested projects, media paths and encoded plug-in state.
-// Matching only a top-level time token lets edits preserve every other byte.
+// RPP is a line-oriented tree. Marker edits are limited to top-level timing
+// tokens. WAV path edits are a separate opt-in operation on direct takes.
 function read(bytes: Uint8Array) {
   if (!bytes.byteLength || bytes.byteLength > limit) fail('Choose a project up to 16 MiB.');
   const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(raw)) fail('Expected UTF-8 project text.');
   const entries: Point[] = [];
+  const waves: Wave[] = [];
+  const stack: string[] = [];
+  let tempoPoints = 0,
+    tracks = 0,
+    receives = 0;
   const timeline: { id: number; name: string; time: number; flags: number }[] = [];
   const regions = new Map<number, number>();
   const warnings: string[] = [];
@@ -52,6 +60,8 @@ function read(bytes: Uint8Array) {
     if (depth === 0 && !/^<REAPER_PROJECT[ \t]+0\.1(?:[ \t]|$)/.test(line))
       fail('Expected a REAPER_PROJECT 0.1 header.');
     if (line[0] === '<') {
+      stack[depth] = /^<SOURCE[ \t]+WAVE[ \t]*$/.test(line) ? 'WAVE' : line.split(/[ \t]/, 1)[0];
+      if (depth === 1 && stack[depth] === '<TRACK') tracks++;
       if (depth === 1) {
         if (/^<(MARKER|REGION)(?:[ \t]|$)/.test(line)) fail('Use top-level point marker records.');
         speed = /^<MASTERPLAYSPEEDENV(?:[ \t]|$)/.test(line);
@@ -70,6 +80,19 @@ function read(bytes: Uint8Array) {
     }
     if (depth === 2 && speed && /^PT(?:[ \t]|$)/.test(line))
       fail('Use a copy without master play-rate automation.');
+    if (depth === 2 && stack[1] === '<TEMPOENVEX' && /^PT[ \t]/.test(line)) tempoPoints++;
+    if (depth === 2 && stack[1] === '<TRACK' && /^AUXRECV[ \t]/.test(line)) receives++;
+    if (depth === 4 && stack[1] === '<TRACK' && stack[2] === '<ITEM' && stack[3] === 'WAVE') {
+      const token = waveFile.exec(line)?.[1];
+      if (token) {
+        const value = /^["'`]/.test(token) ? token.slice(1, -1) : token;
+        if (/\.wav$/i.test(value) && token.length < 4096) {
+          if (waves.length >= 8192) fail('Too many WAVE references to review.');
+          const at = start + row.length - line.length + line.indexOf(token);
+          waves.push({ path: value, start: at, end: at + token.length });
+        }
+      }
+    }
     if (depth !== 1) continue;
     const setting = /^(PROJOFFS|PLAYRATE|LOCK|TEMPO)(?:[ \t]+([^ \t]*)|$)/.exec(line);
     if (setting) {
@@ -113,12 +136,34 @@ function read(bytes: Uint8Array) {
   if (!closed || depth !== 0) fail('Incomplete project.');
   if ([...regions.values()].some((n) => n !== 2)) fail('Check region start and end markers.');
   if (locked) warnings.push('Project marker locking is active. Only incoming changes can be reviewed.');
+  if (tempoPoints)
+    warnings.push(
+      tempoPoints +
+        ' tempo or meter ' +
+        (tempoPoints === 1 ? 'point stays' : 'points stay') +
+        ' in REAPER. Studio uses project seconds and keeps its own beat grid.',
+    );
   if (regions.size)
     warnings.push(
       (regions.size === 1 ? 'One region stays' : regions.size + ' regions stay') +
         ' in the project. Only point markers can supply cue times.',
     );
-  return { raw, entries, timeline, regions: regions.size, warnings, locked, at, newline, maxId, count, bpm };
+  return {
+    raw,
+    entries,
+    timeline,
+    regions: regions.size,
+    warnings,
+    locked,
+    at,
+    newline,
+    maxId,
+    count,
+    bpm,
+    tracks,
+    receives,
+    waves,
+  };
 }
 
 export function reaperTimeline(bytes: Uint8Array) {
@@ -126,8 +171,60 @@ export function reaperTimeline(bytes: Uint8Array) {
 }
 
 export function scanReaper(bytes: Uint8Array) {
-  const { entries, regions, warnings } = read(bytes);
-  return { count: entries.length, regions, warnings };
+  const { entries, regions, warnings, tracks, receives, waves } = read(bytes);
+  const paths = new Map<string, number>();
+  for (const w of waves) paths.set(w.path, (paths.get(w.path) ?? 0) + 1);
+  return {
+    count: entries.length,
+    regions,
+    warnings,
+    tracks,
+    receives,
+    waves: Array.from(paths, ([path, uses]) => ({ path, uses })),
+  };
+}
+
+// Copy-only. The browser must never open a path supplied by a project.
+export function relinkReaper(bytes: Uint8Array, links: ReadonlyMap<string, string>): Uint8Array {
+  if (!links.size) return bytes;
+  const data = read(bytes);
+  const allowed = new Set(data.waves.map((w) => w.path));
+  for (const [source, target] of links) {
+    if (!allowed.has(source)) fail('The selected WAVE reference is no longer in this project.');
+    if (
+      !target ||
+      target.length > 512 ||
+      !/\.wav$/i.test(target) ||
+      /[<>:"|?*\x00-\x1f\x7f\u0085\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(target) ||
+      target
+        .split(/[\\/]/)
+        .some(
+          (part) =>
+            !part ||
+            part !== part.trim() ||
+            part.endsWith('.') ||
+            /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\s*\.|$)/i.test(part),
+        )
+    )
+      fail('Use a local WAV path relative to the project folder, such as Media/Drums.wav.');
+  }
+  let cursor = 0;
+  const chunks: string[] = [];
+  for (const wave of data.waves) {
+    const target = links.get(wave.path);
+    if (!target || target === wave.path) continue;
+    chunks.push(data.raw.slice(cursor, wave.start), '"' + target + '"');
+    cursor = wave.end;
+  }
+  chunks.push(data.raw.slice(cursor));
+  const out = new TextEncoder().encode(chunks.join(''));
+  const checked = read(out).waves;
+  if (
+    checked.length !== data.waves.length ||
+    data.waves.some((w, i) => checked[i].path !== (links.get(w.path) ?? w.path))
+  )
+    fail('Media reference verification failed.');
+  return out;
 }
 
 function pair(show: Show, data: ReturnType<typeof read>) {

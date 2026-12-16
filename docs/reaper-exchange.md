@@ -15,6 +15,16 @@ Times are elapsed **seconds from project start**. Align the song start to projec
 - Conflicting point IDs, duplicate cue matches, out-of-range cue numbers, unpaired regions and unsupported play rates stop the affected operation. Master play-rate envelope points require a separate alignment workflow. An unrelated point marker at a new destination blocks the write. Global marker locking and nonzero point flags prevent changes to protected times. Resolve conflicts in REAPER first. Studio does not interpret extra marker-lane metadata, item automation or region render mappings.
 - Studio reads the three [RPP string delimiters](https://fileformats.org/audio/music-project/rpp/syntax/) and rejects new cue labels containing all three at once. The [project record reference](https://fileformats.org/audio/music-project/rpp/project/) describes marker flags and the lock mask. This adapter relies on observed text layouts and checks every edited copy by parsing it again.
 
+### Relink a moved WAV
+
+Open the RPP from **File exchange → Music & timing**. The review lists tracks and receives. A warning calls out tempo and meter points because changing those in REAPER can shift musical accents against Studio's fixed beat grid.
+
+Expand **Relink WAV files** to choose a source and enter its new location relative to the project, such as `Media/New harmony.wav`. Changes cover every direct WAVE take that uses that exact path. Select another source to continue, clear a field to keep the original path, or choose **Reset paths** to discard all relinks.
+
+**Save current Studio times** and **Save proposed copy** include the relinks along with the indicated cue changes. **Apply to Studio** only changes timing. Store the downloaded RPP next to the media folder. Studio never opens, copies or checks the audio itself. Reopen the saved project in REAPER to confirm that the files resolve.
+
+The editor supports direct WAVE sources under track items with a `.wav` filename. It keeps nested sources, plug-in state, subprojects and other file types opaque. It rejects new remote or absolute paths, parent traversal, reserved device names and non-WAV destinations. It cannot verify the timeline or availability of a moved recording.
+
 ## Verification
 
 The 400-fixture Nightfall rehearsal generated a new project and added 32 cues to each of four external projects. The projects were [empty and VST examples](https://github.com/perlence/rpp/tree/6ea00bb6db76724d3521748b3effa7260f1ebf8e/tests/data), [a seek test with GUIDs and regions](https://github.com/helgoboss/helgobox/blob/1dc1dfe90ad3b087fafcea44b752e0212e323678/resources/test-projects/issue-680-marker-smooth-seek.RPP) and [a 7.47 arrangement template](https://github.com/shadowflower64/yarg-reaper-template/blob/613e156a18f52e0733ab175401f3a38c2b31baea/ProjectTemplates/YARG.rpp). Each project then received 31 revised cue starts. A second writer pass with unchanged cue times reproduced the copies byte for byte. The independent Python `rpp` 0.5 reader verified marker times and the remaining project trees, including four original point markers and three regions. The external examples stay outside the repository. They were checked offline only.
@@ -48,5 +58,17 @@ On Windows REAPER 7.86 x64, the private Nightfall arrangement passed all 183 dec
 The checker removes temporary projects, media and waveform caches on normal exit. Only the report and three observation logs remain in the output folder. Keep these private too. They include a PCM fingerprint, sampled checksums, meter values and marker labels. An interrupted process may leave a temporary folder beginning with `oa-private-audio-`.
 
 ### Independent project checks
+
+For a second, multitrack arrangement using the [REAPER scripting API](https://www.reaper.fm/sdk/reascript/reascripthelp.html), run the following with the same prerequisites as the native test above.
+
+```powershell
+python scripts/check_reaper_arrangement.py --reaper "C:\Program Files\REAPER (x64)\reaper.exe" --output "$env:TEMP\oa-reaper"
+```
+
+The Windows 7.86 x64 rehearsal used six cues from the 400-fixture rig in a twelve-second arrangement. REAPER moved cue 2 to 2.2 seconds, created two generated audio stems with separate gain and pan sends to a music bus, and added three colored regions. The tempo and meter events were 120 BPM in 4/4, 120 BPM in 3/4 and 90 BPM in 6/8. The session had a one-hour ruler offset and a 30 fps non-drop timebase.
+
+After one WAV moved to a new subfolder, Studio preserved the first edit, retimed cue 4 to 6.25 seconds and relinked the moved take. The test checked that every other project byte stayed intact on the Studio write. A second native launch saved the revised project. A third reopened it and observed all six cue crossings, active regions and bus meter activity with Dummy Audio and a muted master. All 14 track, take, marker and region identities survived. Studio re-read the return and reproduced the saved project byte for byte.
+
+The checker requires exact stored marker times for this arrangement. Its 250 ms observation limit catches a stalled test loop. It does not measure frame-accurate sync, external timecode lock or physical latency. The negative probes reject a synthetic incompatible project header, stale media reference and parent traversal. The moved source is repaired before REAPER opens the copy. Native missing-media prompts, third-party plug-ins and arbitrary project versions remain outside this test.
 
 Run `npm test -- reaperExchange` for local coverage. To verify a trusted copy independently, install `rpp==0.5` in a separate Python environment. Extract `show.json` from a production ZIP made at the same revision and run `python scripts/check_reaper_copy.py show.json edited.rpp --original original.rpp`. Omit `--original` when checking only the new project's markers.

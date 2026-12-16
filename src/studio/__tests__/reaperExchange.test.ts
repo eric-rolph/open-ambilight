@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { productionNightfall } from '../nightfallRig';
-import { exportReaper, reviewReaper, saveReaper, scanReaper } from '../reaperExchange';
+import { exportReaper, relinkReaper, reviewReaper, saveReaper, scanReaper } from '../reaperExchange';
 
 const bytes = (s: string) => new TextEncoder().encode(s);
 const decode = (b: Uint8Array) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(b);
@@ -172,4 +172,85 @@ it('rejects duplicate cue matches, invalid ordering, staleness and unauthorized 
   const locked = template('LOCK 16392\nMARKER 7 7 "[OA 2] Old name" 0');
   expect(reviewReaper(show, locked).warnings.join(' ')).toMatch(/label differs/);
   expect(() => saveReaper(show, locked)).toThrow(/Unlock/);
+});
+
+const arrangement = template(
+  [
+    '  <TEMPOENVEX',
+    '    PT 0 120 1 262148',
+    '    PT 4 120 1 262147',
+    '  >',
+    '  <TRACK',
+    '    AUXRECV 1 0 0.5 0.5',
+    '    <ITEM',
+    '      <SOURCE WAVE',
+    '        FILE "Bass.wav" 0',
+    '      >',
+    '      <SOURCE WAVE',
+    "        FILE 'Bass.wav'",
+    '      >',
+    '      <SOURCE WAVE',
+    '        FILE Pad.WAV',
+    '      >',
+    '      <SOURCE MIDI',
+    '        FILE "Bass.wav"',
+    '      >',
+    '    >',
+    '    <FXCHAIN',
+    '      FILE "Bass.wav"',
+    '    >',
+    '  >',
+  ].join('\r\n'),
+);
+
+it('edits only direct WAVE references and preserves routing, timing, opaque files and the original', () => {
+  const original = decode(arrangement);
+  const scan = scanReaper(arrangement);
+  expect(scan).toMatchObject({
+    tracks: 1,
+    receives: 1,
+    waves: [
+      { path: 'Bass.wav', uses: 2 },
+      { path: 'Pad.WAV', uses: 1 },
+    ],
+  });
+  expect(scan.warnings.join()).toContain('2 tempo or meter points');
+  const next = relinkReaper(
+    arrangement,
+    new Map([
+      ['Bass.wav', 'Pad.WAV'],
+      ['Pad.WAV', 'Takes/弦 01.wav'],
+    ]),
+  );
+  expect(decode(next)).toBe(
+    original
+      .replace('FILE Pad.WAV', 'FILE "Takes/弦 01.wav"')
+      .replace('FILE "Bass.wav" 0', 'FILE "Pad.WAV" 0')
+      .replace("FILE 'Bass.wav'", 'FILE "Pad.WAV"'),
+  );
+  expect(decode(arrangement)).toBe(original);
+  expect(relinkReaper(arrangement, new Map([['Bass.wav', 'Bass.wav']]))).toEqual(arrangement);
+  expect(() => relinkReaper(arrangement, new Map([['unknown.wav', 'x.wav']]))).toThrow(/no longer/);
+  expect(() => scanReaper(bytes('<REAPER_PROJECT 9.9\n>'))).toThrow(/header/);
+});
+
+it.each([
+  '',
+  '/song.wav',
+  'C:/song.wav',
+  '\\\\server\\share.wav',
+  '../a.wav',
+  'sub\\..\\x.wav',
+  'https://site/test.wav',
+  'subfolder//x.wav',
+  'file.wav:other.wav',
+  'CON.wav',
+  'sub/NUL./take.wav',
+  'file.wav\n>.wav',
+  'file.wav" other.wav',
+  'song.mid',
+  '.. /song.wav',
+  'sub/\u202efile.wav',
+])('refuses an unsafe or incompatible WAV destination %#', (target) => {
+  expect(() => relinkReaper(arrangement, new Map([['Bass.wav', target]]))).toThrow(/relative/);
 });

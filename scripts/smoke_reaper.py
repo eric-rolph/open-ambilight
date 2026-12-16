@@ -120,6 +120,25 @@ def run(page, url):
     expect(q('#fe-apply')).not_to_be_visible()
     assert project() == original
 
+    stems = (b'  <TEMPOENVEX\r\n    PT 0 120 1 262148\r\n    PT 4 120 1 262147\r\n  >\r\n'
+             b'  <TRACK\r\n    <ITEM\r\n      <SOURCE WAVE\r\n'
+             b'        FILE "Chords.wav"\r\n      >\r\n    >\r\n  >\r\n')
+    arrangement = raw[:-3] + stems + b'>\r\n'
+    review(arrangement)
+    expect(q('#fe-diff')).to_contain_text('2 tempo or meter points')
+    q('.fe-review summary').filter(has_text='Relink WAV files').click()
+    q('#fe-wave-path').fill('../outside.wav')
+    q('#fe-copy').click()
+    expect(q('#fe-note')).to_contain_text('relative to the project')
+    q('#fe-wave-path').fill('Media/New harmony.wav')
+    for width in (320, 390, 1280, 1440):
+        page.set_viewport_size(dict(width=width,height=920))
+        assert q('#fe').evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
+    assert download('copy') == arrangement.replace(b'"Chords.wav"', b'"Media/New harmony.wav"')
+    q('#fe-wave-reset').click()
+    assert download('copy') == arrangement
+    assert project() == original
+
 
 if __name__ == '__main__':
     if not __debug__:
@@ -142,4 +161,4 @@ if __name__ == '__main__':
         run(page, sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5284/')
         assert not errors, errors
         br.close()
-        print('Pass · REAPER, 400 fixtures, 32 markers, 31 moves, opaque records, locks, Undo, four viewports')
+        print('Pass · REAPER, 400 fixtures, 32 markers, 31 moves, WAV relink and reset, locks, Undo, four viewports')

@@ -51,6 +51,7 @@ export type Review = {
   tracks?: { name: string; count: number }[];
   compare?: (track?: string) => Changes;
   timing?: boolean;
+  reaperWaves?: ReturnType<typeof scanReaper>['waves'];
   paired?: boolean;
   table?: boolean;
   frames?: File;
@@ -312,10 +313,11 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
     const d = scanReaper(bytes);
     return {
       title: 'REAPER project',
-      info: `${d.count} point markers · ${d.regions} regions · ${s.cues.length} Studio cues`,
+      info: `${d.count} point markers · ${d.regions} regions · ${s.cues.length} Studio cues · ${d.tracks} tracks · ${d.receives} receives`,
+      reaperWaves: d.waves,
       warnings: [
         ...d.warnings,
-        'Times start at project zero. Check the song start. Regions, tracks and media references stay in the copy.',
+        'Times start at project zero. Regions and tracks stay in the copy. WAV references change only if you edit them.',
       ],
       compare: () => reviewReaper(s, bytes),
       timing: true,

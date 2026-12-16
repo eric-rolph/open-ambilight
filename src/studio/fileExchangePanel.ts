@@ -25,6 +25,7 @@ import { saveUsitt } from './usittExchange';
 import { inspectBodies, type PoseDesk } from './bodyInspector';
 import { bodyInventory } from './bodyLibrary';
 import { exportReaper } from './reaperExchange';
+import { reaperLinks } from './reaperLinks';
 import { newQlc } from './qlcExchange';
 import { productionZip } from './bundle';
 import { exportGLB, exportDXF, exportOBJ } from './scenicCad';
@@ -571,13 +572,16 @@ export function openFileExchange(
       return;
     }
     const track = get<HTMLSelectElement>('track');
-    const write = (proposal?: Show) =>
+    const media = r.reaperWaves?.length ? reaperLinks(get('diff'), r.reaperWaves) : undefined;
+    const write = (proposal?: Show) => {
+      const bytes = r.copy!(track ? r.tracks![+track.value].name : undefined, proposal);
       saveCopy(
         r.paired
           ? 'Studio pair' + (proposal ? ' - Proposed.zip' : ' - Current.zip')
           : f.name.slice(0, -ext.length - 1) + (proposal ? ' - Proposed.' : ' - Studio copy.') + ext,
-        new Uint8Array(r.copy!(track ? r.tracks![+track.value].name : undefined, proposal)),
+        new Uint8Array(media ? media(bytes) : bytes),
       );
+    };
     if (r.copy) on('copy', () => write());
     const paint = () => {
       let comparison: Changes | undefined,
