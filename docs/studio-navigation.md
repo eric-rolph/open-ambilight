@@ -4,7 +4,7 @@ Start in [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall
 
 ## Find tools by task
 
-In Preview, open **Tools → Choose a task**. Select any step. Reopen Tools to return to the list with your last selection marked. A selection records where you went, never whether a change was approved. Search across the full tool list at any time. Clear the search with Escape to return to your task. **All tools** leaves the guide. The selection lasts in the current tab and stays out of the show file. Live hides the guides.
+In Preview, open **Tools → Choose a task**. On desktop, shortcuts above the tool list change with the selected category. **Files & exchange** opens routes to other apps and returned venue drawings. You can also search by intent, such as “sync lights to music”, “round trip” or “test without hardware”. Select any step. Reopen Tools to return to the list with your last selection marked. A selection records where you went, never whether a change was approved. Search across the full tool list at any time. Clear the search with Escape to return to your task. **All tools** leaves the guide. The selection lasts in the current tab and stays out of the show file. Live hides the guides.
 
 | Task | What to try |
 | --- | --- |
@@ -12,6 +12,8 @@ In Preview, open **Tools → Choose a task**. Select any step. Reopen Tools to r
 | Build a rig | Set the space, place equipment and check its patch. Use **New show** for a template. |
 | Program a cue stack | Record a look, trace carried values, time the transition and rehearse GO. Rigs without moving heads or saved marks offer cue balance in place of motion preparation. |
 | Review a venue drawing | Inspect a return, reconcile changes, check programming and export a new plot. |
+| Direct with AI | Protect edits, review the rig, try a prompt and refine the result by hand. |
+| Work with another app | Check what transfers, save a copy, pair native and exchange files, then verify the return. |
 | Rehearse offline | Check the show, inspect virtual output and prepare a handoff. |
 
 An empty plot starts with the rig guide. After adding lights, reopen Tools to see the other tasks. All tools and search remain available.

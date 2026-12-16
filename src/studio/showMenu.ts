@@ -9,6 +9,7 @@ import { findExchange, isNativeProjectQuery } from './exchangeFinder';
 import { projectKindFor } from './nativeFormats';
 import { directLookup, exactTool, rankTools, type Command } from './toolSearch';
 import { taskGuides } from './taskGuides';
+import { guideMatch } from './guideSearch';
 import './showMenu.css';
 
 const groups: { name: string; items: Command[] }[] = [
@@ -452,7 +453,7 @@ export function project(
       <label>${icon('PencilRuler', 15)}${input('name', s.name, 'Project name')}</label>
       ${btn('new', 'Plus', 'New show', 'New show', 'box') + btn('open', 'FolderOpen', 'Open file', 'Open file · Shows, songs, plots, fixtures, sequences and timing files', 'box') + btn('save', 'Download', 'Export show', 'Export show · Studio JSON', 'primary')}
     </div>
-    <div class="sm-search">${icon('Search', 18)}<input type="search" autocomplete="off" aria-label="Find a tool, cue, fixture, app or practice show" placeholder="Search tools, cues, fixtures or apps" spellcheck="false" maxlength="120"><small role="status"></small><kbd title="Press / to open Tools">/</kbd></div>
+    <div class="sm-search">${icon('Search', 18)}<input type="search" autocomplete="off" aria-label="Find a tool, cue, fixture, app or practice show" placeholder="Search tasks, tools, cues or apps" spellcheck="false" maxlength="120"><small role="status"></small><kbd title="Press / to open Tools">/</kbd></div>
     <div class="sm-body">
       <div class="sm-phase" role="group" aria-label="Show tools by workflow">${Object.entries(workflow)
         .map(([key, [name, glyph]]) => `<button type="button" data-phase="${key}" aria-pressed="${key === phase}">${icon(glyph, 16)}${name}</button>`).join('')}
@@ -484,6 +485,12 @@ export function project(
   const selectors = dialog.querySelectorAll<HTMLButtonElement>('[data-phase]');
   const buttons = () => Array.from(result.querySelectorAll<HTMLButtonElement>('.sm-entry:not(:disabled)'));
 
+  const jump = (guide: (typeof guides)[number], full = false) => {
+    const [, glyph] = registry.get(guide.id === 'direct' ? 'assist' : guide.steps[0][0])!;
+    return `<button type="button" data-guide="${guide.id}" class="sm-start${full ? ' sm-entry' : ''}">${icon(glyph, 16)}
+      <span><b>${esc(guide.name)}</b>${full ? '<small>' + esc(guide.note) + '</small>' : ''}</span>${icon('ArrowRight', 14)}</button>`;
+  };
+
   function draw() {
     const raw = search.value.trim();
     const guide = !raw && context.guided && guides.find(g => g.id === task.value);
@@ -499,6 +506,8 @@ export function project(
     if (raw) {
       const direct = directLookup(raw);
       const exact = exactTool(raw);
+      const suggested = context.guided && !exact && !direct && guideMatch(guides, raw);
+      if (suggested) sections.push(`<div class="sm-group"><h3>Task guide · ${suggested.steps.length} steps</h3><div class="sm-row">${jump(suggested, true)}</div></div>`);
       const targets = exact ? [] : findTargets(s, raw);
       const toolsFound = direct ? [] : exact ? [...tools, ...fileActions].filter(row => row[0] === exact) : rankTools(tools.filter(([id]) => available(id)), raw);
       const format = direct || exact ? undefined : formatResult(raw);
@@ -518,7 +527,7 @@ export function project(
       if (!scoped) targetSection();
       if (!filesFirst) section('Files & exchange', match);
       section('Practice shows · opens another show', demos, 'data-practice');
-      const n = targets.length + toolsFound.length + demos.length + match.length;
+      const n = targets.length + toolsFound.length + demos.length + match.length + (suggested ? 1 : 0);
       count.textContent = n === 1 ? '1 match' : n + ' matches';
       info.textContent = unavailable ? 'No ' + exact + ' available right now.' : targets.length
         ? context.canInspect ? 'Select a cue to pause and edit, or a fixture to inspect.' : 'Return to Design in Preview and stop live inputs to inspect cues or fixtures.'
@@ -547,6 +556,14 @@ export function project(
       if (phase === 'practice') section('Practice shows', practice, 'data-practice');
       else {
         if (phase === 'all') section('Pinned tools', pins.map(id => registry.get(id)!), '', 'sm-pinned');
+        if (context.guided) {
+          const tasks = { all: [], draft: ['rig', 'return'], exchange: ['handoff', 'return'],
+            prep: ['check', 'theatre'], program: ['direct', 'theatre', 'song'] };
+          const quick = phase === 'all' ? guides.slice(0, 3) : guides.filter(g => tasks[phase].includes(g.id));
+          if (quick.length) sections.push(`<div class="sm-starts" role="group" aria-label="Task guides">
+            ${quick.map(g => jump(g)).join('')}
+          </div>`);
+        }
         for (const [name, ...ids] of shelves[phase]) {
           section(name, ids.filter(id => phase !== 'all' || !pins.includes(id)).map(id => registry.get(id)!));
         }
@@ -578,6 +595,15 @@ export function project(
     search.select();
   };
   result.onclick = e => {
+    const jump = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-guide]');
+    if (jump) {
+      if (task.value !== jump.dataset.guide) lastStep = '';
+      activeGuide = task.value = jump.dataset.guide!;
+      search.value = '';
+      draw();
+      (result.querySelector<HTMLButtonElement>('li[data-last] .sm-entry') ?? buttons()[0])?.focus({preventScroll:true});
+      return;
+    }
     if ((e.target as HTMLElement).closest('[data-end-guide]')) {
       lastStep = activeGuide = task.value = '';
       phase = 'all';

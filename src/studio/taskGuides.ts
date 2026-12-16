@@ -65,7 +65,7 @@ export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
     note: 'Keep the Studio show, the original MVR and the returned MVR together. Start at CAD revision if you already compared them.',
     steps: [
       ['compareMvr', 'Check IDs, addresses and profiles. Continue to CAD revision with the same file.'],
-      ['importMvr:cad', 'Match fixtures, resolve edits and preview both rigs. Save unfinished choices here.'],
+      ['importMvr:cad', 'Match fixtures and check support changes. Rehearse affected cues or save the review.'],
       ['programSources:cue', 'Trace the revised cue and check protected decisions.'],
       ['preflight', 'Review the patch after applying. Added fixtures start muted.'],
       ['exchange', 'Save a fresh MVR under Rig & patch. Keep the original archive for its source assets.'],
@@ -83,6 +83,31 @@ export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
       ['packages', 'Prepare a recovery copy and a handoff for the crew.'],
     ],
   };
+  const direct: TaskGuide = {
+    id: 'direct',
+    name: 'Direct with AI',
+    note: 'Start with the current show. Protect your decisions, try a change and review it before applying.',
+    steps: [
+      ['programSources:cue', 'Check who made each edit and protect the programming you want to keep.'],
+      ['equipment', 'Check what this rig can play and review the proposed score.'],
+      ['assist', 'Describe a change to the rig or the look. Review the proposed changes before accepting.'],
+      ['refine', 'Revise one musical passage and compare it with the current cues.'],
+      ['timing', 'Adjust the transition by hand and rehearse it.'],
+      ['showFiles', 'Save a separate version so you can return to the original.'],
+    ],
+  };
+  const handoff: TaskGuide = {
+    id: 'handoff',
+    name: 'Work with another app',
+    note: 'Keep the native project and its exported copy together. Check which data survives before committing to the transfer.',
+    steps: [
+      ['exchange', 'Search for an app or file extension. Check the supported direction and what transfers.'],
+      ['showFiles', 'Save the current Studio show separately before bringing in changes.'],
+      ['exchange:native', 'Pair the original with an exchange file. Reopen a copy in the other app and compare its return.'],
+      ['compareMvr', 'For a returned MVR, compare fixture identities and modes before merging. Skip this for other formats.'],
+      ['preflight', 'Check the result in Studio and investigate any changes before rehearsal.'],
+    ],
+  };
   if (!show.fixtures.length) {
     // A new plot has no playback, movement or return to compare yet.
     // Keep the complete catalogue accessible through All tools.
@@ -94,6 +119,6 @@ export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
     ];
   }
   if (show.cues.some((c) => c.trigger || c.callNumber !== undefined))
-    return [theatre, music, rig, drawing, rehearsal];
-  return [music, rig, theatre, drawing, rehearsal];
+    return [theatre, music, rig, direct, drawing, handoff, rehearsal];
+  return [music, rig, direct, theatre, drawing, handoff, rehearsal];
 }

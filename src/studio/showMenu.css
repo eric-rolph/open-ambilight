@@ -188,6 +188,30 @@ dialog.show-menu {
     border-color: #4f4966;
     font-size: 12px;
   }
+  & .sm-starts {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1/-1;
+    gap: 6px;
+  }
+  & .sm-starts button {
+    flex: 1 1 154px;
+    min-width: 0;
+    text-align: left;
+    justify-content: flex-start;
+    background: #21232f;
+    border: 1px solid #383a4e;
+    padding: 8px 10px;
+    min-height: 40px;
+    line-height: 1.35;
+    gap: 8px;
+    color: #e2dffd;
+    white-space: normal;
+  }
+  & .sm-starts b { font-size: 12px; font-weight: 550; }
+  & .sm-starts button:hover, & .sm-starts button:focus-visible { background: #33314b; border-color: #9283cb; }
+  & .sm-start svg { color: #baacf9; flex: none; }
+  & .sm-start svg:last-child { margin-left: auto; color: #90dfd7; }
   & .sm-guide { grid-column: 1/-1; min-width: 0; }
   & .sm-guide > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   & .sm-guide > div button { color: #ccc1f6; flex: none; font-size: 12px; }
@@ -348,6 +372,7 @@ dialog.show-menu {
     & .sm-phase button { font-size: 11.5px; }
     & .sm-phase button svg { display: none; }
     & #sm-task { flex: 1 0 100%; height: 38px; }
+    & .sm-starts { display: none; }
     & .sm-foot small { width: 100%; text-align: center; }
     & .sm-foot { justify-content: center; }
     & .sm-search:has(input:not(:placeholder-shown)) + .sm-body .sm-phase { display: none; }

@@ -128,8 +128,25 @@ def exercise(page, site, folder):
         "rig": ["venue", "buildSet", "profiles", "addFixture", "patchStudio", "preflight"],
         "theatre": ["programmer", "tracking", "timing", "marks", "stackEdit", "monitor"],
         "return": ["compareMvr", "importMvr:cad", "programSources:cue", "preflight", "exchange"],
+        "direct": ["programSources:cue", "equipment", "assist", "refine", "timing", "showFiles"],
+        "handoff": ["exchange", "showFiles", "exchange:native", "compareMvr", "preflight"],
         "check": ["preflight", "equipment", "rigLab", "workerDesk", "packages"],
     }
+    q('[data-phase="exchange"]').click()
+    expect(q('.sm-starts [data-guide="handoff"]')).to_be_visible()
+    expect(q('.sm-starts [data-guide="return"]')).to_be_visible()
+    q('[data-phase="all"]').click()
+    q('.sm-starts [data-guide="direct"]').click()
+    expect(guide).to_have_value("direct")
+    expect(results.first).to_be_focused()
+    for question, task in (("How do I sync lights to music?", "song"), ("round trip", "handoff"),
+                           ("changed truss", "return"), ("test without hardware", "check")):
+        search.fill(question)
+        search.press("ArrowDown")
+        expect(q('[data-guide="' + task + '"]')).to_be_focused()
+        press("Enter")
+        expect(guide).to_have_value(task)
+        expect(results.first).to_be_focused()
     for task, actions in routes.items():
         guide.select_option(task)
         assert results.evaluate_all("els => els.map(e => e.dataset.act)") == actions
@@ -163,6 +180,8 @@ def exercise(page, site, folder):
     view("live")
     find("")
     expect(guide).to_be_hidden()
+    search.fill("how to light a song")
+    expect(q('[data-guide]')).to_have_count(0)
     close()
     find("cue 7")
     expect(results).to_be_disabled()
@@ -177,7 +196,7 @@ def exercise(page, site, folder):
     expect(q('[data-phase="all"]')).to_have_attribute("aria-pressed", "true")
     expect(q('.sm-pinned [data-act="tracking"]')).to_be_visible()
     close()
-    print("Five task guides on four widths, Patch to Refine, audio, preflight, Live isolation and pins passed.")
+    print("Seven task guides on four widths, Patch to Refine, audio, preflight, Live isolation and pins passed.")
     find("REAPER")
     search.press("Enter")
     expect(q("#ef-query")).to_have_value("REAPER")
