@@ -10,6 +10,7 @@ import type { SongMap } from './songScan';
 
 export type Request = {
   show: Show;
+  active: Set<string>;
   choices: Map<string, string>;
   style: string;
   music?: SongMap;
@@ -22,11 +23,11 @@ const host = self as unknown as {
 };
 host.onmessage = ({ data }) => {
   try {
-    const { show, choices, style, music, suggest } = data;
+    const { show, choices, style, music, suggest, active } = data;
     if (suggest) {
-      const design = virtualReplacements(show, cadReplacements(show, choices), new Set(choices.keys()));
+      const design = virtualReplacements(active, cadReplacements(show, choices), new Set(choices.keys()));
       host.postMessage({ context: productionContext(design, music) });
-    } else host.postMessage({ review: prepareProduction(show, choices, style, music) });
+    } else host.postMessage({ review: prepareProduction(show, choices, style, music, active) });
   } catch (error) {
     host.postMessage({
       error: error instanceof Error ? error.message : 'Could not prepare the proposed revision.',

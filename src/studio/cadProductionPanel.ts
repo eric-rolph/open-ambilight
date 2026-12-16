@@ -2,6 +2,7 @@ import { cadAlternatives } from './cadReplacements';
 import {
   chooseProductionCues,
   readScoreStyle,
+  activeFixtureIds,
   virtualReplacements,
   type ProductionReview,
 } from './cadProduction';
@@ -130,7 +131,7 @@ export function productionPanel(
     if (!available) simulate.checked = false;
     rehearsal =
       available && simulate.checked
-        ? virtualReplacements(original, proposed!, review!.auditionIds)
+        ? virtualReplacements(activeFixtureIds(original), proposed!, review!.auditionIds)
         : undefined;
     find('proposed-label').textContent = rehearsal
       ? 'Proposed · virtual replacements on'
@@ -433,6 +434,7 @@ export function productionPanel(
       };
       worker.postMessage({
         show: source,
+        active: activeFixtureIds(original),
         choices,
         style: score.value,
         music: music(),

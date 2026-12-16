@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { neutralArc } from '../arcLook';
 import { attributeSource } from '../attributeSource';
-import { chooseProductionCues, prepareProduction, readScoreStyle, virtualReplacements } from '../cadProduction';
+import { activeFixtureIds, chooseProductionCues, prepareProduction, readScoreStyle, virtualReplacements } from '../cadProduction';
 import { serializeNative } from '../fixtureStorage';
 import type { Cue } from '../model';
 import { bankFixtures, banks, productionNightfall } from '../nightfallRig';
@@ -123,12 +123,32 @@ it('can rescore a completely replaced rig without approving output or reviving m
   const review = prepareProduction(show, changes, 'prism');
   expect(review.changed.size).toBeGreaterThan(0);
   expect(review.show.fixtures.some(f=>f.enabled)).toBe(false);
-  const preview = virtualReplacements(show,review.show,review.auditionIds);
+  const preview = virtualReplacements(activeFixtureIds(show),review.show,review.auditionIds);
   expect(preview.fixtures.filter(f=>f.enabled).map(f=>f.id)).toEqual([show.fixtures[0].id]);
   expect(review.equipment.fixtures.some(f=>f.enabled)).toBe(false);
   expect(review.show.fixtures.some(f=>f.enabled)).toBe(false);
   show.fixtures[0].enabled=false;
   expect(() => prepareProduction(show,changes,'prism')).toThrow(/enable a group/i);
+});
+
+it('auditions a replacement after CAD readdressing without writing its former enable state', () => {
+  const original = createShow('arena');
+  original.fixtures.forEach((f, i) => { f.enabled = i === 0; });
+  const active = activeFixtureIds(original);
+  const cad = structuredClone(original);
+  const unit = cad.fixtures[0];
+  unit.dmxUniverse = 12;
+  unit.enabled = false;
+  const changes = new Map([[unit.id, 'rivale-42']]);
+  const review = prepareProduction(cad, changes, 'prism', undefined, active);
+  expect(review.changed.size).toBeGreaterThan(0);
+  expect([...review.auditionIds]).toEqual([unit.id]);
+  const audition = virtualReplacements(active, review.show, review.auditionIds);
+  expect(audition.fixtures.filter(f => f.enabled).map(f => f.id)).toEqual([unit.id]);
+  expect(audition.fixtures[0].dmxUniverse).toBe(12);
+  expect(review.show.fixtures.every(f => !f.enabled)).toBe(true);
+  expect(unit.enabled).toBe(false);
+  expect(() => prepareProduction(cad, changes, 'prism', undefined, new Set())).toThrow(/enable a group/i);
 });
 
 it('never runs a second command embedded in a style, even on an unlocked rig', () => {

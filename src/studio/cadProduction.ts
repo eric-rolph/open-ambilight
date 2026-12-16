@@ -69,12 +69,15 @@ export function productionContext(equipment: Show, map?: SongMap) {
 
 /** Rehearse previously active units in a virtual copy only. Muted source
  * units are never brought back, even if their profile is changed. */
-export function virtualReplacements(source: Show, staged: Show, ids: ReadonlySet<string>) {
+export function activeFixtureIds(source: Show) {
+  return new Set(source.fixtures.filter((f) => f.enabled).map((f) => f.id));
+}
+
+export function virtualReplacements(active: ReadonlySet<string>, staged: Show, ids: ReadonlySet<string>) {
   if (!ids.size) return staged;
-  const active = new Set(source.fixtures.filter((f) => f.enabled && ids.has(f.id)).map((f) => f.id));
   return {
     ...staged,
-    fixtures: staged.fixtures.map((f) => (active.has(f.id) ? { ...f, enabled: true } : f)),
+    fixtures: staged.fixtures.map((f) => (active.has(f.id) && ids.has(f.id) ? { ...f, enabled: true } : f)),
   };
 }
 
@@ -84,6 +87,8 @@ export function prepareProduction(
   choices: ReadonlyMap<string, string>,
   style: string,
   map?: SongMap,
+  // CAD may have already muted a readdressed fixture before its mode is changed.
+  active: ReadonlySet<string> = activeFixtureIds(cad),
 ) {
   if (style !== '' && !Object.hasOwn(styles, style)) throw Error('Choose a listed score style.');
   // Never pass a shared CAD object to mutable preparation or palette cleanup.
@@ -91,7 +96,7 @@ export function prepareProduction(
   const detached = detachEdits(equipment);
   if (detached) throw Error('Resolve the edited palette links in Studio before preparing this revision.');
   const modes = new Set(choices.keys());
-  const design = virtualReplacements(cad, equipment, modes);
+  const design = virtualReplacements(active, equipment, modes);
   const music = matchingMusic(equipment, map);
   const plan = style
     ? buildPlan(design, { cue: 0, layer: 0, fixture: -1 }, 'rescore ' + style, music)
