@@ -498,6 +498,12 @@ def direct(data, *, complete=None, override=None):
         else:
             from pixel_plan import suggest_feeds
         return suggest_feeds(data, quick_model, complete, ModelError)
+    if isinstance(data, dict) and data.get("task") == "balance":
+        if __package__:
+            from .balance_plan import suggest_balance
+        else:
+            from balance_plan import suggest_balance
+        return suggest_balance(data, quick_model, complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "pixels":
         if __package__:
             from .pixel_plan import suggest_pixels
