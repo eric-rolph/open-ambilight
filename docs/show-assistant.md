@@ -25,6 +25,28 @@ The [local launcher](ai-connections.md) adds **Draft with AI** for open-ended li
 
 AI requests use up to 16 unlocked targets per batch. The assistant previews a result only after all batches pass validation. On long drafts, a numbered range may contain a separate look for each cue. For example, `cue 3-5 arc gold | moon | prism` sets three looks in order. Edit each one by hand. A locked cue retains its position in that list. If 24 steps cannot hold the result, use a smaller target or the Song arc editor.
 
+## Edit a motion phrase or focus path
+
+On [Nightfall · Showcase](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase), choose **Highlights** next to the stage camera controls. The cue name plays with sound and up to eight beats of lead-in. **Inspect** pauses inside the opening beat. **Play full song** returns to the beginning. The front camera stays put unless you select a different view.
+
+1. Inspect **Open water** and press **Ctrl+K** or **Cmd+K**. Select one cue and expand **Motion & focus**. Choose **Release · middle**.
+2. Choose **Zoom** and select key 3. Click a point on the graph or use Left and Right with the graph focused. The graph shows the effective values in this layer, before competing layers and fixture overrides. Use the indicated range to compare curves.
+3. Set zoom to 10 degrees and choose **Preview edit**. Choose **Key beat** and move the same key to 0.75 beats. Timing must stay between its neighbors. Duration stretches all keys together. Use **Easing** to change the segment leaving a point.
+4. Compare **Original** and **Proposed** at the same instant. **Review** lists each changed value. **Undo draft** backs up one step. **Apply changes** commits the entire draft in one undoable operation.
+
+For the opening, select **First light → Strings · right → Focus path**. Across, height and upstage distance use metres. Path timing uses seconds. **Whole path** can mirror, reverse or resize the movement. Use Design to create missing tracks and Cues → Sources to review protections.
+
+Editable steps also accept direct requests such as
+
+```text
+cue 1 layer 2 path mark 2 left 1 m
+cue 7 layer "Release · middle" phrase key 3 at 0.75
+cue 7 layer 2 phrase key 3 zoom 10
+cue 7 layer 2 phrase key 3 level 85%
+```
+
+The local launcher also offers **Draft with AI** on this track. Try `a little wider` on the path, or select key 3 in the phrase and try `softer`. An explicit key number can target a different key. This control requests one step at a time. The selected provider gets the direction, track summary, cue and rig measurements, timing and supported control counts. The summary excludes audio, raw stage positions and fixture names. A connected cloud provider can see any text you type. The model chooses among bounded options for relative edits. Studio validates the result, including mark placement and available optics, before adding it to the draft.
+
 ## Design an editable spatial loop
 
 Start an empty draft. Use one or more lines for new loops on cues that have no recipes yet. For example, try this pair on eight compatible moving heads.
