@@ -374,6 +374,23 @@ def _needs_hues(looks, brief):
     return True
 
 
+def _hue_options(looks, prompt):
+    """Keep a model-chosen root and offer three tones per turn on a colorful retry."""
+    for color in [look["colors"][1][1:] for look in looks] + [_sketch(prompt)[0][2]]:
+        rgb = [int(color[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        if max(rgb) - min(rgb) >= .12:
+            root = colorsys.rgb_to_hsv(*rgb)[0]
+            break
+    def swatch(offset, saturation, value):
+        rgb = colorsys.hsv_to_rgb((root + offset / 360) % 1, saturation, value)
+        return "".join(f"{round(x * 255):02X}" for x in rgb)
+    return {
+        scene: [swatch(offset + shift, saturation, value)
+                for shift, saturation, value in ((-8, .73, .64), (0, .92, .95), (8, .63, 1))]
+        for scene, offset in (("intro", 0), ("drop", 180), ("finale", 120))
+    }
+
+
 def _penalty(score, brief, roles=()):
     looks = score["looks"]
     palettes = [tuple(look["colors"]) for look in looks]
@@ -539,6 +556,15 @@ def direct(data, *, complete=None, override=None):
                 props["finale"]["pattern"] = look_pattern(
                     alternatives or roles, *_DYNAMICS["finale"], _MOODS["finale"],
                     [fx for fx in _MOVES["finale"].split() if fx != gesture])
+                if _needs_hues(best["looks"], prompt["brief"]):
+                    # Keep the first and third swatches free. The provider
+                    # chooses the lead from the same options it sees in text.
+                    revision = _revision(prompt, best)
+                    revision["middleSwatchOptions"] = _hue_options(best["looks"], prompt)
+                    for scene, options in revision["middleSwatchOptions"].items():
+                        props[scene]["pattern"] = props[scene]["pattern"].replace(
+                            f"({_COLOR}) ({_COLOR}) ", f"({_COLOR}) ({'|'.join(options)}) ", 1)
+                    payload["messages"][1]["content"] = json.dumps(revision, separators=(",", ":"), ensure_ascii=False)
             payload["response_format"]["json_schema"]["schema"] = schema
         try:
             candidate = complete(payload)

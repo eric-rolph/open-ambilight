@@ -96,7 +96,19 @@ class ScoreTests(unittest.TestCase):
 
         def answer(payload):
             if len(replies) == 1:
-                self.assertIn("middle swatch", json.loads(payload["messages"][1]["content"])["revision"])
+                import re
+                prompt = json.loads(payload["messages"][1]["content"])
+                self.assertIn("middle swatch", prompt["revision"])
+                props = payload["response_format"]["json_schema"]["schema"]["properties"]
+                options = prompt["middleSwatchOptions"]
+                self.assertEqual(set(options), {"intro", "drop", "finale"})
+                for scene, line in (("intro", "Quiet Dawn 123456 {} FEDCBA fan center 30 04"),
+                                    ("drop", "Opening Sky 123456 {} FEDCBA impact wings 90 20"),
+                                    ("finale", "Renewed Wave 123456 {} FEDCBA mirror center 85 22")):
+                    self.assertFalse(re.fullmatch(props[scene]["pattern"], line.format("AAAAAA")))
+                    for swatch in options[scene]:
+                        self.assertTrue(re.fullmatch(props[scene]["pattern"], line.format(swatch)))
+                    replies[0][scene] = line.format(options[scene][0])
             return replies.pop(0)
 
         chosen = ai.direct(dict(REQUEST, brief="Colourful finale"), complete=answer)
