@@ -228,6 +228,38 @@ body.sa-open.wd-open {
   font-size: 16px;
   color: #efeff9;
 }
+#wdHistory {
+  border-bottom: 1px solid var(--wd-edge);
+  font-size: 12px;
+}
+#wdHistory summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 11px 0;
+}
+#wdHistory summary:focus-visible {
+  outline: 2px solid var(--wd-accent);
+}
+#wdHistory summary span {
+  float: right;
+  color: #6ce1ce;
+}
+#wdHistory summary .wd-warn {
+  color: #ffbf84;
+}
+#wdEvent {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+#wdHistory p {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+#wdHistory #wdDetail {
+  color: #eeedf8;
+  font-variant-numeric: tabular-nums;
+}
 .wd-universe {
   margin: 16px 0 10px;
 }

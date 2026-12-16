@@ -156,7 +156,7 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Run & exchange',
     items: [
-      ['workerDesk', 'Activity', 'Playback monitor', 'Rehearse on an independent clock and inspect DMX', '', 'tester grid 512 channels 44hz worker bridge clock'],
+      ['workerDesk', 'Activity', 'Playback monitor', 'Rehearse on an independent clock and inspect DMX', '', 'tester grid 512 channels 44hz 40hz worker bridge clock timing history skipped ticks missed deadlines gap interruptions'],
       ['showFiles', 'Save', 'Show files & recovery', 'Save to disk or restore a local revision', '', 'disk local snapshot backup indexeddb open save as recover autosave'],
       [
         'independent',

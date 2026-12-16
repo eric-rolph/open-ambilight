@@ -3,6 +3,7 @@
 Run with Python Playwright and Chrome against a local Vite dev or preview URL.
 Only static asset reads on the supplied site are allowed through the HTTP router.
 """
+import json
 import sys
 import time
 from urllib.parse import unquote, urlsplit
@@ -69,9 +70,9 @@ class MockBridge:
             return route.abort()
 
 
-def stall(page, duration_ms):
-    # The Python HTTP observer stays responsive while Chrome's UI thread is busy.
-    return page.evaluate("""ms => {
+def stall(target, duration_ms):
+    # Stall a single Chrome thread while the Python HTTP observer stays responsive.
+    return target.evaluate("""ms => {
         const start = Date.now(), deadline = performance.now() + ms;
         while (performance.now() < deadline) {}
         return [start, Date.now()];
@@ -111,6 +112,47 @@ def exercise(page, mock):
         q("#wdClose").click()
         expect(desk).to_have_count(0)
 
+    def review_skip():
+        # Force a real missed deadline in the isolated preview. The UI and the
+        # simulated bridge stay responsive while only the clock worker stalls.
+        state("output", "preview")
+        state("state", "playing")
+        assert not mock.opens
+        q("#wdHistory > summary").click()
+        expect(q("#wdEvent")).to_have_value("peak")
+        workers = [w for w in page.workers if "playbackClock.worker" in urlsplit(w.url).path]
+        assert len(workers) == 1, [w.url for w in page.workers]
+        start = snapshot()
+        stall(workers[0], 110)
+        page.wait_for_function("n => +document.querySelector('#dialog').dataset.skipped >= n",
+                               arg=int(start["skipped"]) + 3)
+        with page.expect_download() as saved:
+            q("#wdSaveTiming").click()
+        report = json.loads(saved.value.path().read_text(encoding="utf-8"))
+        assert report["format"] == "open-ambilight.playback-timing.v1" and report["rate"] == 44
+        assert report["missed"] >= int(start["skipped"]) + 3
+        event = next((e for e in report["events"] if e["tick"] > int(start["ticks"])
+                      and e["gapMs"] >= 100 and e["skipped"] >= 3), None)
+        assert event and event["state"] == "playing" and event["time"] > float(start["time"]), report
+        assert report["peak"]["gapMs"] >= event["gapMs"]
+        tick = str(event["tick"])
+        q("#wdEvent").select_option(tick)
+        target = float(q("#wdEvent option:checked").get_attribute("data-time"))
+        assert target == event["time"]
+        expect(q("#wdLocate")).to_be_disabled()
+        q("#wdGo").click()
+        state("state", "paused")
+        expect(q("#wdEvent")).to_have_value(tick)
+        expect(q("#wdLocate")).to_be_enabled()
+        assert float(snapshot()["time"]) > target
+        q("#wdLocate").click()
+        page.wait_for_function("t => +document.querySelector('#dialog').dataset.time === t", arg=target)
+        ticks(3)
+        state("state", "paused")
+        state("cue", str(event["cue"]))
+        assert float(snapshot()["time"]) == target
+        print("PASS simulated worker stall, timing export and paused locate", event)
+
     def connect():
         opens = mock.opens
         first = len(mock.frames)
@@ -124,6 +166,7 @@ def exercise(page, mock):
         q("#wdConfirm").check()
         q("#wdConnect").click()
         state("output", "connected")
+        expect(q("#wdLocate")).to_be_disabled()
         ticks(5)
         initial = mock.frames[first:]
         assert mock.opens == opens + 1 and initial and all(not any(f) for _, f in initial), mock.errors
@@ -174,11 +217,13 @@ def exercise(page, mock):
     state("state", "playing")
     ticks(6)
     assert float(snapshot()["time"]) > 42
-    q("#wdGo").click()
-    state("state", "paused")
+    review_skip()
     q("#wdReset").click()
     state("state", "ready")
     select("#wdMode", "stack")
+    ticks(3)
+    expect(q("#wdEvent")).to_have_value("peak")
+    expect(q("#wdLocate")).to_be_disabled()
     q("#wdCue").select_option("2")
     q("#wdGo").click()
     state("state", "playing")

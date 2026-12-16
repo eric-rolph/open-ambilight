@@ -1,6 +1,6 @@
 import './assistant.css';
 import './workerDesk.css';
-import { dialog, esc, clock, icon, toast } from './ui';
+import { dialog, esc, clock, icon, toast, download } from './ui';
 import { buildPatch, type Patch } from './patch';
 import { callLabel } from './callNumbers';
 import type { Show } from './model';
@@ -18,6 +18,7 @@ import {
   type PlaybackRequest,
   type PlaybackResponse,
   type PreviewPacket,
+  type TimingHistory,
 } from './playbackClock';
 
 function slotLabels(patch: Patch, u: number) {
@@ -55,6 +56,7 @@ export function openWorkerDesk(
   routes: { plan: RoutePlan; layout: string } | undefined,
   render: (frame: Frame, status: Status, now: number) => void,
   finish: () => void,
+  rehearsal?: { time: number; universe: number },
 ) {
   const patch = buildPatch(show.fixtures);
   if (!patch.valid || !patch.universes.length)
@@ -105,6 +107,15 @@ export function openWorkerDesk(
  <select id="wdClock" aria-label="Worker frequency"><option value="44">44 Hz</option><option value="40">40 Hz</option></select>
  <span>${source}</span></div>
  <div class="wd-stats"><span>Worker<b id="wdRate">—</b></span><span>Compute<b id="wdCost">—</b></span><span>Max gap<b id="wdGap">—</b></span><span>Skipped<b id="wdMissed">0</b></span></div>
+ <details id="wdHistory">
+ <summary>Timing history <span id="wdCount"></span></summary>
+ <label for="wdEvent">First frame after the gap</label>
+ <select id="wdEvent"></select>
+ <p id="wdDetail"></p>
+ <div class="wd-line"><button id="wdLocate" disabled>Locate in preview</button><button id="wdSaveTiming" disabled>Save JSON</button></div>
+ <p id="wdHint"></p>
+ <p>Worker clock since reset, including pauses. Skipped ticks are deadlines the worker missed. Previous work includes rendering and sending the preceding frame. Network delivery is unmeasured.</p>
+ </details>
  <div class="wd-line wd-universe"><select id="wdUniverse" aria-label="Monitor universe">${patch.universes.map((u, i) => `<option value="${i}">Universe ${u}</option>`).join('')}</select>
  <span>${patch.rows.length} fixtures · ${patch.universes.length} U</span></div>
  <canvas id="wdGrid" width="1024" height="512" tabindex="0" aria-label="512 DMX slots. Use arrow keys to select."></canvas>
@@ -133,9 +144,13 @@ export function openWorkerDesk(
     ctx = grid.getContext('2d')!;
   const slots = new Uint8Array(512),
     peaks = new Uint8Array(512);
+  if (rehearsal) {
+    select('Clock').value = '40';
+    select('Universe').value = String(Math.max(0, patch.universes.indexOf(rehearsal.universe)));
+  }
   let selected = 0,
     pinned = false,
-    labels = slotLabels(patch, patch.universes[0]);
+    labels = slotLabels(patch, patch.universes[+select('Universe').value]);
   function gridView() {
     ctx.fillStyle = '#0e1018';
     ctx.fillRect(0, 0, 1024, 512);
@@ -301,12 +316,69 @@ export function openWorkerDesk(
     text('Listen', listen ? 'Mute' : 'Listen');
     syncAudio();
   };
+  let history: TimingHistory = { events: [], omitted: 0 };
+  let timing: Pick<PreviewPacket, 'ticks' | 'missed' | 'peakGap'> | undefined;
+  const events = select('Event');
+  const chosenEvent = () => events.value === 'peak'
+    ? history.peak
+    : history.events.find(e => e.tick === +events.value);
+  function historyView() {
+    const choice = events.value;
+    const options: HTMLOptionElement[] = [];
+    const add = (e: NonNullable<TimingHistory['peak']>, peak: boolean) => {
+      const ms = Math.round(e.time * 1000);
+      const t = clock(ms / 1000) + '.' + String(ms % 1000).padStart(3, '0');
+      const label = callLabel(show.cues[e.cue - 1], e.cue - 1);
+      const option = new Option(
+        (peak ? 'Longest gap' : e.skipped + ' skipped') + ' · ' + t + ' · Cue ' + label,
+        peak ? 'peak' : String(e.tick),
+      );
+      option.dataset.time = String(e.time);
+      options.push(option);
+    };
+    if (history.peak) add(history.peak, true);
+    for (const event of history.events.slice().reverse()) add(event, false);
+    events.replaceChildren(...options);
+    if (options.some(o => o.value === choice)) events.value = choice;
+    events.disabled = !options.length;
+    const count = history.events.length + history.omitted;
+    text('Count', count ? count + (count === 1 ? ' interruption' : ' interruptions') : 'No skips');
+    get('Count').classList.toggle('wd-warn', count > 0);
+    eventDetail();
+  }
+  function eventDetail() {
+    const e = chosenEvent();
+    text('Detail', e ? show.cues[e.cue - 1].name + ' · ' + e.state +
+      (e.blackout ? ' · dark' : '') + ' · ' + e.gapMs.toFixed(1) + ' ms gap · ' + e.skipped +
+      ' skipped' + (e.previousWorkMs === null ? '' : ' · ' + e.previousWorkMs.toFixed(1) + ' ms previous work') +
+      (history.omitted ? '. Showing the last 64 interruptions and the longest gap.' : '') : 'Waiting for the next frame.');
+  }
+  events.onchange = eventDetail;
+  button('SaveTiming').onclick = () => {
+    if (!timing || closing) return;
+    download(show.name + '-playback-timing.json', JSON.stringify({
+      format: 'open-ambilight.playback-timing.v1', show: show.name, mode: stack() ? 'stack' : 'timeline',
+      rate: rate(), ...timing, ...history,
+      cues: show.cues.map((c, i) => ({ cue: i + 1, call: callLabel(c, i), name: c.name })),
+    }, null, 2));
+  };
+  button('Locate').onclick = () => {
+    const event = chosenEvent();
+    if (!event || output !== 'preview' || stack() || closing || button('Locate').disabled) return;
+    cmd('seek', event.time);
+  };
   function refresh() {
     const busy = closing || output === 'opening' || !status || !get('Route').hidden;
     const blackout = status?.manualBlackout,
       run = status?.state === 'playing',
       paused = status?.state === 'paused';
     const hold = busy || blackout;
+    button('SaveTiming').disabled = !timing || closing;
+    button('Locate').disabled = !!hold || output !== 'preview' || stack() || run || !events.value;
+    text('Hint', output !== 'preview' || stack()
+      ? 'Locate is available in Timeline preview only.'
+      : run ? 'Pause to locate a gap without moving playback.'
+      : 'Locate moves the preview clock. Playback stays stopped until GO or Resume.');
     button('Go').disabled = !!hold || status?.state === 'ended';
     text('Go', stack() ? 'GO' : paused ? 'Resume' : run ? 'Pause' : 'GO');
     button('Pause').hidden = button('Back').hidden = !stack();
@@ -352,7 +424,12 @@ export function openWorkerDesk(
         ? 'Next  ' + callLabel(show.cues[s.next - 1], s.next - 1) + '  ' + show.cues[s.next - 1].name
         : '',
     );
-    if (at - lastPaint >= 200) {
+    timing = { ticks: m.ticks, missed: m.missed, peakGap: m.peakGap };
+    if (m.history) {
+      history = m.history;
+      historyView();
+    }
+    if (at - lastPaint >= 200 || m.history) {
       lastPaint = at;
       text('Rate', m.hz ? m.hz.toFixed(1) + ' Hz' : '—');
       text('Cost', m.cost.toFixed(1) + ' ms');
@@ -380,6 +457,9 @@ export function openWorkerDesk(
     quiet();
     seeking = false;
     status = undefined;
+    history = { events: [], omitted: 0 };
+    timing = undefined;
+    historyView();
     speeds.clear();
     levels.clear();
     input('Bpm').value = '';
@@ -458,7 +538,9 @@ export function openWorkerDesk(
       bins,
       sensitivity: audio.sensitivity,
     };
-    send({ kind: 'init', setup });
+    const locate = rehearsal ? { time: rehearsal.time, index: +select('Universe').value } : undefined;
+    rehearsal = undefined;
+    send({ kind: 'init', setup, locate });
     send({ kind: 'universe', index: +select('Universe').value });
   }
   function done(problem = '', failed = false) {

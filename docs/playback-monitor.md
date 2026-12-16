@@ -12,6 +12,14 @@ Open [Nightfall with 400 fixtures](https://eric-rolph.github.io/open-ambilight/?
 
 The monitor owns a copy of the current show. Changes made here are temporary. Use the editor to change the patch, cues or recordings. The monitor does not capture fresh MIDI, incoming timecode, system audio, camera feeds, external video, interactive mappings or a live AI session. Those workflows remain in Studio. Shows with live hit triggers need a compatible audio analysis for stack playback. A beat grid supplies timing only.
 
+## Find a missed beat
+
+Expand **Timing history** in the Output inspector. The worker records the **first frame after** the longest scheduling gap and each interruption that skipped one or more ticks. A gap can exceed 25 ms at 40 Hz without losing a full tick. The next callback can still arrive before the following deadline. The clock discards expired frames instead of replaying a burst.
+
+- Select a timestamp to see the cue, playback state, gap and time spent on the preceding frame. This includes worker processing and messaging. Browser scheduling, system load and frame work can all affect gaps. These numbers cannot establish network delivery or a cause.
+- Pause Timeline in **Preview only** and choose **Locate in preview**. A paused timeline stays paused. After the end, Locate returns to ready in blackout. Use GO to rehearse. Locate never operates a connected session or cue stack. It recalls the show time. Manual rides, motor history and the scheduling delay itself are not replayed.
+- Use **Save JSON** before resetting or switching mode or rate. The report contains the rate, tick count, skipped deadlines, longest gap, last 64 interruptions, number of older interruptions omitted and a cue index with show call numbers. Timing covers the worker session, including idle frames and pauses, even while the display cannot refresh. The file includes cue and show names. It contains no audio, fixture bytes or bridge credentials.
+
 ## Supervised local output
 
 The 44 Hz setting is for inspection. The local [Studio bridge](show-network.md) caps complete groups at 40 Hz. On localhost, choose **40 Hz**, reset to ready, then choose **Review output**. Check the route plan and each physical mode, occupied address and movement area. Use a dedicated lighting destination. Confirm both checks to connect in blackout. GO is a separate action. No link or saved file arms output. The worker rejects mixed manual atmosphere sessions. Specialist effects stay in simulation.
@@ -53,4 +61,4 @@ python scripts/smoke_show_files.py http://127.0.0.1:5302/
 python scripts/smoke_offline_studio.py dist
 ```
 
-The worker test blocks the UI for 400 ms and checks for changing frames, then blocks it beyond the supervision limit and checks for a stop without automatic reconnection. The bridge test checks the 101-universe touring patch, both protocol encoders, dark startup, movement, restoration, 864 held pan and tilt bytes and release. The timing samples are short local measurements. They do not establish sustained venue throughput.
+The worker test forces a 110 ms clock interruption in Preview, verifies the export and paused return to its timestamp, then checks that connected and stack sessions cannot jump to it. It also blocks the UI for 400 ms and checks for changing frames, then blocks it beyond the supervision limit and checks for a stop without automatic reconnection. The bridge test checks the 101-universe touring patch, both protocol encoders, dark startup, movement, restoration, 864 held pan and tilt bytes and release. The timing samples are short local measurements. They do not establish sustained venue throughput.

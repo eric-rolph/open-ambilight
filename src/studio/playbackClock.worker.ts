@@ -22,6 +22,7 @@ let core: PlayerCore,
   clock: PlaybackClock,
   timer: ReturnType<typeof setTimeout>,
   wire: Uint8Array<ArrayBuffer> | undefined;
+let previousWorkMs: number | null = null;
 let credit = true,
   returned: ArrayBuffer | undefined,
   index = 0,
@@ -87,6 +88,7 @@ function run() {
     if (clock.sample(now)) {
       const output = core.tick(now);
       const status = core.status();
+      clock.record(status, previousWorkMs);
       if (!active || credit) wire = encodeDmx(core.patch, output.rgb, status.blackout, output.aim, wire);
       if (active) {
         if (expired()) return void shutdown('Rendering stalled. Review the output again.');
@@ -113,12 +115,14 @@ function run() {
             hz,
             missed,
             peakGap,
+            history: clock.takeHistory(),
             cost: performance.now() - now,
             fps: dmx.fps,
           },
           [data.buffer],
         );
       }
+      previousWorkMs = performance.now() - now;
     }
     timer = setTimeout(run, Math.max(0, Math.ceil(clock.due - performance.now())));
   } catch (error) {
@@ -134,6 +138,12 @@ host.onmessage = ({ data: m }) => {
       const { setup } = m;
       if (setup.mode === 'timeline') prepareTimeline(setup.show, setup.rate, () => playbackCore(setup));
       core = playbackCore(setup);
+      if (m.locate) {
+        if (!Number.isInteger(m.locate.index) || !core.patch.universes[m.locate.index])
+          throw Error('Select an available universe.');
+        core.command('seek', performance.now(), m.locate.time);
+        index = m.locate.index;
+      }
       clock = new PlaybackClock(m.setup.rate, performance.now());
       return run();
     }

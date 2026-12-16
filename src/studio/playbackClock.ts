@@ -9,7 +9,7 @@ import { checkSavedLightingMode } from './fixtureImport';
 
 export type ClockSetup = PlayerPlan & { rate: 40 | 44; bins?: Uint8Array };
 export type PlaybackRequest =
-  | { kind: 'init'; setup: ClockSetup }
+  | { kind: 'init'; setup: ClockSetup; locate?: { time: number; index: number } }
   | { kind: 'command'; action: string; value?: number }
   | { kind: 'master'; value: number }
   | { kind: 'tempo'; master: number; bpm: number }
@@ -19,7 +19,19 @@ export type PlaybackRequest =
   | { kind: 'pulse'; pulse: number }
   | { kind: 'credit'; buffer: ArrayBuffer }
   | { kind: 'close' };
+export type TimingEvent = {
+  tick: number;
+  time: number;
+  state: ReturnType<PlayerCore['status']>['state'];
+  blackout: boolean;
+  cue: number;
+  gapMs: number;
+  skipped: number;
+  previousWorkMs: number | null;
+};
+export type TimingHistory = { peak?: TimingEvent; events: TimingEvent[]; omitted: number };
 export type PreviewPacket = {
+  history?: TimingHistory;
   kind: 'frame';
   status: ReturnType<PlayerCore['status']>;
   handles: number[];
@@ -43,6 +55,10 @@ export type PlaybackResponse =
 export class PlaybackClock {
   private readonly interval: number;
   private last?: number;
+  private gap = 0;
+  private skipped = 0;
+  private history: TimingHistory = { events: [], omitted: 0 };
+  private changed = false;
   private count = 0;
   private since: number;
   ticks = 0;
@@ -62,6 +78,8 @@ export class PlaybackClock {
     if (!Number.isFinite(now)) throw Error('Invalid clock sample.');
     if (now + 1e-6 < this.due) return false;
     const late = Math.floor((now - this.due + 1e-6) / this.interval);
+    this.skipped = late;
+    this.gap = this.last === undefined ? 0 : now - this.last;
     this.missed += late;
     this.due += (late + 1) * this.interval;
     if (this.last !== undefined) this.peakGap = Math.max(this.peakGap, now - this.last);
@@ -74,6 +92,33 @@ export class PlaybackClock {
     this.ticks++;
     this.count++;
     return true;
+  }
+
+  /** Record the first frame *after* a gap, even if the display has no credit.
+   * The preceding work includes serialization. It cannot identify an OS stall. */
+  record(status: ReturnType<PlayerCore['status']>, previousWorkMs: number | null) {
+    const peak = this.gap > (this.history.peak?.gapMs ?? 0);
+    if (!peak && !this.skipped) return;
+    const { time, state, cue, blackout } = status;
+    const event = {
+      tick: this.ticks, time, state, cue, blackout,
+      gapMs: this.gap, skipped: this.skipped, previousWorkMs,
+    };
+    if (peak) this.history.peak = event;
+    if (this.skipped) {
+      if (this.history.events.length === 64) {
+        this.history.events.shift();
+        this.history.omitted++;
+      }
+      this.history.events.push(event);
+    }
+    this.changed = true;
+  }
+
+  takeHistory(): TimingHistory | undefined {
+    if (!this.changed) return;
+    this.changed = false;
+    return { ...this.history, events: this.history.events.slice() };
   }
 }
 

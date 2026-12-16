@@ -54,6 +54,32 @@ describe.each([40, 44] as const)('%i Hz worker deadlines', (rate) => {
     expect(clock.hz).toBeCloseTo(rate);
   });
 
+  it('keeps gap origins and missed counts even if no preview was requested', () => {
+    const clock = new PlaybackClock(rate, 0);
+    const status = playbackCore(setup()).status();
+    function tick(n: number) {
+      expect(clock.sample(n * step)).toBe(true);
+      clock.record({ ...status, time: n * step / 1000 }, n ? 6 : null);
+    }
+    tick(0);
+    tick(1.75);
+    const early = clock.takeHistory()!;
+    expect(early.events).toEqual([]);
+    expect(early.peak).toMatchObject({ skipped: 0, tick: 2, previousWorkMs: 6 });
+    expect(clock.takeHistory()).toBeUndefined();
+    tick(7);
+    for (let i = 1; i <= 65; i++) tick(7 + i * 2);
+    const log = clock.takeHistory()!;
+    expect(log.peak).toMatchObject({ tick: 3, time: 7 * step / 1000, skipped: 5, state: 'ready' });
+    expect(log.peak?.gapMs).toBeCloseTo(5.25 * step);
+    expect(clock.missed).toBe(70);
+    expect(log.omitted).toBe(2);
+    expect(log.events).toHaveLength(64);
+    expect(log.events[0].tick).toBe(5);
+    expect(log.events.at(-1)?.tick).toBe(clock.ticks);
+    expect(early.events).toHaveLength(0);
+  });
+
   it('skips stale frames after a stall and keeps the original clock phase', () => {
     const clock = new PlaybackClock(rate, 500);
     expect(clock.sample(500)).toBe(true);
