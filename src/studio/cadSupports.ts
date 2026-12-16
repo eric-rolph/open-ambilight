@@ -1,6 +1,6 @@
-import { validFocusId, type Show } from './model';
+import type { Show } from './model';
 import type { MvrStudy } from './mvrScene';
-import { scenicPieceId } from './portablePlot';
+import { localPieceId, scenicPieceId } from './mvrHangs';
 
 type Rig = NonNullable<MvrStudy['rig']>;
 export type SupportNote = { row: number; text: string };
@@ -22,7 +22,7 @@ export function supportIndex(show: Pick<Show, 'set'>) {
     const key = scenicPieceId(p.id);
     const alias = (id: string) => aliases.set(id, aliases.has(id) ? null : i);
     alias(key);
-    if (p.id.startsWith('mvr-') && validFocusId(p.id.slice(4))) alias(p.id.slice(4).toLowerCase());
+    if (p.id.startsWith('mvr-') && key !== localPieceId(p.id)) alias(localPieceId(p.id));
     if (names.has(p.name)) repeat.add(p.name);
     names.add(p.name);
     for (const id of p.hung ?? []) members.set(id, i);

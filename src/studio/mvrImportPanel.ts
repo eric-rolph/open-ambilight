@@ -184,6 +184,7 @@ export function openMvrImport(
       <div id="mi-list">
         <div id="mi-select"><div class="mi-title"><b>${layerCount === 1 && groups[0][1].layer ? esc(groups[0][1].layer) : 'Scenery'}</b><button type="button" id="mi-all">Clear all</button></div>
           <div class="mi-scroll">${groups.map(([, g], i) => `<label><input type="checkbox" data-group="${i}" checked><span>${classLabel(g.layer, g.category)}</span><b>${g.count}</b></label>`).join('')}</div>
+          <label id="mi-inherit" hidden><input type="checkbox" id="mi-links"><span>Link fixtures to enclosing supports <b id="mi-available"></b></span></label>
           <label ${countSet ? '' : 'hidden'}><input type="checkbox" id="mi-append"><span>Keep ${countSet} current set pieces</span></label>
         </div>
         <div id="mi-fixtures" hidden></div>
@@ -281,6 +282,7 @@ export function openMvrImport(
     if (blocked) return;
     const target = button('apply');
     const append = el<HTMLInputElement>('append');
+    const inherit = el<HTMLInputElement>('links');
     let draft: ReturnType<typeof mvrDraft> | undefined;
     const canvas = el<HTMLCanvasElement>('plot');
     const audition = el<HTMLDetailsElement>('audition');
@@ -572,6 +574,7 @@ export function openMvrImport(
       if (!preserve) auditionAdded.checked = false;
       el('simulate-add').hidden = true;
       el('supports').hidden = true;
+      el('inherit').hidden = true;
       if (!preserve) production.invalidate();
       rows = [];
       el('dependencies').hidden = true;
@@ -605,7 +608,7 @@ export function openMvrImport(
       try {
         if (mode === 'cad' && baseReading) throw Error('Checking the original drawing…');
         if (mode === 'cad' && baseError) throw Error(baseError);
-        draft = mvrDraft(show, study, mode, selected, append.checked, cad);
+        draft = mvrDraft(show, study, mode, selected, append.checked, cad, inherit.checked);
         const { update, added, original, drawn, next } = draft;
         const summary: string[] = [];
         if (update?.differences) {
@@ -766,6 +769,15 @@ export function openMvrImport(
               `${append.checked ? 'Adds' : 'Loads'} ${added} objects${countSet && !append.checked ? ' replacing ' + countSet : ''} · ${number(drawn)}${drawn !== original ? ' of ' + number(original) + ' triangles after preview reduction' : ' triangles'}`,
             );
           }
+          if (draft.links) {
+            if (rig?.hangRevision && !rig.deliveredHangs)
+              summary.push('Original support links could not be verified. Check the returned hierarchy.');
+            const { available, restored, missing } = draft.links;
+            el('inherit').hidden = !available || !!rig?.deliveredHangs;
+            el('available').textContent = '(' + available + ')';
+            if (restored) summary.push(restored + (restored === 1 ? ' support link restored' : ' support links restored'));
+            if (missing) summary.push(missing + ' unresolved support links · check selected scenery and IDs');
+          }
           const emptyMasks =
             mode === 'set'
               ? 0
@@ -789,7 +801,9 @@ export function openMvrImport(
           el('limit').textContent =
             (mode !== 'set' ? 'Unmatched links are removed. Verify modes before enabling. ' : '') +
             (geometry
-              ? 'Set colors are estimates. Use Update original to return linked scenery transforms.'
+              ? draft.links?.restored
+                ? 'Linked fixtures will follow their supports. Check placement in Set designer and export a fresh MVR after editing.'
+                : 'Set colors are estimates. Use Update original to return linked scenery transforms.'
               : 'Current scenery is retained.');
         }
         if (study.floor < 0) summary.push('Source deck offset ' + -study.floor + ' mm');
@@ -920,7 +934,8 @@ export function openMvrImport(
       for (const box of checks) box.checked = all;
       refresh();
     };
-    append.onchange = () => refresh();
+    inherit.onchange = () => refresh();
+    append.onchange = () => { inherit.checked = false; refresh(); };
     target.onclick = () => {
       if (!draft || target.disabled) return;
       try {

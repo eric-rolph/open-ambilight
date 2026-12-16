@@ -1,4 +1,6 @@
 import { applyCadRevision, type CadOptions } from './mvrCad';
+import { stableUuid } from './mvr';
+import { supportIndex, rehang, type SupportChange } from './cadSupports';
 import { mergeRig, validateShow, type Show, type Venue } from './model';
 import { maxTriangles, origin, type SetPiece } from './scenic';
 import { alignMvrIds, positionUpdate } from './mvrPositions';
@@ -46,6 +48,7 @@ export function mvrDraft(
   selected: Set<string>,
   append = false,
   cad?: CadOptions,
+  linkParents = false,
 ) {
   const rig = data.rig;
   if (mode !== 'set' && !rig) throw Error('The source fixture patch is unavailable.');
@@ -101,5 +104,26 @@ export function mvrDraft(
     }
     drawn = next.set.slice(keep.length).reduce((n, p) => n + p.mesh!.indices.length / 3, 0);
   } else if (show.set) next.set = keep;
-  return { next: validateShow(next), original, drawn, added, update: undefined };
+  // On a clean replacement only, restore links to the selected meshes.
+  // An append must not transfer an existing local mount to an incoming piece.
+  let links: { restored: number; missing: number; available: number } | undefined;
+  if (mode === 'both' && !append && rig) {
+    const index = supportIndex(next);
+    const changes: SupportChange[] = [];
+    const fixtureRows = new Map(next.fixtures.map((f, i) => [stableUuid(f.id).toLowerCase(), i]));
+    const assignments = rig.deliveredHangs ? Object.keys(rig.deliveredHangs) : [...fixtureRows.keys()];
+    let missing = 0;
+    for (const uuid of assignments) {
+      const row = fixtureRows.get(uuid);
+      if (row === undefined) continue;
+      const target = index.drawing(rig, row, uuid);
+      if (!target || target.key === null) continue;
+      if (target.problem || target.piece === undefined) missing++;
+      else changes.push({ id: next.fixtures[row].id, to: target.piece });
+    }
+    const restore = linkParents || !!rig.deliveredHangs;
+    if (restore) rehang(next, changes);
+    links = { restored: restore ? changes.length : 0, available: changes.length, missing };
+  }
+  return { next: validateShow(next), original, drawn, added, update: undefined, links };
 }

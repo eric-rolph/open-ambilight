@@ -8,6 +8,9 @@ import { saveCadReview, readCadReview } from '../cadReviewFile';
 import { moveHung } from '../hanging';
 import { stableUuid } from '../mvr';
 import { supportIndex } from '../cadSupports';
+import { mvrDraft, sceneGroups, groupKey } from '../mvrDraft';
+import { localPieceId } from '../mvrHangs';
+import { compareMvr } from '../mvrCompare';
 
 async function rehearsal() {
   const s = createShow('blank');
@@ -124,4 +127,54 @@ it('recognizes imported aliases but rejects collisions with a Studio piece', asy
   expect(supportIndex(s).drawing(data, 0, stableUuid('a'))?.problem).toMatch(/ambiguous/);
   s.set![1].id = 'different';
   expect(supportIndex(s).drawing(data, 0, stableUuid('a'))?.piece).toBe(0);
+});
+
+it('restores ordered links in a fresh production and retains public scene identities through two exchanges', async () => {
+  const { s } = await rehearsal();
+  s.set![0].hung = ['c', 'a'];
+  const original = structuredClone(s);
+  const plot = exportPortablePlot(s.fixtures, s.venue, s.set);
+  const data = await inspectMvr(plot, s.venue);
+  const load = (d: MvrStudy) => mvrDraft(createShow('blank'), d, 'both', new Set(sceneGroups(d).keys()));
+  const first = load(data);
+  expect(first.links).toEqual({ restored: 3, available: 3, missing: 0 });
+  expect(first.next.set!.map((p) => p.hung)).toEqual([['c', 'a'], ['b'], undefined]);
+  const roundtrip = exportPortablePlot(first.next.fixtures, first.next.venue, first.next.set);
+  const again = await inspectMvr(roundtrip, s.venue, s);
+  const second = load(again);
+  expect(second.next.set!.map((p) => p.id)).toEqual(first.next.set!.map((p) => p.id));
+  expect(second.next.set!.map((p) => p.hung)).toEqual(first.next.set!.map((p) => p.hung));
+  expect(again.rig!.deliveredHangs).toEqual(data.rig!.deliveredHangs);
+  expect(compareMvr(s, roundtrip).totals.changed).toBe(0);
+  expect(applyCadRevision(s, again).changed).toBe(0);
+  expect(s).toEqual(original);
+});
+
+it('restores only included supports and requires opt-in to infer links from external nesting', async () => {
+  const { base, incoming, attach } = await rehearsal();
+  const blank = createShow('blank');
+  base.items[0].category = 'selected';
+  const partial = mvrDraft(blank, base, 'both', new Set([groupKey(base.items[0])]));
+  expect(partial.links).toEqual({ restored: 2, available: 2, missing: 1 });
+  expect(partial.next.set![0].hung).toEqual(['a', 'c']);
+  expect(base.items[0].source.hung).toBeUndefined();
+  attach(0, 'beta');
+  const all = new Set(sceneGroups(incoming).keys());
+  const preview = mvrDraft(blank, incoming, 'both', all);
+  expect(preview.links).toEqual({ restored: 0, available: 1, missing: 0 });
+  const linked = mvrDraft(blank, incoming, 'both', all, false, undefined, true);
+  expect(linked.next.set![1].hung).toEqual(['a']);
+  expect(preview.next.set![1].hung).toBeUndefined();
+  expect(linked.next.fixtures).toEqual(preview.next.fixtures);
+  expect(mvrDraft(blank, incoming, 'both', all, true, undefined, true).next.set![1].hung).toBeUndefined();
+  expect(mvrDraft(blank, base, 'set', new Set(sceneGroups(base).keys())).next.set![0].hung).toBeUndefined();
+});
+
+it('accepts the historic hashed mesh alias but refuses duplicate exported support IDs', async () => {
+  const { s } = await rehearsal();
+  const p = s.set![0];
+  p.id = 'mvr-' + scenicPieceId('beta');
+  const key = stableUuid('a').toLowerCase();
+  expect(supportIndex(s).drawing({ deliveredHangs: { [key]: localPieceId(p.id) } }, 0, key)?.piece).toBe(0);
+  expect(() => exportPortablePlot(s.fixtures, s.venue, s.set)).toThrow(/shares a UUID/);
 });

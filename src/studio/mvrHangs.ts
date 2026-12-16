@@ -6,7 +6,13 @@ import { maxPieces, maxTriangles, type SetPiece } from './scenic';
 
 const ns = 'c8d45c25-46c2-4968-a3b1-9de50b74290a';
 export const sceneryLayerId = v5('scenery', ns);
-export const scenicPieceId = (id: string) => v5('piece/' + id, ns);
+export const localPieceId = (id: string) => v5('piece/' + id, ns);
+// The mesh importer uses mvr-<public UUID>. Keep that identity over
+// successive deliveries. Older Studio exports hashed the entire local ID.
+export const scenicPieceId = (id: string) => {
+  const raw = id.startsWith('mvr-') ? id.slice(4).toLowerCase() : '';
+  return uuid(raw) ? raw : localPieceId(id);
+};
 type Assignment = [fixture: string, support: string | null];
 export type HangDrawing = { owners: Assignment[]; scenery: string };
 type Manifest = HangDrawing & { version: 1; revision: string };

@@ -51,6 +51,12 @@ Keep the original Studio show. Renamed or rewritten models still need a material
 - Studio checks the nearest enclosing truss or scene object by persistent ID. It skips grouping folders. A name match, missing parent, duplicate ID or unfamiliar support cannot authorize a change. A flattened external drawing never unlinks a fixture. A fresh Studio delivery with an explicit empty assignment can propose a release.
 - This works with supports already in Studio. Review new scenery separately. Keep a Studio show and export a fresh MVR after a support change. Studio's public lighting layer is flat. Studio records its own support links in the delivery metadata and checks the plot, scene, mesh content and fixture assignments before using it. Other apps may strip that data. A revision ID checks consistency and cannot verify the sender.
 
+### Open the complete plot as a new rig
+
+In **Open file → Rig + scenery**, leave **Keep current set pieces** off to load the new rig and its own scenery together. Studio restores ordered links from an intact Studio export. When the file has public nested fixtures instead, **Link fixtures to enclosing supports** is optional. Check the counts for restored and unresolved links before applying. Only selected, uniquely identified supports qualify. Appending scenery keeps the current links. New portable exports retain the public UUIDs of imported scenic meshes.
+
+This option replaces the patch. Use **CAD revision** to protect an existing production and **Export show** to keep cues, local set objects and Studio-specific programming.
+
 ### Find a change during rehearsal
 
 In **Preview impact**, **Rig changes** shows the number of cues and playback steps with each kind of dependency. Choose **Layer**, **Movement**, **Stagger** or **Pixels** and use **Next match**. Expand an entry to highlight one fixture. A removed fixture appears only on the Studio side. The ordinary cue selector remains available.

@@ -13,7 +13,14 @@ export function checkPlotIds(fixtures: readonly Fixture[], set: readonly SetPiec
   const reserved = new Set([lightingLayerId]);
   if (set.length) {
     reserved.add(sceneryLayerId);
-    for (const piece of set) reserved.add(scenicPieceId(piece.id));
+    for (const piece of set) {
+      const key = scenicPieceId(piece.id);
+      if (reserved.has(key))
+        throw Error(
+          piece.name + ' shares a UUID with a layer or set piece. Assign a unique ID before exporting.',
+        );
+      reserved.add(key);
+    }
   }
   for (const f of fixtures) {
     if (reserved.has(stableUuid(f.id).toLowerCase()))

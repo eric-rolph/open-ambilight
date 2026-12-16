@@ -260,6 +260,8 @@ export async function readTourFile(source: Show, file: File, signal?: AbortSigna
     const draft = mvrDraft(createShow('blank'), study, groups.size ? 'both' : 'rig', groups);
     return freshTransfer(source, { ...draft.next, name }, [
       `MVR · ${draft.added} scenic objects · ${draft.drawn} of ${draft.original} triangles. Verify modes and focus.`,
+      ...(draft.links?.restored ? [draft.links.restored + ' fixture support links restored.'] : []),
+      ...(draft.links?.missing ? [draft.links.missing + ' support links unresolved. Review the target set.'] : []),
       ...study.sceneryErrors.map(note => 'Scenery · ' + note),
       ...study.rig.warnings,
     ]);
