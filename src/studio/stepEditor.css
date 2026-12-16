@@ -1,0 +1,148 @@
+.se-loop {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.se-loop .se-top {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.se-loop .se-top b {
+  margin-right: auto;
+  font-size: 12px;
+}
+.se-loop .se-top span {
+  color: var(--cyan);
+  font-size: 12px;
+}
+.se-loop .se-clock,
+.se-loop .se-shape,
+.se-loop .se-target {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  align-items: end;
+}
+.se-loop .se-clock {
+  grid-template-columns: minmax(0, 1.8fr) repeat(2, minmax(0, 1fr));
+}
+.se-loop .se-shape {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.se-loop .se-target {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.se-loop .se-target label:has([data-step-change='hex']) {
+  grid-column: 1/-1;
+}
+.se-loop label {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  min-width: 0;
+  align-content: start;
+}
+.se-loop label input,
+.se-loop label select,
+.se-loop output {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  height: 31px;
+  color: var(--text);
+  background: var(--well);
+  border: 1px solid var(--line);
+  padding: 3px 6px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.se-loop label input[type='color'] {
+  padding: 2px;
+  cursor: pointer;
+}
+.se-loop output {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 23px;
+}
+.se-loop input:invalid {
+  border-color: var(--red);
+}
+.se-loop button {
+  padding: 5px 8px;
+  min-width: 29px;
+  min-height: 29px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.se-loop button:not(:disabled):hover {
+  border-color: var(--violet);
+}
+.se-loop button[aria-pressed='true'] {
+  background: #b49aff24;
+  border-color: var(--violet);
+  color: var(--violet);
+}
+.se-loop button[data-step-action='add'] {
+  color: var(--cyan);
+}
+.se-loop .se-pick {
+  display: flex;
+  overflow: auto;
+  gap: 4px;
+  position: relative;
+  min-width: 0;
+  padding-bottom: 3px;
+}
+.se-loop .se-pick button {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+}
+.se-loop .se-pick i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #fff4;
+}
+.se-loop small {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.se-loop .se-alert {
+  font-size: 12px;
+  color: var(--red);
+}
+.se-loop .se-alert:empty {
+  display: none;
+}
+.se-loop .se-curve {
+  display: block;
+  width: 100%;
+  height: 52px;
+  background: var(--well);
+  border-radius: 6px;
+}
+@container (max-width:360px) {
+  .se-loop .se-shape {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .se-loop .se-top b {
+    font-size: 11px;
+  }
+  .se-loop button {
+    padding: 5px 6px;
+  }
+}
