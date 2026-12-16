@@ -44,6 +44,8 @@ class ProductionRescoreTests(unittest.TestCase):
         self.assertIn(self.context, user["content"])
         self.assertIn(self.brief, user["content"])
         self.assertNotIn(self.context, system["content"])
+        self.assertNotIn(self.brief, system["content"])
+        self.assertTrue(user["content"].endswith(self.brief))
         response = sent["response_format"]["json_schema"]
         self.assertTrue(response["strict"])
         schema = response["schema"]
@@ -54,6 +56,10 @@ class ProductionRescoreTests(unittest.TestCase):
         self.assertEqual((commands["minItems"], commands["maxItems"]), (1, 1))
         styles = "prism nocturne inferno chrome lagoon candy velvet ice".split()
         self.assertCountEqual(commands["items"]["enum"], ["rescore " + style for style in styles])
+        # The aesthetic guide and the constrained vocabulary must agree.
+        for message in (system, user):
+            guide = re.findall(r"^(rescore [a-z]+) = .+$", message["content"], re.MULTILINE)
+            self.assertCountEqual(guide, commands["items"]["enum"])
         for style in styles:
             expected = {"commands": ["rescore " + style]}
             packet["choices"][0]["message"]["content"] = json.dumps(expected)
