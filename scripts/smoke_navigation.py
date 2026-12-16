@@ -181,4 +181,3 @@ if __name__ == "__main__":
             assert not errors, errors
         finally:
             browser.close()
-

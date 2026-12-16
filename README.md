@@ -14,6 +14,8 @@
 
 ---
 
+[Find your way around Studio](docs/studio-navigation.md). Press **/** or open **Tools** to find a song input, pin a favorite editor, jump to `Cue 7` or `Fixture 400`, or look up an exchange format.
+
 Try [Nightfall](https://eric-rolph.github.io/open-ambilight/) with **Assistant** (Ctrl/Cmd+K). Type “Make the first drop glacier blue with 70% motion” and choose **Preview**. Follow up with “Make it 20% dimmer”. Compare the result with **Original** and edit each step. The local launcher also lets you [choose which controls AI can change](docs/show-assistant.md#direct-the-lights).
 
 [Perform a gesture on Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=signals&at=42). In **Signals**, arm **Record**, press **Play** and drag on the pad. Use **Keys** to overdub, punch in or compare an **AI refine** edit. **AI design** lets you lock existing routes and audition changes with simulated sensors. [Rehearse a design, morph between looks or wire a node graph](docs/signals.md). [Receive or publish local graphics](docs/gpu-sharing.md) in Wall Studio.

@@ -29,4 +29,3 @@ describe('Studio tool search', () => {
     expect(rankTools(tools, '/')).toEqual([]);
   });
 });
-
