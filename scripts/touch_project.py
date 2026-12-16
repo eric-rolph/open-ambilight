@@ -18,7 +18,6 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = Path(r"C:\Program Files\Derivative\TouchDesigner\bin")
-DAT = "project1/oa_cues"
 NODE = b"""DAT:table
 comment "Open Ambilight cues"
 tile -460 -400 360 180
@@ -55,7 +54,11 @@ def component(part):
     return (
         bool(re.fullmatch(r"[\w. ()-]{1,180}", part))
         and not part.endswith((" ", "."))
-        and not re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]", part.split(".")[0].rstrip(), re.I)
+        and not re.fullmatch(
+            r"CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]",
+            part.split(".")[0].rstrip(),
+            re.I,
+        )
     )
 
 
@@ -68,12 +71,18 @@ def ordinary(info):
 
 def local(path, *, new=False):
     path = Path(path).absolute()
-    check(not path.drive.startswith("\\\\") and ".." not in path.parts, "Use a local path without '..'.")
+    check(
+        not path.drive.startswith("\\\\") and ".." not in path.parts,
+        "Use a local path without '..'.",
+    )
     for parent in [*reversed(path.parents), path]:
         if parent.name:
             check(component(parent.name), "Use a simple local file name.")
         if parent == path and new:
-            check(not os.path.lexists(path), "Output already exists. Choose a new filename.")
+            check(
+                not os.path.lexists(path),
+                "Output already exists. Choose a new filename.",
+            )
         else:
             info = parent.lstat()
             check(ordinary(info), "Do not use a symbolic link, junction or reparse point.")
@@ -101,7 +110,10 @@ def create(path, data):
 
 
 def run_tool(exe, work, name):
-    check(name in ("input.toe", "rebuilt.toe", "verify.toe"), "Unexpected temporary filename.")
+    check(
+        name in ("input.toe", "rebuilt.toe", "verify.toe"),
+        "Unexpected temporary filename.",
+    )
     result = subprocess.run(
         [exe, name],
         cwd=work,
@@ -125,7 +137,43 @@ def run_tool(exe, work, name):
     return result.returncode
 
 
-def inspect_tree(work, name):
+def physical_members(listing):
+    # On Windows toeexpand records a second case-variant as "snare.n 2"
+    # in the TOC and writes it to "snare.n.2". Keep the TOC verbatim.
+    counts = {}
+    paths = set()
+    for entry in listing:
+        match = re.fullmatch(r"(.+) ([1-9][0-9]{0,5})", entry)
+        if match:
+            key = match[1].casefold()
+            check(
+                key in counts and counts[key] + 1 == int(match[2]),
+                "Invalid TOC occurrence number.",
+            )
+            counts[key] += 1
+            path = match[1] + "." + match[2]
+        else:
+            check(" " not in entry, "Unsupported TOC member name.")
+            check(entry.casefold() not in counts, "Duplicate member.")
+            counts[entry.casefold()] = 1
+            path = entry
+        paths.add(path)
+    check(len({p.casefold() for p in paths}) == len(listing), "Ambiguous TOC paths.")
+    return paths
+
+
+def parent_name(value):
+    check(
+        re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,127}", value)
+        and component(value)
+        and value.casefold() not in {"local", "sys"},
+        "Use a top-level project component name.",
+    )
+    return value
+
+
+def inspect_tree(work, name, parent="project1"):
+    parent_name(parent)
     check(name in ("input.toe", "verify.toe"), "Unexpected expanded project path.")
     folder = work / (name + ".dir")
     listing = (
@@ -136,7 +184,10 @@ def inspect_tree(work, name):
         .split("\n")
     )
     check(0 < len(listing) <= 100000, "Expected 1–100,000 expanded members.")
-    check(len({x.casefold() for x in listing}) == len(listing), "Duplicate or ambiguous member names.")
+    check(
+        len({x.casefold() for x in listing}) == len(listing),
+        "Duplicate or ambiguous member names.",
+    )
     for member in listing:
         check(
             len(member) <= 512 and all(component(part) for part in member.split("/")),
@@ -148,11 +199,17 @@ def inspect_tree(work, name):
     while todo:
         base, prefix = todo.pop()
         info = base.lstat()
-        check(ordinary(info) and stat.S_ISDIR(info.st_mode), "Unexpected link or non-directory.")
+        check(
+            ordinary(info) and stat.S_ISDIR(info.st_mode),
+            "Unexpected link or non-directory.",
+        )
         with os.scandir(base) as it:
             for entry in it:
                 member = prefix + entry.name
-                check(len(member) <= 512 and component(entry.name), "Unexpected expanded path.")
+                check(
+                    len(member) <= 512 and component(entry.name),
+                    "Unexpected expanded path.",
+                )
                 info = entry.stat(follow_symlinks=False)
                 check(ordinary(info), "Unexpected link in project.")
                 if stat.S_ISDIR(info.st_mode):
@@ -164,17 +221,24 @@ def inspect_tree(work, name):
                     "Expected a unique regular member.",
                 )
                 total += info.st_size
-                check(total <= 512 * MIB and len(files) < 100000, "Use a smaller expanded project.")
+                check(
+                    total <= 512 * MIB and len(files) < 100000,
+                    "Use a smaller expanded project.",
+                )
                 digest = sha256()
                 with open(entry.path, "rb") as stream:
                     for block in iter(lambda: stream.read(256 * 1024), b""):
                         digest.update(block)
                 files[member] = digest.hexdigest()
-    check(set(listing) == set(files) and ".build" in files, "Expanded directory differs from its TOC.")
     check(
-        "project1.n" in files
-        and read(folder / "project1.n", MIB).splitlines()[0] in (b"COMP:container", b"COMP:base"),
-        "Expected a container or base COMP at /project1.",
+        physical_members(listing) == set(files) and ".build" in files,
+        "Expanded directory differs from its TOC.",
+    )
+    descriptor = parent + ".n"
+    check(
+        descriptor in files
+        and read(folder / descriptor, MIB).splitlines()[0] in (b"COMP:container", b"COMP:base"),
+        f"Expected a container or base COMP at /{parent}. Choose a project with --parent NAME.",
     )
     return folder, listing, files
 
@@ -189,24 +253,36 @@ def table_info(data):
         capture_output=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    check(result.returncode == 0, result.stderr.decode("utf-8", "replace")[:500] or "Cannot read Table DAT.")
+    check(
+        result.returncode == 0,
+        result.stderr.decode("utf-8", "replace")[:500] or "Cannot read Table DAT.",
+    )
     return {**json.loads(result.stdout), "tableSHA256": sha256(data).hexdigest()}
 
 
-def extract_table(folder, members):
-    check(DAT + ".n" in members and DAT + ".table" in members, "Missing /project1/oa_cues Table DAT.")
-    check(read(folder / (DAT + ".n"), MIB).splitlines()[0] == b"DAT:table", "Expected a Table DAT node.")
-    return read(folder / (DAT + ".table"), MAX_TABLE)
+def extract_table(folder, members, parent="project1"):
+    dat = parent_name(parent) + "/oa_cues"
+    check(
+        dat + ".n" in members and dat + ".table" in members,
+        f"Missing /{dat} Table DAT.",
+    )
+    check(
+        read(folder / (dat + ".n"), MIB).splitlines()[0] == b"DAT:table",
+        "Expected a Table DAT node.",
+    )
+    return read(folder / (dat + ".table"), MAX_TABLE)
 
 
-def insert(work, folder, listing, files, data):
+def insert(work, folder, listing, files, data, parent="project1"):
+    dat = parent_name(parent) + "/oa_cues"
+    key = dat.casefold()
     check(
         not any(
-            path.casefold().startswith((DAT + ".", DAT + "/")) or path.casefold() == DAT for path in files
+            path.casefold().startswith((key + ".", key + "/")) or path.casefold() == key for path in files
         ),
-        "A node already uses /project1/oa_cues. Choose a clean input copy.",
+        f"A node already uses /{dat}. Choose a clean input copy.",
     )
-    check(not (folder / DAT).exists(), "Node path already exists.")
+    check(not (folder / dat).exists(), "Node path already exists.")
     for name in (
         "rebuilt.toe",
         "rebuilt.toe.dir",
@@ -215,19 +291,26 @@ def insert(work, folder, listing, files, data):
         "verify.toe.toc",
         "verify.toe.dir",
     ):
-        check(not os.path.lexists(work / name), "Unexpected side files in temporary project directory.")
-    additions = {DAT + ".n": NODE, DAT + ".table": data}
-    at = max(i for i, path in enumerate(listing) if path.startswith(("project1.", "project1/"))) + 1
+        check(
+            not os.path.lexists(work / name),
+            "Unexpected side files in temporary project directory.",
+        )
+    additions = {dat + ".n": NODE, dat + ".table": data}
+    at = max(i for i, path in enumerate(listing) if path.startswith((parent + ".", parent + "/"))) + 1
     revised = listing[:at] + list(additions) + listing[at:]
-    (folder / "project1").mkdir(exist_ok=True)
+    (folder / parent).mkdir(exist_ok=True)
     for name, payload in additions.items():
         create(folder / name, payload)
     create(work / "rebuilt.toe.toc", ("\n".join(revised) + "\n").encode())
     folder.rename(work / "rebuilt.toe.dir")
-    return revised, {**files, **{name: sha256(payload).hexdigest() for name, payload in additions.items()}}
+    return revised, {
+        **files,
+        **{name: sha256(payload).hexdigest() for name, payload in additions.items()},
+    }
 
 
-def process(project, table, tools):
+def process(project, table, tools, parent="project1"):
+    dat = parent_name(parent) + "/oa_cues"
     check(os.name == "nt", "Use installed Windows TouchDesigner tools.")
     expand = local(tools / "toeexpand.exe")
     collapse = local(tools / "toecollapse.exe") if table is not None else None
@@ -237,10 +320,10 @@ def process(project, table, tools):
         local(work / "input.toe", new=True)
         create(work / "input.toe", project)
         codes = [run_tool(expand, work, "input.toe")]
-        folder, listing, files = inspect_tree(work, "input.toe")
+        folder, listing, files = inspect_tree(work, "input.toe", parent)
         report = dict(
             schema="open-ambilight/touch-project/1",
-            node="/" + DAT,
+            node="/" + dat,
             inputSHA256=sha256(project).hexdigest(),
             originalMembers=len(files),
             toolExitCodes=codes,
@@ -248,26 +331,27 @@ def process(project, table, tools):
             runtimeVerified=False,
         )
         if table is None:
-            data = extract_table(folder, files)
+            data = extract_table(folder, files, parent)
             return {**report, "operation": "extract", **table_info(data)}, None, data
-        revised, expected = insert(work, folder, listing, files, table)
+        revised, expected = insert(work, folder, listing, files, table, parent)
         codes.append(run_tool(collapse, work, "rebuilt.toe"))
         rebuilt = read(work / "rebuilt.toe", 128 * MIB)
         for name in ("verify.toe", "verify.toe.toc", "verify.toe.dir"):
             check(not os.path.lexists(work / name), "Unexpected verification path.")
         create(work / "verify.toe", rebuilt)
         codes.append(run_tool(expand, work, "verify.toe"))
-        checked, order, hashes = inspect_tree(work, "verify.toe")
+        checked, order, hashes = inspect_tree(work, "verify.toe", parent)
         check(
-            revised == order and expected == hashes, "Re-expanded project members differ. No output written."
+            revised == order and expected == hashes,
+            "Re-expanded project members differ. No output written.",
         )
-        data = extract_table(checked, hashes)
+        data = extract_table(checked, hashes, parent)
         check(data == table, "Re-expanded Table DAT differs. No output written.")
         report.update(
             operation="rebuild",
             originalMembersPreserved=True,
             members=len(hashes),
-            added=[DAT + ".n", DAT + ".table"],
+            added=[dat + ".n", dat + ".table"],
             orderVerified=True,
             outputSHA256=sha256(rebuilt).hexdigest(),
             **info,
@@ -277,11 +361,26 @@ def process(project, table, tools):
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--trusted", action="store_true", required=True, help="Confirm trusted local inputs")
+    cli.add_argument(
+        "--trusted",
+        action="store_true",
+        required=True,
+        help="Confirm trusted local inputs",
+    )
     cli.add_argument("project", type=Path)
-    cli.add_argument("table", type=Path, nargs="?", help="Studio .table to insert into a fresh project copy")
+    cli.add_argument(
+        "table",
+        type=Path,
+        nargs="?",
+        help="Studio .table to insert into a fresh project copy",
+    )
     cli.add_argument("--out", type=Path, help="New rebuilt .toe")
-    cli.add_argument("--extract", type=Path, help="New .table from /project1/oa_cues")
+    cli.add_argument(
+        "--parent",
+        default="project1",
+        help="Top-level base or container COMP name (default project1)",
+    )
+    cli.add_argument("--extract", type=Path, help="New .table from the selected component's oa_cues")
     cli.add_argument("--report", type=Path, help="New JSON report (default stdout)")
     cli.add_argument("--bin", type=Path, default=BIN)
     args = cli.parse_args(argv)
@@ -294,13 +393,16 @@ def main(argv=None):
         paths = [(args.out, ".toe"), (args.extract, ".table"), (args.report, ".json")]
         for dest, extension in paths:
             if dest:
-                check(dest.suffix.lower() == extension, "Expected output extension " + extension)
+                check(
+                    dest.suffix.lower() == extension,
+                    "Expected output extension " + extension,
+                )
                 local(dest, new=True)
         table = None
         if args.table:
             check(args.table.suffix.lower() == ".table", "Choose a Studio .table.")
             table = read(local(args.table), MAX_TABLE)
-        report, output, data = process(read(local(args.project), 128 * MIB), table, args.bin)
+        report, output, data = process(read(local(args.project), 128 * MIB), table, args.bin, args.parent)
         if args.out:
             create(local(args.out, new=True), output)
         if args.extract:

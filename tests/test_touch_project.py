@@ -16,7 +16,11 @@ from scripts import touch_project as toe
 
 # Independent small binary fixture with a Unicode cell and no vendor project data.
 def cue_table():
-    rows = (("cue_id", "cue", "cue_name", "start_s"), ("q1", "1", "Café", "0"), ("q2", "2", "雪", "2"))
+    rows = (
+        ("cue_id", "cue", "cue_name", "start_s"),
+        ("q1", "1", "Café", "0"),
+        ("q2", "2", "雪", "2"),
+    )
     data = bytearray(b"1\n*" + struct.pack(">IIII", 1, len(rows), 4, 0))
     for row in rows:
         for value in row:
@@ -53,7 +57,10 @@ class ProjectTests(unittest.TestCase):
     def test_preserves_members_and_inserts_only_two_disconnected_records(self):
         tree, before, hashes = toe.inspect_tree(self.work, "input.toe")
         revised, expected = toe.insert(self.work, tree, before, hashes, cue_table())
-        self.assertEqual(revised, before[:-1] + [toe.DAT + ".n", toe.DAT + ".table", ".application"])
+        self.assertEqual(
+            revised,
+            before[:-1] + ["project1/oa_cues.n", "project1/oa_cues.table", ".application"],
+        )
         self.assertEqual(len(expected), len(hashes) + 2)
         self.assertNotIn(b"inputs", toe.NODE)
         self.assertNotIn(b"script", toe.NODE)
@@ -65,9 +72,32 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(order, revised)
         self.assertEqual(after, expected)
         self.assertEqual(toe.extract_table(folder, after), cue_table())
-        (folder / (toe.DAT + ".n")).write_bytes(b"DAT:text\n")
+        (folder / "project1/oa_cues.n").write_bytes(b"DAT:text\n")
         with self.assertRaisesRegex(ValueError, "Table DAT"):
             toe.extract_table(folder, after)
+
+    def test_counts_windows_case_variants_without_aliasing_another_member(self):
+        self.assertEqual(
+            toe.physical_members(["Cue.n", "cue.n 2", "CUE.n 3"]),
+            {"Cue.n", "cue.n.2", "CUE.n.3"},
+        )
+        for invalid in (["a 2"], ["a", "A 1"], ["a", "A 3"], ["a", "A 2", "a.2"]):
+            with self.assertRaises(ValueError):
+                toe.physical_members(invalid)
+
+    def test_named_container_is_explicit_and_confined(self):
+        for name in ("../foo", "a/b", "CON", "local", "sys", ".", "", "a:b", "A.n"):
+            with self.assertRaises(ValueError):
+                toe.parent_name(name)
+        (self.tree / "Stage.n").write_bytes(b"COMP:base\n")
+        self.toc.write_text(self.toc.read_text() + "Stage.n\n")
+        members = toe.inspect_tree(self.work, "input.toe", "Stage")
+        _, hashes = toe.insert(self.work, *members, cue_table(), "Stage")
+        self.assertEqual(
+            toe.extract_table(self.work / "rebuilt.toe.dir", hashes, "Stage"),
+            cue_table(),
+        )
+        self.assertNotIn("project1/oa_cues.table", hashes)
 
     def test_blocks_links_ambiguous_names_missing_members_and_traversal(self):
         text = self.toc.read_text()
@@ -98,9 +128,21 @@ class ProjectTests(unittest.TestCase):
 
     def test_declines_case_collisions_reserved_paths_and_missing_container(self):
         members = toe.inspect_tree(self.work, "input.toe")
-        for path in ("project1/OA_CUES.n", "project1/oa_cues.parm", "project1/oa_cues/node.n"):
-            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "already uses"):
-                toe.insert(self.work, *members[:2], {**members[2], path: "anything"}, cue_table())
+        for path in (
+            "project1/OA_CUES.n",
+            "project1/oa_cues.parm",
+            "project1/oa_cues/node.n",
+        ):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(ValueError, "already uses"),
+            ):
+                toe.insert(
+                    self.work,
+                    *members[:2],
+                    {**members[2], path: "anything"},
+                    cue_table(),
+                )
         (self.work / "rebuilt.toe").write_bytes(b"keep")
         with self.assertRaisesRegex(ValueError, "side files"):
             toe.insert(self.work, *members, cue_table())
@@ -131,12 +173,18 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(table.read_bytes(), cue_table())
 
     @unittest.skipUnless(
-        shutil.which("node") and (toe.ROOT / "node_modules/jiti").exists(), "requires npm ci"
+        shutil.which("node") and (toe.ROOT / "node_modules/jiti").exists(),
+        "requires npm ci",
     )
     def test_studio_decodes_and_reencodes_unicode_and_rejects_trailing_bytes(self):
         summary = toe.table_info(cue_table())
         self.assertEqual((summary["cues"], summary["columns"]), (2, 4))
-        for invalid in (b"", cue_table() + b"x", cue_table()[:-1], cue_table().replace(b"cue_id", b"script")):
+        for invalid in (
+            b"",
+            cue_table() + b"x",
+            cue_table()[:-1],
+            cue_table().replace(b"cue_id", b"script"),
+        ):
             with self.assertRaises(ValueError):
                 toe.table_info(invalid)
 
@@ -153,7 +201,15 @@ class ProjectTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             self.assertEqual(
                 toe.main(
-                    ["--trusted", str(project), str(table), "--out", str(result), "--report", str(report)]
+                    [
+                        "--trusted",
+                        str(project),
+                        str(table),
+                        "--out",
+                        str(result),
+                        "--report",
+                        str(report),
+                    ]
                 ),
                 0,
             )
@@ -176,7 +232,10 @@ class ProjectTests(unittest.TestCase):
             )
             self.assertEqual(returned.read_bytes(), cue_table())
             duplicate = self.work / "duplicate.toe"
-            self.assertEqual(toe.main(["--trusted", str(result), str(table), "--out", str(duplicate)]), 2)
+            self.assertEqual(
+                toe.main(["--trusted", str(result), str(table), "--out", str(duplicate)]),
+                2,
+            )
             self.assertFalse(duplicate.exists())
             self.assertEqual(project.read_bytes(), original)
 
