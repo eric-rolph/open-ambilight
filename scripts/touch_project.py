@@ -1,0 +1,320 @@
+"""Add or retrieve a disconnected cue Table DAT in a trusted TouchDesigner project.
+
+Windows only. Requires installed toeexpand/toecollapse and Studio's npm dependencies.
+Never opens TouchDesigner, evaluates a project or writes to an existing output.
+Native expansion precedes member inspection. Only use projects you already trust.
+"""
+
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = Path(r"C:\Program Files\Derivative\TouchDesigner\bin")
+DAT = "project1/oa_cues"
+NODE = b"""DAT:table
+comment "Open Ambilight cues"
+tile -460 -400 360 180
+flags =  viewer 1 parlanguage 0
+color 0.26 0.47 0.65
+end
+"""
+MIB = 1024 * 1024
+MAX_TABLE = 5 * MIB
+CODEC = """
+const jiti = require('jiti').createJiti(process.cwd() + '/package.json');
+const {decodeTouchDat, encodeTouchDat} = jiti('./src/studio/touchDat.ts');
+try {
+  const data = require('node:fs').readFileSync(0);
+  const tsv = decodeTouchDat(data);
+  if (!data.equals(encodeTouchDat(tsv))) throw Error('Use a canonical Studio cue table.');
+  console.log(JSON.stringify({cues: data.readUInt32BE(7)-1, columns: data.readUInt32BE(11),
+    tsvSHA256: require('node:crypto').createHash('sha256').update(tsv).digest('hex')}));
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 2;
+}
+"""
+
+
+def check(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def component(part):
+    # Conservative subset of portable TouchDesigner member names. In particular
+    # reject path separators, traversal, drive letters, NTFS streams and aliases.
+    return (
+        bool(re.fullmatch(r"[\w. ()-]{1,180}", part))
+        and not part.endswith((" ", "."))
+        and not re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]", part.split(".")[0].rstrip(), re.I)
+    )
+
+
+def ordinary(info):
+    return not (
+        stat.S_ISLNK(info.st_mode)
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def local(path, *, new=False):
+    path = Path(path).absolute()
+    check(not path.drive.startswith("\\\\") and ".." not in path.parts, "Use a local path without '..'.")
+    for parent in [*reversed(path.parents), path]:
+        if parent.name:
+            check(component(parent.name), "Use a simple local file name.")
+        if parent == path and new:
+            check(not os.path.lexists(path), "Output already exists. Choose a new filename.")
+        else:
+            info = parent.lstat()
+            check(ordinary(info), "Do not use a symbolic link, junction or reparse point.")
+            check(
+                stat.S_ISREG(info.st_mode) if parent == path else stat.S_ISDIR(info.st_mode),
+                "Expected a regular local file and existing directory.",
+            )
+    return path
+
+
+def read(path, limit):
+    info = path.lstat()
+    check(
+        ordinary(info) and stat.S_ISREG(info.st_mode) and 0 < info.st_size <= limit,
+        f"Expected a regular nonempty file within {limit} bytes.",
+    )
+    data = path.read_bytes()
+    check(len(data) == info.st_size, "File size changed while reading.")
+    return data
+
+
+def create(path, data):
+    with path.open("xb") as stream:
+        stream.write(data)
+
+
+def run_tool(exe, work, name):
+    check(name in ("input.toe", "rebuilt.toe", "verify.toe"), "Unexpected temporary filename.")
+    result = subprocess.run(
+        [exe, name],
+        cwd=work,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=180,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if exe.name.lower() == "toeexpand.exe":
+        # Installed Windows releases return 1 on expansion success. Require
+        # both expected products and a complete manifest check regardless.
+        check(
+            result.returncode in (0, 1)
+            and (work / (name + ".toc")).is_file()
+            and (work / (name + ".dir")).is_dir(),
+            "toeexpand failed to produce a project tree.",
+        )
+    else:
+        check(result.returncode == 0, "toecollapse failed.")
+    return result.returncode
+
+
+def inspect_tree(work, name):
+    check(name in ("input.toe", "verify.toe"), "Unexpected expanded project path.")
+    folder = work / (name + ".dir")
+    listing = (
+        read(work / (name + ".toc"), 8 * MIB)
+        .decode("utf-8")
+        .replace("\r\n", "\n")
+        .removesuffix("\n")
+        .split("\n")
+    )
+    check(0 < len(listing) <= 100000, "Expected 1–100,000 expanded members.")
+    check(len({x.casefold() for x in listing}) == len(listing), "Duplicate or ambiguous member names.")
+    for member in listing:
+        check(
+            len(member) <= 512 and all(component(part) for part in member.split("/")),
+            "Unsafe or unsupported project member name.",
+        )
+    files = {}
+    total = 0
+    todo = [(folder, "")]
+    while todo:
+        base, prefix = todo.pop()
+        info = base.lstat()
+        check(ordinary(info) and stat.S_ISDIR(info.st_mode), "Unexpected link or non-directory.")
+        with os.scandir(base) as it:
+            for entry in it:
+                member = prefix + entry.name
+                check(len(member) <= 512 and component(entry.name), "Unexpected expanded path.")
+                info = entry.stat(follow_symlinks=False)
+                check(ordinary(info), "Unexpected link in project.")
+                if stat.S_ISDIR(info.st_mode):
+                    todo.append((Path(entry.path), member + "/"))
+                    continue
+                # DirEntry.stat does not populate link counts on Windows.
+                check(
+                    stat.S_ISREG(info.st_mode) and os.lstat(entry.path).st_nlink == 1,
+                    "Expected a unique regular member.",
+                )
+                total += info.st_size
+                check(total <= 512 * MIB and len(files) < 100000, "Use a smaller expanded project.")
+                digest = sha256()
+                with open(entry.path, "rb") as stream:
+                    for block in iter(lambda: stream.read(256 * 1024), b""):
+                        digest.update(block)
+                files[member] = digest.hexdigest()
+    check(set(listing) == set(files) and ".build" in files, "Expanded directory differs from its TOC.")
+    check(
+        "project1.n" in files
+        and read(folder / "project1.n", MIB).splitlines()[0] in (b"COMP:container", b"COMP:base"),
+        "Expected a container or base COMP at /project1.",
+    )
+    return folder, listing, files
+
+
+def table_info(data):
+    check(0 < len(data) <= MAX_TABLE, "Use a cue table up to 5 MiB.")
+    result = subprocess.run(
+        ["node", "-e", CODEC],
+        cwd=ROOT,
+        input=data,
+        timeout=45,
+        capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    check(result.returncode == 0, result.stderr.decode("utf-8", "replace")[:500] or "Cannot read Table DAT.")
+    return {**json.loads(result.stdout), "tableSHA256": sha256(data).hexdigest()}
+
+
+def extract_table(folder, members):
+    check(DAT + ".n" in members and DAT + ".table" in members, "Missing /project1/oa_cues Table DAT.")
+    check(read(folder / (DAT + ".n"), MIB).splitlines()[0] == b"DAT:table", "Expected a Table DAT node.")
+    return read(folder / (DAT + ".table"), MAX_TABLE)
+
+
+def insert(work, folder, listing, files, data):
+    check(
+        not any(
+            path.casefold().startswith((DAT + ".", DAT + "/")) or path.casefold() == DAT for path in files
+        ),
+        "A node already uses /project1/oa_cues. Choose a clean input copy.",
+    )
+    check(not (folder / DAT).exists(), "Node path already exists.")
+    for name in (
+        "rebuilt.toe",
+        "rebuilt.toe.dir",
+        "rebuilt.toe.toc",
+        "verify.toe",
+        "verify.toe.toc",
+        "verify.toe.dir",
+    ):
+        check(not os.path.lexists(work / name), "Unexpected side files in temporary project directory.")
+    additions = {DAT + ".n": NODE, DAT + ".table": data}
+    at = max(i for i, path in enumerate(listing) if path.startswith(("project1.", "project1/"))) + 1
+    revised = listing[:at] + list(additions) + listing[at:]
+    (folder / "project1").mkdir(exist_ok=True)
+    for name, payload in additions.items():
+        create(folder / name, payload)
+    create(work / "rebuilt.toe.toc", ("\n".join(revised) + "\n").encode())
+    folder.rename(work / "rebuilt.toe.dir")
+    return revised, {**files, **{name: sha256(payload).hexdigest() for name, payload in additions.items()}}
+
+
+def process(project, table, tools):
+    check(os.name == "nt", "Use installed Windows TouchDesigner tools.")
+    expand = local(tools / "toeexpand.exe")
+    collapse = local(tools / "toecollapse.exe") if table is not None else None
+    info = table_info(table) if table is not None else None
+    with TemporaryDirectory(prefix="oa-toe-") as temp:
+        work = Path(temp)
+        local(work / "input.toe", new=True)
+        create(work / "input.toe", project)
+        codes = [run_tool(expand, work, "input.toe")]
+        folder, listing, files = inspect_tree(work, "input.toe")
+        report = dict(
+            schema="open-ambilight/touch-project/1",
+            node="/" + DAT,
+            inputSHA256=sha256(project).hexdigest(),
+            originalMembers=len(files),
+            toolExitCodes=codes,
+            applicationOpened=False,
+            runtimeVerified=False,
+        )
+        if table is None:
+            data = extract_table(folder, files)
+            return {**report, "operation": "extract", **table_info(data)}, None, data
+        revised, expected = insert(work, folder, listing, files, table)
+        codes.append(run_tool(collapse, work, "rebuilt.toe"))
+        rebuilt = read(work / "rebuilt.toe", 128 * MIB)
+        for name in ("verify.toe", "verify.toe.toc", "verify.toe.dir"):
+            check(not os.path.lexists(work / name), "Unexpected verification path.")
+        create(work / "verify.toe", rebuilt)
+        codes.append(run_tool(expand, work, "verify.toe"))
+        checked, order, hashes = inspect_tree(work, "verify.toe")
+        check(
+            revised == order and expected == hashes, "Re-expanded project members differ. No output written."
+        )
+        data = extract_table(checked, hashes)
+        check(data == table, "Re-expanded Table DAT differs. No output written.")
+        report.update(
+            operation="rebuild",
+            originalMembersPreserved=True,
+            members=len(hashes),
+            added=[DAT + ".n", DAT + ".table"],
+            orderVerified=True,
+            outputSHA256=sha256(rebuilt).hexdigest(),
+            **info,
+        )
+        return report, rebuilt, data
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--trusted", action="store_true", required=True, help="Confirm trusted local inputs")
+    cli.add_argument("project", type=Path)
+    cli.add_argument("table", type=Path, nargs="?", help="Studio .table to insert into a fresh project copy")
+    cli.add_argument("--out", type=Path, help="New rebuilt .toe")
+    cli.add_argument("--extract", type=Path, help="New .table from /project1/oa_cues")
+    cli.add_argument("--report", type=Path, help="New JSON report (default stdout)")
+    cli.add_argument("--bin", type=Path, default=BIN)
+    args = cli.parse_args(argv)
+    try:
+        check(
+            bool(args.table) == bool(args.out) and (args.out or args.extract),
+            "Supply a .table with --out or read an existing node with --extract.",
+        )
+        check(args.project.suffix.lower() == ".toe", "Choose a trusted .toe project.")
+        paths = [(args.out, ".toe"), (args.extract, ".table"), (args.report, ".json")]
+        for dest, extension in paths:
+            if dest:
+                check(dest.suffix.lower() == extension, "Expected output extension " + extension)
+                local(dest, new=True)
+        table = None
+        if args.table:
+            check(args.table.suffix.lower() == ".table", "Choose a Studio .table.")
+            table = read(local(args.table), MAX_TABLE)
+        report, output, data = process(read(local(args.project), 128 * MIB), table, args.bin)
+        if args.out:
+            create(local(args.out, new=True), output)
+        if args.extract:
+            create(local(args.extract, new=True), data)
+        encoded = json.dumps(report, indent=2) + "\n"
+        if args.report:
+            create(local(args.report, new=True), encoded.encode())
+        else:
+            print(encoded, end="")
+        return 0
+    except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        print("TouchDesigner check failed:", exc, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
