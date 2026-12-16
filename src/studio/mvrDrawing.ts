@@ -1,4 +1,5 @@
 import type { Fixture, Venue } from './model';
+import type { SupportChange } from './cadSupports';
 import type { Frame } from './engine';
 import { axes } from './heads';
 import { origin, triangles, type Point3, type SetPiece } from './scenic';
@@ -26,6 +27,7 @@ export function drawMvr(
   prior?: Fixture[],
   frame?: Frame,
   changed?: ReadonlySet<string>,
+  support?: SupportChange,
 ): void {
   const width = canvas.clientWidth,
     height = canvas.clientHeight;
@@ -294,6 +296,46 @@ export function drawMvr(
     };
     for (const f of prior) if (!byId.has(f.id)) markMembership(f, false);
     for (const f of fixtures) if (!originals.has(f.id)) markMembership(f, true);
+  }
+  // Trace one ownership comparison at a time, even when the fixture
+  // centre is identical in both drawings. Lines join symbolic centres.
+  if (support) {
+    const f = byId.get(support.id);
+    if (f) {
+      const p = project(view, f.x * w, (1 - f.y) * h, f.depth * d);
+      const trace = (index:number|undefined, old:boolean) => {
+        if (index === undefined || !set[index]) return;
+        const center = origin(set[index],venue,byId);
+        if (!center) return;
+        const target = project(view,...center);
+        const x = sx(target), y = sy(target);
+        ctx.save();
+        ctx.strokeStyle = ctx.fillStyle = old ? '#bda7ff' : '#ffcd85';
+        ctx.lineWidth=2;
+        if(old) ctx.setLineDash([5,4]);
+        ctx.beginPath();
+        line(p,target);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillRect(x-4,y-4,8,8);
+        const label = old ? 'Studio' : 'CAD';
+        const left = Math.max(3,Math.min(width - 57,x+7));
+        const top = Math.max(3, Math.min(height-22,y+(old?-21:3)));
+        ctx.fillStyle='#131521';
+        ctx.fillRect(left,top,54,19);
+        ctx.font='bold 11px system-ui';
+        ctx.fillStyle=old?'#d1bcff':'#ffcd85';
+        ctx.fillText(label,left+7,top+13);
+        ctx.restore();
+      };
+      trace(support.from,true);
+      trace(support.to,false);
+      ctx.lineWidth=2;
+      ctx.strokeStyle='#fff';
+      ctx.beginPath();
+      ctx.arc(sx(p),sy(p),radius+5,0,Math.PI*2);
+      ctx.stroke();
+    }
   }
   ctx.font = '11px system-ui, sans-serif';
   ctx.fillStyle = '#adbbd4';

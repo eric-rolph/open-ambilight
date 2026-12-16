@@ -408,6 +408,18 @@ dialog.mi-panel {
   & #mi-body > p:only-child {
     padding-bottom: 18px;
   }
+  & #mi-supports {
+    padding: 8px 12px;
+    border-left: 2px solid #beacff;
+    background: #232232;
+    color: #d5d6ea;
+    font-size: 12px;
+  }
+  & #mi-supports label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 7px; }
+  & #mi-trace { flex: 1 1 185px; min-width: 0; max-width: 100%; font-size: 12px; }
+  & #mi-supports b { color: #e1d6ff; }
+  & #mi-supports details > div { max-height: 135px; overflow: auto; }
+  & #mi-supports summary { color: #ffc784; cursor: pointer; }
   & #mi-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(238px, 27vw, 300px);

@@ -7,6 +7,7 @@ import { positionUpdate } from './mvrPositions';
 import { validFocusId, validateShow, type Show, type Fixture } from './model';
 import { fixtureImpacts } from './cadFixtureImpact';
 import { hang } from './hanging';
+import { supportIndex, rehang, type SupportChange, type SupportNote } from './cadSupports';
 import { serializeTourShow } from './tourShow';
 import type { MvrStudy } from './mvrScene';
 import { pairedRows, type PairingDecisions } from './cadPairing';
@@ -86,10 +87,12 @@ export const cadFields = {
   name: 'Name',
   patch: 'DMX address',
   plotFocus: 'Plot focus',
+  hang: 'Support',
 } as const;
 export type CadField = keyof typeof cadFields;
 export type CadChoice = 'studio' | 'returned';
-export type CadOptions = Record<Exclude<CadField, 'plotFocus'>, boolean> & {
+export type CadOptions = Record<Exclude<CadField, 'plotFocus' | 'hang'>, boolean> & {
+  hang?: boolean;
   plotFocus?: boolean;
   excluded?: ReadonlySet<number>;
   base?: MvrStudy;
@@ -97,7 +100,14 @@ export type CadOptions = Record<Exclude<CadField, 'plotFocus'>, boolean> & {
   reaim?: boolean;
   pairing?: PairingDecisions;
 };
-export const defaultCad: CadOptions = { xyz: true, axes: true, name: false, patch: false, plotFocus: false };
+export const defaultCad: CadOptions = {
+  xyz: true,
+  axes: true,
+  name: false,
+  patch: false,
+  plotFocus: false,
+  hang: false,
+};
 export type CadChange = {
   row: number;
   fixture: string;
@@ -108,7 +118,8 @@ export type CadChange = {
   path?: string[];
   basePath?: string[];
   base?: string;
-  branch?: CadChoice | 'conflict';
+  branch?: CadChoice | 'conflict' | 'unknown';
+  support?: SupportChange;
   selected: boolean;
   unresolved: boolean;
 };
@@ -185,6 +196,14 @@ function publicRows(rig: Revision) {
 
 export function deliveryEvidence(incoming: MvrStudy, original: MvrStudy) {
   const rig = incoming.rig;
+  // A parent-only edit may leave the entire world-space lighting hash unchanged.
+  if (
+    rig?.hangRevision &&
+    !rig.deliveredHangs &&
+    original.rig?.deliveredHangs &&
+    rig.hangRevision !== original.rig.hangRevision
+  )
+    return 'mismatch';
   // Fresh exports have their own identifier. Only an edited return still
   // carrying its delivery marker makes a claim about a specific ancestor.
   if (!rig?.deliveredPlot || rig.deliveredPlot === rig.currentPlot || !original.rig?.currentPlot)
@@ -209,13 +228,21 @@ export function originalRows(show: Show, data: MvrStudy, incoming?: MvrStudy) {
   const aligned = positionUpdate(show, { fixtures, venue: rig.venue }, true);
   if (aligned.ignored || aligned.unmatched || aligned.matched !== show.fixtures.length)
     throw Error('The original fixture identities do not match.');
+  const supports = supportIndex(show);
   const rows = new Map(
-    fixtures.map((f, index) => [f.id.toLowerCase(), { row: f, path: rig.cadPaths?.[index] }]),
+    fixtures.map((f, index) => {
+      const key = f.id.toLowerCase();
+      return [key, { row: f, path: rig.cadPaths?.[index], mount: supports.drawing(rig, index, key) }];
+    }),
   );
-  return show.fixtures.map((f, i) => ({
-    position: aligned.show.fixtures[i],
-    ...rows.get(sourceId(f))!,
-  }));
+  return show.fixtures.map((f, i) => {
+    const row = rows.get(sourceId(f))!;
+    return {
+      position: aligned.show.fixtures[i],
+      ...row,
+      localHangEdit: !!row.mount && !row.mount.problem && row.mount.key !== supports.current(f.id).key,
+    };
+  });
 }
 
 /** A missing unit can have local fixture edits even when no cues address it.
@@ -227,6 +254,7 @@ export function localMountEdits(
 ) {
   const baseline = original.row;
   const changed: string[] = [];
+  if (original.localHangEdit) changed.push('support');
   if (f.name !== baseline.name) changed.push('name');
   if (f !== original.position) changed.push('position');
   const old = rollBasis(baseline.rotation, baseline.mvr?.basis);
@@ -280,6 +308,9 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
   if (revision.unmatched !== (partial?.report.retained.length ?? 0) || revision.ignored)
     throw Error('The fixture identities have changed. Reopen the correct show.');
   const differences: CadChange[] = [];
+  const supports = supportIndex(show);
+  const hangEdits: SupportChange[] = [];
+  const supportNotes: SupportNote[] = [];
   let changed = 0;
   const { width, height, depth } = show.venue;
   const point = (f: Fixture) =>
@@ -296,7 +327,8 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
       throw Error('No match for ' + f.name + '.');
     }
     const incoming = ref.f;
-    const path = rig.cadPaths?.[partial?.report.paired.get(i) ?? ref.index];
+    const index = partial?.report.paired.get(i) ?? ref.index;
+    const path = rig.cadPaths?.[index];
     const move = revision.show.fixtures[i];
     const original = baseline?.[i];
     const offer = (
@@ -307,12 +339,21 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
       summary?: string,
       localSame = base === before,
       returnSame = base === after,
+      support?: SupportChange,
     ) => {
       const branch =
-        base === undefined ? undefined : localSame ? 'returned' : returnSame ? 'studio' : 'conflict';
+        base === undefined
+          ? support
+            ? 'unknown'
+            : undefined
+          : localSame
+            ? 'returned'
+            : returnSame
+              ? 'studio'
+              : 'conflict';
       const decision = options.decisions?.get(i + '/' + field);
       const permitted = !!options[field] && !options.excluded?.has(i);
-      const unresolved = permitted && branch === 'conflict' && !decision;
+      const unresolved = permitted && (branch === 'conflict' || branch === 'unknown') && !decision;
       const selected = permitted && (decision ?? branch ?? 'returned') === 'returned';
       differences.push({
         row: i,
@@ -323,6 +364,7 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
         summary,
         path,
         basePath: original?.path,
+        support,
         base,
         branch,
         selected,
@@ -396,7 +438,29 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
       offer('patch', address(f), address(incoming), original && address(original.row))
     )
       edit = { ...edit, dmxUniverse: incoming.dmxUniverse, dmxChannel: incoming.dmxChannel, enabled: false };
-    if (edit !== f) changed++;
+    const local = supports.current(f.id);
+    const remote = supports.drawing(rig, index, sourceId(rig.fixtures[index]));
+    let linked = false;
+    if (remote?.problem) {
+      supportNotes.push({ row: i, text: remote.label + ' · ' + remote.problem });
+    } else if (remote && remote.key !== local.key) {
+      const prior = original?.mount;
+      const change = { id: f.id, from: local.piece, to: remote.piece };
+      linked = offer(
+        'hang',
+        local.label,
+        remote.label,
+        prior?.problem ? undefined : prior?.label,
+        undefined,
+        prior?.key === local.key,
+        prior?.key === remote.key,
+        change,
+      );
+      if (linked) hangEdits.push(change);
+    } else if (!remote && original?.mount?.piece !== undefined && original.path && original.path.length > 1) {
+      supportNotes.push({ row: i, text: 'The drawing no longer identifies a support.' });
+    }
+    if (edit !== f || linked) changed++;
     return edit;
   });
   if (partial && baseline) {
@@ -462,12 +526,14 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
     const ids = incoming.map((i) => rig.cadLinks![i].uuid);
     next.set = hang(next, piece, ids, 'link').set;
   }
+  rehang(next, hangEdits);
   const focusConflict =
     added.length || differences.some((d) => d.selected && d.field === 'plotFocus')
       ? plotFocusConflict(next)
       : undefined;
   const result = changed && !focusConflict ? validateShow(next) : show;
-  if (membership.size && result !== show && !requiredModes.size) serializeTourShow(result);
+  if ((membership.size || hangEdits.length) && result !== show && !requiredModes.size)
+    serializeTourShow(result);
   return {
     ...revision,
     show: result,
@@ -480,5 +546,7 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
     added,
     removed,
     requiredModes,
+    supportNotes,
+    hangEdits,
   };
 }

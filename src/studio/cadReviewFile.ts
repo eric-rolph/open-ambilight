@@ -38,7 +38,16 @@ async function digest(value: unknown) {
 // Bind to the resolved drawing including rig order, origin, hierarchy, geometry
 // and matching evidence. The archive can be repacked. No private meshes,
 // fixture metadata or show data are written to the recovery file.
-function drawing(study: MvrStudy) {
+function drawing(study: MvrStudy, legacy = false) {
+  if (legacy && study.rig) {
+    // Original review files predate support evidence. Reconstruct the old
+    // digest only when recovering edits the old editor could make.
+    const rig = { ...study.rig };
+    delete rig.cadParents;
+    delete rig.hangRevision;
+    delete rig.deliveredHangs;
+    study = { ...study, rig };
+  }
   const links = study.rig?.cadLinks;
   if (!links) return digest(study);
   // The MVR reader shares large candidate lists across identical fixtures.
@@ -61,11 +70,11 @@ function drawing(study: MvrStudy) {
   return digest({ ...study, rig: { ...study.rig, cadLinks }, lists: [...lists.keys()] });
 }
 
-async function sources(show: Show, study: MvrStudy, base?: MvrStudy) {
+async function sources(show: Show, study: MvrStudy, base?: MvrStudy, legacy = false) {
   const [local, returned, original] = await Promise.all([
     digest(show),
-    drawing(study),
-    base ? drawing(base) : null,
+    drawing(study, legacy),
+    base ? drawing(base, legacy) : null,
   ]);
   return { format, local, returned, original };
 }
@@ -78,6 +87,7 @@ function choices(cad: CadOptions) {
     name: cad.name,
     patch: cad.patch,
     plotFocus: cad.plotFocus ?? false,
+    hang: cad.hang ?? false,
     reaim: cad.reaim ?? false,
     excluded: [...(cad.excluded ?? [])],
     decisions: [...(cad.decisions ?? [])],
@@ -131,7 +141,7 @@ function decode(data: ReturnType<typeof choices>, local: number, incoming: numbe
   const toggles = [...Object.keys(cadFields), 'reaim'];
   fields(data, [...toggles, 'excluded', 'decisions', 'pairing']);
   check(toggles.every((k) => typeof data[k as keyof typeof data] === 'boolean'));
-  const { xyz, axes, name, patch, plotFocus, reaim, pairing: p } = data;
+  const { xyz, axes, name, patch, plotFocus, hang, reaim, pairing: p } = data;
   const excluded = indices(data.excluded, local);
   const decisions = pairs<string, CadChoice>(
     data.decisions,
@@ -174,7 +184,7 @@ function decode(data: ReturnType<typeof choices>, local: number, incoming: numbe
       retain: p.retain,
     };
   }
-  return { xyz, axes, name, patch, plotFocus, reaim, excluded, decisions, pairing };
+  return { xyz, axes, name, patch, plotFocus, hang, reaim, excluded, decisions, pairing };
 }
 
 // Pending pairings and conflicts can be resumed. Recheck even a file with a
@@ -240,9 +250,16 @@ export async function readCadReview(text: string, show: Show, study: MvrStudy, b
       (data.original === null || hex(data.original)) &&
       hex(data.checksum),
   );
-  const options = decode(data.settings, show.fixtures.length, study.rig?.fixtures.length ?? 0);
+  check(data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings));
+  const legacy = !Object.hasOwn(data.settings, 'hang');
+  const options = decode(
+    legacy ? { ...data.settings, hang: false } : data.settings,
+    show.fixtures.length,
+    study.rig?.fixtures.length ?? 0,
+  );
+  if (legacy) for (const key of options.decisions.keys()) check(!key.endsWith('/hang'));
   const { checksum, ...draft } = data;
-  const [expected, actual] = await Promise.all([digest(draft), sources(show, study, base)]);
+  const [expected, actual] = await Promise.all([digest(draft), sources(show, study, base, legacy)]);
   if (expected !== checksum) throw Error('The CAD review has changed or is damaged. Choose the saved copy.');
   if (data.local !== actual.local) throw Error('Reopen the exact Studio show used to save this review.');
   if (data.returned !== actual.returned)

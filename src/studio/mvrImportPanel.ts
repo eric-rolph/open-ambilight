@@ -95,6 +95,7 @@ export function openMvrImport(
     let baseReading = false,
       baseError = '';
     let cadPage = 0;
+    let supportRow = -1;
     const canMerge = rig?.cadMatch || rig?.cadBase || !!partial;
     if (revisionOnly && !canMerge) {
       host.innerHTML = `<p role="alert">No compatible Studio profile or fixture match for ${esc(file.name)}.
@@ -165,6 +166,7 @@ export function openMvrImport(
        </div>
     </div>
     <div id="mi-pairing" hidden></div>
+    <div id="mi-supports" hidden></div>
     <div id="mi-layout" ${blocked ? 'hidden' : ''}>
       <div id="mi-drawing">
         <canvas id="mi-plot" aria-label="Preview of resulting plot"></canvas>
@@ -329,7 +331,7 @@ export function openMvrImport(
         (additions.size ? ' · new units ' + (virtual ? 'simulated' : 'muted') : '');
       const changed = new Set(
         draft.update.differences
-          .filter((d) => d.selected && d.field !== 'name' && d.field !== 'plotFocus')
+          .filter((d) => d.selected && d.field !== 'name' && d.field !== 'plotFocus' && d.field !== 'hang')
           .map((d) => show.fixtures[d.row].id),
       );
       for (const id of production.review?.modes ?? []) changed.add(id);
@@ -370,6 +372,7 @@ export function openMvrImport(
             ...draft.update.membership,
             ...(production.review?.modes ?? []),
           ]) : undefined,
+          draft.update?.differences?.find(d => d.row === supportRow && d.support)?.support,
         );
       else canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
       compareCue();
@@ -394,12 +397,12 @@ export function openMvrImport(
             const key = row + '/' + d.field;
             const choice = cad.decisions.get(key);
             const source =
-              d.branch === 'studio' ? 'Studio only' : d.branch === 'returned' ? 'CAD only' : 'Both changed';
+              d.branch === 'studio' ? 'Studio only' : d.branch === 'returned' ? 'CAD only' : d.branch === 'unknown' ? 'Choose support' : 'Both changed';
             const resolve = d.branch
-              ? `<small>Original · ${esc(d.base!)}</small>
+              ? `<small>${d.branch === 'unknown' ? 'Original support unknown' : 'Original · ' + esc(d.base!)}</small>
               <label class="mi-resolution ${d.unresolved ? 'mi-alert' : ''}">${source}
                 <select data-resolve="${key}" aria-label="${esc(d.fixture)} · ${cadFields[d.field]}" ${selected && cad[d.field] ? '' : 'disabled'}>
-                  <option value="">${d.branch === 'conflict' ? 'Choose…' : d.branch === 'studio' ? 'Auto · Studio' : 'Auto · CAD'}</option>
+                  <option value="">${d.branch === 'conflict' || d.branch === 'unknown' ? 'Choose…' : d.branch === 'studio' ? 'Auto · Studio' : 'Auto · CAD'}</option>
                   <option value="studio" ${choice === 'studio' ? 'selected' : ''}>Keep Studio</option>
                   <option value="returned" ${choice === 'returned' ? 'selected' : ''}>Take CAD</option>
                 </select>
@@ -553,6 +556,7 @@ export function openMvrImport(
       simulation = undefined;
       if (!preserve) auditionAdded.checked = false;
       el('simulate-add').hidden = true;
+      el('supports').hidden = true;
       if (!preserve) production.invalidate();
       rows = [];
       if (mode !== 'cad') production.update(false);
@@ -596,7 +600,41 @@ export function openMvrImport(
           summary.push(
             `${update.matched} ${pairing ? 'paired' : 'verified'} fixtures · ${update.changed} to update · ${excluded} edits excluded`,
           );
-          const { impact } = update;
+          const { impact, supportNotes, hangEdits } = update;
+          const links = all.filter(d => d.support);
+          if (!links.some(d => d.row === supportRow)) supportRow = links[0]?.row ?? -1;
+          if (links.length || supportNotes.length) {
+            const notice = el('supports');
+            notice.hidden = false;
+            notice.innerHTML = (links.length
+              ? `<span><b>${hangEdits.length} of ${links.length} support changes</b> · ${cad.hang
+                ? 'Linked lights will follow the new support when it moves. Position is a separate choice.'
+                : 'Studio keeps existing links. Select Support above to review new links.'}</span>`
+              : '') + (supportNotes.length
+              ? `<details><summary>${supportNotes.length} unverified · keeping Studio links</summary><div>${supportNotes.map(n =>
+                '<p>#' + (n.row+1) + ' · ' + esc(show.fixtures[n.row].name) + ' · ' + esc(n.text) + '</p>').join('')}</div></details>`
+              : '');
+            if (links.length) {
+              const box = document.createElement('select');
+              box.id = 'mi-trace';
+              box.setAttribute('aria-label', 'Trace fixture between supports');
+              box.replaceChildren(...links.map(d => new Option('#' + (d.row + 1) + ' · ' + d.fixture + ' · ' + d.before + ' → ' + d.after, String(d.row))));
+              box.value = String(supportRow);
+              box.onchange = () => {
+                supportRow = Number(box.value);
+                const order = [...new Set(all.map(d => d.row))];
+                cadPage = Math.floor(order.indexOf(supportRow) / 50);
+                listEdits(all);
+                const item = host.querySelector<HTMLElement>('[data-row="' + supportRow + '"]');
+                item?.scrollIntoView({block:'nearest'});
+                draw();
+              };
+              const label = document.createElement('label');
+              label.textContent = 'Trace support';
+              label.append(box);
+              notice.append(label);
+            }
+          }
           if (update.membership.size) {
             summary.push(update.added.length + ' added muted (+) · ' + update.removed.size + ' removed (×) · ' + next.fixtures.length + ' in revised patch');
             el('simulate-add').hidden = !update.added.length;
@@ -677,7 +715,7 @@ export function openMvrImport(
             el('limit').textContent += ' Plot targets use violet for the original and gold for the revision. Cue focus and lighting roles stay separate.';
           if (pairing && cad.excluded.size)
             el('limit').textContent += ' Excluded rows keep their Studio mode and drawing fields.';
-          if (pairing || all.some(d => d.selected && d.field === 'plotFocus'))
+          if (pairing || links.length || supportNotes.length || all.some(d => d.selected && d.field === 'plotFocus'))
             el('limit').textContent += ' Export a new MVR after approval. The returned archive stays separate.';
         } else if (update) {
           summary.push(
@@ -877,7 +915,8 @@ export function openMvrImport(
               }
             : undefined,
           mode === 'cad' && !!production.review?.modes.size,
-          mode === 'cad' && (!!pairing || !!draft.update?.differences?.some(d => d.selected && d.field === 'plotFocus')),
+          mode === 'cad' && (!!pairing || (draft.update?.differences && (!!draft.update.supportNotes.length ||
+            draft.update.differences.some(d => d.field === 'hang' || (d.selected && d.field === 'plotFocus'))))),
         );
         dialog.close();
       } catch (error) {

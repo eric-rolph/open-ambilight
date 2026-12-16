@@ -52,7 +52,7 @@ export function reconcileChoreography(
   const rotated = new Set<string>();
   const affected = new Set(membership);
   for (const edit of changes) {
-    if (!edit.selected || edit.field === 'name' || edit.field === 'plotFocus') continue;
+    if (!edit.selected || edit.field === 'name' || edit.field === 'plotFocus' || edit.field === 'hang') continue;
     const id = show.fixtures[edit.row].id;
     if (edit.field === 'xyz') mounts.set(id, edit.row);
     if (edit.field === 'axes') rotated.add(id);
