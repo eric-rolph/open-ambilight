@@ -74,6 +74,8 @@ class TrackingProbeTests(unittest.TestCase):
         report = probe.check("lmstudio", MODEL)
         self.assertEqual(complete.call_count, 8)
         self.assertEqual(report["commands"], 13)
+        self.assertEqual(report["programming"], {"zoomOwner": "operator", "zoom": 23, "overrideRejected": True,
+                                                  "restoredOwner": "assistant", "trackedCues": 4})
         self.assertTrue(report["local"])
         self.assertEqual(report["emitters"], {"fanPeaks": [51, 128, 204], "reclaimed": [255, 128, 255]})
         self.assertEqual(report["decoded"]["pixel"], [12, 24, 102])

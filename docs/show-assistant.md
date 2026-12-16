@@ -194,7 +194,7 @@ Replace uppercase placeholders with your values. `C`, `L` and `F` stand for a cu
 | Command | Result |
 | --- | --- |
 | `start TEMPLATE` | First line only. Try `arena`, `strip120`, `theatre`, `amphitheatre`, `winter` or `blank`. Add fixtures to a blank show. The Show tab includes [Red Rocks studies](red-rocks.md) with fixture packages. |
-| `rescore STYLE` | Replaces layers on unlocked cues, including layers with kept colors. Resets their arc palette to Source and preserves light, envelope, motion, width, cue starts, fades and focus. Requires an enabled fixture group. Uses matching song analysis when available, otherwise the cue arrangement. |
+| `rescore STYLE` | Regenerates unlocked looks around [protected programming](programming-sources.md), including kept colors. Returns unprotected arc palettes to Source. Preserves light, envelope, motion, width, cue starts, fades, tracking and focus. Uses matching song analysis when available, otherwise the cue arrangement. Requires an enabled fixture group. |
 | `show name TEXT`, `bpm N`, `master N%`, `group GROUP N%` | Set the show name, tempo from 40 to 240 BPM or levels from 0 to 100%. |
 | `duration SECONDS`, `retime SECONDS` | Duration changes only the end. Retime scales cue starts and fades together. Use 1 to 86,400 seconds. |
 | `venue WIDTH HEIGHT DEPTH BACKDROP`, `scenic on` | Dimensions in metres from 1 to 1,000. Optional backdrop is `stage`, `rock` or `black`. Scenery accepts `on` or `off`. |

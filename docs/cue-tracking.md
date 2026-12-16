@@ -1,5 +1,7 @@
 # Cue tracking
 
+The source inspector follows stored targets, releases, parent values and the next instruction. For layer authors, linked looks and AI regeneration rules, see [Programming sources](programming-sources.md).
+
 [Open the Nightfall tracking rehearsal](https://eric-rolph.github.io/open-ambilight/?show=tracking&cue=2) to try the editor on 400 fixtures and 32 cues. The practice show has its own browser autosave. The main Nightfall concert stays unchanged.
 
 ## Try one change

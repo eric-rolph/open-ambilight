@@ -18,6 +18,8 @@ For an installed Ollama model use `--provider ollama`. An OpenAI-compatible loca
 
 Success prints a JSON report with the route, elapsed seconds per request, thirteen validated commands, the chosen blue, decoded values, playback positions and rejected edits. A failure exits nonzero. Check the named request or assertion stage before using that model for a rehearsal.
 
+The programming check reuses the provider's zoom command twice. It must reject a carried override of a later operator setting at 23°, preserve that zoom through a rescore, and accept the command after an explicit release. A second rescore checks that the provider's fixture instructions survive. All cues and fixtures in the check are synthetic.
+
 | Check | Expected behavior |
 | --- | --- |
 | Head and beam | Cue 2 pans to −15° for that cue only. Cue 3 restores the operator’s 27°. Tilt tracks at 12° and zoom at 18°. |

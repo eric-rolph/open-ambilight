@@ -11,6 +11,8 @@ import { autoPatch, buildPatch, encodeDmx } from '../src/studio/patch';
 import { applyPersonality } from '../src/studio/personalities';
 import { createShow, fixture } from '../src/studio/presets';
 import { buildPlan, planContext } from '../src/studio/showPlan';
+import { recordEdits, setKept, fieldSource } from '../src/studio/programFields';
+import { reviewProgram } from '../src/studio/programming';
 import { touringModes } from '../src/studio/touring';
 import { editTracking, instruction, trackingAt } from '../src/studio/tracking';
 import { receiveRig } from '../src/studio/virtualRig';
@@ -132,9 +134,30 @@ function verify(commands: Record<string, string[]>) {
   assert.throws(() => buildPlan(replacement, pos, aim.join('\n')), /no zoom mapping/i);
   for(const move of optics) assert.throws(() => buildPlan(replacement,pos,move), /slot|framing|mapping/i);
   assert.equal(instruction(show.cues[1], head.id, 'pan'), undefined);
+  stage = 'human layer versus carried provider override';
+  const programmed = structuredClone(show);
+  const layer = programmed.cues[2].layers[0];
+  layer.target = 'truss';
+  layer.zoom = 23;
+  recordEdits(show, programmed, 'operator');
+  assert.throws(() => buildPlan(programmed, pos, aim.join('\n')), /protected zoom/i);
+  const rescore = buildPlan(programmed, pos, 'rescore prism').show;
+  const kept = rescore.cues[2].layers.find(l=>l.id===layer.id)!;
+  assert.equal(fieldSource(kept,'zoom'),'operator');
+  assert.equal(kept.zoom,23);
+  setKept(layer,'zoom',false);
+  const accepted = buildPlan(programmed, pos, aim.join('\n')).show;
+  const restoredOwner = instruction(accepted.cues[1], head.id, 'zoom')?.owner;
+  assert.equal(restoredOwner,'assistant');
+  const replay = buildPlan(saved,pos,'rescore prism').show;
+  const review = reviewProgram(saved.cues,replay.cues,saved.duration,replay.duration);
+  assert.ok(review.ok);
+  assert.equal(review.tracking.carried,review.tracking.total);
+  const trackedCues = replay.cues.filter(c=>c.tracking).length;
   const { pan, tilt, zoom } = pose;
   return {
     commands: draft.steps.length,
+    programming: {zoomOwner:fieldSource(kept,'zoom'), zoom:kept.zoom, overrideRejected:true, restoredOwner, trackedCues},
     blue: shade,
     decoded: { pan, tilt, zoom, pixel, indexedGobo: pose.indexedGobo, blade4b:pose.native?.blade4b, moduleturn:pose.native?.moduleturn },
     executor: { goPan, offPan },
