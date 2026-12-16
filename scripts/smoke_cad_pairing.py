@@ -135,7 +135,7 @@ def run(page, base):
             q('#dialog [data-act=importMvr]').click()
         chooser.value.set_files(mvr('Partial return.mvr', incoming))
 
-    def open_revision(local, incoming):
+    def open_local(local):
         q('button.project').click()
         with page.expect_file_chooser() as chooser:
             q('#dialog [data-act=open]').click()
@@ -143,6 +143,9 @@ def run(page, base):
                                      buffer=json.dumps(local).encode()))
         expect(q('button.project span')).to_have_text(local['name'])
         assert save() == local
+
+    def open_revision(local, incoming):
+        open_local(local)
         upload(incoming)
 
     def match_report():
@@ -314,9 +317,51 @@ def run(page, base):
     assert save() == expected, 'Only the returned mode, mute and wheel remap were approved'
     q('#undo').click()
     assert save() == before
-    assert not errors and not writes, (errors, writes)
     print('PASS returned 42-channel profile, unchanged UUID and position, '
           'explicit acceptance, muted replacement, protected detent and undo.')
+
+    # The 42-channel unit fits at 102.449. The expanded mode would end at
+    # channel 513. CAD proposes the correct address together with its mode.
+    compact = deepcopy(expected)
+    compact['name'] = 'Address and mode rehearsal'
+    compact['fixtures'][0].update(dmxUniverse=102, dmxChannel=449)
+    open_local(compact)
+    compact_base = download(files, 'exportMvr')
+    upload(revise(delivered, lambda root: root.remove(root.find('UserData'))))
+    expect(q('[data-mi=cad]')).to_have_attribute('aria-pressed', 'true', timeout=25000)
+    q('#mi-base').set_input_files(mvr('Compact.mvr', compact_base))
+    expect(q('#mi-ancestor')).to_contain_text('Compact.mvr', timeout=25000)
+    expect(status).to_contain_text('399 verified by ID')
+    moved.select_option('0')
+    expect(q('#mi-summary')).to_contain_text('Review the DMX address selection')
+    expect(q('#mi-apply')).to_be_disabled()
+    patch = q('[data-cad=patch]')
+    expect(patch).to_be_enabled()
+    expect(patch).not_to_be_checked()
+    row = q('input[data-row="0"]')
+    row.uncheck()
+    expect(q('#mi-summary')).to_contain_text('0 to update')
+    expect(q('#mi-picks li')).to_have_count(0)
+    expect(q('#mi-apply')).to_be_disabled()
+    row.check()
+    expect(q('#mi-summary')).to_contain_text('Review the DMX address selection')
+    patch.check()
+    expect(q('#mi-summary')).to_contain_text('1 mode change from CAD')
+    expect(q('#mi-apply')).to_be_disabled()
+    expect(q('#mi-picks li')).to_contain_text('From drawing')
+    q('#mi-prepare').click()
+    expect(q('#mi-ready')).to_contain_text('1 replacement', timeout=25000)
+    q('#mi-apply').click()
+    expect(q('#dialog')).to_be_hidden()
+    expanded = deepcopy(before)
+    expanded['name'] = compact['name']
+    expanded['fixtures'][0]['enabled'] = False
+    assert save() == expanded, 'Expected 65 channels at 1.1, muted, with the protected wheel restored'
+    q('#undo').click()
+    assert save() == compact, 'Undo failed to restore the compact mode at 102.449'
+    assert not errors and not writes, (errors, writes)
+    print('PASS channel 513 overflow blocked, fixture exclusion skipped the mode, '
+          'address correction and 65-channel mode at 1.1 applied together, undo restored 102.449.')
 
 
 if __name__ == '__main__':
