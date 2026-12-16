@@ -9,7 +9,7 @@ import { isLamp } from './heads';
 import type { Show } from './model';
 import { matrixIndex } from './stage';
 
-type Side = { renderer: Renderer; prepared?: Show; wall?: DemoWallSource; display?: Display };
+type Side = { renderer: Renderer; prepared?: Show; display?: Display };
 export type CadStageSource = 'fixture pixels' | 'demo wall' | 'matrix program';
 
 // Validate the shared plot once per immutable pair of snapshots. The frame
@@ -46,12 +46,53 @@ function matrixDiffers(show: Show, a: Frame, b: Frame) {
   return false;
 }
 
-function wallFrame(side: Side, show: Show, frame: Frame, at: number, native: boolean) {
-  const source = side.wall ??= new DemoWallSource();
+function wallFrame(source: DemoWallSource, show: Show, frame: Frame, at: number, native: boolean) {
   // Only matched local patterns or the actual frame pixels. No added flash
   // layer, media edit, interaction processing or effects overrides.
   return source.sample(show, at, false, undefined, { ...frame, matrixImage: native }, undefined, true)?.frame;
 }
+
+// A sampler per side keeps one native raster from overwriting the other
+// before the two uploads. Both the CAD comparison and the single-context
+// still renderer must decide whether to use a demo wall as a pair.
+export class PairedWalls {
+  private readonly left = new DemoWallSource();
+  private readonly right = new DemoWallSource();
+  private before?: Show;
+  private after?: Show;
+  private matched = false;
+
+  // Studio can keep the authored wall through a palette change. A cue
+  // with explicit matrix programming only replaces the wall on its side.
+  // Require a matching rig and valid sampling on both sides even here.
+  show(before: Show, after: Show, a: Frame, b: Frame, at: number) {
+    const arena = before.fixtures.length === 48 && after.fixtures.length === 48 &&
+      demoTrack(before) === 'recording' && demoTrack(after) === 'recording' && before.bpm === after.bpm;
+    if (!arena && !matchedWall(before, after)) return;
+    const original = this.left.sample(before, at, false, undefined, a, undefined, !arena)?.frame;
+    const proposed = this.right.sample(after, at, false, undefined, b, undefined, !arena)?.frame;
+    if (!original || !proposed) return;
+    const source = original.rgb && proposed.rgb ? 'matrix program' as const
+      : original.rgb || proposed.rgb ? 'demo + matrix' as const : 'demo wall' as const;
+    return { original, proposed, source };
+  }
+
+  sample(before: Show, after: Show, a: Frame, b: Frame, at: number, forcePixels = false) {
+    if (this.before !== before || this.after !== after) {
+      this.matched = matchedWall(before, after);
+      this.before = before;
+      this.after = after;
+    }
+    if (!this.matched) return;
+    const native = forcePixels || a.matrixImage || b.matrixImage || matrixDiffers(before, a, b);
+    const original = wallFrame(this.left, before, a, at, native);
+    const proposed = wallFrame(this.right, after, b, at, native);
+    if (!original || !proposed) return;
+    const source: CadStageSource = native ? 'matrix program' : 'demo wall';
+    return { original, proposed, source };
+  }
+}
+
 const settings: Settings = { ...defaults, quality: 'high' };
 const contextLost = '3D comparison lost its graphics context.';
 
@@ -59,6 +100,11 @@ function prepare(side: Side, show: Show) {
   // Audition snapshots are immutable. Updating a proposal replaces that
   // snapshot even when the returned fixture IDs are unchanged.
   if (show === side.prepared) return;
+  prepareStage(side.renderer, show);
+  side.prepared = show;
+}
+
+export function prepareStage(renderer: Renderer, show: Show) {
   const coords = new Map<string, { x: number; y: number }[]>();
   const matrix = new Map<string, Uint32Array>();
   for (const f of show.fixtures) {
@@ -67,8 +113,7 @@ function prepare(side: Side, show: Show) {
     if (f.kind === 'matrix' && points.length < f.ledCount)
       matrix.set(f.id, matrixIndex(f, points.length));
   }
-  side.renderer.prepare(show.fixtures, coords, matrix);
-  side.prepared = show;
+  renderer.prepare(show.fixtures, coords, matrix);
 }
 
 /** Two isolated GPU views consume the same sampled frames as the plots.
@@ -76,7 +121,7 @@ function prepare(side: Side, show: Show) {
 export class CadStageRenderer {
   private readonly sides: Side[] = [];
   private reference?: LightReference;
-  private wallMatch?: boolean;
+  private readonly walls = new PairedWalls();
   private readonly lost = () => {
     if (!this.sides.length) return;
     this.destroy();
@@ -119,23 +164,13 @@ export class CadStageRenderer {
     if (left.prepared !== before) {
       this.reference = { fixtures: before.fixtures.length, lamps: before.fixtures.filter(isLamp).length };
     }
-    if (left.prepared !== before || right.prepared !== after) this.wallMatch = undefined;
     prepare(left, before);
     prepare(right, after);
     // No resolution adaptation or independent animation clocks. A disabled
     // FX clock still needs a nonzero draw timestamp for deterministic haze.
     const now = Math.max(0.001, at * 1000);
     const fxTime = effects && a.fxTime !== -1 && b.fxTime !== -1 ? at : -1;
-    let source: CadStageSource = 'fixture pixels';
-    let original: WallFrame | undefined, proposed: WallFrame | undefined;
-    if (demoWall && fxTime >= 0 && (this.wallMatch ??= matchedWall(before, after))) {
-      // An edit on either side changes both views to actual desk RGB.
-      const native = a.matrixImage || b.matrixImage || matrixDiffers(before, a, b);
-      original = wallFrame(left, before, a, at, native);
-      proposed = wallFrame(right, after, b, at, native);
-      if (original && proposed) source = native ? 'matrix program' : 'demo wall';
-      else original = proposed = undefined;
-    }
+    const wallPair = demoWall && fxTime >= 0 ? this.walls.sample(before, after, a, b, at) : undefined;
     const render = (side: Side, show: Show, frame: Frame, wall?: WallFrame) => {
       const sampled = frame.fxTime === fxTime ? frame : { ...frame, fxTime };
       side.renderer.draw(show, sampled, !show.master, pose, settings, 640, 400, 1, haze, now,
@@ -144,11 +179,11 @@ export class CadStageRenderer {
           display.draw(wall, camera, w, h, show.venue);
         } : undefined, this.reference);
     };
-    render(left, before, a, original);
-    render(right, after, b, proposed);
+    render(left, before, a, wallPair?.original);
+    render(right, after, b, wallPair?.proposed);
     if (left.renderer.lightScale !== right.renderer.lightScale)
       throw Error('Both 3D views need the same color range for comparison.');
-    return source;
+    return wallPair?.source ?? 'fixture pixels';
   }
 
   destroy() {

@@ -1,0 +1,35 @@
+import { cueAt, type Show } from './model';
+import { recordingHash, recordingLength } from './nightfallRecording';
+import { frameEvidence } from './rehearsalEvidence';
+import { RehearsalRenderer, type RehearsalCamera } from './rehearsalRender';
+import type { AudioAnalysisFrame } from '../types';
+
+export const frameViews = {
+  front: 'Front view', wide: 'Wide view', side: 'Stage left', audience: 'Audience',
+  rear: 'Red Rocks · Row 69', pixels: 'Fixture pixels',
+} satisfies Record<RehearsalCamera, string>;
+
+export function commonRecording(left: Show, right: Show) {
+  return [left, right].every(s => s.beatSha256 === recordingHash && s.duration === recordingLength);
+}
+
+export function readPixels(image: HTMLCanvasElement) {
+  return image.getContext('2d')!.getImageData(0, 0, image.width, image.height);
+}
+
+export function pairedFrame(renderer: RehearsalRenderer, left: Show, right: Show,
+  time: number, camera: RehearsalCamera, audio?: AudioAnalysisFrame, wall: 'show' | 'patch' = 'show') {
+  if (!Number.isFinite(time) || time < 0 || time >= Math.min(left.duration, right.duration))
+    throw Error('Choose a time inside both shows.');
+  const measured = commonRecording(left, right);
+  const pair = renderer.pair(left, right, time, camera, measured, audio, wall);
+  const { before, after } = pair;
+  const evidence = frameEvidence(readPixels(before), readPixels(after));
+  return { before, after, metrics: {
+    time, camera, wall, source: pair.source,
+    beforeCue: cueAt(left.cues, time) + 1, afterCue: cueAt(right.cues, time) + 1,
+    ...evidence,
+  } };
+}
+
+export type PairedFrame = ReturnType<typeof pairedFrame>;

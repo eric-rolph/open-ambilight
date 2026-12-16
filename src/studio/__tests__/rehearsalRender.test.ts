@@ -1,0 +1,167 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
+import { cameraAngles } from '../gpu/camera';
+import { cueAt } from '../model';
+import { nightfallRecordingShow, recordingAnalysis } from '../nightfallRecording';
+import { productionNightfall } from '../nightfallRig';
+import { pixelDefaults } from '../pixelLook';
+import { createShow, fixture } from '../presets';
+import { RehearsalRenderer } from '../rehearsalRender';
+import * as score from '../scoreSample';
+
+vi.mock('../gpu/renderer', () => ({
+  Renderer: class {
+    constructor(readonly gl: ReturnType<typeof setup>['gl']) {}
+    prepare() {}
+    get draw() { return this.gl.draw; }
+    get destroy() { return this.gl.destroy; }
+  },
+}));
+
+vi.mock('../../walls/display', () => ({
+  Display: class {
+    constructor(readonly gl: ReturnType<typeof setup>['gl']) {}
+    get draw() { return this.gl.wall; }
+    get destroy() { return this.gl.closeWall; }
+  },
+}));
+
+// The real ShowEngine and wall sampler feed an instrumented WebGL boundary.
+function setup(available = true) {
+  const release = vi.fn(), webgl = vi.fn();
+  const gl = {
+    canvas: {}, NO_ERROR: 0, getError: vi.fn(() => 0), isContextLost: vi.fn(() => false),
+    draw: vi.fn(), destroy: vi.fn(), wall: vi.fn(), closeWall: vi.fn(),
+    getExtension: () => ({ loseContext: release }),
+  };
+  gl.draw.mockImplementation((...args) => args[10]?.(gl, {}, args[5], args[6]));
+  const contexts: { drawImage: ReturnType<typeof vi.fn>; fillRect: ReturnType<typeof vi.fn> }[] = [];
+  vi.stubGlobal('document', {
+    createElement: () => {
+      const canvas = { getContext: (type: string) => {
+        if (type === 'webgl2') {
+          webgl();
+          gl.canvas = canvas;
+          return available ? gl : null;
+        }
+        const ctx = { canvas, drawImage: vi.fn(), fillRect: vi.fn() };
+        contexts.push(ctx);
+        return ctx;
+      } };
+      return canvas;
+    },
+  });
+  return { gl, webgl, release, contexts, renderer: new RehearsalRenderer(480, 270) };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('isolated rehearsal stills', () => {
+  it('shares the camera, exposure reference and sample time, then copies each side before the next draw', () => {
+    const { renderer, gl, contexts, webgl, release } = setup();
+    const s = createShow('blank');
+    s.fixtures = [fixture('moving_head', 'truss')];
+    const b = structuredClone(s);
+    b.fixtures.push(fixture('moving_head', 'truss', .75, .5, .5, { enabled: false }));
+    const { before, after, source } = renderer.pair(s, b, 11.125, 'side', false);
+    expect(before).not.toBe(after);
+    expect(source).toBe('fixture pixels');
+    expect(contexts[0].drawImage.mock.invocationCallOrder[0]).toBeLessThan(gl.draw.mock.invocationCallOrder[1]);
+    for (const [index, args] of gl.draw.mock.calls.entries()) {
+      expect(args[1].fxTime).toBe(11.125);
+      expect(args[3]).toBe(cameraAngles[1]);
+      expect(args[4]).toMatchObject({ quality: 'high', exposure: 0 });
+      expect(args.slice(5)).toEqual([480, 270, 1, true, 11125, undefined, { fixtures: 1, lamps: 1 }]);
+      expect(contexts[index].drawImage).toHaveBeenCalledWith(gl.canvas, 0, 0, 480, 270);
+    }
+    renderer.render(s, 0, 'audience', false);
+    expect(gl.draw.mock.calls[2][3]).toBe(cameraAngles[6]);
+    expect(gl.draw.mock.calls[2][9]).toBeGreaterThan(0);
+    expect(webgl).toHaveBeenCalledTimes(1);
+    renderer.dispose();
+    renderer.dispose();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(gl.destroy).toHaveBeenCalledTimes(1);
+    expect(() => renderer.render(s, 0, 'pixels', false)).toThrow(/disposed/);
+  });
+
+  it('requires comparable camera positions and a working WebGL context for stage images', () => {
+    const { renderer, gl, webgl } = setup();
+    const s = createShow('blank');
+    const b = structuredClone(s);
+    b.venue.depth++;
+    expect(() => renderer.pair(s, b, 0, 'front', true)).toThrow(/venue/);
+    expect(() => renderer.render(s, 0, 'rear', true)).toThrow(/Red Rocks/);
+    expect(() => renderer.render(s, s.duration, 'front', false)).toThrow(/score/);
+    expect(webgl).not.toHaveBeenCalled();
+    gl.getError.mockReturnValue(1285);
+    expect(() => renderer.render(s, 0, 'front', false)).toThrow(/WebGL/);
+    gl.isContextLost.mockReturnValue(true);
+    expect(() => renderer.render(s, 0, 'front', false)).toThrow(/context/);
+    renderer.dispose();
+  });
+
+  it('keeps fixture rows and pitch registered across reorder, removal and resize without a GPU', () => {
+    const { renderer, contexts, webgl } = setup(false);
+    const s = createShow('blank');
+    s.fixtures = [fixture('strip', 'truss', 0, 0, 0, { ledCount: 120 }), fixture('spot', 'rim')];
+    const b = structuredClone(s);
+    b.fixtures.pop();
+    b.fixtures[0].ledCount = 72;
+    b.fixtures.unshift(fixture('spot', 'rim'));
+    expect(renderer.pair(s, b, 2, 'pixels', false).source).toBe('RGB rows');
+    expect(webgl).not.toHaveBeenCalled();
+    const [a, c] = contexts.map(ctx => ctx.fillRect.mock.calls);
+    expect(a).toHaveLength(122);
+    expect(c).toHaveLength(74);
+    expect(c.slice(1, 73)).toEqual(a.slice(1, 73));
+    expect(c.at(-1)![1]).toBeGreaterThan(a.at(-1)![1]);
+    expect(() => renderer.render(s, 2, 'wide', false)).toThrow(/WebGL 2/);
+    renderer.dispose();
+  });
+
+  it('uses shared measured analysis only on matched recordings and gives explicit audio precedence', () => {
+    const { renderer, gl } = setup();
+    const samples = vi.spyOn(score, 'renderScoreSample');
+    const s = nightfallRecordingShow('arena');
+    const t = 30.43939125;
+    expect(renderer.pair(s, s, t, 'front', true).source).toBe('demo wall');
+    expect(gl.wall.mock.calls[0][5]).toBe(true);
+    expect(samples.mock.calls[0][3]).toEqual(recordingAnalysis(t, 1));
+    expect(samples.mock.calls[1][3]).toBe(samples.mock.calls[0][3]);
+    const b = { ...s, beatSha256: undefined };
+    renderer.pair(s, b, t, 'front', true);
+    expect(samples.mock.calls[2][3]).toBe(EMPTY_AUDIO_ANALYSIS);
+    expect(samples.mock.calls[3][3]).toBe(EMPTY_AUDIO_ANALYSIS);
+    const audio = { ...EMPTY_AUDIO_ANALYSIS, bass: .93 };
+    renderer.pair(s, s, t, 'pixels', true, audio);
+    expect(samples.mock.calls[4][3]).toBe(audio);
+    expect(samples.mock.calls[5][3]).toBe(audio);
+    renderer.dispose();
+  });
+
+  it('keeps Studio cuts on a general color change and reveals explicit pixel edits independently', () => {
+    const { renderer, gl } = setup();
+    const s = productionNightfall(false, 'redrocks');
+    const t = 30.43939125;
+    const b = structuredClone(s);
+    b.master = .2;
+    expect(renderer.pair(s, b, t, 'rear', true).source).toBe('demo wall');
+    expect(gl.draw.mock.calls[0][3].house).toMatchObject({ row: 69, seat: 45, standing: true, crowd: 'seated' });
+    expect(gl.wall.mock.calls[0][0].rgb).toBeUndefined();
+    expect(gl.wall.mock.calls[1][0].rgb).toBeUndefined();
+    expect(renderer.pair(s, s, t, 'front', true, undefined, 'patch').source).toBe('matrix program');
+    expect(renderer.pair(s, b, t, 'front', true, undefined, 'patch').source).toBe('matrix program');
+    expect(gl.wall.mock.calls[2][0].rgb).toBeDefined();
+    expect(gl.wall.mock.calls[3][0].rgb).toBeDefined();
+    b.cues[cueAt(b.cues, t)].pixels = { ...pixelDefaults };
+    expect(renderer.pair(s, b, t, 'front', true).source).toBe('demo + matrix');
+    expect(gl.wall.mock.calls[6][0].rgb).toBeUndefined();
+    expect(gl.wall.mock.calls[7][0].rgb).toBeDefined();
+    renderer.dispose();
+    expect(gl.closeWall).toHaveBeenCalledTimes(1);
+  });
+});
