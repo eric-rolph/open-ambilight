@@ -50,6 +50,26 @@ Use Node 22, run `npm ci` in your Open Ambilight checkout, then register the fol
 - Editing locally makes incoming work stale. **Share latest** replaces the entire remote session, including pending drafts, and rotates its revision even for identical shows. Keep wanted versions first. A shared draft takes one of the twelve in-memory slots. Limits are 16 MiB per show, 1 MiB of separate section analysis and 2 MiB per transfer of steps.
 - Applying a change, running a live show, releasing locks, replacing the project and operating physical effects are outside this link. For a new production, start with a Studio template or import your rig and share it.
 
+## Explain a simulated channel
+
+Ask the assistant to check the decision before changing the cue.
+
+> At 31 seconds, explain fixture 1's indexed gobo. Which cue or playback supplies the value? Propose a nested triangle rotating forward at 35% for that cue only. Compare the simulated selector and drive bytes, then check that the prior look returns in cue 8.
+
+Call `explain_output` on the source, then repeat with the proposed draft's `id`. Use `inspect_fixtures` first if the patch changed. Fixture numbers are local to each version. This works with or without a linked tab or Chrome renderer.
+
+```json
+{ "fixture": 1, "attr": "indexedGobo", "time": 31 }
+```
+
+For a strip, try `{"fixture":1,"cell":2,"attr":"color","time":2.5}`. The optional `slot` is a one-based offset inside that fixture. A requested byte marked `related: false` is extra context. Do not assume a control exists because the stage can draw it.
+
+- Read `source.rows`, `previous` and `transition` for the programmed target and its fade. Read `claimSummary` and `contributingSlots` for tracked playback ownership before gain. Check the separate layer mix, master, mute state and final channels. More than one playback may contribute.
+- Use `claims` for priority, source step, release, protection, before and after values and the reason for each result. Continue at `nextStart` for more than 25 claims. The mix uses all playbacks on every page.
+- Use `propose_edit` for the specific cue or playback step and inspect the new ID. Check surrounding times and nearby emitters. Let the operator decide whether to keep the draft.
+
+This is a single timeline seek with recorded playback actions. A verified Nightfall recording uses its measured analysis. Other projects use their beat clock. The linked client receives no audio file. `compare_output` samples the underlying cue stack without playbacks. For motor history, recorded audio analysis and a full comparison, use [Explain output in Studio](show-assistant.md#explain-output) from an Output check peak.
+
 ## Inspect a wheel through a cue change
 
 Call `inspect_optics` before choosing a gobo or prism, again while the cue is fading and once more after the following cue starts. This runs offline without `--render`. To inspect the first moving head at 31 seconds in Nightfall Showcase, use these arguments.
@@ -210,7 +230,8 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `propose_edit` | Give the returned revision and a unique name. Choose one lighting direction, a whole-song style or an array of exact steps. Use an optional starting cue, layer and fixture or continue a parent. |
 | `propose_optics` | [Rehearse one or more wheel positions](#propose-a-wheel-edit) on a fixture range with tracking and simulated readback. |
 | `review_changes` | See editable commands, checks, confirmation requirements and pages of changed values. Studio retains the full review. |
-| `compare_output` | Sample source versus a draft, or two drafts using `against`. See rig-wide differences and selected channel details at up to eight instants. |
+| `explain_output` | Trace one attribute through the programmed look, recorded playbacks, masters and simulated channels. |
+| `compare_output` | Sample the cue stack without playbacks. Compare source versus a draft, or two drafts using `against`. See rig-wide differences and selected channel details at up to eight instants. |
 | `render_comparison` | With `--render`, compare paired timeline images and screen measurements. |
 | `propose_look` | With `--render`, target a measured luma change per cue, optionally change the palette and review the resulting draft. |
 | `export_review` | With `--out`, export selected draft IDs as one Studio review file. |
@@ -235,6 +256,8 @@ For example, use `propose_edit` with the current revision from `inspect_show` an
 The same planner enforces protected fields, tracking and patch validation. Create new projects and release locks in Studio. Use `direction` for a request like “Make the first drop glacier blue with 70% motion” or `style` for a whole-song draft. Long arrangements may require smaller edits. The client can select commands and reason about results. The server runs no autonomous background edits.
 
 ## What the tests establish
+
+Run `python scripts/smoke_explain_output.py http://127.0.0.1:5264/` against a built preview. Chrome checks a rotating gobo on Nightfall, then two playbacks competing for one emitter on a strip spanning universes 72 and 73. The test checks protected edits, desktop and phone layouts, replay of the reported values, trace export, Apply and exact Undo.
 
 Run `python scripts/smoke_studio_link.py http://127.0.0.1:5264/` against a built preview or pass the public site URL. Requires Chrome, Python 3.11 or later, Playwright and the Python MCP client. It exercises an ephemeral browser and real local server, unsaved work, protected edits, synchronized comparison, saved alternatives, stale proposals, Undo and switching from a touring rig to a home strip. Local previews use the launcher's browser origin. The test grants local-network access only to its isolated browser context.
 

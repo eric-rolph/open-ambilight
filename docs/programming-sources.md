@@ -2,6 +2,8 @@
 
 Use **Design → Sources** beside Shared palettes for the current layer, or **Cues → Sources** for a cue. Choose the main stack or a playback, the cue or step, then the layer or cue settings. The dialog edits a private draft. **Apply changes** saves all decisions together. Cancel discards them. Undo restores the preceding show.
 
+To see how a programmed instruction reaches a fixture, open [Explain output](show-assistant.md#explain-output). It traces the selected attribute through the cue fade, recorded playback mix and simulated channel values. Use the source editor here for keep and release decisions.
+
 ## Try a protected rescore
 
 1. Open the [Live desk example](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41) and switch to Design. Set one layer's intensity to 37%.

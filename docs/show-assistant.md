@@ -102,6 +102,20 @@ Speed ranges from −200 to 200. At 100 the motion clock advances a cycle in fou
 
 The pattern replaces the selected surface's base RGB before fades, gains, master and blackout. Programmed matrix cues take priority over the Nightfall demo wall. [Wall Studio](wall-studio.md) video edits remain separate. A pattern is a light cue at the rig's LED resolution. It does not export an HD media file.
 
+## Explain output
+
+[Open the first Nightfall moving head at 31 seconds](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase&panel=explain&at=31&fixture=1&attr=indexedGobo). From a project, search Tools for **Explain output**, or open **Show assistant → Explain output**. Select a fixture, emitter and attribute. Enter a time in seconds or move the stage and select **Use playhead**. The report stays at the sampled instant while you explore the timeline.
+
+- Read the simulated universe and channel values at the top. A 16-bit value combines the coarse and fine bytes. LED strips can continue on a different universe. An attribute with no direct mapping can still change the picture.
+- Look for an inherited instruction, recipe, motion key, fixture default or pixel feed. Check **Playback mix** for recorded steps that compete for the same control. An intensity bid can lose but still contribute to the fade. **Signal path** shows the sampled fade and gain or motor movement.
+- To try a correction, choose the cue or a contributing playback step where offered. The selected step changes every time it runs. **Preview edit** appends a single cue or step command and returns to the editable draft. Protection checks still apply. You can compare the proposal before applying it. One Undo restores the previous show.
+
+On the unmodified Showcase, try `3@forward35` for **Indexed gobo**. Preview it, then choose **Output check → At cursor → Explain**. Compare **Original** with **Proposed**. On universe 1, channels 32–34 should change from zero to 34, 168 and 180. Cue 8 restores the prior setting.
+
+A direct lookup starts the simulated motors at the requested time. **Explain** next to a peak replays the comparison from its actual start, with the same music and recorded take. The check follows the physical address even if a different fixture owns it after a repatch. The stage temporarily suspends isolation. **Replay matches** confirms that one channel value. Press Escape to return to the filtered report.
+
+**Save trace JSON** saves the current explanation. It can include show labels and patch details. The report excludes live input, external media and equipment feedback. The simulator keeps preview-only movements separate from the encoded drive. The [MCP tool](studio-mcp.md#explain-a-simulated-channel) supports the same point lookup.
+
 ## Output check
 
 After previewing a draft, select **Output check**. The two versions play in a background worker using Studio’s playback engine and DMX encoder. The check sends no commands to devices.
