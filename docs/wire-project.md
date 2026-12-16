@@ -20,4 +20,16 @@ The reader bounds each input at 16 MiB, 8,192 nodes, 65,536 connections and 64 l
 
 Run `npm test -- src/studio/__tests__/wireProject.test.ts`. With the documented patches installed locally, run `npx --no-install jiti scripts/check_wire_projects.ts` or pass the Wire documentation nodes folder as the first argument. The read-only script checks the supplied examples in memory. It neither launches Wire nor embeds sample files in the repository.
 
-The local Windows sample collection contained 412 patches, 6,113 nodes and 4,860 links. Studio translated the graph and reopened all 412, then verified that repeating the move reproduced identical bytes. Of 3,822 eligible scalar inputs, the script changed one in each of the 379 patches with an eligible input and confirmed that all other parsed fields matched. These checks establish file-level behavior. Native Wire reload, media resolution, plugin execution and frame output still require a separate rehearsal.
+The local Windows sample collection contained 412 patches, 6,113 nodes and 4,860 links. Studio translated the graph and reopened all 412, then verified that repeating the move reproduced identical bytes. Of 3,822 eligible scalar inputs, the script changed one in each of the 379 patches with an eligible input and confirmed that all other parsed fields matched.
+
+### Native save and reload in Wire 7.29
+
+The Windows Wire 7.29.0 demo opened a Studio revision of the Add example, saved it, switched to another patch, reopened the saved copy and saved once more. An independent Python JSON comparison checked the four files, including all 15 node IDs and class identities, the 12 ordered connections, every endpoint and the input order. Those graph checks passed throughout.
+
+| Files compared | Observed changes |
+| --- | --- |
+| `Add.wire` → `WireSent.wire` | Studio translated all 15 nodes to a 64 px margin and changed the unconnected Sine amplitude on node 5 from 0.5 to 1.25. Only 30 position fields and that single constant changed. |
+| `WireSent.wire` → `WireSaved.wire` | The first native save updated the 7.23.0 save target to 7.29.0. Wire changed class versions for Sine, Edge, Join and Texture, updated attributes on Sine and Edge, and revised hidden fields, metadata and viewer settings. The largest bounds change was below 0.000023 px. All numeric and nonnumeric constants matched. |
+| `WireSaved.wire` → `WireReloaded.wire` | Only the editor camera X and Y coordinates changed. The amplitude remained 1.25. Every other parsed field matched. |
+
+This native test covers one patch. Class migrations can affect behavior even when constants match. Review the migrated operators and verify media, plugins and frame output separately before using a revised graph in production.
