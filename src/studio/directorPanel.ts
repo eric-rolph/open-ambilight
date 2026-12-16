@@ -22,6 +22,25 @@ function stripe(look: Look) {
     : 'linear-gradient(107deg,' + look.colors.join(',') + ')';
 }
 
+const harmonies = { auto: 'Original', arc: 'Color arc', ...schemes };
+
+function compareHarmony(d: Director, root: number, current: Look[]) {
+  if (!d.mapped || d.live) return '';
+  const choices = (['auto', 'arc'] as const).map((rule) => {
+    const active = d.direction.rule === rule;
+    const direction = { ...d.direction, rule };
+    const looks = active ? current : d.looks.map((look) => grade(look, direction, root));
+    const n = hueCount(looks);
+    const label = n + ' lead hue' + (n === 1 ? '' : 's');
+    return `<button type="button" data-harmony="${rule}" aria-pressed="${active}"
+      aria-label="Preview ${harmonies[rule]} · ${label}" title="Preview ${harmonies[rule]} across the draft">
+      <b>${harmonies[rule]}</b>
+      <span aria-hidden="true">${looks.map(look => `<i style="background:${stripe(look)}"></i>`).join('')}</span>
+      <small>${label}</small></button>`;
+  });
+  return `<div class="dir-compare" role="group" aria-label="Compare section palettes">${choices.join('')}</div>`;
+}
+
 export function board(d: Director) {
   const preview = programPreviewReason(d.originalCues) ?? (d.freshWheels
     ? 'New music · This draft omits Nightfall’s demo gobo moves. Keep cues or apply an edit to replace the score. Undo restores it.'
@@ -67,7 +86,7 @@ export function board(d: Director) {
       <button class="box" data-act="stemSave" hidden>Save analysis</button></div>` : ''}
       ${field('Look ahead', select('ai.horizon', horizons, d.direction.horizon ?? 'long', 'Look ahead'))}` : ''}
       <div class="grade">
-      ${field('Harmony', select('ai.rule', { auto: 'Original', arc: 'Color arc', ...schemes }, d.direction.rule, 'Color harmony'))}
+      ${field('Harmony', select('ai.rule', harmonies, d.direction.rule, 'Color harmony'))}
       ${field('Spectrum', select('ai.rainbow', { story: 'Follow story', peaks: 'Rainbow peaks', finale: 'Finale only', none: 'Palette only' }, d.direction.rainbow, 'Spectrum'))}</div>
       <div id="dir-colors"></div>
       ${!d.live && (d.audio.source === 'file' || d.audio.recordingHash || d.map?.hits?.length)
@@ -93,6 +112,16 @@ export function board(d: Director) {
    </div>
    <div id="lanes" class="score-lanes"><div id="ruler"></div><div class="clips" id="score-clips"></div>
    <canvas id="wave" aria-label="Song energy and musical events"></canvas><div id="head"></div></div>`;
+  // Use the regular harmony edit path, including desk ownership and protected cues.
+  byId('dir-colors').onclick = (event) => {
+    const rule = (event.target as Element).closest<HTMLButtonElement>('button[data-harmony]')?.dataset.harmony;
+    if (!rule || rule === d.direction.rule) return;
+    const field = byId('right').querySelector<HTMLSelectElement>('select[data-key="ai.rule"]')!;
+    field.value = rule;
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    field.value = d.direction.rule;
+    byId('dir-colors').querySelector<HTMLButtonElement>(`[data-harmony="${rule}"]`)?.focus({ preventScroll: true });
+  };
   refreshBoard(d);
 }
 function updateHTML(id: string, data: string) {
@@ -200,19 +229,20 @@ export function refreshBoard(d: Director) {
       : '';
   updateHTML(
     'dir-colors',
-    `<div class="dir-swatches" aria-label="Section palettes">${graded
+    `${compareHarmony(d, root, graded)}
+      <div class="dir-hold"><b>Hold a look</b><span>${harmonies[d.direction.rule]} · ${count} lead hue${count === 1 ? '' : 's'}</span></div>
+      <div class="dir-swatches" role="group" aria-label="Section palettes">${graded
       .map(
         (look, i) =>
           `<button type="button" data-act="aiScene:${i}" style="background:${stripe(look)}"
         title="Hold ${sceneNames[look.scene]} · ${look.colors.join(' ')}" aria-label="Hold ${sceneNames[look.scene]}"></button>`,
       )
-      .join(
-        '',
-      )}</div><small>${count} lead hue${count === 1 ? '' : 's'} · ${graded.length} sections</small>
+      .join('')}</div>
+      ${d.arcStory && d.direction.rule !== 'auto' ? note('Harmony overrides AI cue colors. Original restores them with the current Spectrum setting.') : ''}
       ${advice ? note(advice) : ''}${review}${additional}`,
   );
   byId('dir-colors')
-    .querySelectorAll('button')
+    .querySelectorAll('.dir-swatches button')
     .forEach((button, i) =>
       button.setAttribute('aria-pressed', String(d.held && graded[i].scene === d.active.scene)),
     );

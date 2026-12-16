@@ -22,7 +22,7 @@ An empty plot starts with the rig guide. After adding lights, reopen Tools to se
 
 1. Choose **New show** and pick a rig such as the 120-pixel strip. Export any existing work before loading another show.
 2. Choose **Audio source** to use a song, a shared tab with audio or a microphone. **Open file** also accepts common music files such as WAV and MP3. Codec support depends on the browser.
-3. In **Show Director**, listen through the first change in the music. Adjust the draft, keep the cues or export a separate draft copy. The editable draft is temporary until kept or exported. Keep your media separately.
+3. In **Show Director**, listen through the first change in the music. In **Direction**, compare **Original** and **Color arc** at the same passage. These two buttons change Harmony across the draft without another AI request. The strips summarize eight section palettes. Individual cues, protected colors and the Spectrum setting can change the result on stage. **Original** restores the draft harmony and keeps your other settings. Use **Hold a look** to try one section, then **Follow** to return to the song. Adjust the draft, keep the cues or export a separate draft copy. The editable draft is temporary until kept or exported. Keep your media separately.
 4. Open **Cues** and select **Edit look** for a cue. In **Design**, pick a layer to change its colors. Use **Motion** to shape a phrase. **Hold** keeps the look active as the song plays. Click it to return to **Follow**.
 5. Use **Assistant** with Ctrl+K or Cmd+K for a proposed edit. Compare the original with the proposal and select the changes you want. Press **/** and search for **Programming sources** to review authorship and protect edits.
 

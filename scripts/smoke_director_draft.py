@@ -1,5 +1,6 @@
 """Check the Director preview, saved show and cue editor on an isolated local Studio build."""
 import json
+import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -49,6 +50,47 @@ def rehearse(page, site, song):
     assert save("draftAlternative") == original
     mode("conduct")
 
+    # Compare two grades of the same draft. Saving the original must remain
+    # separate, and returning to Original must preserve every cue and layer ID.
+    harmony = q('select[data-key="ai.rule"]')
+    arc = q('[data-harmony="arc"]')
+    source = q('[data-harmony="auto"]')
+    expect(source).to_have_attribute("aria-pressed", "true")
+    expect(q("#dir-colors [data-act^='aiScene:']")).to_have_count(8)
+    arc.press("Enter")
+    expect(arc).to_be_focused()
+    expect(arc).to_have_attribute("aria-pressed", "true")
+    expect(harmony).to_have_value("arc")
+    changed = save("draftPrimary")
+    assert changed["fixtures"] == draft["fixtures"]
+    assert any(a["layers"][0]["colors"] != b["layers"][0]["colors"]
+               for a, b in zip(draft["cues"], changed["cues"]))
+    for version in [draft, changed]:
+        ids = [item["id"] for cue in version["cues"] for item in [cue, *cue["layers"]]]
+        assert len(set(ids)) == len(ids)
+    assert [(c["time"], c["id"], [l["id"] for l in c["layers"]]) for c in draft["cues"]] == [
+        (c["time"], c["id"], [l["id"] for l in c["layers"]]) for c in changed["cues"]]
+    assert save("draftAlternative") == original
+    for width in (1440, 320, 390):
+        page.set_viewport_size({"width": width, "height": 850})
+        if width <= 860:
+            click("right")
+        expect(source).to_be_visible()
+        assert q("#dir-colors").evaluate("el=>[el,...el.querySelectorAll('button')].every(x=>x.scrollWidth<=x.clientWidth+1)")
+        if os.environ.get("OA_SHOTS"):
+            path = Path(os.environ["OA_SHOTS"])
+            path.mkdir(exist_ok=True, parents=True)
+            q("#dir-colors").screenshot(path=path / f"palettes-{width}.png")
+        if width <= 860:
+            click("closePanels")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    harmony.select_option("triad")
+    expect(q('.dir-compare [aria-pressed="true"]')).to_have_count(0)
+    source.click()
+    expect(harmony).to_have_value("auto")
+    expect(source).to_have_attribute("aria-pressed", "true")
+    assert save("draftPrimary") == draft
+    print("Original, Color arc and Triadic passed. Exact draft restore, stable IDs and separate original.")
     for name in ["cues", "patch", "live", "loadAudio"]:
         click(name)
         expect(q("#director-handoff")).to_be_visible()
