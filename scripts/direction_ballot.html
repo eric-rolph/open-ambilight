@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Lighting review · Blind comparison</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:16px/1.45 system-ui,sans-serif;background:#101117;color:#f3f2f7;--line:#363847;--muted:#b8bacb;--mint:#9befd1}
+body{max-width:1250px;margin:auto;padding:clamp(12px,3vw,36px)}
+button,select,textarea{font:inherit;color:inherit;border:1px solid #484a58;border-radius:6px;background:#20222e;padding:.52rem .85rem;max-width:100%}
+button,select,summary,label:has(input){cursor:pointer}
+button:hover:enabled,select:hover{border-color:var(--mint)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #ffca86;outline-offset:4px}
+header,footer,.row,figcaption{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding-bottom:14px;border-bottom:1px solid var(--line)}
+strong,.kicker{font:600 .8rem/1.5 ui-monospace,monospace;color:var(--mint);letter-spacing:.08em;text-transform:uppercase}
+h1{font:normal clamp(1.45rem,3vw,2.45rem)/1.17 Georgia,serif;letter-spacing:-.025em;margin:18px 0 6px;max-width:44em;text-wrap:pretty;overflow-wrap:anywhere}
+p,small{font-size:.87rem;color:var(--muted);margin:5px 0}
+#stages,.notes{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin:16px 0 12px}
+figure{background:#06070b;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:0;position:relative}
+figcaption{padding:6px 12px;border-bottom:1px solid #20222e;background:#151720}
+figcaption b{font-size:1.08rem}
+canvas{display:block;width:100%;aspect-ratio:2/1}
+.transport{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:12px}
+#clock{font:14px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#play{min-width:6em}
+input[type=range]{width:100%;min-width:0;padding:0;margin:0;height:36px;cursor:ew-resize;accent-color:var(--mint)}
+.row{justify-content:flex-start}
+#scene{color:var(--mint);overflow-wrap:anywhere;max-width:100%}
+#moment{max-width:min(100%,350px)}
+fieldset{border:0;padding:0;margin:22px 0 12px}
+legend{font-size:1.13rem;font-weight:600;margin-bottom:8px}
+fieldset label{display:inline-flex;gap:8px;padding:8px 16px;border:1px solid #484a58;align-items:center;border-radius:6px}
+input[type=radio]{margin:0;accent-color:var(--mint)}
+fieldset label:has(:checked){background:#163932;border-color:var(--mint);color:var(--mint)}
+textarea{resize:vertical;display:block;width:100%;margin-top:5px;background:#171922}
+.notes label{font-size:.87rem;color:var(--muted)}
+footer{border-top:1px solid var(--line);padding-top:15px;margin-top:16px}
+.primary{background:var(--mint);color:#0a241d;border-color:var(--mint);font-weight:650}
+#status{color:var(--mint)}
+summary{color:#d7daeb}
+@media(max-width:650px){.notes{grid-template-columns:1fr}#stages{gap:4px}canvas{aspect-ratio:1.25}figcaption{padding:4px 8px}.transport{grid-template-columns:auto 1fr}#clock{grid-column:1/-1}fieldset label{padding:8px}.row{gap:6px}footer{align-items:flex-start}}
+</style>
+<header><strong>Light study &nbsp;/&nbsp; Blind review</strong><div class="row"><label for="pair">Comparison</label><select id="pair"></select><small id="progress" aria-live="polite"></small></div></header>
+<main>
+<h1 id="brief"></h1>
+<p id="scope"></p>
+<div id="stages">
+<figure><figcaption><b>Study A</b><small id="levelA"></small></figcaption><canvas id="A" role="img" aria-label="Simulated stage A"></canvas></figure>
+<figure><figcaption><b>Study B</b><small id="levelB"></small></figcaption><canvas id="B" role="img" aria-label="Simulated stage B"></canvas></figure>
+</div>
+<div class="transport"><button id="play">Play</button><input type="range" id="time" min="0" max="1" step="0.001" value="0" aria-label="Seek both stages in seconds"><output id="clock"></output></div>
+<div class="row">
+<select id="moment" aria-label="Jump to a musical moment"></select>
+<select id="speed" aria-label="Playback speed"><option value=".25">¼ speed</option><option value=".5">½ speed</option><option selected value="1">1× speed</option></select>
+<button id="sample" aria-pressed="false">Inspect nearest frame</button>
+<small id="scene"></small>
+</div>
+<p>Playback smooths changes across a second. Scrub to pause. Inspect a single recorded frame for detail. Playback can still contain light changes.</p>
+<fieldset><legend>Which study fits the brief better?</legend>
+<div class="row"><label><input type="radio" name="pick" value="A">A</label><label><input type="radio" name="pick" value="B">B</label><label><input type="radio" name="pick" value="tie">Tie</label><label><input type="radio" name="pick" value="unsure">Unsure</label></div>
+</fieldset>
+<details><summary>Review notes <small>· optional</small></summary>
+<div class="notes">
+<label>Phrasing and transition timing<textarea id="timing" rows="2" maxlength="1500"></textarea></label>
+<label>Palette and contrast<textarea id="palette" rows="2" maxlength="1500"></textarea></label>
+<label>Spatial rhythm and repetition<textarea id="rhythm" rows="2" maxlength="1500"></textarea></label>
+<label>Restraint and overall arc<textarea id="arc" rows="2" maxlength="1500"></textarea></label>
+</div>
+</details>
+</main>
+<footer>
+<div class="row"><button id="prev">Previous</button><button id="next">Next</button><button id="pending">Next unrated</button></div>
+<button class="primary" id="save">Export ballot</button>
+</footer>
+<p>Responses stay in this tab until you export them. You can save a partial ballot. Closing or reloading clears your choices.</p>
+<p id="status" role="status"></p>
+<noscript>Enable JavaScript locally to compare the recorded samples.</noscript>
+<script type="application/json" id="data">__BLIND_DATA__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const {pairs,stages,samples,reference}=JSON.parse($('data').textContent);
+const answers=pairs.map(({id})=>({id,winner:null,notes:{}}));
+let index=0,stage,series,seconds=0,playing=false,previous=0,exact=false,raf;
+function stamp(t){
+ const cs=Math.round(t*100),pad=v=>String(v).padStart(2,'0');
+ return pad(Math.floor(cs/6000))+':'+pad(Math.floor(cs/100)%60)+'.'+pad(cs%100);
+}
+function at(frames,time){
+ let lo=0,hi=frames.length;
+ while(lo<hi){const mid=(hi+lo)>>1;if(frames[mid][0]<=time)lo=mid+1;else hi=mid}
+ return lo-1;
+}
+function sample(frames,t){
+ const i=Math.max(0,at(frames,t)),f=frames[i+1]&&Math.abs(frames[i+1][0]-t)<Math.abs(frames[i][0]-t)?frames[i+1]:frames[i];
+ return f;
+}
+function decode(hex){
+ const result=new Uint8Array(hex.length/2);
+ for(let i=0;i<result.length;i++)result[i]=parseInt(hex.slice(2*i,2*i+2),16);
+ return result;
+}
+// Piecewise linear interpolation between one-second averages sampled 4 times a second.
+// Only materialize the small neighborhoods currently visible on screen.
+function reader(frames){
+ const cache=new Map();
+ function average(slot){
+  if(cache.has(slot))return cache.get(slot);
+  const mixed=new Float32Array(stage.fixtures.length*3);
+  for(let i=-4;i<=4;i++){
+   const values=decode(sample(frames,slot/4+i/8)[1]);
+   for(let j=0;j<values.length;j++)mixed[j]+=values[j]/9;
+  }
+  if(cache.size>=8)cache.delete(cache.keys().next().value);
+  cache.set(slot,mixed);return mixed;
+ }
+ return t=>{
+  if(exact){const [time,hex]=sample(frames,t);return [decode(hex),stamp(time)]}
+  const slot=Math.floor(t*4),f=t*4-slot,a=average(slot),b=average(slot+1);
+  return [a.map((v,i)=>Math.round(v+(b[i]-v)*f)),''];
+ }
+}
+function draw(side){
+ const c=$(side),w=c.clientWidth,h=c.clientHeight,d=Math.min(2,devicePixelRatio||1);
+ if(!w||!h)return;
+ if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){
+  c.width=Math.round(w*d);c.height=Math.round(h*d);
+ }
+ const ctx=c.getContext('2d');
+ ctx.setTransform(d,0,0,d,0,0);ctx.fillStyle='#07080d';ctx.fillRect(0,0,w,h);
+ const pos=(x,y,z)=>[w*(.5+(x-.5)*(.89-z*.23)),h*(.19+.7*y-.12*z)];
+ ctx.strokeStyle='#252937';ctx.lineWidth=.8;
+ for(let i=0;i<=8;i++){
+  const q=i/8;
+  ctx.beginPath();ctx.moveTo(...pos(q,1,0));ctx.lineTo(...pos(q,1,1));ctx.lineTo(...pos(q,0,1));ctx.stroke();
+  ctx.beginPath();ctx.moveTo(...pos(0,1,q));ctx.lineTo(...pos(1,1,q));ctx.stroke();
+ }
+ const [rgb,label]=series[side](seconds);
+ const n=stage.fixtures.length, radius=Math.max(1.1,Math.min(h*.13,w*.13/Math.sqrt(n)));
+ let lit=0;
+ stage.fixtures.forEach(([x,y,z],i)=>{
+  const [u,v]=pos(x,y,z),[r,g,b]=rgb.subarray(i*3,i*3+3),peak=Math.max(r,g,b);
+  const color='rgb('+r+','+g+','+b+')';
+  if(peak>0)lit++;
+  if(n===1){
+   ctx.fillStyle='#1b1e2a';ctx.fillRect(w*.1,h*.493,w*.8,h*.074);
+   ctx.fillStyle=color;ctx.fillRect(w*.1,h*.5,w*.8,h*.06);
+  }else{
+   if(peak>4){
+    const haze=ctx.createRadialGradient(u,v,0,u,v,radius*3);
+    haze.addColorStop(0,color);haze.addColorStop(1,'rgba('+r+','+g+','+b+',0)');
+    ctx.fillStyle=haze;ctx.globalAlpha=.34;ctx.fillRect(u-radius*3,v-radius*3,6*radius,6*radius);ctx.globalAlpha=1;
+   }
+   ctx.beginPath();ctx.arc(u,v,radius*.72,0,Math.PI*2);
+   ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#474a57';ctx.lineWidth=.6;ctx.stroke();
+  }
+ });
+ $('level'+side).textContent=label||(lit+' / '+n+' lit');
+}
+function render(){
+ $('time').value=seconds;
+ $('clock').textContent=stamp(seconds)+' / '+stamp(stage.duration);
+ const moment=at(stage.moments,seconds);
+ $('moment').selectedIndex=moment+1;
+ $('time').setAttribute('aria-valuetext',stamp(seconds));
+ $('scene').textContent=exact?'Still frame':'Smoothed';
+ $('sample').textContent=exact?'Return to smooth view':'Inspect nearest frame';
+ $('sample').setAttribute('aria-pressed',String(exact));
+ draw('A');draw('B');
+}
+function stop(){playing=false;cancelAnimationFrame(raf);$('play').textContent='Play'}
+function tick(now){
+ if(!playing)return;
+ seconds=Math.min(stage.duration,seconds+(now-previous)*Number($('speed').value)/1000);
+ previous=now;render();
+ if(seconds>=stage.duration)stop();else raf=requestAnimationFrame(tick);
+}
+$('play').onclick=()=>{
+ if(playing)return stop();
+ if(seconds>=stage.duration)seconds=0;
+ exact=false;playing=true;previous=performance.now();$('play').textContent='Pause';
+ raf=requestAnimationFrame(tick);
+};
+$('sample').onclick=()=>{stop();exact=!exact;render()};
+$('time').oninput=()=>{stop();seconds=Number($('time').value);render()};
+$('moment').onchange=()=>{stop();seconds=Number($('moment').value);render()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+window.addEventListener('resize',render);
+function count(){
+ const done=answers.filter(a=>a.winner).length;
+ $('progress').textContent=done+' of '+pairs.length+' rated';
+ $('pending').disabled=done===pairs.length;
+ $('status').textContent='';
+}
+const notes=['timing','palette','rhythm','arc'],picks=document.querySelectorAll('[name=pick]');
+for(const id of notes)$(id).oninput=()=>{answers[index].notes[id]=$(id).value;count()};
+for(const item of picks)item.onchange=()=>{answers[index].winner=item.value;count()};
+function open(i){
+ stop();index=i;seconds=0;exact=false;
+ const pair=pairs[index];stage=stages[pair.stage];
+ series={A:reader(samples[pair.A]),B:reader(samples[pair.B])};
+ $('pair').selectedIndex=index;
+ $('brief').textContent=stage.brief;
+ $('scope').textContent=stage.fixtures.length+' units · Simulated average RGB per fixture. Silent preview without optical or beam modeling.';
+ $('moment').replaceChildren(new Option('Start',0));
+ for(const [time,label] of stage.moments)$('moment').add(new Option(stamp(time)+' · '+label,time));
+ $('time').max=stage.duration;
+ for(const id of notes)$(id).value=answers[index].notes[id]||'';
+ for(const item of picks)item.checked=answers[index].winner===item.value;
+ $('prev').disabled=index===0;$('next').disabled=index===pairs.length-1;
+ count();render();
+}
+pairs.forEach((_,i)=>$('pair').add(new Option(String(i+1),i)));
+$('pair').onchange=()=>open($('pair').selectedIndex);
+$('prev').onclick=()=>open(index-1);$('next').onclick=()=>open(index+1);
+$('pending').onclick=()=>{for(let i=1;i<=pairs.length;i++){const j=(i+index)%pairs.length;if(!answers[j].winner)return open(j)}};
+$('save').onclick=()=>{
+ stop();
+ const body=JSON.stringify({format:'oa-blind-rgb/1',reference,complete:answers.every(a=>!!a.winner),answers},null,2);
+ const url=URL.createObjectURL(new Blob([body],{type:'application/json'}));
+ const link=document.createElement('a');link.download='ballot-'+reference+'.json';link.href=url;link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),10000);
+ $('status').textContent='Export requested. Check your downloads before closing.';
+};
+open(0);
+</script>
+</html>
