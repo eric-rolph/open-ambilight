@@ -57,6 +57,7 @@ export class PlayerCore {
     this.dirty = true;
   }
   handles() {
+    if (this.state === 'ended' || this.state === 'stopped') return [];
     return this.manual?.active().map((x) => x.slot) ?? [];
   }
   // The 3D preview has its own yoke positions (including audience looks).

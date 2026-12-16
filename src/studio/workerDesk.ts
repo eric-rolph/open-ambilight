@@ -234,7 +234,7 @@ export function openWorkerDesk(
   function setOutput(state: typeof output) {
     output = state;
     dialog.dataset.output = state;
-    select('Clock').disabled = select('Mode').disabled = state !== 'preview';
+    select('Clock').disabled = select('Mode').disabled = state !== 'preview' || !get('Route').hidden;
     const live = state === 'connected';
     text(
       'Badge',
@@ -338,7 +338,11 @@ export function openWorkerDesk(
       time: s.time,
       cue: s.cue,
     });
-    if (!seeking) input('Time').value = String(s.time);
+    if (!seeking) {
+      input('Time').value = String(s.time);
+      fill('Time');
+      text('Position', clock(s.time, true));
+    }
     if (document.activeElement !== select('Cue')) select('Cue').value = String((stack() && s.next) || s.cue);
     text('State', s.manualBlackout ? 'Blackout' : s.state);
     text('Look', callLabel(show.cues[s.cue - 1], s.cue - 1) + ' · ' + s.name);
@@ -348,8 +352,7 @@ export function openWorkerDesk(
         ? 'Next  ' + callLabel(show.cues[s.next - 1], s.next - 1) + '  ' + show.cues[s.next - 1].name
         : '',
     );
-    text('Position', clock(s.time, true));
-    if (at - lastPaint >= 200 || s.state === 'ready') {
+    if (at - lastPaint >= 200) {
       lastPaint = at;
       text('Rate', m.hz ? m.hz.toFixed(1) + ' Hz' : '—');
       text('Cost', m.cost.toFixed(1) + ' ms');
@@ -367,6 +370,10 @@ export function openWorkerDesk(
     syncAudio();
     render(unpackPreview(patch, m), s, at);
   }
+  function fill(id: string) {
+    const el = input(id);
+    el.style.setProperty('--pct', (el.valueAsNumber / Number(el.max)) * 100 + '%');
+  }
   function resetValues() {
     get('Route').hidden = true;
     get('Route').replaceChildren();
@@ -377,8 +384,10 @@ export function openWorkerDesk(
     levels.clear();
     input('Bpm').value = '';
     show.master = savedMaster;
+    lastPaint = -Infinity;
     input('Master').value = String(Math.round(100 * savedMaster));
     text('Level', input('Master').value + '%');
+    fill('Master');
     loadFader();
     Object.assign(dialog.dataset, {
       state: 'loading',
@@ -399,19 +408,23 @@ export function openWorkerDesk(
     closing = false;
     setOutput('preview');
     resetValues();
-    const w = (worker = new Worker(new URL('./playbackClock.worker.ts', import.meta.url), {
-      type: 'module',
-    }));
+    let w: Worker;
+    try {
+      w = worker = new Worker(new URL('./playbackClock.worker.ts', import.meta.url), { type: 'module' });
+    } catch (e) {
+      done(message(e), true);
+      return;
+    }
     w.onerror = (e) => {
       if (worker === w) done(e.message || 'Worker stopped unexpectedly. Check output independently.', true);
     };
     w.onmessage = ({ data: m }: MessageEvent<PlaybackResponse>) => {
       if (w !== worker) return;
-      if (m.kind === 'closed' || m.kind === 'fatal')
-        return done(m.message, m.kind === 'fatal' && output === 'preview');
+      if (m.kind === 'closed' || m.kind === 'fatal') return done(m.message, m.kind === 'fatal' && !status);
       if (m.kind === 'stopping') {
         if (m.message) notice(m.message);
         closing = true;
+        if (!timer) startStopTimeout();
         setOutput('stopping');
         quiet();
         refresh();
@@ -450,6 +463,7 @@ export function openWorkerDesk(
   }
   function done(problem = '', failed = false) {
     clearTimeout(timer);
+    timer = 0;
     cancelAnimationFrame(request);
     worker?.terminate();
     worker = undefined;
@@ -492,6 +506,9 @@ export function openWorkerDesk(
     setOutput('stopping');
     refresh();
     send({ kind: 'close' });
+    startStopTimeout();
+  }
+  function startStopTimeout() {
     timer = window.setTimeout(() => done('Stop unconfirmed. Check the bridge independently.', true), 5000);
   }
   function cmd(action: string, value?: number) {
@@ -512,6 +529,7 @@ export function openWorkerDesk(
   button('Back').onclick = () => cmd('back');
   input('Time').oninput = () => {
     seeking = true;
+    fill('Time');
     text('Position', clock(+input('Time').value, true));
   };
   input('Time').onchange = () => {
@@ -534,6 +552,7 @@ export function openWorkerDesk(
   input('Master').oninput = () => {
     text('Level', input('Master').value + '%');
     show.master = +input('Master').value / 100;
+    fill('Master');
     send({ kind: 'master', value: show.master });
   };
   select('Speed').onchange = () => {
@@ -552,6 +571,8 @@ export function openWorkerDesk(
     input('Fader').value = String(
       Math.round(100 * (levels.get(slot) ?? executors.find((x) => x.slot === slot)?.level ?? 1)),
     );
+    fill('Fader');
+    button('Assert').hidden = executors.find((x) => x.slot === slot)?.trackingPriority === undefined;
   }
   select('Executor').onchange = loadFader;
   for (const [name, action] of [
@@ -564,6 +585,7 @@ export function openWorkerDesk(
     const slot = +select('Executor').value,
       value = +input('Fader').value / 100;
     levels.set(slot, value);
+    fill('Fader');
     send({ kind: 'executor', slot, action: 'level', value });
   };
   button('Review').onclick = () => {
@@ -617,6 +639,7 @@ export function openWorkerDesk(
     { signal },
   );
   const hide = () => {
+    if (!get('Route').hidden) button('Cancel').click();
     if (output !== 'preview') {
       notice('Output stopped when Studio lost visibility.');
       stop();

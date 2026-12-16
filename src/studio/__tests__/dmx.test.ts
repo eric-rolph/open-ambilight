@@ -34,6 +34,35 @@ afterEach(() => {
 });
 
 describe('Studio output via simulated local bridge', () => {
+  it('keeps the worker alive for the same stop while a failed send is being acknowledged', async () => {
+    const errors: string[] = [];
+    let finish!: (response: Response) => void;
+    const stopped = new Promise<Response>((resolve) => { finish = resolve; });
+    const fetch = vi.fn(async (path: string) => {
+      if (path === root + '/open') return Response.json({ ...caps, holdMask: true });
+      if (path === root + '/stop') return stopped;
+      return Response.json({ ok: true, universes: 0 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const out = new DmxOutput((error) => errors.push(error), true);
+    await out.connect(url, patch.layoutKey);
+    out.send(patch, rgb);
+    await vi.waitFor(() => expect(errors[0]).toMatch(/partial frame/));
+    let ended = false;
+    const close = out.disconnect().then(() => { ended = true; });
+    const reopen = out.connect(url, patch.layoutKey);
+    await Promise.resolve();
+    expect(fetch.mock.calls.filter(([path]) => path === root + '/open')).toHaveLength(1);
+    const cancelled = out.disconnect();
+    expect(ended).toBe(false);
+    finish(Response.json({ ok: false, error: 'no reply' }));
+    await expect(reopen).rejects.toThrow(/cancelled/);
+    await Promise.all([close, cancelled]);
+    expect(ended).toBe(true);
+    expect(fetch.mock.calls.filter(([path]) => path === root + '/stop')).toHaveLength(1);
+    expect(errors.at(-1)).toMatch(/Blackout unconfirmed.*no reply/);
+  });
+
   it('keeps tracked stationary wheel detents through browser output and blackout', async () => {
     const mode = touringModes().find(p => p.catalog === 'vl3600-49')!;
     const fixture = applyPersonality({ ...head, kind: 'moving_head' }, mode, true);

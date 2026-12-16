@@ -1,9 +1,9 @@
 import { DmxOutput } from './dmx';
+import { encodeDmx } from './patch';
 import {
   PlaybackClock,
   playbackCore,
   packPreview,
-  outputFrame,
   checkPlaybackOutput,
   type PlaybackRequest,
   type PlaybackResponse,
@@ -43,7 +43,9 @@ async function shutdown(reason = '') {
   clearTimeout(timer);
   info('stopping', reason);
   const stop = dmx.disconnect();
-  await Promise.allSettled([opening, stop]);
+  const [handshake] = await Promise.allSettled([opening, stop]);
+  if (handshake.status === 'rejected' && problem(handshake.reason) !== 'DMX connection cancelled.')
+    stopError = problem(handshake.reason);
   await dmx.disconnect();
   info(reason || stopError ? 'fatal' : 'closed', [reason, stopError].filter(Boolean).join(' '));
 }
@@ -82,17 +84,17 @@ function run() {
     if ((active || opening) && expired())
       return void shutdown('Operator heartbeat lost. Review the output again.');
     if (clock.sample(now)) {
-      wire = outputFrame(core, now, wire);
+      const output = core.tick(now);
       const status = core.status();
+      if (!active || credit) wire = encodeDmx(core.patch, output.rgb, status.blackout, output.aim, wire);
       if (active) {
         if (expired()) return void shutdown('Rendering stalled. Review the output again.');
-        const frame = core.tick(now);
-        dmx.send(core.patch, frame.rgb, status.blackout, frame.aim);
+        dmx.send(core.patch, output.rgb, status.blackout, output.aim);
         if (closed) return;
       }
       if (credit) {
         const frame = core.preview;
-        const data = packPreview(core.patch, frame, wire, index, returned);
+        const data = packPreview(core.patch, frame, wire!, index, returned);
         returned = undefined;
         credit = false;
         const { ticks, hz, missed, peakGap } = clock;

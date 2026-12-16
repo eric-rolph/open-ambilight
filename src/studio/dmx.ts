@@ -60,6 +60,7 @@ export class DmxOutput {
   private rate = 0;
 
   private stoppingUsb?: Promise<void>;
+  private stoppingBridge?: Promise<void>;
 
   // A clocked worker already submits on absolute deadlines. A second relative
   // throttle would discard good frames after tiny amounts of scheduler jitter.
@@ -91,7 +92,7 @@ export class DmxOutput {
    * The selected port never enters the showfile or an unattended player. */
   async connectUsb(patch: Patch, reviewedLayout: string, serial = ''): Promise<string> {
     if (this.clocked) throw Error('Open the direct USB port from the Studio output panel.');
-    if (this.opening || this.session || this.stoppingUsb) throw Error('DMX is already in use.');
+    if (this.opening || this.session || this.stoppingUsb || this.stoppingBridge) throw Error('DMX is already in use.');
     this.opening = true;
     this.cancelled = false;
     let session: Session | undefined;
@@ -153,6 +154,10 @@ export class DmxOutput {
     this.opening = true;
     this.cancelled = false;
     try {
+      if (this.stoppingBridge) {
+        await this.stoppingBridge;
+        if (this.cancelled) throw Error('DMX connection cancelled.');
+      }
       const endpoint = url.origin + '/api/studio/dmx';
       const data = await post(endpoint + '/open', 'open');
       if (!data.token || typeof data.token !== 'string')
@@ -350,6 +355,7 @@ export class DmxOutput {
   async disconnect(): Promise<void> {
     this.cancelled = true;
     if (this.stoppingUsb) return this.stoppingUsb;
+    if (this.stoppingBridge) return this.stoppingBridge;
     const session = this.session;
     this.session = undefined;
     this.buffer = undefined;
@@ -363,10 +369,10 @@ export class DmxOutput {
     }
     // The bridge invalidates this token before acknowledging the blackout. Any late
     // in-flight request cannot re-light the desk, even when the tab is unloading.
-    try {
-      await session.stop();
-    } catch (error) {
+    // The worker must also await stops initiated by asynchronous send failures.
+    this.stoppingBridge = session.stop().then(() => {}, error => {
       this.onError(`Blackout unconfirmed. ${message(error)}`);
-    }
+    }).finally(() => { this.stoppingBridge = undefined; });
+    return this.stoppingBridge;
   }
 }
