@@ -1,6 +1,6 @@
 /**
  * Run with jiti scripts/check_native_returns.ts <private working directory>
- * [REAPER run directory]. The private working directory must contain outputs/
+ * [REAPER run directory] [--media]. The private working directory must contain outputs/
  * and work/checked-etc/. This verifier reads existing native exports locally.
  * It never launches a console, runs embedded commands or writes modified shows.
  */
@@ -16,8 +16,11 @@ import { readMvrDocument } from '../src/studio/mvr';
 import { scanReaper } from '../src/studio/reaperExchange';
 import { augmentInventory, readAugment, saveAugment } from '../src/studio/augmentExchange';
 import { checkReturn, type ReturnTypeKey } from '../src/studio/nativeReturn';
+import { readResolume, videoKey } from '../src/studio/resolume';
+import { writeWireConstant, writeWireLayout } from '../src/studio/wireProject';
 
-const [workspace, run] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const [workspace, run] = args.filter((arg) => arg !== '--media');
 if (!workspace) throw Error('Pass the private working directory containing outputs/ and work/checked-etc/.');
 const outputs = join(resolve(workspace), 'outputs');
 const root = realpathSync(join(outputs, 'native-roundtrip'));
@@ -107,6 +110,83 @@ function maReload(prefix: string, count: number, rig: typeof show) {
 }
 audit('grandMA3', () => maReload('OA_Round_', 3, show));
 audit('grandMA3Nightfall', () => maReload('OA_Full_', 32, productionNightfall(false, 'redrocks')));
+
+// Explicit opt-in so a missing evidence directory cannot masquerade as a pass.
+if (args.includes('--media')) {
+  const media = (name: string) => readFileSync(join(root, 'resolume', name));
+  audit('Resolume Arena', () => {
+    const [source, sent, saved, reopened] = ['Source', 'Sent', 'Saved', 'Reloaded'].map((name) =>
+      media(name + '.avc'),
+    );
+    const original = readResolume(source);
+    const rig = productionNightfall(false, 'redrocks');
+    const labels = new Map<string, string>();
+    for (const deck of original.decks)
+      for (const column of deck.columns) {
+        if (column.clips.length && column.fields.length)
+          labels.set(videoKey(deck, column), rig.cues[labels.size].name);
+      }
+    assert.equal(labels.size, 21);
+    assert(sent.equals(original.save(labels)), 'Arena revision was not reproduced');
+    const fromStudio = compare('avc', sent, reopened, 35);
+    assert.equal(fromStudio.notes.filter((n) => n.includes('running position changed')).length, 1);
+    return {
+      hashes: [source, sent, saved, reopened].map(sha),
+      edits: compare('avc', source, sent, 35, 21),
+      firstSave: compare('avc', sent, saved, 35),
+      secondSave: compare('avc', saved, reopened, 35),
+      fromStudio,
+    };
+  });
+  audit('Resolume Wire', () => {
+    const [source, sent, saved, reopened] = ['Add', 'WireSent', 'WireSaved', 'WireReloaded'].map((name) =>
+      media(name + '.wire'),
+    );
+    const edited = writeWireLayout(writeWireConstant(source, '5', 'amplitude', 1.25));
+    assert(sent.equals(edited), 'Wire revision was not reproduced');
+    const { issues, expected, returned } = checkReturn(show, 'wire', sent, saved);
+    assert.equal(expected, 15);
+    assert.equal(returned, 15);
+    assert.equal(issues.filter((i) => i.endsWith('/ class · changed')).length, 4);
+    const parse = (b: Buffer) => JSON.parse(b.toString('utf8')).patch;
+    const before = parse(sent);
+    assert.equal(before.connections.length, 12);
+    for (const file of [saved, reopened]) {
+      const after = parse(file);
+      assert.deepEqual(before.connections, after.connections);
+      assert.deepEqual(Object.keys(before.nodes), Object.keys(after.nodes));
+      for (const id of Object.keys(before.nodes)) {
+        assert.equal(before.nodes[id].class.id, after.nodes[id].class.id);
+        assert.deepEqual(before.nodes[id].constants, after.nodes[id].constants);
+      }
+    }
+    const secondSave = compare('wire', saved, reopened, 15);
+    assert(secondSave.notes.some((n) => n.includes('camera position changed')));
+    return {
+      hashes: [source, sent, saved, reopened].map(sha),
+      firstSaveChanges: issues.length,
+      method: 'Wire migrated four classes. Checked all node identities, constants and ordered connections.',
+      secondSave,
+    };
+  });
+  audit('TouchDesigner graph comparison', () => {
+    const td = (...names: string[]) => readFileSync(join(root, 'td', ...names));
+    const sample = td('corpus', 'Sample5.toe');
+    const files = ['graphs', 'verified', 'all'];
+    const edited = td(...files, 'Sample5-edited.toe');
+    const data = JSON.parse(td(...files, 'Sample5-rewire.json').toString('utf8'));
+    assert.equal(data.schema, 'open-ambilight/touch-graph-comparison/1');
+    assert.equal(data.inputSHA256, sha(sample));
+    assert.equal(data.returnedSHA256, sha(edited));
+    assert.equal(data.differences, 3);
+    assert.deepEqual(data.counts, { inputs: 1, parameters: 1, operators: 1 });
+    return {
+      hashes: [sha(sample), sha(edited)],
+      changes: data.counts,
+      method: 'Local archive tool report matched to a deliberately changed project. No editor run.',
+    };
+  });
+}
 
 audit('Vectorworks', () => {
   const plot = (name: string) => readFileSync(join(outputs, name + '.mvr'));
