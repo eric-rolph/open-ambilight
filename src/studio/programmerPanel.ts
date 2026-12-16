@@ -1,6 +1,6 @@
 import { dialog, esc, icon, download } from './ui';
 import { type Show, validateShow } from './model';
-import { type Lane, type Preset, lanes, pool, stepValue, scopeFor, emptyDesk, cook } from './recipeDesk';
+import { type Lane, type Preset, lanes, pool, stepValue, scopeFor, cook } from './recipeDesk';
 import {
   beginProgrammer,
   type Session,
@@ -38,8 +38,9 @@ export function openProgrammer(
   selected: string,
   save: (show: Show, index: number) => void,
   close: () => void,
+  handoff?: Session,
 ) {
-  let s = beginProgrammer(original, first, selected);
+  let s = handoff ?? beginProgrammer(original, first, selected);
   const baseline = s.show;
   let tab = 0,
     view = original,
@@ -56,7 +57,6 @@ export function openProgrammer(
   let error = '',
     log: string[] = [],
     search = '',
-    command = '',
     filterText = 'level,color',
     worldName = '';
   const history: Session[] = [];
@@ -88,7 +88,7 @@ export function openProgrammer(
   const active = () => s.held.filter((h) => h.active).length;
   dialog.className = 'rd-desk';
   dialog.setAttribute('aria-label', 'Programmer');
-  dialog.innerHTML = `<div class="rd-view"><div class="rd-top"><span>${icon('Grid2x2')} Programmer</span><span id="rd-mode"></span></div>
+  dialog.innerHTML = `<div class="rd-view"><div class="rd-top"><span>${icon('Grid2x2')} Stage preview</span><span id="rd-mode"></span></div>
  <div class="rd-player"><div><strong id="rd-now"></strong><span id="rd-time"></span></div>
  <div>${btn('play', 'Pause')}${btn('restart', 'Restart')}<input type="range" id="rd-age" aria-label="Loop position" min="0" step=".01" value="0">${btn('compare', 'Original')}</div></div></div>
  <div class="rd-body">
@@ -100,9 +100,9 @@ export function openProgrammer(
  <label>Fixtures or cells</label><div class="rd-row"><input id="rd-select" aria-label="Fixtures or cells" placeholder="1–8, 12.1 thru 12.6">${btn('select', 'Select')}${btn('all', 'All')}${btn('down', 'Cells')}</div>
  <small>Use fixture numbers, a role like truss, or 1.* for every cell.</small>
  <div class="rd-row"><select id="rd-group" aria-label="Recall group"></select><input id="rd-gname" aria-label="Group name" placeholder="Group name" maxlength="96">${btn('savegroup', 'Store group')}</div>
+ <div class="rd-row">${btn('pattern', 'Try a mirrored wave')}${btn('steps', 'Edit steps →', 'primary')}</div>
  <div id="rd-grid"></div>
  <label class="rd-check"><input type="checkbox" id="rd-timed"> Use grid fade and delay instead of cue timing</label>
- <div class="rd-row">${btn('pattern', 'Try a mirrored wave')}${btn('steps', 'Edit steps →', 'primary')}</div>
  </div>
  <div id="rd-tab1">
  <div class="rd-row"><select id="rd-preset" aria-label="Recall preset"></select>${btn('new', 'New preset')}${btn('copy', 'Copy')}</div>
@@ -166,8 +166,12 @@ export function openProgrammer(
     button('link').textContent = s.selectedLine < 0 ? 'Store line' : 'Update line ' + (s.selectedLine + 1);
     button('hear').textContent = s.audition ? 'Stop preview' : 'Audition';
     button('hear').setAttribute('aria-pressed', String(s.audition));
-    button('link').disabled = !s.points.length || !!s.held.length || !!error || (!s.audition && !s.show.desk!.presets.some(p=>p.n===s.preset.n));
-    button('compare').textContent=before?'Show draft':'Original';
+    button('link').disabled =
+      !s.points.length ||
+      !!s.held.length ||
+      !!error ||
+      (!s.audition && !s.show.desk!.presets.some((p) => p.n === s.preset.n));
+    button('compare').textContent = before ? 'Show draft' : 'Original';
     const dirty = changed();
     button('apply').disabled = !dirty || !!error || s.audition || !!s.held.length;
     $('unsaved').textContent = s.held.length
@@ -190,11 +194,16 @@ export function openProgrammer(
         : 'Select fixtures, edit steps and store a line.';
     report(error || detail + (message || fallback), !!error);
   }
+  function partInfo() {
+    const part = currentCue(s).transition?.parts?.find((p) => p.number === s.part);
+    $('partinfo').textContent = s.timed
+      ? 'This line uses its own fade and delay from Grid.'
+      : part
+        ? part.name + ' · ' + part.delay + ' s delay · ' + part.duration + ' s fade'
+        : 'Uses the cue fade. Choose a timed part to inherit its clock.';
+  }
   function setTab(i: number) {
-    if(i===2) {
-      const part=currentCue(s).transition?.parts?.find(p=>p.number===s.part);
-      $('partinfo').textContent=s.timed?'This line uses its own fade and delay from Grid.':part?part.name+' · '+part.delay+' s delay · '+part.duration+' s fade':'Uses the cue fade. Choose a timed part to inherit its clock.';
-    }
+    if (i === 2) partInfo();
     tab = i;
     for (let j = 0; j < 4; j++) {
       $('tab' + j).hidden = j !== tab;
@@ -307,12 +316,7 @@ export function openProgrammer(
     field('world').innerHTML = poolMenu(d.worlds, s.world, 'All fixtures');
     field('filter').innerHTML = poolMenu(d.filters, s.filter, 'All attributes');
     field('part').value = String(s.part);
-    const part = currentCue(s).transition?.parts?.find((p) => p.number === s.part);
-    $('partinfo').textContent = s.timed
-      ? 'This line uses its own fade and delay from Grid.'
-      : part
-        ? part.name + ' · ' + part.delay + ' s delay · ' + part.duration + ' s fade'
-        : 'Uses the cue fade. Choose a timed part to inherit its clock.';
+    partInfo();
     field('wname').value = worldName;
     field('filtertext').value = filterText;
     $('held').textContent = active() + ' active · ' + s.held.length + ' held';
@@ -347,8 +351,12 @@ export function openProgrammer(
     redraw(msg);
   }
   function execute(text: string, base = s, msg = '') {
-    try{accept(programBatch(base, text), text, msg);}
-    catch(e){redraw();throw e;}
+    try {
+      accept(programBatch(base, text), text, msg);
+    } catch (e) {
+      redraw();
+      throw e;
+    }
   }
   function newPreset(attr: Lane) {
     const p = initialPreset(nextIndex(s.show.desk!.presets), attr);
@@ -654,12 +662,14 @@ export function openProgrammer(
   );
   document.body.classList.add('sa-open', 'rd-open');
   dialog.showModal();
-  setTab(0);
+  syncNames();
+  setTab(handoff?.held.length ? 2 : 0);
   redraw();
   return (now: number) => {
     if (playing && last) age = (age + Math.max(0, Math.min(0.1, (now - last) / 1000))) % span;
     last = now;
     field('age').value = String(age);
+    field('age').style.setProperty('--progress', (100 * age) / span + '%');
     $('time').textContent = age.toFixed(2) + ' s';
     const show = before ? original : view;
     const isolatedStep = s.sequence !== 1;

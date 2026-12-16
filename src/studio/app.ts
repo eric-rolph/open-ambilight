@@ -139,8 +139,10 @@ import { reviewEdits } from './revisionPanel';
 import { ProfileDesk, reviewOutput } from './profileDesk';
 import './production.css';
 import { LiveLooks } from './playbacks';
+import { LiveProgrammer } from './liveProgrammer';
 import { MediaDeck } from './media';
 const looks = new LiveLooks();
+const manualDesk = new LiveProgrammer();
 const media = new MediaDeck(
   (msg) => toast(msg, 6000),
   () => {
@@ -748,6 +750,7 @@ function openSignals() {
   if (innerWidth <= 860) root.dataset.drawer = 'right';
 }
 function resetScene() {
+  releaseManual();
   leaveSignals();
   signalsBypassed = false;
   signalSession = undefined;
@@ -774,6 +777,7 @@ function resetScene() {
   opened.clear();
 }
 function refreshPatch(keepDrives = false) {
+  releaseManual();
   const previousKey = patch.layoutKey;
   patch = buildPatch(s.fixtures);
   // Same-rig handoffs retain both visual and output poses, including dark groups.
@@ -922,6 +926,16 @@ function stageViews() {
   byId('stage').classList.toggle('dark', blackout);
   dirty = true;
 }
+function canHoldManual() {
+  return mode === 'live' && !locked() && !dmx.connected && !strip.connected && !run && !chase &&
+    !blackout && !msc && !signals && !calls.recording && !playbacks.rehearsing && !media.active &&
+    !followSpot && !director && !auditionPlan && !audio.loading;
+}
+function releaseManual() {
+  if (!manualDesk.active) return;
+  manualDesk.release();
+  dirty = true;
+}
 function inspectors() {
   if (mode === 'conduct' && director) board(director);
   else if (mode === 'design') {
@@ -946,6 +960,10 @@ function inspectors() {
       stackView();
     }
     byId('right').innerHTML = right;
+    if (!run && !locked()) manualDesk.mount(
+      byId('right'), () => ({ show: s, index: current, engine, allowed: canHoldManual() }),
+      () => { dirty = true; }, () => safe(() => act('programmer')),
+    );
     signals?.mount(byId('right'));
     playbacks.updateToggle();
     liveText();
@@ -1039,6 +1057,7 @@ function switchMode(next: typeof mode) {
   graphics.close();
   if (next !== mode) {
     if (mode === 'live') {
+      releaseManual();
       leaveSignals();
       exitStack();
       playbacks.leave();
@@ -1677,6 +1696,7 @@ async function previewConsole() {
   }
 }
 async function connect(verified = false) {
+  if (manualDesk.values) throw Error('Release programmer values before connecting an output.');
   if (rehearsalRoom?.active) throw Error('Leave the Rehearsal room before connecting output.');
   if (signals) throw Error('Close the Signals preview before connecting lighting output.');
   if (director) {
@@ -1747,6 +1767,7 @@ function performBlackout() {
   if (blackout) {
     if (stack && stack === pendingStart) audio.pause();
     if (stack?.started) stack.pause();
+    releaseManual();
     playbacks.blackout();
     cancelLaunch();
     send();
@@ -3498,11 +3519,12 @@ async function act(action: string) {
         if(history.changedElsewhere||busy()||s!==base||JSON.stringify(s)!==start)
           throw Error('The show changed during rehearsal. Reopen the programmer before applying.');
         s=history.show=validateShow(draft);
+        releaseManual();
         hold();
         current=index;layerIndex=0;previous=undefined;
         commit();
         if(history.saved)toast('Programming saved · Undo restores the previous version');
-      },close);
+      },close,manualDesk.handoff(base, first));
       return;
     }
     case 'trackingDemo':
@@ -3639,6 +3661,7 @@ async function act(action: string) {
       looks.release();
       return refreshLiveLooks();
     case 'releaseAll':
+      releaseManual();
       looks.release(true);
       return refreshLiveLooks();
     case 'recordLook': {
@@ -4961,6 +4984,7 @@ function tick(now: number) {
     assistantStage(now, t);
     return;
   }
+  if (manualDesk.active && !canHoldManual()) releaseManual();
   if (signals && (locked() || run || calls.recording || playbacks.rehearsing || chase || msc || mode !== 'live'))
     leaveSignals();
   const signal = signals?.tick(now, analysis.active ? {
@@ -5057,7 +5081,11 @@ function tick(now: number) {
     director?.previous ||
     (media.active && lastPlay !== audio.playing)
   ) {
-    const frame = engine.render({
+    // This renderer is disconnected from both output paths. Keep its motor
+    // state and GO snapshots isolated even after a manual level is released.
+    const rehearsalEngine = !comparison && canHoldManual() && manualDesk.renderer;
+    const frame = (rehearsalEngine || engine).render({
+      programmer: rehearsalEngine ? manualDesk.values : undefined,
       show: director?.map ? { ...s, cues: director.cues, duration: director.duration } : s,
       cue: comparison ?? target,
       previous: comparison ? undefined : mode === 'live' && prev ? looks.overlay(prev) : prev,

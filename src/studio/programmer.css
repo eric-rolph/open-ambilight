@@ -243,6 +243,7 @@ body.sa-open.rd-open {
 }
 #rd-age {
   accent-color: #b49afa;
+  background: linear-gradient(to right, #b49afa var(--progress, 0%), #464658 var(--progress, 0%)) center / 100% 4px no-repeat;
 }
 @media (max-width: 840px) {
   body.sa-open.rd-open {

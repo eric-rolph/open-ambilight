@@ -93,6 +93,38 @@ with sync_playwright() as pw:
     assert export()["cues"] == saved["cues"]
     action("undo")
     assert export()["cues"] == before["cues"]
+    page.goto(base + "?show=desk&at=41")
+    q("#live-programmer summary").click()
+    entry = q("#live-programmer input")
+
+    def live(line):
+        entry.fill(line)
+        entry.press("Enter")
+
+    q('[data-slot="1"] [data-pb="go"]').click()
+    expect(q("#pb-count")).to_have_text("1 on")
+    live("Fixture 1 Thru 4 At 88")
+    expect(q("#live-programmer summary")).to_contain_text("4 held")
+    live("Store Cue 1")
+    expect(q("#live-programmer output")).to_contain_text("Store in the cue editor")
+    expect(q("#live-programmer summary")).to_contain_text("4 held")
+    q('[data-slot="1"] [data-pb="go"]').click()
+    expect(q("#live-programmer summary")).to_contain_text("4 held")
+    q('[data-pb="clear"]').click()
+    expect(q("#pb-count")).to_have_text("0 on")
+    q("#live-programmer button").last.click()
+    expect(q("#rd-held")).to_have_text("4 active · 4 held")
+    press("only")
+    press("apply")
+    expect(q("#dialog")).not_to_be_visible()
+    expect(q("#live-programmer summary")).to_contain_text("Preview")
+    stored = export()
+    assert any(sum(row.get("level", {}).get("value") == .88 for row in
+                   cue.get("tracking", {}).values()) >= 4 for cue in stored["cues"])
+    live("Fixture 1 At 99")
+    action("black")
+    expect(q("#live-programmer summary")).to_contain_text("Preview")
+    action("black")
     page.goto(base + "?show=nightfall&mix=redrocks&panel=programmer")
     expect(q("#rd-count")).to_contain_text("400 / 400")
     press("pattern")
@@ -106,5 +138,5 @@ with sync_playwright() as pw:
     expect(q("#dialog")).not_to_be_visible()
     assert not errors, errors
     browser.close()
-    print("Grid, step loop, BPM, shared group, compare, reopen, cells, clear, cue-only, undo, 400 fixtures and narrow layout passed.")
+    print("Grid, loop, shared group, compare, cells, cue-only, undo, playback holds, handoff, blackout, 400 fixtures and narrow layout passed.")
 

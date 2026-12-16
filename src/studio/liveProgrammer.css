@@ -1,0 +1,50 @@
+#live-programmer {
+  border-bottom: 1px solid #30323d;
+  padding: 12px;
+  background: #191a23;
+}
+#live-programmer summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+#live-programmer summary span {
+  float: right;
+  color: #aaaec3;
+  font-weight: 400;
+}
+#live-programmer.holding summary span {
+  color: #61e5bf;
+}
+#live-programmer > div {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+#live-programmer > div > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#live-programmer button {
+  flex: auto;
+  justify-content: center;
+  padding: 5px;
+}
+#live-programmer input {
+  width: 100%;
+  min-width: 0;
+  font:
+    12px ui-monospace,
+    monospace;
+}
+#live-programmer small,
+#live-programmer output {
+  font-size: 11px;
+  color: #bbc1d6;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+#live-programmer > div > button {
+  color: #c4acff;
+}
