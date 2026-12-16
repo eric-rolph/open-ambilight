@@ -21,6 +21,7 @@ import {
 import { returnTypes } from './nativeReturn';
 import { touchBridge } from './touchNative';
 import { decodeTouchDat, encodeTouchDat } from './touchDat';
+import { visualInventory, visualPlan, planFingerprint } from './touchLiteral';
 import { graphReview } from './touchGraphReview';
 import { maLabelLines, maLabelPlan, type LabelPlan } from './maLabelPlan';
 
@@ -57,7 +58,32 @@ function labelPanel(plan: LabelPlan, slot: string) {
   </details>`;
 }
 type Graph = Awaited<ReturnType<typeof graphReview>>;
-function graphView(graph?: Graph) {
+type Inventory = Awaited<ReturnType<typeof visualInventory>>;
+function visualEditor(data: Inventory | undefined, index: number, value: string, digest: string | undefined) {
+  const current = data?.fields[index];
+  return `<details class="np-graph" ${data ? 'open' : ''}><summary>Edit a visual parameter</summary>
+    <p>Generate a local <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/touch-native.md" target="_blank" rel="noopener noreferrer">network inventory</a> from a trusted project. Choose a static field to prepare one reversible edit in a new TOE.</p>
+    ${button('inventory', 'Choose inventory')}
+    ${
+      data && current
+        ? `<p>${data.fields.length} eligible fields · ${data.displayed} of ${data.total} operators listed. Current values stay private in TouchDesigner.</p>
+    <div class="np-line"><select id="np-visual" aria-label="Operator and parameter">${data.fields.map((f, i) => `<option value="${i}" ${i === index ? 'selected' : ''}>${esc(f.operator)} · ${esc(f.parameter)} (${esc(f.type)})</option>`).join('')}</select></div>
+    <div class="np-line"><label for="np-decimal">New value · ${current.min} to 1</label>
+    <input id="np-decimal" type="number" min="${current.min}" max="1" step="any" value="${esc(value)}">
+    ${button('plan', 'Save edit plan', true)}</div>
+    ${digest ? `<p id="np-plan-instructions">Use the local helper with <strong>--plan Studio-edit.json</strong>, then compare the new TOE and report below.</p>` : ''}`
+        : ''
+    }
+  </details>`;
+}
+function graphView(graph?: Graph, plan?: string, field?: Inventory['fields'][number]) {
+  const matches = !!(
+    plan &&
+    field &&
+    graph &&
+    graph.planSHA256 === plan &&
+    graph.issues[0] === field.operator + ' · parameter ' + field.parameter + ' · changed'
+  );
   const labels = [
     'Operators',
     'Connections',
@@ -73,7 +99,8 @@ function graphView(graph?: Graph) {
     ${button('graph', 'Choose TOE + report')}
     ${
       graph
-        ? `<div class="np-result ${graph.count ? 'np-mismatch' : ''}"><strong>${esc(graph.name)} · ${differenceCount(graph.count)}</strong>
+        ? `<div class="np-result ${(graph.count && !matches) || (plan && !matches) ? 'np-mismatch' : ''}"><strong>${esc(graph.name)} · ${differenceCount(graph.count)}</strong>
+      ${plan ? `<p>${matches ? 'The helper reports one parameter change for this edit plan.' : 'This return does not confirm the current edit plan. Check the project and report.'}</p>` : ''}
       <div class="fe-grid"><table><thead><tr><th>Graph</th><th>Original</th><th>Return</th></tr></thead>
       <tbody>${labels.map((k, i) => `<tr><td>${k}</td><td>${graph.before[i]}</td><td>${graph.after[i]}</td></tr>`).join('')}</tbody></table></div>
       <div class="np-issues">${notes([...graph.issues, ...graph.warnings])}</div>
@@ -96,6 +123,10 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
   let changes: string[] = [];
   let ticket = 0;
   let graph: Graph | undefined;
+  let inventory: Inventory | undefined,
+    visualIndex = 0,
+    decimal = '',
+    digest: string | undefined;
   let control = 0;
   let scalar: string | undefined;
   let plan: LabelPlan | undefined;
@@ -169,6 +200,9 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     run('Reading local project…', async () => {
       project = undefined;
       graph = undefined;
+      inventory = digest = undefined;
+      visualIndex = 0;
+      decimal = '';
       input = undefined;
       pending = undefined;
       action = 0;
@@ -207,7 +241,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     const intro = p
       ? `<div class="np-file">${row(p.file)}</div>
           <details><summary>${esc(p.identification)} · SHA-256</summary><code>${p.source.sha256}</code></details>
-          <p>${esc(p.platform.how)}</p>${p.kind === 'toe' ? graphView(graph) : ''}`
+          <p>${esc(p.platform.how)}</p>${p.kind === 'toe' ? visualEditor(inventory, visualIndex, decimal, digest) + graphView(graph, digest, inventory?.fields[visualIndex]) : ''}`
       : '<p>Keep the original with your edits. Choose a project on its own or alongside its export. You can also reopen a Studio native ZIP.</p><div class="np-types"><span>grandMA3 · SHOW</span><span>Spotlight · VWX</span><span>Eos · ESF / ESF3D</span><span>TouchDesigner · TOE</span><span>Resolume · AVC / WIRE</span><span>Max · MAXPAT</span><span>REAPER · RPP</span></div>';
     const reviewFile =
       input?.original ??
@@ -297,6 +331,41 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     }
     pick('open', nativeTypes + ',.mvr,.csv,.xml,.tsv,.table,.zip', start, true);
     if (p) {
+      if (p.kind === 'toe') {
+        pick('inventory', '.json', ([file]) =>
+          run('Checking network inventory…', async () => {
+            inventory = undefined;
+            digest = graph = undefined;
+            visualIndex = 0;
+            decimal = '';
+            inventory = await visualInventory(p.source.sha256, file);
+          }),
+        );
+        if (inventory) {
+          get<HTMLSelectElement>('visual').onchange = (e) => {
+            visualIndex = Number((e.target as HTMLSelectElement).value);
+            decimal = '';
+            digest = graph = undefined;
+            error = '';
+            draw();
+          };
+          get<HTMLInputElement>('decimal').oninput = (e) => {
+            decimal = (e.target as HTMLInputElement).value;
+            digest = graph = undefined;
+            error = '';
+            get('status').textContent = '';
+            body.querySelector('.np-graph .np-result')?.remove();
+            get('plan-instructions')?.remove();
+          };
+          on('plan', () =>
+            run('Preparing edit plan…', async () => {
+              const text = visualPlan(p.source.sha256, inventory!.fields[visualIndex], decimal);
+              digest = await planFingerprint(text);
+              if (options.active()) download('Studio-edit.json', text, 'application/json');
+            }),
+          );
+        }
+      }
       pick(
         'graph',
         '.toe,.json',

@@ -80,5 +80,9 @@ export async function graphReview(source: string, files: File[]) {
   if (actual !== data.returnedSHA256 || data.identical !== (actual === source))
     throw Error('The returned TOE does not match the comparison fingerprint.');
   return { before, after, issues, warnings, count: differences, name: toe.name,
-    hash: actual, identical: actual === source };
+    hash: actual, identical: actual === source,
+    planSHA256: data.operation === 'set-literal' && data.otherMembersPreserved === true &&
+      data.orderVerified === true && differences === 1 && data.counts.parameters === 1 &&
+      typeof data.planSHA256 === 'string' && /^[0-9a-f]{64}$/.test(data.planSHA256)
+        ? data.planSHA256 as string : undefined };
 }

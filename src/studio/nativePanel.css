@@ -54,6 +54,7 @@ dialog.file-exchange .np {
     min-width: 0;
     font-size: 12px;
   }
+  & #np-decimal,
   & #np-value,
   & #np-slot {
     width: 120px;

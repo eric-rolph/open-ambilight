@@ -225,10 +225,29 @@ def run(page, base):
     q("#np-value").fill("2")
     expect(q("#np-save,#np-returned,#np-report,#np-sent-row")).to_have_count(0)
     expect(q("#np-sent")).to_contain_text("Choose sent file")
-    print("Arena labels, changed effect, Wire graph edits and stale revision clearing passed", flush=True)
+    print("Arena labels, changed effect, Max and Wire graph edits and stale revision clearing passed", flush=True)
 
     toe = b"Opaque TouchDesigner placeholder for a browser smoke test"
     load("np-open", upload("Scenes.toe", toe))
+    expect(q("#np-inventory")).to_be_attached()
+    q(".np-graph summary").first.click()
+    inventory = dict(schema="open-ambilight/touch-graph/1", inputSHA256=sha256(toe).hexdigest(),
+                     summary=dict(operators=1), applicationOpened=False, runtimeVerified=False,
+                     operators=[dict(path="/project1/mask", type="TOP:constant", exports=[],
+                                     editableLiterals=["alpha"],
+                                     parameters=[dict(name="alpha", flags=0, sha256="b"*64)])])
+    load("np-inventory", upload("Inventory.json", json.dumps(inventory).encode()))
+    q("#np-decimal").fill("0.625")
+    _, plan_bytes = save("np-plan")
+    plan = json.loads(plan_bytes)
+    assert plan == dict(schema="open-ambilight/touch-literal/1", inputSHA256=sha256(toe).hexdigest(),
+                        operator="/project1/mask", parameter="alpha", value="0.625", recordSHA256="b"*64)
+    expect(q("#np-plan-instructions")).to_be_visible()
+    responsive()
+    q("#np-decimal").fill("-0.5")
+    expect(q("#np-plan-instructions")).to_have_count(0)
+    q("#np-plan").click()
+    expect(q("#np-status")).to_contain_text("from 0 to 1")
     expect(q("#np-report")).to_have_count(0)
     q("#np-fresh").click()
     name, tsv = save("np-save")
@@ -267,7 +286,7 @@ def run(page, base):
     expect(q(".np")).to_have_count(0)
     assert show() == original
     assert not errors and not posts, (errors, posts)
-    print("32 TouchDesigner cues, Text DAT payload, four widths and unchanged Studio show passed")
+    print("TouchDesigner plan, 32 cues, Text DAT payload, four widths and unchanged Studio show passed")
 
 
 if __name__ == "__main__":
