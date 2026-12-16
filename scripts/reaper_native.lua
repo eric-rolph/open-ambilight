@@ -13,6 +13,8 @@ local function checkIsolation()
 end
 -- Never quit a normal application window or work with the user's active project.
 if not pcall(checkIsolation) then return end
+local private = r.file_exists(path("private.wav"))
+local audio = private and "private.wav" or "silence.wav"
 local out = assert(io.open(path(input..".tsv"),"w"))
 local function log(...)
   local row = {...}
@@ -26,7 +28,7 @@ local function finish(ok, message)
   r.OnStopButton()
   log(ok and "DONE" or "ERROR",message or "")
   out:close()
-  if ok then r.Main_OnCommand(40004,0) end -- File: Quit
+  if ok or r.IsProjectDirty(0)==0 then r.Main_OnCommand(40004,0) end -- File: Quit
 end
 local function run(callback)
   local ok, err = pcall(callback)
@@ -60,7 +62,8 @@ local function observe(phase)
   local source = r.GetMediaItemTake_Source(r.GetActiveTake(item))
   local ok,name = r.GetTrackName(track)
   local file = normal(r.GetMediaSourceFileName(source))
-  assert(ok and (file==normal(path("silence.wav")) or file==normal(path("Media/silence.wav"))))
+  assert(ok and (file==normal(path(audio)) or file==normal(path("Media/"..audio))))
+  if private then assert(r.GetMediaTrackInfo_Value(r.GetMasterTrack(0),"B_MUTE")==1,"Master not muted") end
   log("MEDIA",phase,name,r.GetTrackGUID(track),r.GetMediaItemInfo_Value(item,"D_POSITION"),
       r.GetMediaItemInfo_Value(item,"D_LENGTH"),r.GetMediaSourceSampleRate(source),r.GetMediaSourceNumChannels(source))
 end
@@ -74,7 +77,8 @@ local function edit()
   assert(r.AddRegionOrMarker(0,false,12.5,0,"Spot check",71,color))
   assert(r.AddRegionOrMarker(0,true,6,10,"Reference",1,color))
   r.SetEditCurPos(0,false,false)
-  assert(r.InsertMedia(path("silence.wav"),1)>0)
+  if private then r.SetMediaTrackInfo_Value(r.GetMasterTrack(0),"B_MUTE",1) end
+  assert(r.InsertMedia(path(audio),1)>0)
   r.GetSetMediaTrackInfo_String(r.GetTrack(0,0),"P_NAME","Clock check",true)
   observe("native")
   r.Main_SaveProjectEx(0,path("native.rpp"),8)
@@ -86,11 +90,37 @@ local function playback()
   local start = r.time_precise()
   local first, before, after, lastIndex
   local count = 0
+  local track = r.GetTrack(0,0)
+  local master = r.GetMasterTrack(0)
+  local accessor, buffer
+  local secondIndex = 0
+  if private then
+    accessor = assert(r.CreateTakeAudioAccessor(r.GetActiveTake(r.GetMediaItem(0,0))))
+    buffer = r.new_array(2048)
+    r.atexit(function() r.DestroyAudioAccessor(accessor) end)
+  end
+  local function inspect(position)
+    assert(r.GetMediaTrackInfo_Value(master,"B_MUTE")==1,"Expected muted master")
+    local ok,mode=r.GetAudioDeviceInfo("MODE")
+    assert(ok and mode=="Dummy Audio","Device changed")
+    if position >= secondIndex+0.25 and secondIndex <=182 then
+      assert(r.GetAudioAccessorSamples(accessor,48000,2,secondIndex+0.25,1024,buffer)==1,"No audio")
+      -- Compare decoded samples using an ordered checksum without exporting PCM.
+      local checksum = 0
+      for _,v in ipairs(buffer.table()) do
+        checksum = (checksum*31 + math.floor(v*32768+0.5)) & 0xffffffff
+      end
+      log("AUDIO",secondIndex,position,checksum,r.Track_GetPeakInfo(track,0),r.Track_GetPeakInfo(track,1),
+          r.Track_GetPeakInfo(master,0),r.Track_GetPeakInfo(master,1))
+      secondIndex = secondIndex + 1
+    end
+  end
   local function tick()
     assert(r.time_precise()-start < 220, "Timeout waiting for transport")
     if r.GetPlayState()&1==1 then
       local position = r.GetPlayPositionEx(0)
       if position >= 0 then
+        if private then inspect(position) end
         first=first or position
         local idx,reg = r.GetLastMarkerAndCurRegion(0,position)
         if idx >= 0 and idx ~= lastIndex then

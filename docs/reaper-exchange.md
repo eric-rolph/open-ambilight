@@ -35,6 +35,18 @@ The test takes about four minutes. It accepts only generated projects. Each run 
 
 The run directory contains project copies, tab-separated native observations and a `report.json` with process IDs and file hashes. The 400 fixtures stay in Studio. This checks marker timing and native transport on a silent track. It does not measure device latency, exercise plug-ins or audio routing, synchronize a live lighting rig, or validate unrelated third-party sessions.
 
+### Rehearse the private Nightfall audio
+
+Append `--private-wav "D:\Music\Nightfall (3).wav"` to the rehearsal command, substituting the local file path. This mode targets the 182.72-second Nightfall arrangement with 8,770,560 stereo frames of 16-bit PCM at 48 kHz. Use a local, private output directory and a private temporary directory, both outside the repository. The default rehearsal still uses generated silence.
+
+Only Python opens the source WAV, read-only. It creates a temporary PCM copy without the original filename or metadata and pads the end with 280 ms of silence so playback can cross the last instant of the arrangement. REAPER runs against that copy. The master is muted before insertion. The rehearsal verifies the mute after both saves and checks the mute and Dummy Audio throughout playback.
+
+The [take audio accessor](https://www.reaper.fm/sdk/reascript/reascripthelp.html#GetAudioAccessorSamples) reads 1,024 stereo frames at 0.25 seconds, then at one-second intervals through 182.25. Each window's ordered checksum must agree with independent Python reads from the source. The test also checks for stereo track meter activity in at least 180 of 183 observations. Meter readings can be nonzero with the master muted. These checks sample decoded audio and meter activity. They do not compare every audio frame or measure acoustic output.
+
+On Windows REAPER 7.86 x64, the private Nightfall arrangement passed all 183 decoded-window comparisons and showed stereo meter activity at all 183 observation times. The transport crossed all 32 revised lighting markers in order.
+
+The checker removes temporary projects, media and waveform caches on normal exit. Only the report and three observation logs remain in the output folder. Keep these private too. They include a PCM fingerprint, sampled checksums, meter values and marker labels. An interrupted process may leave a temporary folder beginning with `oa-private-audio-`.
+
 ### Independent project checks
 
 Run `npm test -- reaperExchange` for local coverage. To verify a trusted copy independently, install `rpp==0.5` in a separate Python environment. Extract `show.json` from a production ZIP made at the same revision and run `python scripts/check_reaper_copy.py show.json edited.rpp --original original.rpp`. Omit `--original` when checking only the new project's markers.
