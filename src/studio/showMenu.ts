@@ -2,6 +2,7 @@ import { dialog, open, btn, icon, esc, input, type Icon } from './ui';
 import type { Show } from './model';
 import { buildPatch, type Patch } from './patch';
 import { clock } from './ui';
+import { mountOffline } from './offlineStudio';
 import './showMenu.css';
 
 type Command = [
@@ -150,6 +151,7 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Run & exchange',
     items: [
+      ['showFiles', 'Save', 'Show files & recovery', 'Save to disk or restore a local revision', '', 'disk local snapshot backup indexeddb open save as recover autosave'],
       [
         'independent',
         'Cpu',
@@ -354,7 +356,7 @@ function phaseGroups(key: Phase) {
   if (key === 'all') return groups;
   const sets: Record<Exclude<Phase, 'all'>, string[][]> = {
     draft: [
-      ['01 · Layout', 'venue', 'buildSet', 'exchange', 'files', 'legacy'],
+      ['01 · Layout', 'showFiles', 'venue', 'buildSet', 'exchange', 'files', 'legacy'],
       ['02 · Lighting', 'profiles', 'equipment', 'patchStudio', 'circuits', 'tour'],
       ['03 · Review', 'preflight', 'rigLab', 'motorAudit', 'changes', 'packages'],
     ],
@@ -406,6 +408,7 @@ export function project(s: Show, saved: boolean, patch: Patch = buildPatch(s.fix
  <small class="${saved ? '' : 'sm-warning'}">${saved ? 'Autosaved locally. Exports exclude audio and device access.' : 'Storage full. Export before closing.'}</small></div>`,
   );
   dialog.className = 'show-menu';
+  mountOffline(dialog);
   const search = dialog.querySelector<HTMLInputElement>('.sm-search input')!;
   const result = dialog.querySelector<HTMLElement>('.sm-results')!;
   const count = dialog.querySelector<HTMLElement>('.sm-search small')!;

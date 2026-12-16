@@ -70,6 +70,8 @@ import {
 } from './model';
 import { createShow, migrateClassic, fixture, makeLayer, palettes, fromSheet } from './presets';
 import { History, homeProject, storeKey } from './history';
+import { ShowFileStore } from './showFiles';
+import { installOffline } from './offlineStudio';
 import { readMSCCommand, validMSCList } from './msc';
 import { attachAtmosphere } from './atmospherePanel';
 import { MidiChase } from './chase';
@@ -471,7 +473,8 @@ function boot(study = false) {
 }
 const initialShow = boot();
 if (!loadedProject) templateSources(initialShow);
-const history = new History(initialShow, projectKey);
+const showFiles = new ShowFileStore(projectKey, (message) => toast(message, 6000));
+const history = new History(initialShow, projectKey, showFiles.snapshot);
 let rehearsalRoom: import('./rehearsalRoom').RehearsalRoom | undefined;
 let s = history.show;
 graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
@@ -828,6 +831,7 @@ function commit(redraw = true, rig = false, author: Author | 'saved' = 'operator
 function replace(next: Show, player?: Awaited<ReturnType<typeof import('./playerPackage').unpackPlayer>>) {
   notLive();
   s = history.show = validateShow(next);
+  showFiles.detach();
   clearBodies();
   resetScene();
   mvrSource = undefined;
@@ -3308,6 +3312,7 @@ async function act(action: string) {
     [
       'tour',
       'independent',
+      'showFiles',
       'reviseMvr',
       'compareMvr',
       'rehearsalRoom',
@@ -3623,6 +3628,7 @@ async function act(action: string) {
       notLive();
       const hadGrid = s.beatOffset !== undefined;
       history.move(a === 'redo');
+      showFiles.detach();
       rehearsalRoom?.committed(history.show);
       // History contains the show but cannot restore an external archive reference.
       mvrSource = undefined;
@@ -4114,6 +4120,20 @@ async function act(action: string) {
       return;
     case 'aiWrite':
       return director?.design(true);
+    case 'showFiles': {
+      notLive();
+      const { openShowFiles } = await import('./showFilesPanel');
+      notLive();
+      if (dialog.open) return;
+      return openShowFiles(showFiles, () => {
+        notLive();
+        if (run || stack || chase || msc || director || playbacks.running || auditionPlan || calls.recording ||
+            queued || audio.loading || rehearsalRoom?.active)
+          throw Error('Finish playback, editing and sharing before replacing a show.');
+        if (history.changedElsewhere) throw Error('Another tab saved this show. Reopen Studio first.');
+        return s;
+      }, replace);
+    }
     case 'independent': {
       notLive();
       const { openPlayerPanel } = await import('./playerPanel');
@@ -5227,7 +5247,11 @@ if (example || audio.recordingHash) {
           );
   }
 }
-if (options.get('panel') === 'programmer' && !autoBenchmark) {
+if (options.get('panel') === 'showFiles' && !autoBenchmark) {
+  audio.pause();
+  render();
+  safe(() => act('showFiles'));
+} else if (options.get('panel') === 'programmer' && !autoBenchmark) {
   render();
   safe(()=>act('programmer'));
 } else if (options.get('panel') === 'exchange' && !autoBenchmark) {
@@ -5398,16 +5422,5 @@ window.addEventListener('pageshow', (event) => {
   if (mode === 'conduct') beginDirection();
   render();
 });
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker
-    .register('./sw.js')
-    .then(() => navigator.serviceWorker.ready)
-    .then((reg) => {
-      const urls = performance
-        .getEntriesByType('resource')
-        .map((r) => r.name)
-        .filter((u) => u.startsWith(location.origin + '/') && /\.(js|css|woff2|svg)$/.test(u));
-      reg.active?.postMessage({ type: 'CACHE_ASSETS', urls });
-    })
-    .catch(() => {});
-}
+void showFiles.checkRecovery(history.show);
+installOffline();
