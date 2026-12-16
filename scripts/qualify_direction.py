@@ -71,8 +71,10 @@ def trial(case, model, audio, work, output):
         candidate["selected"] = raw
         measured = studio("score", work, id=case["id"], raw=raw, label=label, audio=audio)
         name = measured["showName"]
+        content = (work / name).read_bytes()
         with (output / name).open("xb") as f:
-            f.write((work / name).read_bytes())
+            f.write(content)
+        candidate["showSha256"] = hashlib.sha256(content).hexdigest()
         candidate.update(measured)
     except (ai_director.ModelError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         candidate["error"] = str(exc)

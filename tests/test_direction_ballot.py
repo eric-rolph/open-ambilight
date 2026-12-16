@@ -155,6 +155,39 @@ class TestBallot(unittest.TestCase):
         self.assertEqual(expected, seen)
         self.assertEqual(order, {True, False})
 
+    def test_verified_stills_follow_blind_sides_and_detect_mismatches(self):
+        import base64
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            public, key = ballot.prepare(moving_strip())
+            key["reportSha256"] = "bound"
+            rows = []
+            for index in (0, 1):
+                data = b"\xff\xd8" + bytes([index]) + b"\xff\xd9"
+                file = f"view-{index:04d}.jpg"
+                (root / file).write_bytes(data)
+                rows.append(dict(file=file, model=f"private-variant-{index}", case="private-case-1",
+                                 stamp="00:09.00", sha256=hashlib.sha256(data).hexdigest()))
+            manifest = dict(reportSha256="bound", records=rows, errors=[])
+            def attach():
+                (root / "captures.json").write_text(json.dumps(manifest), encoding="utf8")
+                ballot.attach_venue(public, key, root)
+            attach()
+            pair = public["pairs"][0]
+            for side in ("A", "B"):
+                image = base64.b64decode(public["photos"][pair[side]]["00:09.00"])
+                self.assertEqual(image[2], int(key["pairs"][pair["id"]][side][-1]))
+            self.assertNotIn("private", json.dumps(public))
+            rows[-1]["stamp"] = "00:09.02"
+            with self.assertRaisesRegex(ValueError, "same instants"):
+                attach()
+            rows[-1]["sha256"] = "different"
+            with self.assertRaisesRegex(ValueError, "Mismatched venue"):
+                attach()
+            manifest["reportSha256"] = "changed"
+            with self.assertRaisesRegex(ValueError, "different report"):
+                attach()
+
     def test_review_and_key_are_separate(self):
         with TemporaryDirectory() as d:
             source = Path(d) / "secret-name.json"

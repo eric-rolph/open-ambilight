@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Lighting review · Blind comparison</title>
 <style>
 *{box-sizing:border-box}
@@ -24,6 +24,12 @@ figcaption{padding:6px 12px;border-bottom:1px solid #20222e;background:#151720}
 figcaption b{font-size:1.08rem}
 canvas{display:block;width:100%;aspect-ratio:2/1}
 #stages.strip canvas{min-height:208px}
+#venue img{width:100%;display:block}
+#venueGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
+#venue{border-top:1px solid var(--line);margin-top:10px;padding-top:12px}
+#venue h2{font-size:1rem;margin:0}
+#venueTime{font-variant-numeric:tabular-nums}
+@media(max-width:700px){#venueGrid{grid-template-columns:minmax(0,1fr)}}
 .transport{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:12px}
 #clock{font:14px ui-monospace,monospace;font-variant-numeric:tabular-nums}
 #play{min-width:6em}
@@ -78,6 +84,15 @@ summary{color:#d7daeb}
 <button id="clearAudio" hidden>Clear</button>
 <small id="audioStatus" role="status"></small>
 </div>
+<section id="venue" hidden>
+<div class="row"><h2>Studio stage</h2><label for="venueTime">Matched stills</label><select id="venueTime"></select>
+<button id="earlier">Earlier</button><button id="later">Later</button></div>
+<p>These paused 3D views follow the selected time. During playback the fixture map moves and the stills stay at the selected instant.</p>
+<div id="venueGrid">
+<figure><figcaption>Study A</figcaption><img id="photoA" alt="Stage lighting for study A"></figure>
+<figure><figcaption>Study B</figcaption><img id="photoB" alt="Stage lighting for study B"></figure>
+</div>
+</section>
 <fieldset><legend>Which study fits the brief better?</legend>
 <div class="row"><label><input type="radio" name="pick" value="A">A</label><label><input type="radio" name="pick" value="B">B</label><label><input type="radio" name="pick" value="tie">Tie</label><label><input type="radio" name="pick" value="unsure">Unsure</label></div>
 </fieldset>
@@ -101,7 +116,7 @@ summary{color:#d7daeb}
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const {pairs,stages,samples,reference}=JSON.parse($('data').textContent);
+const {pairs,stages,samples,photos={},reference}=JSON.parse($('data').textContent);
 const answers=pairs.map(({id})=>({id,winner:null,notes:{}}));
 let index=0,stage,series,seconds=0,playing=false,previous=0,exact=false,raf,frames,histories;
 const song=$('song'),attachment=$('wav');
@@ -358,9 +373,32 @@ function count(){
 const notes=['timing','palette','rhythm','arc'],picks=document.querySelectorAll('[name=pick]');
 for(const id of notes)$(id).oninput=()=>{answers[index].notes[id]=$(id).value;count()};
 for(const item of picks)item.onchange=()=>{answers[index].winner=item.value;count()};
+function showStill(jump){
+ const select=$('venueTime'),stamp=select.value;
+ if(!stamp)return;
+ for(const side of ['A','B']){
+  const img=$('photo'+side);
+  img.alt='Study '+side+' at '+stamp;
+  img.src='data:image/jpeg;base64,'+photos[pairs[index][side]][stamp];
+ }
+ $('earlier').disabled=select.selectedIndex===0;
+ $('later').disabled=select.selectedIndex===select.length-1;
+ if(jump){
+  exact=false;
+  seek(Number(stamp.slice(0,2))*60+Number(stamp.slice(3)));
+ }
+}
+$('venueTime').onchange=()=>showStill(true);
+$('earlier').onclick=()=>{$('venueTime').selectedIndex--;showStill(true)};
+$('later').onclick=()=>{$('venueTime').selectedIndex++;showStill(true)};
 function open(i){
  clearAudio();index=i;seconds=0;exact=false;
  const pair=pairs[index];stage=stages[pair.stage];
+ const stills=Object.keys(photos[pair.A]||{}).sort();
+ $('venue').hidden=!stills.length;
+ $('venueTime').replaceChildren(...stills.map(t=>new Option(t,t)));
+ for(const side of ['A','B'])$('photo'+side).removeAttribute('src');
+ if(stills.length)showStill(false);
  $('music').hidden=!stage.wavSha256;
  frames=samples[pair.A];
  histories=stage.pixelCount?{A:historyImage(frames),B:historyImage(samples[pair.B])}:null;

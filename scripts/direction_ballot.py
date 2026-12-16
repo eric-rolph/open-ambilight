@@ -5,8 +5,8 @@ python scripts/direction_ballot.py --decode key.json response.json new-results.c
 
 Give each reviewer a fresh ballot.html only. Keep key.json and the input private.
 Brief and scene text are reviewer-facing. Check them for identifying prose before
-distribution. This measures preference among rendered RGB samples, not optics,
-sound, latency or device output. No autoplay, uploads, analytics or persistence.
+distribution. Reviewers see RGB samples and optional paired venue stills.
+This does not qualify output latency or attached hardware. No autoplay, uploads, analytics or persistence.
 Every recorded alternative for a case must have identical sample timestamps.
 For a single 120-pixel strip, include a pixels field on every frame to show
 the individual cells. RGB is six lowercase hex digits per pixel in wiring order.
@@ -27,6 +27,7 @@ They do not authenticate reviewers or prove a human supplied the answers.
 """
 
 import argparse
+import base64
 import csv
 import hashlib
 from itertools import combinations
@@ -81,6 +82,39 @@ def check_strip(pixels, mean):
     # Match Math.round for nonnegative components, including exact half steps.
     expected = bytes((sum(channels[i::3]) + 60) // 120 for i in range(3))
     require(expected.hex() == mean, "Strip pixels and reported average RGB disagree.")
+
+
+def attach_venue(ballot, key, directory):
+    """Add paired, measured Studio stills without paths or source labels."""
+    manifest = json.loads((directory / "captures.json").read_text(encoding="utf8"))
+    require(manifest["reportSha256"] == key["reportSha256"], "Venue rehearsal belongs to a different report.")
+    require(manifest["records"] and not manifest["errors"], "Incomplete venue rehearsal.")
+    lookup = {}
+    for pair in ballot["pairs"]:
+        record = key["pairs"][pair["id"]]
+        for side in ("A", "B"):
+            lookup[record["case"], record[side]] = (pair[side], pair["stage"])
+    photos = {}
+    for row in manifest["records"]:
+        sample, stage = lookup[row["case"], row["model"]]
+        require(re.fullmatch(r"view-[0-9]{4}\.jpg", row["file"]), "Unexpected capture name.")
+        path = directory / row["file"]
+        require(path.parent == directory and path.is_file() and not path.is_symlink()
+                and path.suffix.lower() == ".jpg" and path.stat().st_size <= 2_000_000, "Invalid venue still.")
+        data = path.read_bytes()
+        require(hashlib.sha256(data).hexdigest() == row["sha256"] and data.startswith(b"\xff\xd8")
+                and data.endswith(b"\xff\xd9"), "Mismatched venue still.")
+        stamp = row["stamp"]
+        require(re.fullmatch(r"\d{2}:\d{2}\.\d{2}", stamp) and float(stamp[3:]) < 60, "Invalid stage time.")
+        seconds = int(stamp[:2]) * 60 + float(stamp[3:])
+        number(seconds, 0, ballot["stages"][stage]["duration"])
+        sequence = photos.setdefault(sample, {})
+        require(stamp not in sequence, "Repeated venue still.")
+        sequence[stamp] = base64.b64encode(data).decode("ascii")
+    for pair in ballot["pairs"]:
+        require(photos.get(pair["A"], {}).keys() == photos.get(pair["B"], {}).keys(),
+                "Venue stills must cover the same instants on both sides.")
+    ballot["photos"] = photos
 
 
 def prepare(report):
@@ -184,10 +218,13 @@ def commitment(key):
     return hashlib.sha256(data).hexdigest()
 
 
-def build(source, target):
+def build(source, target, venue=None):
     raw = source.read_bytes()
     ballot, key = prepare(json.loads(raw.decode("utf-8-sig")))
     key["reportSha256"] = hashlib.sha256(raw).hexdigest()
+    if venue is not None:
+        attach_venue(ballot, key, venue)
+        key["venueSha256"] = hashlib.sha256((venue / "captures.json").read_bytes()).hexdigest()
     key["salt"] = secrets.token_hex(32)
     ballot["commitment"] = commitment(key)
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf8")
@@ -299,6 +336,7 @@ def decode(keyfile, response, output):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    cli.add_argument("--venue", type=Path, help="Optional Studio stills directory containing captures.json")
     cli.add_argument("--decode", action="store_true", help="Join a private key with one exported response.")
     cli.add_argument("source", type=Path, help="Report JSON or key.json beside the original ballot.html")
     cli.add_argument("destination", type=Path, help="New folder or exported response JSON when decoding")
@@ -311,7 +349,7 @@ if __name__ == "__main__":
             print(f"{done} of {total} responses rated. Unrated pairs have no winner.")
         else:
             require(args.csv is None, "For decoding use --decode.")
-            count, skipped = build(args.source, args.destination)
+            count, skipped = build(args.source, args.destination, args.venue)
             print(
                 f"{count} pairs, {skipped} skipped entries. Give reviewers ballot.html only. Keep key.json private."
             )
