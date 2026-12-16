@@ -39,6 +39,41 @@ class BalanceTests(unittest.TestCase):
         self.assertEqual(payload["response_format"]["json_schema"]["schema"]
                          ["properties"]["c3"]["properties"]["palette"]["enum"], ["moon"])
 
+    def test_uniform_palette_respects_protected_color_and_does_not_guess(self):
+        for brief, fixed in [("Color all two cues in gold, including the breakdown.", True),
+                             ("Keep all two passages the same gold palette.", True),
+                             ("Make all cues gold.", True),
+                             ("Do not make all cues gold.", False),
+                             ("Make all cues gold except the first.", False),
+                             ("Keep all three passages the same gold palette.", False),
+                             ("Make all cues gold. Change cue 3 to rose.", False)]:
+            with self.subTest(brief=brief):
+                p = request()
+                p["brief"] = brief
+                data = reply()
+                data["c2"]["palette"] = "gold"
+                model = Mock(return_value=data)
+                ai.direct(p, complete=model)
+                fields = model.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]
+                self.assertEqual(fields["c2"]["properties"]["palette"]["enum"] == ["gold"], fixed)
+                self.assertEqual(fields["c3"]["properties"]["palette"]["enum"], ["moon"])
+
+    def test_numeric_musical_instructions(self):
+        p = request()
+        p["brief"] = "Keep the first drop six points under its existing brightness, hold the breakdown steady."
+        with self.assertRaises(ai.ModelError):
+            ai.direct(p, complete=lambda _: reply())
+        expected = reply()
+        expected["c2"]["delta"] = -6
+        expected["c3"]["delta"] = 0
+        result = ai.direct(p, complete=lambda _: expected)
+        self.assertEqual([t["delta"] for t in result["goals"]], [-6, 0])
+        p["brief"] = "Make cue 2 2 points brighter. Hold the first drop at baseline."
+        with self.assertRaisesRegex(ValueError, "one screen target"):
+            ai.direct(p, complete=lambda _: reply())
+        p["brief"] = "Do not make the first drop 30 points dimmer. Set the breakdown 2% brighter."
+        ai.direct(p, complete=lambda _: reply())
+
     def test_reject_before_model(self):
         model = Mock()
         for change in [
