@@ -67,13 +67,14 @@ function candidate(f: Fixture, p: Personality): Fixture {
 // against the complete planning profile embedded in a returned drawing.
 export { candidate as cadCandidate };
 
-/** Local candidates only. Occupied addresses and cue dependencies require
- * the complete reconciled show and are checked again on every submission. */
-export function cadAlternatives(f: Fixture): { key: string; label: string }[] {
+/** Local candidates must fit their current address. A drawing can also
+ * readdress the unit, so its profile evidence may ignore that old start.
+ * Submission always checks the complete revised patch and cue dependencies. */
+export function cadAlternatives(f: Fixture, ignoreAddress = false): { key: string; label: string }[] {
   const options: { key: string; label: string; same: boolean }[] = [];
   for (const [key, p] of modes) {
-    if (key === f.personality?.catalog || p.cells !== f.ledCount || f.dmxChannel + p.channels.length > 513)
-      continue;
+    if (key === f.personality?.catalog || p.cells !== f.ledCount) continue;
+    if (!ignoreAddress && f.dmxChannel + p.channels.length > 513) continue;
     try {
       candidate(f, p);
     } catch {

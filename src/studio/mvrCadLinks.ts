@@ -58,9 +58,9 @@ function profileIndex(fixtures: Fixture[], modes: Set<string>) {
   }
   fixtures.forEach((f, row) => {
     group(f, links[row]).compatible.push(row);
-    // The local candidate checks account for optics, calibration, cells,
-    // operator home values and the available footprint at this address.
-    for (const { key } of cadAlternatives(f)) {
+    // Compare optics, calibration, cells and operator home values first.
+    // Reconciliation checks capacity at the address the operator selects.
+    for (const { key } of cadAlternatives(f, true)) {
       const rows = group(cadCandidate(f, factoryModes.get(key)!));
       rows.alternatives.push({ row, key });
     }

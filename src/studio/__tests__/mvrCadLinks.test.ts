@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { cadAlternatives, cadReplacements } from '../cadReplacements';
 import { exportMvr, stableUuid } from '../mvr';
 import { inspectMvr } from '../mvrScene';
 import { factory } from '../patchCommands';
@@ -96,6 +97,34 @@ describe('fixture-level proof on a mismatched CAD return', () => {
     });
     expect(second).toMatchObject({ uuid: stableUuid('mount-1'), compatible: [1] });
     expect(study.rig!.cadBase).toBeFalsy();
+  });
+
+  it('proves a growing mode at its returned address but rejects it at the occupied universe edge', async () => {
+    const show = { ...createShow('blank'), ...rig('rivale-42') };
+    const f = show.fixtures[0];
+    f.dmxChannel = 449;
+    const revised = rig('rivale-65');
+    revised.fixtures[0].dmxChannel = 120;
+    const study = await inspectMvr(plot(revised), show.venue, show);
+    expect(study.fixtureErrors).toEqual([]);
+    expect(study.rig!.cadLinks![0].alternatives).toEqual([{ row: 0, key: 'rivale-65' }]);
+    expect(cadAlternatives(f).some((a) => a.key === 'rivale-65')).toBe(false);
+    const choices = new Map([[f.id, 'rivale-65']]);
+    expect(() => cadReplacements(show, choices)).toThrow(/fit in one universe/);
+    const moved = { ...show, fixtures: [{ ...f, dmxChannel: study.rig!.fixtures[0].dmxChannel }] };
+    const result = cadReplacements(moved, choices);
+    expect(result.fixtures[0]).toMatchObject({
+      dmxUniverse: 1,
+      dmxChannel: 120,
+      enabled: false,
+      personality: { catalog: 'rivale-65' },
+    });
+    expect(f).toMatchObject({
+      dmxUniverse: 1,
+      dmxChannel: 449,
+      enabled: true,
+      personality: { catalog: 'rivale-42' },
+    });
   });
 
   it('excludes units with conflicting edited settings or optical measurements, independently of their neighbors', async () => {
