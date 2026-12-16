@@ -14,6 +14,8 @@ import {
   type Layer,
   type Show,
 } from './model';
+import { inventory } from './equipment';
+import { editMotionStep } from './motionPlan';
 import { makeLayer } from './presets';
 import {
   changeLayer,
@@ -35,7 +37,7 @@ import { arcScope, directArc } from './arcWords';
 import { pixelCommand } from './pixelCommands';
 import { callIndex, callNumber, reconcileCalls } from './callNumbers';
 
-type Result = { title: string; detail: string; cueIndex?: number; layerIndex?: number; previewTime?: number };
+type Result = { title: string; detail: string; cueIndex?: number; layerIndex?: number; previewTime?: number; freezePreview?: boolean };
 type Selection = { value: string; quoted: boolean; rest: string };
 const number = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
 const timing = String.raw`(?:\d+:[0-5]\d(?:\.\d+)?|${number}(?:\s*(?:seconds?|secs?|s|beats?|bars?))?)`;
@@ -356,6 +358,9 @@ function layers(show: Show, selected: number[], s: Selection, active: number): R
   const fixture = /^fixtures?\s+(.+)$/i.exec(command);
   const mask = fixture ? resolveMask(fixture[1], show.fixtures) : undefined;
   const verb = lower(command);
+  const motion = /^(?:path|phrase)\b/.test(verb) ? inventory(show.fixtures) : undefined;
+  const notes = new Set<string>();
+  let previewTime: number | undefined;
   const structural = ['duplicate', 'remove', 'up', 'down', 'mute', 'unmute'];
   if (
     !rename &&
@@ -378,6 +383,7 @@ function layers(show: Show, selected: number[], s: Selection, active: number): R
   for (const i of selected) {
     const old = cues[i],
       indexes = layerIndices(old, s, active);
+    if (motion && !indexes.length) throw Error('No matching motion layer in cue ' + (i+1) + '.');
     if (!indexes.length) continue;
     changed++;
     total += indexes.length;
@@ -411,7 +417,13 @@ function layers(show: Show, selected: number[], s: Selection, active: number): R
     } else
       for (const j of indexes) {
         const l = list[j];
-        if (rename) {
+        if (motion) {
+          const result = editMotionStep({ ...show, cues }, i, j, verb, motion);
+          title = verb.startsWith('path') ? 'Direct focus path' : 'Edit motion phrase';
+          list[j] = result.layer;
+          previewTime ??= result.previewTime;
+          if (result.note) notes.add(result.note);
+        } else if (rename) {
           title = 'Rename layers';
           list[j] = { ...l, name: text(rename[1], 'layer name') };
         } else if (route) {
@@ -453,7 +465,9 @@ function layers(show: Show, selected: number[], s: Selection, active: number): R
     title,
     detail:
       `${count(total, 'layer')} in ${count(changed, 'cue')} · ${command}${warning}` +
-      (pinned ? ' · Keep layer color on ' + count(pinned, 'layer') : ''),
+      (pinned ? ' · Keep layer color on ' + count(pinned, 'layer') : '') +
+      (notes.size ? ' · ' + [...notes].join(' · ') : ''),
+    ...(previewTime === undefined ? {} : { previewTime, freezePreview: true }),
     cueIndex,
     layerIndex,
   };

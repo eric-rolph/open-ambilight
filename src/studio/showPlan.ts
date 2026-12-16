@@ -1,3 +1,5 @@
+import { motionChanges } from './motionPlanReview';
+import { motionContext } from './motionPlan';
 import { fxCommand } from './fxScore';
 import { addRecipe, recipeContext, recipeLine, recipeSummary } from './recipeAssist';
 import { laserControls } from './fx';
@@ -59,6 +61,7 @@ import { guardProgram, rebuildLayers } from './programming';
 import { fieldKept, cueKeys, layerKeys, recordEdits } from './programFields';
 
 export type Step = {
+  freezePreview?: boolean;
   executor?: number;
   executorStep?: number;
   scene?: boolean;
@@ -551,6 +554,8 @@ function changes(base: Show, next: Show) {
       }
       old.delete(layer.id);
       compare(entry, prev.l, layer, prefix);
+      for (const row of motionChanges(prev.l, layer, next.venue))
+        add(entry, prefix + row.label, row.before, row.after);
       for (const key of ['iris', 'frost'] as const) {
         const oldCurve = prev.l.choreography?.keys.some((k) => k[key] !== undefined);
         const nextCurve = layer.choreography?.keys.some((k) => k[key] !== undefined);
@@ -1019,7 +1024,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
 const clean = (s: string, len = 48) => s.replace(/[\x00-\x1f\u007f\u0085\u2028\u2029]+/g, ' ').slice(0, len);
 
 // Deliberately omit IDs, fixture addresses, notes, circuit data, media, and filenames.
-export function planContext(show: Show, pos: PlanPosition, draft = '') {
+export function planContext(show: Show, pos: PlanPosition, draft = '', brief = '') {
   checkSelection(show, pos);
   const first = show.cues[pos.cue],
     focus = show.fixtures[pos.fixture];
@@ -1046,6 +1051,16 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
       [show.venue.width, show.venue.height, show.venue.depth].join('x') +
       ' m.',
   ];
+  const intent = (brief + '\n' + draft).replace(/"[^"\n]*"/g, '').replace(
+    /^(?:show name|cue \S+ (?:note|rename|layer \S+ rename|add layer \S+)) [^;\n]+$/gim, '');
+  if (/\b(?:paths?|phrases?|choreography|keyframes?|motion keys?|focus marks?)\b/i.test(intent)) {
+    // Motion has its own constrained grammar. Avoid enumerating unrelated
+    // fixture groups, other cues and editor notes on a single-track request.
+    const compact = [...rows.slice(1), ...motionContext(show, pos, intent)].join('\n') + previous;
+    if (compact.length > 6000)
+      throw Error('Select fewer motion tracks or apply the previous steps first.');
+    return compact;
+  }
   const groups = roles
     .map((role) => {
       const list = show.fixtures.flatMap((f, i) => (f.group === role ? [i + 1] : []));
@@ -1297,7 +1312,7 @@ export async function suggestPlan(
     signal.throwIfAborted();
     return planSteps([draft, ...steps].join('\n')).join('\n');
   }
-  const context = planContext(show, pos, draft);
+  const context = planContext(show, pos, draft, request);
   return requestCommands(request, context, signal);
 }
 
