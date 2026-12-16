@@ -4,7 +4,7 @@ Start in [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall
 
 ## Find tools by task
 
-In Preview, open **Tools → Choose a task**. On desktop, shortcuts above the tool list change with the selected category. **Files & exchange** opens routes to other apps and returned venue drawings. You can also search by intent, such as “sync lights to music”, “round trip” or “test without hardware”. Select any step. Reopen Tools to return to the list with your last selection marked. A selection records where you went, never whether a change was approved. Search across the full tool list at any time. Clear the search with Escape to return to your task. **All tools** leaves the guide. The selection lasts in the current tab and stays out of the show file. Live hides the guides.
+In Preview, open **Tools → Choose a task**. On desktop, shortcuts above the tool list change with the selected category. **Files & exchange** opens routes to other apps and returned venue drawings. You can also search by intent, such as “sync lights to music”, “round trip” or “test without hardware”. Select any step. Reopen Tools to return to the list with your last selection marked. Use the checkboxes for your own progress. Opening a tool only marks it as **Last selected**. Select **First unchecked** to focus the next unfinished item, then press Enter to open it. With a partial checklist and an empty search, Down Arrow also resumes from that item. **Clear marks** resets only that guide. Marks stay separate for each task and clear when you reload or replace the show. They never approve edits, enable outputs or certify readiness. Search across the full tool list at any time. Clear the search with Escape to return to your task. **All tools** leaves the guide. The selection lasts in the current tab and stays out of the show file. Live hides the guides.
 
 | Task | What to try |
 | --- | --- |
@@ -51,6 +51,8 @@ For a second display, choose **Cue monitor** under Layout or type **second scree
 | `cue 7` | Cue call 7, including a custom call number. In Preview, choosing it pauses the song and holds the look in Design. |
 | `fixture 400` | The 400th fixture in the complete patch, even with a filter applied. |
 | `dmx 1.001` | Fixtures with that starting universe and channel. Duplicate starts can yield several matches. |
+| `U1.035` or `DMX U26.086` | Any assigned slot inside a fixture. In Nightfall these find a fixed gobo and the red channel of cell 20. Check the local slot and function before opening the fixture. |
+| `compare DMX channels` | The drawing guide. Use **CAD revision → Preview impact → Inspect DMX channels** to [trace revised programming](mvr-comparison.md#trace-a-channel-through-the-revision). |
 | `mvr id LX3` | Fixtures with a matching imported plot ID, if available. |
 | `tracking` | Cue tracking. Use **Programming** for timing, palettes, motion and linked steps. |
 | `REAPER` | Supported exchange routes for markers and project handoff. |
