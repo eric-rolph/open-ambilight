@@ -112,6 +112,193 @@ dialog.mi-panel {
     max-width: 100%;
     font-size: 12px;
   }
+  & #mi-production,
+  & #mi-audition {
+    scroll-margin-block: 61px 72px;
+  }
+  & #mi-production {
+    border-block: 1px solid var(--border);
+    padding: 10px 0;
+    min-width: 0;
+  }
+  & #mi-production > summary {
+    font-weight: 600;
+    color: #eeeaff;
+  }
+  & #mi-badge {
+    color: var(--aqua);
+    margin-left: 10px;
+    font-size: 12px;
+    font-weight: 400;
+  }
+  & #mi-production :is(select, input) {
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    margin-top: 3px;
+    padding: 4px 8px;
+    border: 1px solid #444e64;
+    border-radius: 5px;
+    background: #10131b;
+    color: #f1f4fc;
+    font-size: 13px;
+    text-overflow: ellipsis;
+  }
+  & #mi-production label {
+    min-width: 0;
+    color: var(--hint);
+    font-size: 12px;
+  }
+  & .mi-lineup,
+  & .mi-scoring,
+  & .mi-ask {
+    margin: 10px 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    align-items: end;
+  }
+  & .mi-lineup {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) auto;
+  }
+  & .mi-ask {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  & #mi-production button {
+    min-height: 34px;
+    padding: 4px 10px;
+    border-radius: 5px;
+    font-size: 12px;
+  }
+  & #mi-production button:disabled {
+    opacity: 0.55;
+  }
+  & #mi-production #mi-prepare:enabled {
+    background: #283b4d;
+    color: var(--aqua);
+    border-color: #477682;
+  }
+  & #mi-picks {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  & #mi-picks li {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+    border-block-start: 1px solid var(--border);
+  }
+  & #mi-picks li > span {
+    min-width: 0;
+  }
+  & #mi-picks button {
+    flex: none;
+    color: #e9c2c1;
+  }
+  & #mi-mute {
+    color: #ffcc98;
+    font-size: 12px;
+  }
+  & #mi-ready,
+  & #mi-scoreboard {
+    margin-top: 9px;
+  }
+  & #mi-ready.mi-verified {
+    color: var(--aqua);
+    font-weight: 600;
+  }
+  & #mi-ribbon {
+    display: flex;
+    gap: 3px;
+    overflow-x: auto;
+    padding: 4px 2px;
+    margin-block: 5px;
+    scrollbar-width: thin;
+  }
+  & #mi-ribbon button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    flex: 1 0 26px;
+    min-width: 26px;
+    border: 1px solid var(--border);
+    padding: 2px;
+    color: #dce2f3;
+    background: #12151c;
+  }
+  & #mi-ribbon button:is(:hover,[aria-current]) {
+    border-color: var(--aqua);
+    color: var(--aqua);
+    background: #1c3440;
+  }
+  & #mi-ribbon button.mi-original {
+    border-bottom: 3px solid #ffd098;
+  }
+  & #mi-ribbon span {
+    display: flex;
+    width: 100%;
+    height: 13px;
+    margin-bottom: 3px;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  & #mi-ribbon i {
+    flex: 1;
+  }
+  & #mi-simulate {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--hint);
+    accent-color: var(--aqua);
+  }
+  & #mi-simulate:has(input:checked) {
+    color: #ffcc98;
+  }
+  & #mi-look {
+    margin: 10px 0;
+  }
+  & #mi-look label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  & #mi-look input {
+    accent-color: var(--aqua);
+  }
+  & #mi-fields {
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  & #mi-fields > div {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr 1fr;
+    gap: 6px;
+    color: var(--hint);
+    padding-block: 5px;
+    border-bottom: 1px solid var(--border);
+  }
+  & #mi-fields .mi-column-head {
+    position: sticky;
+    top: 0;
+    color: #f6f7fa;
+    background: #242937;
+  }
+  & #mi-fields b {
+    color: var(--aqua);
+  }
+  & #mi-production :focus-visible,
+  & #mi-look :focus-visible {
+    outline: 2px solid var(--aqua);
+    outline-offset: 1px;
+  }
   & #mi-impact {
     color: var(--aqua);
   }
@@ -405,6 +592,13 @@ dialog.mi-panel {
     }
     & #mi-list {
       height: 208px;
+    }
+    & .mi-lineup, & .mi-scoring, & .mi-ask {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & #mi-badge {
+      display: block;
+      margin: 3px 0 0;
     }
     & .mi-rehearse {
       grid-template-columns: minmax(0, 1fr) 68px;

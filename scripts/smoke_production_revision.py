@@ -72,13 +72,23 @@ def verify_revision(before, after):
     assert expected == after, 'One or more unapproved show fields changed'
 
 
-def run(page, base):
+def run(page, base, local_model=False):
     q = page.locator
-    errors, writes = [], []
+    errors, writes, prompts = [], [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
 
     def restrict(route):
         req = route.request
+        if local_model and req.url == 'http://127.0.0.1:5193/api/direct':
+            if req.method == 'OPTIONS':
+                return route.continue_()
+            if req.method == 'POST':
+                data = req.post_data_json
+                assert data['task'] == 'plan' and data['context'].startswith('Production rescore v1\n')
+                assert 'Active fixture counts' in data['context'] and 'Music [' in data['context']
+                assert 'Cobalt crossfade' not in data['context'] and 'Truss 1' not in data['context']
+                prompts.append(data)
+                return route.continue_()
         if req.method not in ('GET', 'HEAD'):
             writes.append(req.method)
         elif req.url.startswith(base) and '/api/' not in req.url:
@@ -119,10 +129,10 @@ def run(page, base):
     before = save()
     assert before == local
 
-    def prepare():
+    def prepare(count=32):
         q('#mi-prepare').click()
         expect(q('#mi-ready')).to_contain_text('1 replacement')
-        expect(q('#mi-ready')).to_contain_text('32 cues rescored')
+        expect(q('#mi-ready')).to_contain_text(f'{count} cues rescored')
         expect(q('#mi-apply')).to_be_enabled()
 
     def plan():
@@ -145,16 +155,35 @@ def run(page, base):
         prepare()
 
     plan()
+    if local_model:
+        q('#mi-ai summary').click()
+        q('#mi-brief').fill('A warm candlelit acoustic duet with the audience close and almost no movement.')
+        q('#mi-suggest').click()
+        expect(q('#mi-apply')).to_be_disabled()
+        expect(q('#mi-reply')).to_contain_text('Suggested Velvet', timeout=120000)
+        expect(q('#mi-score')).to_have_value('velvet')
+        expect(q('#mi-apply')).to_be_disabled()
+        assert len(prompts) == 1
+        prepare()
+        print('PASS one local model suggestion, inspected context, edited style, explicit approval required.')
     q('#mi-score').select_option('nocturne')
     expect(q('#mi-apply')).to_be_disabled()
     q('#mi-score').select_option('prism')
     expect(q('#mi-apply')).to_be_disabled()
     prepare()
+    for width in (320, 390, 768, 1440):
+        page.set_viewport_size(dict(width=width, height=920))
+        for element in ('#mi-body', '#mi-production', '#mi-picks', '#mi-picks li'):
+            assert q(element).evaluate('e=>e.scrollWidth<=e.clientWidth+1'), (width, element)
     q('#mi-ribbon button').nth(1).click()
     expect(q('#mi-before')).to_be_visible()
     q('#mi-keep').check()
     expect(q('#mi-ready')).to_contain_text('31 cues rescored')
     expect(q('#mi-apply')).to_be_enabled()
+    q('#mi-score').select_option('nocturne')
+    expect(q('#mi-apply')).to_be_disabled()
+    prepare(31)
+    expect(q('#mi-keep')).to_be_checked()
     q('#mi-keep').uncheck()
     expect(q('#mi-ready')).to_contain_text('32 cues rescored')
     q('#dialog footer [data-act=close]').click()
@@ -178,6 +207,10 @@ def run(page, base):
     shared = sum(len(f['personality']['channels']) for f in before['fixtures']) - (65 - 42)
     assert counts and 0 < int(counts[1]) <= int(counts[2]) == shared, delta
     assert q('#mi-before').evaluate('c => c.toDataURL() !== document.querySelector("#mi-after").toDataURL()')
+    q('#mi-virtual').check()
+    expect(q('#mi-proposed-label')).to_contain_text('virtual replacements on')
+    expect(q('#mi-delta')).to_contain_text('23 released')
+    # Leave the virtual units lit. Committing must still mute the replacements.
     q('#mi-apply').click()
     expect(q('#dialog')).to_be_hidden()
     after = save()
@@ -195,16 +228,31 @@ def run(page, base):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('base', nargs='?', default='http://127.0.0.1:5302/')
+    parser.add_argument('--local-model', action='store_true',
+                        help='Start Studio and the Director on loopback and test with a loaded LM Studio model.')
     args = parser.parse_args()
-    base = args.base.rstrip('/') + '/'
+    base = 'http://127.0.0.1:5191/' if args.local_model else args.base.rstrip('/') + '/'
     url = urlsplit(base)
     if (not __debug__ or url.scheme not in ('http', 'https')
             or url.hostname not in ('127.0.0.1', '::1', 'localhost')):
         parser.error('Use a loopback preview with Python assertions enabled.')
-    with sync_playwright() as pw:
+    from contextlib import ExitStack
+    with ExitStack() as resources:
+        if args.local_model:
+            import threading
+            from functools import partial
+            from http.server import ThreadingHTTPServer
+            from smoke_direction import Server
+            import ai_director
+            server = resources.enter_context(ThreadingHTTPServer(('127.0.0.1', 5191), partial(Server, directory='dist')))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            resources.callback(server.shutdown)
+            director = resources.enter_context(ai_director.serve())
+            resources.callback(director.shutdown)
+        pw = resources.enter_context(sync_playwright())
         browser = pw.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
         try:
             run(browser.new_page(viewport={'width': 1440, 'height': 920}, service_workers='block',
-                                 reduced_motion='reduce', locale='en-US'), base)
+                                 reduced_motion='reduce', locale='en-US'), base, args.local_model)
         finally:
             browser.close()

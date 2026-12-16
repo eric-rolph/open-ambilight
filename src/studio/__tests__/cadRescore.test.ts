@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { neutralArc } from '../arcLook';
 import { attributeSource } from '../attributeSource';
-import { chooseProductionCues, prepareProduction, readScoreStyle } from '../cadProduction';
+import { chooseProductionCues, prepareProduction, readScoreStyle, virtualReplacements } from '../cadProduction';
 import { serializeNative } from '../fixtureStorage';
 import type { Cue } from '../model';
 import { bankFixtures, banks, productionNightfall } from '../nightfallRig';
@@ -113,6 +113,22 @@ it('leaves programming alone when disabled and rejects locked rescoring atomical
   expect(show.cues).toEqual(before.cues);
   expect(() => prepareProduction(cad, choices, 'prism')).toThrow(/locked/i);
   expect(cad).toEqual(before);
+});
+
+it('can rescore a completely replaced rig without approving output or reviving muted fixtures', () => {
+  const show = createShow('arena');
+  show.fixtures.forEach((f,i) => {f.enabled = i === 0;});
+  show.fixtures[0].dmxUniverse=12;
+  const changes = new Map([[show.fixtures[0].id, 'rivale-42']]);
+  const review = prepareProduction(show, changes, 'prism');
+  expect(review.changed.size).toBeGreaterThan(0);
+  expect(review.show.fixtures.some(f=>f.enabled)).toBe(false);
+  const preview = virtualReplacements(show,review.show,review.auditionIds);
+  expect(preview.fixtures.filter(f=>f.enabled).map(f=>f.id)).toEqual([show.fixtures[0].id]);
+  expect(review.equipment.fixtures.some(f=>f.enabled)).toBe(false);
+  expect(review.show.fixtures.some(f=>f.enabled)).toBe(false);
+  show.fixtures[0].enabled=false;
+  expect(() => prepareProduction(show,changes,'prism')).toThrow(/enable a group/i);
 });
 
 it('never runs a second command embedded in a style, even on an unlocked rig', () => {

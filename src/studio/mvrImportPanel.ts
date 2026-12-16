@@ -1,5 +1,8 @@
 import { dialog, download, esc, icon, open } from './ui';
 import { cadFields, defaultCad, type CadField, type CadChange, type CadChoice } from './mvrCad';
+import { productionControls, productionPanel, scoreChoice, productionRows } from './cadProductionPanel';
+import type { SongMap } from './songScan';
+import type { CadCue } from './mvrCadChoreography';
 import { cadAudition } from './cadAudition';
 import { callNumber } from './callNumbers';
 import type { TraceMusic } from './outputPanel';
@@ -46,9 +49,10 @@ function positionRows(before: Show, next: Show) {
 export function openMvrImport(
   file: File,
   show: Show,
-  apply: (next: Show, mode: MvrMode, bind?: () => void) => void,
+  apply: (next: Show, mode: MvrMode, bind?: () => void, replacement?: boolean) => void,
   linkOnly: (bind: () => void, count: number) => void,
   music: TraceMusic,
+  song: () => SongMap | undefined,
 ) {
   open(
     'Review MVR',
@@ -161,6 +165,7 @@ export function openMvrImport(
         <div id="mi-fixtures" hidden></div>
       </div>
     </div>
+    ${productionControls}
     <details id="mi-audition" hidden>
       <summary id="mi-impact"></summary>
       <div class="mi-rehearse">
@@ -176,11 +181,13 @@ export function openMvrImport(
         </div>
         <span id="mi-signal"></span>
       </div>
+      <label id="mi-simulate" hidden><input type="checkbox" id="mi-virtual"> Rehearse replacement fixtures virtually. Plots and DMX differences reflect the simulation. Apply keeps replacements muted.</label>
       <div class="mi-pair">
         <figure><figcaption>Studio</figcaption><canvas id="mi-before" aria-label="Current cue"></canvas></figure>
-        <figure><figcaption>Proposed</figcaption><canvas id="mi-after" aria-label="Revised cue"></canvas></figure>
+        <figure><figcaption id="mi-proposed-label">Proposed</figcaption><canvas id="mi-after" aria-label="Revised cue"></canvas></figure>
       </div>
       <p id="mi-delta"></p>
+      ${scoreChoice}
       <p id="mi-reference"></p>
       <small id="mi-caption"></small>
       <small>Plots show the brightest cell and beam axis inside the venue. Verify focus and obstructions on site.</small>
@@ -253,16 +260,26 @@ export function openMvrImport(
     const audition = el<HTMLDetailsElement>('audition');
     const cue = el<HTMLSelectElement>('cue');
     const preview = cadAudition(host, show, music, controller.signal);
+    let rows: CadCue[] = [];
+    const production = productionPanel(host, show, controller.signal, song, () => refresh(true), (index) => {
+      cue.value = 'main/' + index;
+      audition.open = true;
+      compareCue();
+      cue.focus({ preventScroll: true });
+      audition.scrollIntoView({ block: 'nearest' });
+    });
     function compareCue() {
       if (audition.hidden || !audition.open || !draft?.update?.differences) return preview.close();
-      const row = draft.update.impact.rows[cue.selectedIndex];
+      const row = rows[cue.selectedIndex];
+      production.selected(row?.slot === undefined ? row?.index : undefined);
       if (!row) return preview.close();
-      const next = draft.next;
+      const next = production.rehearsal ?? draft.next;
       const changed = new Set(
         draft.update.differences
           .filter((d) => d.selected && d.field !== 'name')
           .map((d) => show.fixtures[d.row].id),
       );
+      for (const id of production.review?.modes ?? []) changed.add(id);
       preview.show({
         after: next,
         row,
@@ -275,7 +292,7 @@ export function openMvrImport(
         row.incomingFade ? 'Fade from previous cue' : '',
         row.effects.join(', '),
         row.paths + ' paths / points',
-        row.tracked + ' tracked',
+        row.tracked + (production.review ? ' fixtures with tracking' : ' tracked'),
         row.focuses + ' focuses',
         cad.reaim ? row.adjusted + ' retargeted · ' + row.skipped + ' left for review' : '',
       ]
@@ -360,11 +377,13 @@ export function openMvrImport(
       if (entries.length > size) {
         button('prev').onclick = () => {
           cadPage--;
-          refresh();
+          listEdits(all);
+          button('prev').focus();
         };
         button('next').onclick = () => {
           cadPage++;
-          refresh();
+          listEdits(all);
+          button('next').focus();
         };
       }
       for (const box of list.querySelectorAll<HTMLSelectElement>('select[data-resolve]')) {
@@ -384,7 +403,10 @@ export function openMvrImport(
         };
       }
     }
-    function refresh() {
+    function refresh(preserve = false) {
+      if (!preserve) production.invalidate();
+      rows = [];
+      if (mode !== 'cad') production.update(false);
       const geometry = mode === 'both' || mode === 'set';
       el('cad').hidden = mode !== 'cad';
       audition.hidden = true;
@@ -420,19 +442,28 @@ export function openMvrImport(
           );
           listEdits(all);
           const { impact } = update;
-          if (impact.rows.length) {
+          const resolved = !baseReading && !baseError && !update.unresolved;
+          production.update(true, resolved ? draft.next : undefined);
+          if (resolved && production.proposed) {
+            draft.next = production.proposed;
+            target.textContent = 'Apply production';
+          }
+          rows = production.pending ? [] : production.review
+            ? productionRows(draft.next, impact.rows)
+            : impact.rows;
+          if (rows.length) {
             audition.hidden = false;
             el('impact').textContent =
               'Preview impact · ' +
-              impact.cues +
+              (production.review ? show.cues.length : impact.cues) +
               ' cues · ' +
-              impact.steps +
+              (production.review ? rows.length - show.cues.length : impact.steps) +
               ' playback steps · ' +
               impact.reordered +
               ' heads change order or spacing';
             const previous = cue.value;
             cue.replaceChildren(
-              ...impact.rows.map(
+              ...rows.map(
                 (r) =>
                   new Option(
                     (r.slot === undefined ? 'Cue ' : 'Playback ' + r.slot + ' · ') +
@@ -532,10 +563,13 @@ export function openMvrImport(
         if (study.floor < 0) summary.push('Source deck offset ' + -study.floor + ' mm');
         el('summary').textContent = summary.join('  /  ');
         if (mode === 'cad' && baseError) throw Error(baseError);
-        target.disabled =
-          !!update &&
-          (!update.changed || !!(update.differences && update.unresolved) || (mode === 'cad' && baseReading));
+        target.disabled = !!update && (
+          (!update.changed && !production.hasChanges) ||
+          !!(update.differences && update.unresolved) ||
+          (mode === 'cad' && (baseReading || production.pending))
+        );
       } catch (error) {
+        production.update(mode === 'cad');
         if (mode === 'cad' && canMerge) {
           // A partial address swap can overlap another fixture. Keep the full
           // selector available to finish the swap or deselect the patch.
@@ -602,7 +636,9 @@ export function openMvrImport(
     };
     for (const b of host.querySelectorAll<HTMLButtonElement>('button[data-mi]'))
       b.onclick = () => {
-        mode = b.dataset.mi as MvrMode;
+        const next = b.dataset.mi as MvrMode;
+        if (mode === next) return;
+        mode = next;
         refresh();
       };
     for (const box of host.querySelectorAll<HTMLInputElement>('[data-cad]')) {
@@ -633,7 +669,7 @@ export function openMvrImport(
       for (const box of checks) box.checked = all;
       refresh();
     };
-    append.onchange = refresh;
+    append.onchange = () => refresh();
     target.onclick = () => {
       if (!draft || target.disabled) return;
       try {
@@ -648,6 +684,7 @@ export function openMvrImport(
                 );
               }
             : undefined,
+          !!production.review?.modes.size,
         );
         dialog.close();
       } catch (error) {

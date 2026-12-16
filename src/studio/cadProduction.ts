@@ -1,0 +1,137 @@
+import { cadReplacements } from './cadReplacements';
+import { validateShow, type Show } from './model';
+import { buildPatch } from './patch';
+import { assertProgramKept } from './programming';
+import { styles, type Style } from './score';
+import { buildPlan } from './showPlan';
+import type { SongMap } from './songScan';
+import { serializeTourShow } from './tourShow';
+import { inventory } from './equipment';
+import { detachEdits } from './library';
+
+/** The model can nominate one musical style. Never interpret its reply as an
+ * arbitrary plan or let it select equipment, change cue times or commit. */
+export function readScoreStyle(reply: unknown): Style {
+  if (reply && typeof reply === 'object' && Object.keys(reply).length === 1 && 'commands' in reply) {
+    const commands = reply.commands;
+    if (Array.isArray(commands) && commands.length === 1 && typeof commands[0] === 'string') {
+      const name = /^rescore ([a-z]+)$/.exec(commands[0])?.[1];
+      if (name && Object.hasOwn(styles, name)) return name as Style;
+    }
+  }
+  throw Error('The model did not suggest a single supported style. Choose a score manually or try again.');
+}
+
+export function matchingMusic(show: Show, map?: SongMap) {
+  if (
+    map &&
+    Math.abs(map.duration - show.duration) < 0.01 &&
+    map.moments.length === show.cues.length &&
+    show.cues.every((c, i) => Math.abs(c.time - map.moments[i].time) < 0.01)
+  )
+    return map;
+}
+
+// Only numerical music and equipment summaries leave the editor with the
+// operator's brief. No show names, file paths, IDs or channel addresses.
+export function productionContext(equipment: Show, map?: SongMap) {
+  const rig = new Map<string, number>();
+  for (const f of equipment.fixtures) {
+    const key = f.kind + (f.enabled ? '' : ' (muted)');
+    rig.set(key, (rig.get(key) ?? 0) + 1);
+  }
+  const music = matchingMusic(equipment, map);
+  const song = music?.moments
+    .slice(0, 64)
+    .map((m) => [Number(m.time.toFixed(2)), m.scene, Math.round(m.energy * 100), Math.round(m.bass * 100)]);
+  const controls = inventory(equipment.fixtures).counts;
+  return [
+    'Production rescore v1',
+    'Recommend a musical direction for the existing cue list. Return exactly one rescore STYLE command.',
+    'Allowed styles ' +
+      Object.entries(styles)
+        .map(([id, label]) => id + '=' + label)
+        .join(', '),
+    'Equipment ' + JSON.stringify(Object.fromEntries(rig)),
+    'Active fixture counts by mapped capability ' + JSON.stringify(controls),
+    'Tempo ' +
+      equipment.bpm +
+      ' BPM, ' +
+      equipment.cues.length +
+      ' cues, ' +
+      equipment.cues.filter((c) => c.arc?.locked).length +
+      ' locked.',
+    song
+      ? 'Music [seconds,scene,energy,bass] ' + JSON.stringify(song)
+      : 'No aligned analysis. Use the brief and tempo.',
+  ].join('\n');
+}
+
+/** Rehearse previously active units in a virtual copy only. Muted source
+ * units are never brought back, even if their profile is changed. */
+export function virtualReplacements(source: Show, staged: Show, ids: ReadonlySet<string>) {
+  if (!ids.size) return staged;
+  const active = new Set(source.fixtures.filter((f) => f.enabled && ids.has(f.id)).map((f) => f.id));
+  return {
+    ...staged,
+    fixtures: staged.fixtures.map((f) => (active.has(f.id) ? { ...f, enabled: true } : f)),
+  };
+}
+
+export type ProductionReview = ReturnType<typeof prepareProduction>;
+export function prepareProduction(
+  cad: Show,
+  choices: ReadonlyMap<string, string>,
+  style: string,
+  map?: SongMap,
+) {
+  if (style !== '' && !Object.hasOwn(styles, style)) throw Error('Choose a listed score style.');
+  // Never pass a shared CAD object to mutable preparation or palette cleanup.
+  const equipment = cadReplacements(cad, choices);
+  const detached = detachEdits(equipment);
+  if (detached) throw Error('Resolve the edited palette links in Studio before preparing this revision.');
+  const modes = new Set(choices.keys());
+  const design = virtualReplacements(cad, equipment, modes);
+  const music = matchingMusic(equipment, map);
+  const plan = style
+    ? buildPlan(design, { cue: 0, layer: 0, fixture: -1 }, 'rescore ' + style, music)
+    : undefined;
+  const show = plan ? { ...plan.show, fixtures: equipment.fixtures } : equipment;
+  const proof = assertProgramKept(equipment.cues, show.cues, equipment.duration, show.duration);
+  const changed = new Set<number>();
+  for (const [i, cue] of show.cues.entries()) {
+    const old = equipment.cues[i];
+    if (old.id !== cue.id || old.time !== cue.time) throw Error('A score cannot change the cue timeline.');
+    if (plan && JSON.stringify(old) !== JSON.stringify(cue)) changed.add(i);
+  }
+  serializeTourShow(show);
+  const patch = buildPatch(show.fixtures);
+  if (!patch.valid) throw Error(patch.errors[0] || 'Resolve patch conflicts before applying.');
+  return {
+    auditionIds: new Set(design.fixtures.filter((f) => f.enabled && modes.has(f.id)).map((f) => f.id)),
+    equipment,
+    show,
+    changed,
+    modes,
+    style,
+    summary: plan?.steps[0].detail,
+    channels: patch.channels,
+    universes: patch.universes.length,
+    retained: proof.retained,
+    tracking: proof.tracking,
+    changes: plan?.changes ?? [],
+  };
+}
+
+/** Undo only the generated look on a cue. Keep its reviewed focus, detents
+ * and mount changes. Use the reviewed layers verbatim on all other cues. */
+export function chooseProductionCues(review: ProductionReview, keep: ReadonlySet<number>) {
+  if (!keep.size) return review.show;
+  for (const index of keep)
+    if (!review.changed.has(index)) throw Error('Choose a cue from the current score.');
+  const cues = review.show.cues.map((cue, i) => (keep.has(i) ? review.equipment.cues[i] : cue));
+  const show = validateShow({ ...review.show, cues });
+  assertProgramKept(review.equipment.cues, cues, review.equipment.duration, show.duration);
+  serializeTourShow(show);
+  return show;
+}

@@ -1480,12 +1480,16 @@ function load(type: string, accept: string, supplied?: File): void {
         const { openMvrImport } = await import('./mvrImportPanel');
         function unchanged() {
           notLive();
-          if (run || history.changedElsewhere || JSON.stringify(s) !== start)
+          if (run || director || playbacks.running || calls.recording || stack || chase || msc || auditionPlan ||
+              audio.loading || queued || rehearsalRoom?.active || manualDesk.values || looks.count || followSpot || signals ||
+              media.active || midiDevices.size)
+            throw Error('Finish recording and release active playback, live inputs and programmer changes before reviewing the rig.');
+          if (history.changedElsewhere || JSON.stringify(s) !== start)
             throw Error('The show changed during review. Import the MVR again to refresh the preview.');
         }
         unchanged();
         if (dialog.open) throw Error('Finish the current edit before importing the MVR.');
-        openMvrImport(f, s, (next, action, bind) => {
+        openMvrImport(f, s, (next, action, bind, replacement) => {
           unchanged();
           s = history.show = validateShow(next);
           bind?.();
@@ -1496,15 +1500,17 @@ function load(type: string, accept: string, supplied?: File): void {
           // A CAD retarget maintains an existing focus. Preserve its authorship
           // and release policy so the next revision can keep the same deck hit.
           commit(true, true, action === 'cad' ? 'saved' : 'operator');
-          if (action === 'both' || action === 'rig' || action === 'cad') mvrSource = f;
-          toast(action === 'xyz' ? 'Updated matching fixture positions' : action === 'cad' ? 'Applied CAD revision · original Studio programming retained' : 'Imported MVR selection');
+          if (action === 'both' || action === 'rig' || action === 'cad') mvrSource = replacement ? undefined : f;
+          if (history.saved) toast(replacement ? 'Applied revision · replacements muted for review in Patch' :
+            action === 'xyz' ? 'Updated matching fixture positions' :
+            action === 'cad' ? 'Applied reviewed revision · undo available' : 'Imported MVR selection');
         }, (bind, count) => {
           unchanged();
           bind();
           scene.prepare(s.fixtures);
           dirty = true;
           toast('Linked models for ' + count + ' fixtures this session · show unchanged');
-        }, exchangeMusic(s));
+        }, exchangeMusic(s), () => s.beatSha256 === recordingHash ? recordingMap() : undefined);
       }
     });
   if (supplied) return read(supplied);
