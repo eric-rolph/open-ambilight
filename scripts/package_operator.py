@@ -11,11 +11,12 @@ DIST = ROOT / "dist"
 PACKAGE = DIST / "Open-Ambilight-Operator.zip"
 TOOLS = """operator_view studio_assets rig_discovery rdm_manage rdmnet_manage rdm_watch
            console_session console_input console_stream show_protocols idn_monitor idn_preview clock_send"""
-GUIDES = """rig-discovery rdm-management console-session console-input idn-preview equipment-qualification
+GUIDES = """offline-studio rig-discovery rdm-management console-session console-input idn-preview equipment-qualification
             automatic-standby independent-player control-coverage gdtf-breaks gdtf-planning
             ofl-archives mvr-interoperability profile-exchange ilda idn-monitor timecode-studio midi-input"""
 SHELL = """index.html follow.html classic.html walls.html reference-review.html studio.svg manifest.json
            favicon.svg icons.svg assets/favicon.svg studio-precache.js sw.js Apache-2.0.txt
+           extras/Interaction.maxpat extras/touchdesigner_level.py
            third-party-notices.txt Open-Ambilight-Player.zip"""
 START = """Open Ambilight  |  Operator kit
 
@@ -26,6 +27,9 @@ Extract the entire folder. Open a terminal here with Python 3.11+ and run
 Open the printed address if your browser doesn't appear. Ctrl+C stops the viewer.
 Only the static viewer starts. It uses the same browser storage as a local Studio
 at this address. Save any work before opening the sample.
+
+Open Show file and check Offline ready. See docs/offline-studio.md for
+verifying the cache and rehearsing while disconnected.
 
 Practice without equipment
   1. On the Protocols tab choose RDM practice, or inspect practice.json.
@@ -63,14 +67,12 @@ def bundle():
     assets = json.loads((DIST / "studio-precache.js").read_text(encoding="utf-8")
                         .split("=", 1)[1].strip().removesuffix(";"))
     files = {"dist/" + name for name in SHELL.split()}
-    for name in assets:
-        if name == "third-party-notices.txt":
+    for name in assets["assets"]:
+        if "dist/" + name in files:
             continue
-        if not re.fullmatch(r"assets/(?:[\w.-]+\.(?:js|css|woff2)|nightfall-extended-[\w-]+\.mp3)", name):
+        if not re.fullmatch(r"assets/(?:[\w.-]+\.(?:js|css|woff2|wasm)|nightfall-extended-[\w-]+\.mp3)", name):
             raise ValueError(f"Review new asset before packaging: {name}")
         files.add("dist/" + name)
-    for wasm in (DIST / "assets").glob("vision_wasm*_internal-*.wasm"):
-        files.add("dist/assets/" + wasm.name)
     files.update("scripts/" + name + ".py" for name in TOOLS.split())
     files.update("docs/" + name + ".md" for name in GUIDES.split())
     files.add("LICENSE")

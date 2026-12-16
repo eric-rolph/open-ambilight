@@ -1,5 +1,7 @@
 """Check the operator kit as an extracted distribution with no repository dependencies."""
 from http.client import HTTPConnection
+from base64 import b64encode
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -68,8 +70,11 @@ def verify(root):
             read("/%2e%2e/practice.json", 404)
             read("/scripts/rdm_manage.py", 404)
             precache = read("/studio-precache.js", 200).decode()
-            for asset in json.loads(precache.split("=", 1)[1].strip().removesuffix(";")):
-                assert (root / "dist" / asset).is_file()
+            manifest = json.loads(precache.split("=", 1)[1].strip().removesuffix(";"))
+            for asset, record in manifest["assets"].items():
+                body = (root / "dist" / asset).read_bytes()
+                assert len(body) == record["size"], asset
+                assert "sha256-" + b64encode(sha256(body).digest()).decode() == record["integrity"], asset
             song = next((root / "dist/assets").glob("nightfall-extended-*.mp3"))
             assert read("/assets/" + song.name, 206, Range="bytes=0-7") == song.read_bytes()[:8]
         finally:

@@ -1,0 +1,49 @@
+dialog.show-menu .offline-check {
+  margin-left: auto;
+  position: relative;
+  font-size: 12px;
+  font-weight: 500;
+}
+.offline-check > summary {
+  cursor: pointer;
+  color: #dfc8ff;
+  list-style: none;
+  padding: 8px;
+}
+.offline-check > summary::-webkit-details-marker {
+  display: none;
+}
+.offline-check > summary::before {
+  display: inline-block;
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 100%;
+  background: currentColor;
+}
+.offline-check[data-ready='true'] > summary {
+  color: #86dbcd;
+}
+.offline-check > div {
+  display: grid;
+  gap: 9px;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(310px, 73vw);
+  border: 1px solid #46485d;
+  border-radius: 10px;
+  background: #22242e;
+  padding: 16px;
+  box-shadow: 0 8px 26px #0007;
+}
+.offline-check output {
+  white-space: pre-line;
+  line-height: 1.5;
+}
+dialog .offline-check p {
+  font-size: 12px;
+  margin: 0;
+  color: #bec0d0;
+}
