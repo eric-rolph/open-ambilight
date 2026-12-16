@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import UUID, uuid5
 from xml.etree import ElementTree as ET
 
 from playwright.sync_api import expect, sync_playwright
@@ -188,10 +189,45 @@ def run(page, base):
     assert save() == before, 'Undo did not restore the full production'
     page.set_viewport_size({'width': 1440, 'height': 920})
     q('#redo').click()
-    assert save() == expected, 'Redo changed the approved production'
+    approved = save()
+    assert approved == expected, 'Redo changed the approved production'
     assert not errors and not writes, (errors, writes)
     print(f"PASS {old['name']} to {new['name']}, 400 unchanged fixtures, 32 unchanged cues, "
           'desktop and mobile review, exact undo and redo, zero network writes.')
+
+    # Return to the old local hang so reusing current links cannot pass this test.
+    exported = download('[data-act=files]:visible', 'exportMvr')
+    q('#undo').click()
+    assert save() == before, 'Expected the original hang before reopening the approved plot'
+    q('button.project').click()
+    with page.expect_file_chooser() as chooser:
+        q('#dialog [data-act=open]').click()
+    chooser.value.set_files(mvr('Approved.mvr', exported))
+    q('[data-mi=both]').click()
+    expect(q('[data-mi=both]')).to_have_attribute('aria-pressed', 'true')
+    # Imported mesh names and local IDs change. Match by public scenery UUID
+    # and compare ordered members, including pieces with no attached fixtures.
+    namespace = UUID('c8d45c25-46c2-4968-a3b1-9de50b74290a')
+    assignments = {'mvr-' + str(uuid5(namespace, 'piece/' + p['id'])): p.get('hung', [])
+                   for p in approved['set']}
+    members = [head_id for ids in assignments.values() for head_id in ids]
+    assert sorted(members) == sorted(f['id'] for f in approved['fixtures'])
+    count = len(members)
+    expect(q('#mi-summary')).to_contain_text(f'{count} support links restored')
+    expect(q('#mi-summary')).not_to_contain_text('unresolved support links')
+    expect(apply).to_be_enabled()
+    apply.click()
+    expect(q('#dialog')).to_be_hidden()
+    reopened = save()
+    assert [f['id'] for f in reopened['fixtures']] == [f['id'] for f in approved['fixtures']]
+    assert len(reopened['set']) == len(assignments)
+    assert {p['id']: p.get('hung', []) for p in reopened['set']} == assignments, (
+        'Rig + scenery changed support assignments or fixture order')
+    q('#undo').click()
+    assert save() == before, 'One undo of Rig + scenery did not restore the original production'
+    assert not errors and not writes, (errors, writes)
+    print(f'PASS Project > Open > Rig + scenery restored {count} ordered support links '
+          f'across {len(assignments)} objects. One undo restored the entire show.')
 
 
 if __name__ == '__main__':
