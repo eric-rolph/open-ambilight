@@ -1,4 +1,4 @@
-"""Add or retrieve a disconnected cue Table DAT in a trusted TouchDesigner project.
+"""Inspect trusted TouchDesigner graphs or edit a disconnected Studio Table DAT.
 
 Windows only. Requires installed toeexpand/toecollapse and Studio's npm dependencies.
 Never opens TouchDesigner, evaluates a project or writes to an existing output.
@@ -6,15 +6,20 @@ Native expansion precedes member inspection. Only use projects you already trust
 """
 
 import argparse
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import sys
+from hashlib import sha256
+from pathlib import Path
 from tempfile import TemporaryDirectory
+
+if __package__:
+    from .touch_graph import compare_graphs, graph_report, graph_snapshot
+else:
+    from touch_graph import compare_graphs, graph_report, graph_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = Path(r"C:\Program Files\Derivative\TouchDesigner\bin")
@@ -57,7 +62,7 @@ def component(part):
         and not re.fullmatch(
             r"CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]",
             part.split(".")[0].rstrip(),
-            re.I,
+            re.IGNORECASE,
         )
     )
 
@@ -85,9 +90,13 @@ def local(path, *, new=False):
             )
         else:
             info = parent.lstat()
-            check(ordinary(info), "Do not use a symbolic link, junction or reparse point.")
             check(
-                stat.S_ISREG(info.st_mode) if parent == path else stat.S_ISDIR(info.st_mode),
+                ordinary(info), "Do not use a symbolic link, junction or reparse point."
+            )
+            check(
+                stat.S_ISREG(info.st_mode)
+                if parent == path
+                else stat.S_ISDIR(info.st_mode),
                 "Expected a regular local file and existing directory.",
             )
     return path
@@ -116,6 +125,7 @@ def run_tool(exe, work, name):
     )
     result = subprocess.run(
         [exe, name],
+        check=False,
         cwd=work,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -173,7 +183,8 @@ def parent_name(value):
 
 
 def inspect_tree(work, name, parent="project1"):
-    parent_name(parent)
+    if parent is not None:
+        parent_name(parent)
     check(name in ("input.toe", "verify.toe"), "Unexpected expanded project path.")
     folder = work / (name + ".dir")
     listing = (
@@ -234,10 +245,13 @@ def inspect_tree(work, name, parent="project1"):
         physical_members(listing) == set(files) and ".build" in files,
         "Expanded directory differs from its TOC.",
     )
+    if parent is None:  # Whole-project inventory has no insertion target.
+        return folder, listing, files
     descriptor = parent + ".n"
     check(
         descriptor in files
-        and read(folder / descriptor, MIB).splitlines()[0] in (b"COMP:container", b"COMP:base"),
+        and read(folder / descriptor, MIB).splitlines()[0]
+        in (b"COMP:container", b"COMP:base"),
         f"Expected a container or base COMP at /{parent}. Choose a project with --parent NAME.",
     )
     return folder, listing, files
@@ -247,6 +261,7 @@ def table_info(data):
     check(0 < len(data) <= MAX_TABLE, "Use a cue table up to 5 MiB.")
     result = subprocess.run(
         ["node", "-e", CODEC],
+        check=False,
         cwd=ROOT,
         input=data,
         timeout=45,
@@ -273,15 +288,48 @@ def extract_table(folder, members, parent="project1"):
     return read(folder / (dat + ".table"), MAX_TABLE)
 
 
-def insert(work, folder, listing, files, data, parent="project1"):
+def insert(work, folder, listing, files, data, parent="project1", *, update=False):
     dat = parent_name(parent) + "/oa_cues"
     key = dat.casefold()
-    check(
-        not any(
-            path.casefold().startswith((key + ".", key + "/")) or path.casefold() == key for path in files
-        ),
-        f"A node already uses /{dat}. Choose a clean input copy.",
-    )
+    existing = {
+        path
+        for path in files
+        if path.casefold().startswith((key + ".", key + "/")) or path.casefold() == key
+    }
+    if update:
+        check(
+            existing == {dat + ".n", dat + ".table"},
+            "Expected a Studio cue node without additional sidecars.",
+        )
+        check(
+            read(folder / (dat + ".n"), MIB) == NODE,
+            "Only an original Studio descriptor can be updated.",
+        )
+        table_info(extract_table(folder, files, parent))
+        graph = graph_snapshot(folder, listing, files)
+        check(
+            not graph.incomplete_wires,
+            "Cannot verify all Studio cue table dependencies in this project.",
+        )
+        check(
+            not any(
+                source.casefold() == "/" + key
+                for n in graph.nodes.values()
+                for attr in ("inputs", "extraInputs")
+                for source in n[attr].values()
+            ),
+            "Studio cue table already has a downstream wire.",
+        )
+        check(
+            not any(
+                ref.rsplit("/", 1)[-1].casefold() == "oa_cues"
+                for n in graph.nodes.values()
+                for ref in n["exports"].values()
+            ),
+            "Existing export references the Studio cue table.",
+        )
+    else:
+        check(not existing, f"A node already uses /{dat}. Choose a clean input copy.")
     check(not (folder / dat).exists(), "Node path already exists.")
     for name in (
         "rebuilt.toe",
@@ -295,12 +343,26 @@ def insert(work, folder, listing, files, data, parent="project1"):
             not os.path.lexists(work / name),
             "Unexpected side files in temporary project directory.",
         )
-    additions = {dat + ".n": NODE, dat + ".table": data}
-    at = max(i for i, path in enumerate(listing) if path.startswith((parent + ".", parent + "/"))) + 1
-    revised = listing[:at] + list(additions) + listing[at:]
-    (folder / parent).mkdir(exist_ok=True)
-    for name, payload in additions.items():
-        create(folder / name, payload)
+    additions = (
+        {dat + ".table": data} if update else {dat + ".n": NODE, dat + ".table": data}
+    )
+    if update:
+        # Only the temporary expanded copy is changed, never the source .toe.
+        revised = listing
+        (folder / (dat + ".table")).write_bytes(data)
+    else:
+        at = (
+            max(
+                i
+                for i, path in enumerate(listing)
+                if path.startswith((parent + ".", parent + "/"))
+            )
+            + 1
+        )
+        revised = listing[:at] + list(additions) + listing[at:]
+        (folder / parent).mkdir(exist_ok=True)
+        for name, payload in additions.items():
+            create(folder / name, payload)
     create(work / "rebuilt.toe.toc", ("\n".join(revised) + "\n").encode())
     folder.rename(work / "rebuilt.toe.dir")
     return revised, {
@@ -309,7 +371,18 @@ def insert(work, folder, listing, files, data, parent="project1"):
     }
 
 
-def process(project, table, tools, parent="project1"):
+def inspect_project(project, tools):
+    check(os.name == "nt", "Use installed Windows TouchDesigner tools.")
+    expand = local(tools / "toeexpand.exe")
+    with TemporaryDirectory(prefix="oa-graph-") as temp:
+        work = Path(temp)
+        create(local(work / "input.toe", new=True), project)
+        run_tool(expand, work, "input.toe")
+        return graph_snapshot(*inspect_tree(work, "input.toe", None))
+
+
+def process(project, table, tools, parent="project1", *, update=False):
+    check(not update or table is not None, "Supply a replacement table for --update.")
     dat = parent_name(parent) + "/oa_cues"
     check(os.name == "nt", "Use installed Windows TouchDesigner tools.")
     expand = local(tools / "toeexpand.exe")
@@ -321,19 +394,21 @@ def process(project, table, tools, parent="project1"):
         create(work / "input.toe", project)
         codes = [run_tool(expand, work, "input.toe")]
         folder, listing, files = inspect_tree(work, "input.toe", parent)
-        report = dict(
-            schema="open-ambilight/touch-project/1",
-            node="/" + dat,
-            inputSHA256=sha256(project).hexdigest(),
-            originalMembers=len(files),
-            toolExitCodes=codes,
-            applicationOpened=False,
-            runtimeVerified=False,
-        )
+        report = {
+            "schema": "open-ambilight/touch-project/1",
+            "node": "/" + dat,
+            "inputSHA256": sha256(project).hexdigest(),
+            "originalMembers": len(files),
+            "toolExitCodes": codes,
+            "applicationOpened": False,
+            "runtimeVerified": False,
+        }
         if table is None:
             data = extract_table(folder, files, parent)
             return {**report, "operation": "extract", **table_info(data)}, None, data
-        revised, expected = insert(work, folder, listing, files, table, parent)
+        revised, expected = insert(
+            work, folder, listing, files, table, parent, update=update
+        )
         codes.append(run_tool(collapse, work, "rebuilt.toe"))
         rebuilt = read(work / "rebuilt.toe", 128 * MIB)
         for name in ("verify.toe", "verify.toe.toc", "verify.toe.dir"):
@@ -348,10 +423,12 @@ def process(project, table, tools, parent="project1"):
         data = extract_table(checked, hashes, parent)
         check(data == table, "Re-expanded Table DAT differs. No output written.")
         report.update(
-            operation="rebuild",
-            originalMembersPreserved=True,
+            operation="update" if update else "rebuild",
+            originalMembersPreserved=files == hashes if update else True,
+            otherMembersPreserved=True,
             members=len(hashes),
-            added=[dat + ".n", dat + ".table"],
+            added=[] if update else [dat + ".n", dat + ".table"],
+            replaced=[dat + ".table"] if update else [],
             orderVerified=True,
             outputSHA256=sha256(rebuilt).hexdigest(),
             **info,
@@ -376,19 +453,46 @@ def main(argv=None):
     )
     cli.add_argument("--out", type=Path, help="New rebuilt .toe")
     cli.add_argument(
+        "--update",
+        action="store_true",
+        help="Replace only the existing Studio DAT in a new copy",
+    )
+    cli.add_argument(
+        "--inventory",
+        action="store_true",
+        help="Report operator and connection inventory",
+    )
+    cli.add_argument(
+        "--compare",
+        type=Path,
+        help="Check a second trusted .toe for graph and member changes",
+    )
+    cli.add_argument(
         "--parent",
         default="project1",
         help="Top-level base or container COMP name (default project1)",
     )
-    cli.add_argument("--extract", type=Path, help="New .table from the selected component's oa_cues")
+    cli.add_argument(
+        "--extract", type=Path, help="New .table from the selected component's oa_cues"
+    )
     cli.add_argument("--report", type=Path, help="New JSON report (default stdout)")
     cli.add_argument("--bin", type=Path, default=BIN)
     args = cli.parse_args(argv)
     try:
-        check(
-            bool(args.table) == bool(args.out) and (args.out or args.extract),
-            "Supply a .table with --out or read an existing node with --extract.",
-        )
+        graph = args.inventory or args.compare is not None
+        if graph:
+            check(
+                not (args.inventory and args.compare)
+                and not any((args.table, args.out, args.extract, args.update)),
+                "Use --inventory or --compare independently of table operations.",
+            )
+        else:
+            check(
+                bool(args.table) == bool(args.out)
+                and (args.out or args.extract)
+                and (not args.update or args.table),
+                "Supply a .table with --out or read an existing node with --extract.",
+            )
         check(args.project.suffix.lower() == ".toe", "Choose a trusted .toe project.")
         paths = [(args.out, ".toe"), (args.extract, ".table"), (args.report, ".json")]
         for dest, extension in paths:
@@ -402,17 +506,38 @@ def main(argv=None):
         if args.table:
             check(args.table.suffix.lower() == ".table", "Choose a Studio .table.")
             table = read(local(args.table), MAX_TABLE)
-        report, output, data = process(read(local(args.project), 128 * MIB), table, args.bin, args.parent)
+        project = read(local(args.project), 128 * MIB)
+        if graph:
+            if args.compare:
+                check(
+                    args.compare.suffix.lower() == ".toe",
+                    "Choose a returned .toe project.",
+                )
+                returned = read(local(args.compare), 128 * MIB)
+            before = inspect_project(project, args.bin)
+            if args.compare:
+                report = compare_graphs(
+                    before,
+                    inspect_project(returned, args.bin),
+                    sha256(project).hexdigest(),
+                    sha256(returned).hexdigest(),
+                )
+            else:
+                report = graph_report(before, sha256(project).hexdigest())
+        else:
+            report, output, data = process(
+                project, table, args.bin, args.parent, update=args.update
+            )
         if args.out:
             create(local(args.out, new=True), output)
         if args.extract:
             create(local(args.extract, new=True), data)
-        encoded = json.dumps(report, indent=2) + "\n"
+        encoded = json.dumps(report, indent=None if args.inventory else 2) + "\n"
         if args.report:
             create(local(args.report, new=True), encoded.encode())
         else:
             print(encoded, end="")
-        return 0
+        return 1 if args.compare and report["differences"] else 0
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
         print("TouchDesigner check failed:", exc, file=sys.stderr)
         return 2

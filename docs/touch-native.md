@@ -19,6 +19,34 @@ python scripts/touch_project.py --trusted "Review.toe" --extract "Returned.table
 
 The helper expands and rebuilds in a fresh temporary folder. It checks original member names, order and hashes, plus the two intended new members, by expanding the result again before writing. Existing destinations and node collisions stop the operation. Limits include 128 MiB per project, 512 MiB expanded, 100,000 members and simple local paths. Native table support is experimental and restricted to the observed text-cell layout, 1–512 cues, 4–128 columns and up to 4 MiB of decoded text. Conversion to TSV uses UTF-8 with LF and a final newline. Keep the original TSV if its BOM or line endings matter.
 
+## Compare a project's visual network
+
+Use `--inventory` on any trusted project handled by the installed archive tools, even if it has no Studio cues or `/project1`. Use `--compare` to check an independently returned copy. Both operations run locally with Python and `toeexpand` and leave the projects untouched.
+
+```powershell
+python scripts/touch_project.py --trusted "Design.toe" --inventory --report "Network.json"
+python scripts/touch_project.py --trusted "Design.toe" --compare "Returned.toe" --report "Differences.json"
+```
+
+Each report includes the input file's SHA-256. The comparison also includes the returned SHA-256. A comparison exits with code 0 for matching expanded data, 1 for differences and 2 for an invalid request or failed check. Inspect the warnings in either successful report. `identical` compares the two original archive hashes. Repacking can change the archive hash while preserving every expanded file.
+
+The inventory lists operator paths, families, types, tile positions and sizes, numbered input sources, additional inputs and export references. It includes parameter names, serialized flags and a checksum of each complete record, including custom parameters and sequence entries. The helper reads the expanded data without evaluating expressions, scripts or storage dictionaries. The reports omit parameter contents, project filenames and media paths. Keep them private because operator names, field names and checksums can still reveal details about a production.
+
+The comparison matches operators by case-sensitive path. A rename appears as a removal and an addition. It flags rerouted and missing connections by input number, tracks changes to parameters and layout, and compares the hashes and relative order of project members. It reports opaque member changes with a short identifier. A change in an unparsed field can be grouped with other changes to the same member. Review the full difference counts and the first 100 issues. A warning about unresolved input paths means the referenced operator was absent from the static descriptors. Inspect these paths in TouchDesigner before accepting the return.
+
+The parser covers observed `.n`, `.parm` and `.cparm` records. It bounds detailed inventory output to about 8 MiB, checks at most 500,000 decoded parameter and link records, and compares individual graph members above 8 MiB by hash. Comparison uses the full expanded data even if inventory display is truncated. Matching hashes cannot verify a live operator cook, dynamically created links, external dependencies, media decoding or appearance on screen.
+
+## Update an existing Studio cue table
+
+Use `--update` to keep the same node and replace only its table in a new copy. Use the project previously built by the local helper and the revised Studio binary table.
+
+```powershell
+python scripts/touch_project.py --trusted "Review.toe" "Revision.table" --update --out "Revised.toe" --report "Revision.json"
+python scripts/touch_project.py --trusted "Review.toe" --compare "Revised.toe" --report "Revision-diff.json"
+```
+
+The helper checks for the exact original Studio descriptor and a valid prior Studio cue table. It rejects extra sidecars, detected downstream wires, exports referencing the table and unsupported graph syntax. The rebuilt copy must pass re-expansion with the same member order and all other member hashes unchanged. A changed table produces one opaque member difference. Extract it to check the actual cells. Review expressions and scripts that might refer to the table before connecting or opening the new copy. A static inspection cannot rule out runtime references.
+
 ## Create and save the table in the editor
 
 1. Save a Studio cue TSV and keep that exact file for comparison. To retain custom columns, use the bridge generated for the reviewed TSV copy. A fresh Studio export contains Studio columns only.
@@ -47,6 +75,8 @@ The bridge reads the current Table DAT and opens the [save dialog](https://deriv
 Compare that file to the Studio source before making any edits. Then change a `cue_name` or `start_s` cell, save the project under another name, reopen and export to a second TSV. Check the exact changed cells. Open the returned TSV in Studio for timing validation and a separate approval. Studio can update names and start times. Custom columns and media references travel in TSV copies. Routing those columns to other operators is a separate creative choice. Avoid connecting untrusted text to expression evaluators or scripts.
 
 ## Verification boundaries
+
+Across eight bundled sample projects, the offline inventory counted 11,429 operators, 4,495 input connections, 211 export references, 108,354 parameter records and 19,989 custom parameter records. It flagged 133 input paths without a matching static descriptor. All eight clean rebuilds had zero expanded differences. Two archives also matched byte for byte. Inserting a Studio table added exactly one operator and one opaque member per project. Updating its cells changed only that opaque member. A separate deliberately edited copy changed one input to a Displace TOP, changed its displacement weight and removed an output TOP. The comparison reported all three edits.
 
 On Windows with TouchDesigner 2025.33550 the archive tools rebuilt eight bundled examples, including the two Ableton demos, Bitwig, OAK and DomeViewer. Projects ranged from 9 to 8,419 original members. All kept their order and bytes, including case variants that the Windows expansion tool stores as numbered files. A separate extraction returned all 32 Nightfall cues and nine columns. Chrome compared the binary return to the TSV and found a deliberately changed name and 125 ms shift on cue 2. These checks cover the project container and cue cells. Editor loading, operator execution and media synchronization remain unverified. Run `python -m unittest discover -s tests -p test_touch_project.py`. Set `OA_TRUSTED_TOUCH_TEST_TOE` to an absolute path to a trusted clean project to enable the installed-tool check.
 

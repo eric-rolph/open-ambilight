@@ -1,14 +1,14 @@
 """Offline guard checks and optional installed TouchDesigner archive tool test."""
 
-from contextlib import redirect_stderr
 import io
 import json
 import os
-from pathlib import Path
 import shutil
 import struct
-from tempfile import TemporaryDirectory
 import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts import touch_project as toe
@@ -59,7 +59,8 @@ class ProjectTests(unittest.TestCase):
         revised, expected = toe.insert(self.work, tree, before, hashes, cue_table())
         self.assertEqual(
             revised,
-            before[:-1] + ["project1/oa_cues.n", "project1/oa_cues.table", ".application"],
+            before[:-1]
+            + ["project1/oa_cues.n", "project1/oa_cues.table", ".application"],
         )
         self.assertEqual(len(expected), len(hashes) + 2)
         self.assertNotIn(b"inputs", toe.NODE)
@@ -84,6 +85,182 @@ class ProjectTests(unittest.TestCase):
         for invalid in (["a 2"], ["a", "A 1"], ["a", "A 3"], ["a", "A 2", "a.2"]):
             with self.assertRaises(ValueError):
                 toe.physical_members(invalid)
+
+    def test_graph_covers_input_port_identity_and_parameter_changes_without_disclosing_values(
+        self,
+    ):
+        contents = {
+            "project1/other.parm": b'?\nfile 0 "C:/private/secret.mov"\nlevel 49 1 "part one\npart two"\n?\n',
+            "project1/other.cparm": b"?\npages 1 Custom\n123 Width Size 1 2 3\n?\n",
+            "project1/top1.n": b"TOP:moviefilein\ntile -4 2 100 200\nend\n",
+            "project1/mix.n": b"TOP:composite\ninputs\n{\n0 \ttop1\n1 \tother\n}\nend\n",
+        }
+        with self.toc.open("a") as stream:
+            for path, data in contents.items():
+                (self.tree / path).write_bytes(data)
+                stream.write(path + "\n")
+        before = toe.graph_snapshot(*toe.inspect_tree(self.work, "input.toe"))
+        graph = toe.graph_report(before, "a" * 64)
+        self.assertEqual(graph["summary"]["operators"], 4)
+        self.assertEqual(graph["summary"]["connections"], 2)
+        self.assertEqual(graph["summary"]["parameters"], 2)
+        self.assertEqual(graph["summary"]["customParameters"], 1)
+        self.assertNotIn("secret", json.dumps(graph))
+        self.assertNotIn("part one", json.dumps(graph))
+        self.assertEqual(toe.compare_graphs(before, before, "a", "a")["differences"], 0)
+        (self.tree / "project1/mix.n").write_bytes(
+            contents["project1/mix.n"]
+            .replace(b"0 \ttop1", b"0 \tmissing")
+            .replace(b"1 \tother\n", b"")
+        )
+        (self.tree / "project1/other.parm").write_bytes(
+            contents["project1/other.parm"].replace(b"part two", b"new value")
+        )
+        (self.tree / "project1/other.cparm").write_bytes(b"?\npages 1 Custom\n?\n")
+        (self.tree / "project1/other.text").write_bytes(b"arbitrary opaque content")
+        (self.tree / "project1/top1.n").unlink()
+        self.toc.write_text(self.toc.read_text().replace("project1/top1.n\n", ""))
+        after = toe.graph_snapshot(*toe.inspect_tree(self.work, "input.toe"))
+        result = toe.compare_graphs(before, after, "a", "b")
+        self.assertEqual(result["returnedSummary"]["unresolvedInputs"], 1)
+        self.assertEqual(result["returnedSHA256"], "b")
+        self.assertFalse(result["identical"])
+        changes = "\n".join(result["issues"])
+        for text in ("top1", "input 0", "input 1", "level", "Width", "opaque"):
+            self.assertIn(text, changes)
+        self.assertNotIn("new value", json.dumps(result))
+
+    def test_unrecognized_operator_blocks_and_binary_members_do_not_disappear(self):
+        target = self.tree / "project1/other.n"
+        target.write_bytes(b"FUTURE:test\nunrecognized private_payload\nend\n")
+        before = toe.graph_snapshot(*toe.inspect_tree(self.work, "input.toe"))
+        inventory = toe.graph_report(before, "a")
+        self.assertTrue(inventory["warnings"])
+        self.assertNotIn("private_payload", json.dumps(inventory))
+        target.write_bytes(b"\xff\xfe\x00")
+        after = toe.graph_snapshot(*toe.inspect_tree(self.work, "input.toe"))
+        self.assertGreater(
+            toe.compare_graphs(before, after, "a", "b")["differences"], 0
+        )
+
+    def test_reads_relative_extra_inputs_exports_and_custom_sequences_as_distinct_fields(
+        self,
+    ):
+        operator = self.tree / "project1/other.n"
+        operator.write_bytes(
+            b'DAT:text\nextrainputs\n{\n0\t../project1\n\t\tdata \n}\nexports\n{\n"./range1\nnull2"\n}\nend\n'
+        )
+        (self.tree / "project1/other.cparm").write_bytes(
+            b"?\npages 1 Custom\n123 Set:Set0pos Label\n?\n"
+        )
+        self.toc.write_text(self.toc.read_text() + "project1/other.cparm\n")
+        before = toe.graph_snapshot(*toe.inspect_tree(self.work, "input.toe"))
+        self.assertFalse(before.warnings)
+        self.assertEqual(before.summary["connections"], 1)
+        self.assertEqual(before.summary["exportReferences"], 2)
+        self.assertEqual(before.summary["customParameters"], 1)
+        self.assertEqual(before.summary["unresolvedInputs"], 0)
+        operator.write_bytes(b"TOP:constant\ntile 10 20 30 40\nend\n")
+        after = toe.graph_snapshot(*toe.inspect_tree(self.work, "input.toe"))
+        result = toe.compare_graphs(before, after, "a", "b")
+        self.assertEqual(result["counts"], {"layouts": 1, "types": 1, "inputs": 3})
+
+    def test_comparison_reports_changed_order_and_caps_issues_without_losing_totals(
+        self,
+    ):
+        path = "project1/other.parm"
+        self.toc.write_text(self.toc.read_text() + path + "\n")
+        (self.tree / path).write_text(
+            "?\n" + "".join(f"parm{i} 1 text\n" for i in range(150)) + "?\n"
+        )
+        before = toe.graph_snapshot(*toe.inspect_tree(self.work, "input.toe"))
+        self.toc.write_text(
+            "\n".join(reversed(self.toc.read_text().splitlines())) + "\n"
+        )
+        (self.tree / path).write_text("?\n?\n")
+        after = toe.graph_snapshot(*toe.inspect_tree(self.work, "input.toe"))
+        result = toe.compare_graphs(before, after, "a", "b")
+        self.assertEqual(result["counts"], {"order": 1, "parameters": 150})
+        self.assertEqual(result["differences"], 151)
+        self.assertEqual(len(result["issues"]), 100)
+
+    def test_update_declines_wired_ambiguous_or_referenced_nodes(self):
+        path = "project1/oa_cues"
+        (self.tree / (path + ".n")).write_bytes(toe.NODE)
+        (self.tree / (path + ".table")).write_bytes(cue_table())
+        self.toc.write_text(self.toc.read_text() + path + ".n\n" + path + ".table\n")
+        for block, error in (
+            ("inputs\n{\n0 oa_cues\n}", "downstream wire"),
+            ("extrainputs\n{\n1 ../project1/oa_cues\ndata\n}", "downstream wire"),
+            ("exports\n{\n./oa_cues\n}", "export references"),
+            ("inputs\n{\n1 ../../oa_cues\n}", "Cannot verify"),
+            ("inputs\n{\nnot_an_index oa_cues\n}", "Cannot verify"),
+        ):
+            with (
+                self.subTest(block=block),
+                patch.object(toe, "table_info", return_value={}),
+            ):
+                (self.tree / "project1/other.n").write_text(
+                    "DAT:text\n" + block + "\nend\n"
+                )
+                with self.assertRaisesRegex(ValueError, error):
+                    toe.insert(
+                        self.work,
+                        *toe.inspect_tree(self.work, "input.toe"),
+                        cue_table(),
+                        update=True,
+                    )
+        self.assertEqual((self.tree / (path + ".table")).read_bytes(), cue_table())
+        self.assertFalse((self.work / "rebuilt.toe.dir").exists())
+
+    def test_update_allows_only_a_recognizable_studio_table_and_no_other_files(self):
+        path = "project1/oa_cues"
+        descriptor = self.tree / (path + ".n")
+        descriptor.write_bytes(toe.NODE)
+        (self.tree / (path + ".table")).write_bytes(cue_table())
+        with self.toc.open("a") as stream:
+            stream.write(path + ".n\n" + path + ".table\n")
+        revised = cue_table().replace(b"q1", b"q3")
+        descriptor.write_bytes(toe.NODE.replace(b"Open Ambilight", b"Custom"))
+        with self.assertRaisesRegex(ValueError, "Studio"):
+            toe.insert(
+                self.work,
+                *toe.inspect_tree(self.work, "input.toe"),
+                revised,
+                update=True,
+            )
+        descriptor.write_bytes(toe.NODE)
+        graph = toe.inspect_tree(self.work, "input.toe")
+        with self.assertRaisesRegex(ValueError, "sidecar"):
+            toe.insert(
+                self.work,
+                *graph[:2],
+                {**graph[2], path + ".parm": "x"},
+                revised,
+                update=True,
+            )
+        with patch.object(toe, "table_info", return_value={}):
+            order, hashes = toe.insert(self.work, *graph, revised, update=True)
+        self.assertEqual(order, graph[1])
+        self.assertEqual(set(hashes), set(graph[2]))
+        self.assertEqual(
+            [k for k in hashes if hashes[k] != graph[2][k]], [path + ".table"]
+        )
+        self.assertEqual(
+            (self.work / "rebuilt.toe.dir" / (path + ".table")).read_bytes(), revised
+        )
+
+    def test_invalid_graph_actions_fail_before_any_native_tool_is_started(self):
+        project = self.work / "example.toe"
+        project.write_bytes(b"placeholder")
+        with patch.object(toe, "run_tool") as native, redirect_stderr(io.StringIO()):
+            for args in (
+                ["--inventory", "--update"],
+                ["--compare", str(project), "--inventory"],
+                ["--update", "--extract", str(self.work / "returned.table")],
+            ):
+                self.assertEqual(toe.main(["--trusted", str(project), *args]), 2)
+            native.assert_not_called()
 
     def test_named_container_is_explicit_and_confined(self):
         for name in ("../foo", "a/b", "CON", "local", "sys", ".", "", "a:b", "A.n"):
@@ -165,7 +342,9 @@ class ProjectTests(unittest.TestCase):
                 ["--extract", self.work / "wrong.exe"],
                 ["--extract", "../out.table"],
             ):
-                self.assertEqual(toe.main(["--trusted", str(project), *map(str, extra)]), 2)
+                self.assertEqual(
+                    toe.main(["--trusted", str(project), *map(str, extra)]), 2
+                )
             native.assert_not_called()
         with self.assertRaises(FileExistsError):
             toe.create(project, b"new")
@@ -215,7 +394,9 @@ class ProjectTests(unittest.TestCase):
             )
             summary = json.loads(report.read_text())
             self.assertEqual(summary["members"], summary["originalMembers"] + 2)
-            self.assertTrue(summary["orderVerified"] and summary["originalMembersPreserved"])
+            self.assertTrue(
+                summary["orderVerified"] and summary["originalMembersPreserved"]
+            )
             self.assertFalse(summary["runtimeVerified"])
             self.assertEqual(
                 toe.main(
@@ -233,10 +414,80 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(returned.read_bytes(), cue_table())
             duplicate = self.work / "duplicate.toe"
             self.assertEqual(
-                toe.main(["--trusted", str(result), str(table), "--out", str(duplicate)]),
+                toe.main(
+                    ["--trusted", str(result), str(table), "--out", str(duplicate)]
+                ),
                 2,
             )
             self.assertFalse(duplicate.exists())
+            inventory = self.work / "inventory.json"
+            clean = self.work / "clean.json"
+            diff = self.work / "changes.json"
+            modified = self.work / "edited.toe"
+            table.write_bytes(cue_table().replace(b"q2", b"q3"))
+            self.assertEqual(
+                toe.main(
+                    [
+                        "--trusted",
+                        str(result),
+                        "--inventory",
+                        "--report",
+                        str(inventory),
+                    ]
+                ),
+                0,
+            )
+            self.assertEqual(
+                json.loads(inventory.read_text())["inputSHA256"],
+                summary["outputSHA256"],
+            )
+            self.assertEqual(
+                toe.main(
+                    [
+                        "--trusted",
+                        str(result),
+                        "--compare",
+                        str(result),
+                        "--report",
+                        str(clean),
+                    ]
+                ),
+                0,
+            )
+            self.assertTrue(json.loads(clean.read_text())["identical"])
+            self.assertEqual(
+                toe.main(
+                    [
+                        "--trusted",
+                        str(result),
+                        str(table),
+                        "--update",
+                        "--out",
+                        str(modified),
+                        "--report",
+                        str(self.work / "updated.json"),
+                    ]
+                ),
+                0,
+            )
+            self.assertEqual(
+                toe.main(
+                    [
+                        "--trusted",
+                        str(result),
+                        "--compare",
+                        str(modified),
+                        "--report",
+                        str(diff),
+                    ]
+                ),
+                1,
+            )
+            comparison = json.loads(diff.read_text())
+            self.assertEqual(comparison["summary"], comparison["returnedSummary"])
+            self.assertEqual(comparison["counts"], {"opaque": 1})
+            self.assertEqual(comparison["inputSHA256"], summary["outputSHA256"])
+            self.assertFalse(comparison["identical"])
             self.assertEqual(project.read_bytes(), original)
 
 
