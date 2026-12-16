@@ -66,6 +66,39 @@ it('changes only one time field, preserving UTF-8 BOM, CRLF, GUIDs, ambiguous re
   expect(decode(saveReaper(preview.show, saved))).toEqual(decode(project).replace('\t8.000 ', '\t8 '));
 });
 
+it('replaces a missing cue and retains REAPER 7.86 ruler lanes, GUIDs and a region sharing point ID 1', () => {
+  const three = { ...show, cues: show.cues.slice(0, 3) };
+  const project = template(
+    [
+      '  RULERLANE 1 4 "" 0 -1 0',
+      '  RULERLANE 2 8 "" 0 -1 0',
+      '  MARKER 1 0 "[OA 1] First light" 0 0 1 R {9C4F05B6-1BCD-4D61-9215-8D4227E315D9} 0 2',
+      '  MARKER 1 6 Reference 1 29500250 1 R {9C953EC0-0B57-4947-9006-11BB2CFF5702} 0 1',
+      '  MARKER 1 10 "" 1',
+      '  MARKER 2 8 "[OA 2] Glass strings" 0 0 1 R {2C514228-421E-4F5F-9337-0439BD9B3A82} 0 2',
+      '  MARKER 71 12.5 "Spot check" 0 29500250 1 R {A8786E06-D9E2-4076-8843-DB45FFCE32AE} 0 2',
+      '  <TRACK',
+      '    NAME "Clock check"',
+      '    <ITEM',
+      '      <SOURCE WAVE',
+      '        FILE "silence.wav"',
+      '      >',
+      '    >',
+      '  >',
+    ].join('\r\n'),
+  );
+  expect(reviewReaper(three, project)).toMatchObject({ rows: 2, changed: 1 });
+  const saved = saveReaper(three, project);
+  expect(decode(saved)).toEqual(
+    decode(project)
+      .replace('MARKER 2 8 ', 'MARKER 2 ' + three.cues[1].time + ' ')
+      .replace('  <TRACK', '  MARKER 72 ' + three.cues[2].time + ' "[OA 3] The pulse" 0 0 1 R\r\n  <TRACK'),
+  );
+  expect(scanReaper(saved)).toMatchObject({ count: 4, regions: 1 });
+  expect(reviewReaper(three, saved)).toMatchObject({ rows: 3, changed: 0 });
+  expect(saveReaper(three, saved)).toEqual(saved);
+});
+
 it('safely quotes Unicode cue names, rejects unrepresentable values and keeps a leading action marker neutral', () => {
   const given = (name: string) => ({ ...show, cues: [{ ...show.cues[0], name }] });
   for (const name of [

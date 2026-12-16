@@ -17,6 +17,24 @@ Times are elapsed **seconds from project start**. Align the song start to projec
 
 ## Verification
 
-The 400-fixture Nightfall rehearsal generated a new project and added 32 cues to each of four external projects. The projects were [empty and VST examples](https://github.com/perlence/rpp/tree/6ea00bb6db76724d3521748b3effa7260f1ebf8e/tests/data), [a seek test with GUIDs and regions](https://github.com/helgoboss/helgobox/blob/1dc1dfe90ad3b087fafcea44b752e0212e323678/resources/test-projects/issue-680-marker-smooth-seek.RPP) and [a 7.47 arrangement template](https://github.com/shadowflower64/yarg-reaper-template/blob/613e156a18f52e0733ab175401f3a38c2b31baea/ProjectTemplates/YARG.rpp). Each project then received 31 revised cue starts. A second writer pass with unchanged cue times reproduced the copies byte for byte. The independent Python `rpp` 0.5 reader verified marker times and the remaining project trees, including four original point markers and three regions. The external examples stay outside the repository. Native application reload and playback remain unverified.
+The 400-fixture Nightfall rehearsal generated a new project and added 32 cues to each of four external projects. The projects were [empty and VST examples](https://github.com/perlence/rpp/tree/6ea00bb6db76724d3521748b3effa7260f1ebf8e/tests/data), [a seek test with GUIDs and regions](https://github.com/helgoboss/helgobox/blob/1dc1dfe90ad3b087fafcea44b752e0212e323678/resources/test-projects/issue-680-marker-smooth-seek.RPP) and [a 7.47 arrangement template](https://github.com/shadowflower64/yarg-reaper-template/blob/613e156a18f52e0733ab175401f3a38c2b31baea/ProjectTemplates/YARG.rpp). Each project then received 31 revised cue starts. A second writer pass with unchanged cue times reproduced the copies byte for byte. The independent Python `rpp` 0.5 reader verified marker times and the remaining project trees, including four original point markers and three regions. The external examples stay outside the repository. They were checked offline only.
+
+### Native playback rehearsal
+
+Windows REAPER 7.86 x64 completed three separate launches using [ReaScript](https://www.reaper.fm/sdk/reascript/reascripthelp.html) and a private configuration. To repeat this test, install the project dependencies with Node 22 and have Python 3 and a local [REAPER installation](https://www.reaper.fm/download.php) available. Use your own executable path.
+
+```powershell
+python scripts/check_reaper_native.py --reaper "C:\Program Files\REAPER (x64)\reaper.exe" --output "$env:TEMP\oa-reaper"
+```
+
+The test takes about four minutes. It accepts only generated projects. Each run creates a new directory, points the [REAPER command line](https://github.com/ReaTeam/Doc/blob/master/REAPER-CLI.md) at a private INI and checks for Dummy Audio at 48 kHz before playback. Keep the directory private because the application can record local paths in its settings.
+
+1. REAPER opened the 32-cue Nightfall export, moved cue 2 to eight seconds and removed cue 3. It added a colored marker, a region sharing an ID with a lighting cue and a mono track with 183 seconds of generated silence. Studio read the move and retained the missing cue.
+2. Studio revised every start after cue 1 by 125 ms relative to the original show. The independent reader confirmed 30 existing times changed and one marker was restored. REAPER opened this copy and saved it again. The 31 surviving lighting markers retained their GUIDs, colors and lanes.
+3. A fresh REAPER process reopened the saved project and played from zero through 182.73 seconds. The transport observed all 32 lighting markers and the extra marker in order. Cue 2 was inside the correct region. Studio read all revised times and produced a byte-identical copy on the next save.
+
+The run directory contains project copies, tab-separated native observations and a `report.json` with process IDs and file hashes. The 400 fixtures stay in Studio. This checks marker timing and native transport on a silent track. It does not measure device latency, exercise plug-ins or audio routing, synchronize a live lighting rig, or validate unrelated third-party sessions.
+
+### Independent project checks
 
 Run `npm test -- reaperExchange` for local coverage. To verify a trusted copy independently, install `rpp==0.5` in a separate Python environment. Extract `show.json` from a production ZIP made at the same revision and run `python scripts/check_reaper_copy.py show.json edited.rpp --original original.rpp`. Omit `--original` when checking only the new project's markers.

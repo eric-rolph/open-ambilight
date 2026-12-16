@@ -79,9 +79,13 @@ def run(page, url):
 
     exchange()
     edited = project()
-    # Verify every serialized show field, not only the number of reported changes.
+    # Every committed timing edit also claims operator ownership. Undo must
+    # restore both the times and their original provenance.
     for cue, previous in zip(edited['cues'], original['cues']):
         assert cue['time'] == previous['time'] * .99
+        if cue['time'] != previous['time']:
+            assert previous['program'] == {'origin': 'template'}
+            assert cue['program'].pop('fields') == {'time': 'operator'}
         cue['time'] = previous['time']
     assert edited == original
     review(template)

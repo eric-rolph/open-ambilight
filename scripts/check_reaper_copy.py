@@ -15,6 +15,18 @@ import re
 import rpp
 
 
+def new_point_metadata(fields, native=False):
+    # REAPER 7.86 assigns a GUID and a ruler lane on save. Only accept that
+    # layout for a standalone marker check. Studio's own writer must stay exact.
+    if fields[:4] != ["0", "0", "1", "R"]:
+        return False
+    if len(fields) == 4:
+        return True
+    return (native and len(fields) == 7 and fields[5] == "0"
+            and bool(re.fullmatch(r"[1-9]\d*", fields[6]))
+            and bool(re.fullmatch(r"\{[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\}", fields[4], re.I | re.ASCII)))
+
+
 def read_project(path):
     if path.stat().st_size > 16 * 1024 * 1024:
         raise ValueError("Choose an RPP up to 16 MiB.")
@@ -61,15 +73,16 @@ def check(show, copy, original=None):
             moved += row[2] != previous[2]
             row[2] = previous[2]
         else:
-            if row[3] != f'[OA {i + 1}] {cues[i]["name"]}' or row[4:] != ["0", "0", "1", "R"]:
+            if row[3] != f'[OA {i + 1}] {cues[i]["name"]}' or not new_point_metadata(row[4:], original is None):
                 raise ValueError("Unexpected new marker metadata.")
             copy.remove(row)
     if len(matched) != len(cues):
         raise ValueError("Missing cue marker.")
     if original is not None and original != copy:
         raise ValueError("Unexpected project edits outside matching marker times.")
-    return dict(cues=len(cues), moved=moved, added=len(actual) - len(supplied),
-                originalCompared=original is not None)
+    compared = original is not None
+    return dict(cues=len(cues), points=len(actual), moved=moved if compared else None,
+                added=len(actual) - len(supplied) if compared else None, originalCompared=compared)
 
 
 if __name__ == "__main__":
