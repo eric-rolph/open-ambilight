@@ -59,6 +59,38 @@ describe('Resolume deck editing', () => {
     expect(file.save(new Map())).toEqual(bytes(input));
   });
 
+  it('edits only the matching clip name and unambiguous static generator values in the original bytes', () => {
+    const source = input.replace(
+      clip,
+      '<Clip uniqueId="91" layerIndex="1" columnIndex="0"><Params><Param name="Name" T="STRING" default="old" value="Aurora"/></Params>' +
+        '<VideoTrack><PrimarySource><VideoSource><RenderPass baseType="Generator" type="Metaballs"><Params>' +
+        '<ParamRange name="Radius" T="DOUBLE" value="0.125"><PhaseSourceStatic/></ParamRange>' +
+        '<ParamRange name="Speed" T="DOUBLE" value="0.125"><PhaseSourceEnvelope/></ParamRange>' +
+        '<ParamRange name="Fuzzyness" T="DOUBLE" value="0.125"><PhaseSourceStatic/><ValueRange/></ParamRange>' +
+        '<ParamRange name="Distance" T="DOUBLE" value="0.125"><PhaseSourceStatic/></ParamRange>'.repeat(2) +
+        '</Params></RenderPass></VideoSource></PrimarySource></VideoTrack></Clip>',
+    );
+    const file = read(source);
+    const controls = file.decks[0].columns[0].clips[0].controls!;
+    expect(controls.map((x) => x.name)).toEqual(['Clip name', 'Metaballs · Radius']);
+    const [name, radius] = controls;
+    const edits = new Map([
+      [name.key, 'Cold & blue'],
+      [radius.key, '0.625'],
+    ]);
+    expect(file.save(edits)).toEqual(
+      bytes(
+        source.replace('value="Aurora"', 'value="Cold &amp; blue"').replace('value="0.125"', 'value="0.625"'),
+      ),
+    );
+    for (const bad of ['2', 'NaN', 'Infinity', '0.5"', ''])
+      expect(() => file.save(new Map([[radius.key, bad]]))).toThrow();
+    expect(() => file.save(new Map([[name.key, 'D:/media']]))).toThrow();
+    expect(() => file.save(new Map([[radius.key.replace('Radius', 'Speed'), '1']]))).toThrow();
+    expect(() => read(source.replace('uniqueId="91"', 'uniqueId="92"')).save(edits)).toThrow();
+    expect(file.save(new Map())).toEqual(bytes(source));
+  });
+
   it('updates a legacy Arena 6 label and its active mirror together', () => {
     const xml = composition(true);
     const file = read(xml);

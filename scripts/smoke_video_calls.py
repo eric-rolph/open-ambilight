@@ -13,7 +13,10 @@ AVC = b'''<Composition uniqueId="54321" numDecks="1" currentDeckIndex="0">
 <Params><Param name="Name" value="Front"/></Params>
 <Column uniqueId="300" columnIndex="0"><Params><Param name="Name" value="Glacier"/></Params></Column>
 <Column uniqueId="301" columnIndex="1"><Params><Param name="Name" value="Red drop"/></Params></Column>
-<Clip layerIndex="0" columnIndex="0"><Params><Param name="Name" value="Blue"/></Params></Clip>
+<Clip layerIndex="0" columnIndex="0" uniqueId="500"><Params><Param name="Name" T="STRING" value="Blue"/></Params>
+<VideoTrack><PrimarySource><VideoSource><RenderPass type="Metaballs" baseType="Generator"><Params>
+<ParamRange name="Radius" T="DOUBLE" value="0.5"><PhaseSourceStatic/></ParamRange>
+</Params></RenderPass></VideoSource></PrimarySource></VideoTrack></Clip>
 <Clip layerIndex="1" columnIndex="1"><Params><Param name="Name" value="Fire"/></Params></Clip>
 <Unknown keep="Glacier"/></Deck></Composition>'''
 
@@ -86,6 +89,20 @@ def run(page, base):
     q('[data-label="1"]').press('Tab')
     saved = download('#vj-copy')
     assert saved == AVC.replace(b'value="Glacier"', b'value="Gold &amp; ice"')
+    name = q('[data-clip$="/name"]')
+    name.fill('Moon & stars')
+    name.press('Tab')
+    radius = q('[data-clip$="/Radius"]')
+    radius.fill('2')
+    radius.press('Tab')
+    expect(radius).to_have_value('0.5')
+    radius.fill('0.625')
+    radius.press('Tab')
+    assert download('#vj-copy') == saved.replace(b'Blue', b'Moon &amp; stars').replace(b'0.5', b'0.625')
+    q('#vj-undo').click()
+    assert download('#vj-copy') == saved.replace(b'Blue', b'Moon &amp; stars')
+    q('#vj-undo').click()
+    assert download('#vj-copy') == saved
     q('#vj-apply').click()
     expect(q('#dialog')).not_to_be_visible()
     exchange()

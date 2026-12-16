@@ -3,11 +3,12 @@ import { validateShow, type Show, type VideoCall } from './model';
 import { hue } from './harmony';
 
 type Span = { start: number; end: number; insert?: boolean };
+type ClipField = { key: string; name: string; value: string; min?: number; max?: number };
 export type VideoColumn = {
   id: string;
   number: number;
   name: string;
-  clips: { layer: number; name: string }[];
+  clips: { layer: number; name: string; controls?: ClipField[] }[];
   fields: Span[];
 };
 export type VideoDeck = { id: string; name: string; columns: VideoColumn[] };
@@ -58,8 +59,25 @@ const xmlLabel = (s: string) =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;');
 
+// Only existing static values on known generators. These conservative edit
+// limits are a Studio subset. Never replace a phase source or invent a value.
+const ranges = new Map<string, Record<string, [number, number]>>([
+  ['Metaballs', { Distance: [0, 1], Radius: [0, 1], Fuzzyness: [0, 1], Speed: [0, 2] }],
+  ['Rings', { Size: [0, 1], Gap: [0, 90], 'Line Width': [0, 2] }],
+  ['SineWave', { Amplitude: [0, 1], Position: [0, 1], Fuzzyness: [0, 1], 'Line Width': [0, 1] }],
+  ['LineScape', { Tilt: [0, 90], Direction: [0, 180], Fuzzyness: [0, 1], Wobble: [0, 1] }],
+  ['TextGenerator', { Size: [0, 1] }],
+  ['ShaperGenerator', { Scale: [0, 1], Outline: [0, 1] }],
+]);
+const decimal = /^-?\d+(?:\.\d+)?$/;
+function allowed(field: ClipField, value: string) {
+  if (field.min === undefined) return validLabel(value) && !/[\\/]/.test(value);
+  return (
+    value.length <= 32 && decimal.test(value) && Number(value) >= field.min && Number(value) <= field.max!
+  );
+}
 /** Data only. A composition is kept as a UTF-8 template. XML locators restrict
- * writes to specific quoted Name attributes. No assets or effects are opened. */
+ * writes to approved quoted attributes. No assets or effects are opened. */
 export function readResolume(bytes: Uint8Array, inspect?: (root: Element) => void): Composition {
   if (!bytes.length || bytes.byteLength > limit) throw Error('Choose an AVC up to 32 MiB.');
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -127,6 +145,54 @@ export function readResolume(bytes: Uint8Array, inspect?: (root: Element) => voi
     if (live.has(n)) throw Error('Duplicate active column.');
     live.set(n, c);
   }
+  const fieldsByKey = new Map<string, { control: ClipField; position: Span }>();
+  function clipFields(clip: Element, prefix: string, display: string) {
+    const result: ClipField[] = [];
+    if (major !== '7' || !/^\d{1,24}$/.test(attr(clip, 'uniqueId'))) return result;
+    function register(node: Element, control: ClipField) {
+      if (!allowed(control, control.value)) return;
+      if (fieldsByKey.size >= 32768) throw Error('Choose fewer clip controls in one composition.');
+      fieldsByKey.set(control.key, { control, position: span(node, 'value') });
+      result.push(control);
+    }
+    const name = nameField(clip);
+    if (name && attr(name, 'T') === 'STRING' && attr(name, 'value') === display && !name.hasChildNodes())
+      register(name, { key: prefix + '/name', name: 'Clip name', value: display });
+    const sources = children(clip, 'VideoTrack')
+      .flatMap((v) => children(v, 'PrimarySource'))
+      .flatMap((p) => children(p, 'VideoSource'))
+      .flatMap((s) => children(s, 'RenderPass'))
+      .filter((e) => attr(e, 'baseType') === 'Generator');
+    if (sources.length !== 1) return result;
+    const source = sources[0],
+      type = attr(source, 'type'),
+      limits = ranges.get(type);
+    if (!limits) return result;
+    const params = children(source, 'Params').flatMap((g) => children(g, 'ParamRange'));
+    for (const [key, [min, max]] of Object.entries(limits)) {
+      const hits = params.filter((p) => attr(p, 'name') === key);
+      if (hits.length !== 1) continue;
+      const p = hits[0],
+        staticNodes = children(p, 'PhaseSourceStatic');
+      if (
+        attr(p, 'T') !== 'DOUBLE' ||
+        staticNodes.length !== 1 ||
+        staticNodes[0].hasChildNodes() ||
+        Array.from(p.childNodes).some(
+          (n) => n !== staticNodes[0] && (n.nodeType !== 3 || n.nodeValue?.trim()),
+        )
+      )
+        continue;
+      register(p, {
+        key: prefix + '/' + type + '/' + key,
+        name: type + ' · ' + key,
+        value: attr(p, 'value'),
+        min,
+        max,
+      });
+    }
+    return result;
+  }
   const deckIds = new Set<string>();
   let cells = 0,
     total = 0;
@@ -190,7 +256,8 @@ export function readResolume(bytes: Uint8Array, inspect?: (root: Element) => voi
         label(c, 'Layer ' + layer)
           .split(/[\\/]/)
           .at(-1) || 'Layer ' + layer;
-      column.clips.push({ layer, name: clip });
+      const controls = clipFields(c, id + '/' + column.id + '/' + layer + '/' + attr(c, 'uniqueId'), clip);
+      column.clips.push({ layer, name: clip, ...(controls.length ? { controls } : {}) });
     }
     return { id, name, columns: [...byNumber.values()].sort((a, b) => a.number - b.number) };
   });
@@ -216,6 +283,14 @@ export function readResolume(bytes: Uint8Array, inspect?: (root: Element) => voi
               : escaped,
           });
       }
+    for (const [key, { control, position }] of fieldsByKey) {
+      const value = labels.get(key);
+      if (value === undefined) continue;
+      found++;
+      if (control.value === value) continue;
+      if (!allowed(control, value)) throw Error('Check ' + control.name + ' on the selected clip.');
+      edits.push({ span: position, value: xmlLabel(value) });
+    }
     if (found !== labels.size) throw Error('A video column changed. Reopen the original composition.');
     if (!edits.length) return bytes.slice();
     let end = 0;
@@ -228,6 +303,16 @@ export function readResolume(bytes: Uint8Array, inspect?: (root: Element) => voi
     out.push(text.slice(end));
     const saved = new TextEncoder().encode(out.join(''));
     const check = readResolume(saved);
+    const checked = new Map(
+      check.decks.flatMap((d) =>
+        d.columns.flatMap((c) =>
+          c.clips.flatMap((x) => (x.controls ?? []).map((f) => [f.key, f.value] as const)),
+        ),
+      ),
+    );
+    for (const [key, { control }] of fieldsByKey)
+      if (checked.get(key) !== (labels.get(key) ?? control.value))
+        throw Error('Cannot verify edited clip fields.');
     for (const deck of check.decks)
       for (const col of deck.columns) {
         const intended = labels.get(videoKey(deck, col));
@@ -344,9 +429,12 @@ const tags = new Set(
     ' ',
   ),
 );
-export function visualTags(c: VideoColumn, name: string) {
+export function visualTags(c: VideoColumn, name: string, edits?: ReadonlyMap<string, string>) {
   const words =
-    [name, ...c.clips.map((k) => k.name)]
+    [
+      name,
+      ...c.clips.map((k) => edits?.get(k.controls?.find((f) => f.min === undefined)?.key ?? '') ?? k.name),
+    ]
       .join(' ')
       .toLowerCase()
       .match(/[a-z]+/g) ?? [];
@@ -414,7 +502,7 @@ export function deckContext(
       columns: columns.map((c) => [
         c.number,
         c.clips.length,
-        visualTags(c, labels.get(videoKey(d, c)) ?? c.name),
+        visualTags(c, labels.get(videoKey(d, c)) ?? c.name, labels),
       ]),
       cues,
     })

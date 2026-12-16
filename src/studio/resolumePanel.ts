@@ -64,7 +64,7 @@ export function videoReview(
     <p id="vj-feedback" role="status">Drafts affect unlocked cues on this page using this column bank. Accents can interrupt a hold.</p>
     </div>
     <div class="vj-head vj-commit"><span id="vj-count"></span><div class="fe-actions"><button id="vj-copy" class="box" ${file.planningOnly ? 'hidden' : ''}>Save AVC copy</button><button id="vj-csv" class="box">Call sheet</button><button class="primary" id="vj-apply">Apply calls</button></div></div>
-    <p>${file.planningOnly ? 'This planning deck has no media. Used labels travel with your calls.' : 'Save edited labels to an AVC copy before applying. The copy contains no Studio cues.'} Apply calls, then save a production ZIP for recovery.</p>`;
+    <p>${file.planningOnly ? 'This planning deck has no media. Used labels travel with your calls.' : 'Save label and generator edits to an AVC copy before applying. The copy contains no Studio cues.'} Apply calls, then save a production ZIP for recovery.</p>`;
   const report = (t: string, error = false) => {
     el('feedback').textContent = t;
     el('feedback').classList.toggle('fe-error', error);
@@ -159,16 +159,25 @@ export function videoReview(
     const match = calls[selected];
     box.innerHTML = palette()
       .map((c) => {
-        const tags = visualTags(c, label(c));
+        const tags = visualTags(c, label(c), labels);
         return `<div class="vj-unit"><button data-col="${c.number}" aria-label="Assign column ${c.number}" aria-pressed="${match?.compositionId === file.id && match.deckId === deck.id && match.columnId === c.id}">
         <b>${pad(c.number)}</b><span><strong>${esc(label(c))}</strong><small>${esc(tags.join(' · ')) || 'No visual tags'}</small></span><small>${file.planningOnly ? '' : c.clips.length + (c.clips.length === 1 ? ' clip' : ' clips')}</small></button>
         <details><summary>${file.planningOnly ? 'Edit direction' : 'Label & layers'}</summary>
         <input data-label="${c.number}" value="${esc(labels.get(videoKey(deck, c)) ?? c.name)}" placeholder="Column ${c.number}" maxlength="256" aria-label="Rename column ${c.number}" ${file.planningOnly || c.fields.length ? '' : 'disabled'}>
         ${!file.planningOnly && !c.fields.length ? '<p>Missing or inconsistent source name. Label is read-only.</p>' : ''}
         ${c.clips
-          .slice(0, 32)
-          .map((clip) => `<p>L${clip.layer} · ${esc(clip.name)}</p>`)
-          .join('')}${c.clips.length > 32 ? '<p>Showing first 32 clips.</p>' : ''}</details></div>`;
+          .map((clip) => {
+            const controls = clip.controls;
+            if (!controls?.length) return `<p>L${clip.layer} · ${esc(clip.name)}</p>`;
+            return `<div class="vj-layer"><b>Layer ${clip.layer}</b>${controls
+              .map((f) => {
+                const numeric = f.min !== undefined;
+                const caption = f.name + (numeric ? ' (' + f.min + '–' + f.max + ')' : '');
+                return `<label>${esc(caption)}<input data-clip="${esc(f.key)}" data-parent="${c.number}" aria-label="Column ${c.number}, layer ${clip.layer} · ${esc(f.name)}" ${numeric ? 'type="number" min="' + f.min + '" max="' + f.max + '" step="any"' : 'maxlength="256"'} value="${esc(labels.get(f.key) ?? f.value)}"></label>`;
+              })
+              .join('')}</div>`;
+          })
+          .join('')}</details></div>`;
       })
       .join('');
     box.scrollTop = top;
@@ -179,6 +188,35 @@ export function videoReview(
         calls[selected] = callFor(file, deck, col, labels);
         pinned.add(selected);
         refresh();
+      };
+    for (const field of box.querySelectorAll<HTMLInputElement>('[data-clip]'))
+      field.onchange = () => {
+        const column = deck.columns.find((x) => x.number === Number(field.dataset.parent))!;
+        const key = field.dataset.clip!;
+        const control = column.clips.flatMap((x) => x.controls ?? []).find((f) => f.key === key)!;
+        const value = field.value;
+        if (
+          !value.trim() ||
+          !field.checkValidity() ||
+          (control.min === undefined
+            ? /[\\/]/.test(value)
+            : value.length > 32 || !/^-?\d+(?:\.\d+)?$/.test(value))
+        ) {
+          field.value = labels.get(key) ?? control.value;
+          report(
+            control.min === undefined
+              ? 'Enter a clip name without a path.'
+              : 'Enter a decimal within the displayed range.',
+            true,
+          );
+          return;
+        }
+        edit();
+        if (value === control.value) labels.delete(key);
+        else labels.set(key, value);
+        field.closest('.vj-unit')!.querySelector('span small')!.textContent =
+          visualTags(column, label(column), labels).join(' · ') || 'No visual tags';
+        counts();
       };
     for (const input of box.querySelectorAll<HTMLInputElement>('[data-label]'))
       input.onchange = () => {
@@ -198,7 +236,7 @@ export function videoReview(
         const parent = input.closest('details')!;
         parent.parentElement!.querySelector('strong')!.textContent = label(col);
         parent.parentElement!.querySelector('span small')!.textContent =
-          visualTags(col, label(col)).join(' · ') || 'No visual tags';
+          visualTags(col, label(col), labels).join(' · ') || 'No visual tags';
         rows();
         counts();
       };
@@ -207,7 +245,7 @@ export function videoReview(
   }
   function counts() {
     const delta = calls.filter((v, i) => JSON.stringify(v) !== JSON.stringify(original[i])).length;
-    el('count').textContent = delta + ' cue changes · ' + labels.size + ' label edits';
+    el('count').textContent = delta + ' cue changes · ' + labels.size + ' AVC edits';
     button('apply').disabled = !delta;
     button('undo').disabled = !history.length;
     button('lockpage').textContent = windowRows().some((i) => pinned.has(i)) ? 'Unlock page' : 'Lock page';
@@ -245,7 +283,7 @@ export function videoReview(
       refresh();
       const takes = preview.numbers.filter(Boolean).length;
       report(
-        `${takes} calls · ${indices.length - takes} holds. ${!ai ? 'Based on cue boundaries, chapter, color and visual tags.' : pace === 'exact' ? 'Raw AI choices.' : 'Cyan shows the paced draft. Gray shows the AI’s original picks.'}${labels.size && !file.planningOnly ? ' Save label edits separately.' : ''}`,
+        `${takes} calls · ${indices.length - takes} holds. ${!ai ? 'Based on cue boundaries, chapter, color and visual tags.' : pace === 'exact' ? 'Raw AI choices.' : 'Cyan shows the paced draft. Gray shows the AI’s original picks.'}${labels.size && !file.planningOnly ? ' Save AVC edits separately.' : ''}`,
       );
     } catch (e) {
       if (!controller.signal.aborted) report(e instanceof Error ? e.message : 'Unable to draft calls.', true);

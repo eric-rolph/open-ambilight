@@ -1,6 +1,6 @@
 /**
  * Run with jiti scripts/check_native_returns.ts <private working directory>
- * [REAPER run directory] [--media] [--populated]. The private working directory must contain outputs/
+ * [REAPER run directory] [--media] [--populated] [--edits]. The private working directory must contain outputs/
  * and work/checked-etc/. This verifier reads existing native exports locally.
  * It never launches a console, runs embedded commands or writes modified shows.
  */
@@ -18,10 +18,11 @@ import { scanReaper } from '../src/studio/reaperExchange';
 import { augmentInventory, readAugment, saveAugment } from '../src/studio/augmentExchange';
 import { checkReturn, type ReturnTypeKey } from '../src/studio/nativeReturn';
 import { readResolume, videoKey } from '../src/studio/resolume';
+import { writeMaxConstant, writeMaxLayout, maxInventory } from '../src/studio/maxProject';
 import { writeWireConstant, writeWireLayout } from '../src/studio/wireProject';
 
 const args = process.argv.slice(2);
-const [workspace, run] = args.filter((arg) => arg !== '--media' && arg !== '--populated');
+const [workspace, run] = args.filter((arg) => !['--media', '--populated', '--edits'].includes(arg));
 if (!workspace) throw Error('Pass the private working directory containing outputs/ and work/checked-etc/.');
 const outputs = join(resolve(workspace), 'outputs');
 const root = realpathSync(join(outputs, 'native-roundtrip'));
@@ -129,7 +130,10 @@ if (args.includes('--populated')) {
     const rig = productionNightfall(false, 'redrocks');
     assert(revision.equals(saveMaObjects(rig, source)), 'Studio revision differs from B');
     assert(imported.equals(reopened), 'Imported sequence changed on reload');
-    assert(first.equals(saveMaObjects({ ...rig, cues: rig.cues.slice(0, 1) }, source)), 'Cue 1 differs from F');
+    assert(
+      first.equals(saveMaObjects({ ...rig, cues: rig.cues.slice(0, 1) }, source)),
+      'Cue 1 differs from F',
+    );
     assert(labeled.equals(saveMaObjects(rig, first)), 'Remaining cue labels differ from G');
     assert(revision.equals(labeled) && revision.equals(returned), 'In-place labels or reload changed B');
     // Verify the printable plan against the actual intermediate export. Never execute these lines.
@@ -156,7 +160,10 @@ if (args.includes('--populated')) {
     }
     const changes = importDrift(revision, imported);
     const baseline = importDrift(source, control);
-    assert(changes.every((s, i) => s === baseline[i]), 'Import differences diverged from the unedited control');
+    assert(
+      changes.every((s, i) => s === baseline[i]),
+      'Import differences diverged from the unedited control',
+    );
     // Check all stored attributes independently of the comparator's abbreviated issue text.
     function sequence(bytes: Buffer) {
       const parsed = parseMaObjectXml(bytes);
@@ -181,7 +188,10 @@ if (args.includes('--populated')) {
     const from = sequence(revision),
       to = sequence(imported);
     const counts: Record<string, number> = {};
-    for (const [tag, count] of [['Phaser', 4066], ['Step', 5623]] as const) {
+    for (const [tag, count] of [
+      ['Phaser', 4066],
+      ['Step', 5623],
+    ] as const) {
       const left = Array.from(from.getElementsByTagName(tag));
       const right = Array.from(to.getElementsByTagName(tag));
       assert.equal(left.length, count);
@@ -208,7 +218,16 @@ if (args.includes('--populated')) {
       'Step.AbsolutePhys': 32,
     });
     const files = {
-      source, revision, imported, reopened, control, first, labeled, returned, importBackup, labelBackup,
+      source,
+      revision,
+      imported,
+      reopened,
+      control,
+      first,
+      labeled,
+      returned,
+      importBackup,
+      labelBackup,
     };
     return {
       method: 'Existing exports of a six-cue sequence without dependencies. Backups fingerprinted only.',
@@ -312,6 +331,68 @@ if (args.includes('--media')) {
       changes: data.counts,
       method: 'Local archive tool report matched to a deliberately changed project. No editor run.',
     };
+  });
+}
+
+if (args.includes('--edits')) {
+  audit('Arena generator controls', () => {
+    const [source, sent, first, reopened] = ['Reloaded', 'ClipEdit', 'ClipSaved', 'ClipReloaded'].map((n) =>
+      readFileSync(join(root, 'resolume', n + '.avc')),
+    );
+    const file = readResolume(source);
+    const fields = file.decks.flatMap((d) =>
+      d.columns.flatMap((c) => c.clips.flatMap((x) => x.controls ?? [])),
+    );
+    const edits = new Map(
+      [
+        ['name', 'Nightfall Matter'],
+        ['Metaballs/Distance', '0.375'],
+        ['Metaballs/Radius', '0.6875'],
+        ['Metaballs/Fuzzyness', '0.0625'],
+        ['Metaballs/Speed', '1.25'],
+      ].map(([name, value]) => ['1503475748567/1797386668830/1/1561837156212/' + name, value]),
+    );
+    assert(sent.equals(file.save(edits)));
+    for (const bytes of [first, reopened]) {
+      const controls = readResolume(bytes).decks.flatMap((d) =>
+        d.columns.flatMap((c) => c.clips.flatMap((x) => x.controls ?? [])),
+      );
+      for (const [key, value] of edits) assert.equal(controls.find((f) => f.key === key)?.value, value);
+    }
+    return {
+      hashes: [source, sent, first, reopened].map(sha),
+      fields: fields.length,
+      edits: edits.size,
+      firstSave: compare('avc', sent, first, 35),
+      secondSave: compare('avc', sent, reopened, 35),
+    };
+  });
+  audit('Max nested patch', () => {
+    const [source, sent] = ['Source', 'Studio'].map((n) => readFileSync(join(root, 'max', n + '.maxpat')));
+    assert(sent.equals(writeMaxLayout(writeMaxConstant(source, 'obj-1', 'message', 41))));
+    assert.equal(maxInventory(sent).rows.length, 6);
+    return {
+      hashes: [source, sent].map(sha),
+      scope: 'Reproduced the patch used for the manual runtime check. No editor save.',
+    };
+  });
+  audit('TouchDesigner visual parameters', () => {
+    const original = readFileSync(join(root, 'td', 'corpus', 'Sample5.toe'));
+    const files = ['diffr', 'diffg', 'diffb', 'displaceweight1', 'displaceweight2'];
+    for (const key of files) {
+      const base = join(root, 'td', 'graphs', 'verified', 'literals', key);
+      const data = JSON.parse(readFileSync(base + '.json', 'utf8'));
+      const check = JSON.parse(readFileSync(base + '-compare.json', 'utf8'));
+      assert.equal(data.inputSHA256, sha(original));
+      assert.equal(data.returnedSHA256, sha(readFileSync(base + '.toe')));
+      assert.equal(data.returnedSHA256, check.returnedSHA256);
+      assert.equal(data.inputSHA256, check.inputSHA256);
+      assert(data.otherMembersPreserved && data.orderVerified && data.differences === 1);
+      assert.deepEqual(data.issues, check.issues);
+      assert.deepEqual(data.counts, { parameters: 1 });
+      assert(data.issues[0].includes('parameter ' + key + ' · changed'));
+    }
+    return { revisions: files.length, scope: 'Rebuilt and independently re-expanded. Runtime unverified.' };
   });
 }
 
