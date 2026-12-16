@@ -2,6 +2,8 @@
 
 **Status** Open · **Starting revision** `30c99af` · **Primary rehearsal** Nightfall, 400 fixtures and 101 universes
 
+See the [qualification log](unified-production-progress.md) for completed tests, limits and the next rehearsal.
+
 A designer can take a programmed production to a different venue, reconcile the drawing with the equipment on hand, regenerate selected passages with AI and keep every approved human decision. The same workflow must support a 120-pixel strip, a theatrical cue stack with precise blocking and a headline touring show. The designer can trace any result from musical intent to the value sent on a specific channel, correct it and undo the change.
 
 ## Acceptance rehearsal
