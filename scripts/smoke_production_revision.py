@@ -1,0 +1,210 @@
+"""Rehearse one reversible Nightfall CAD, fixture mode and music revision in Chrome.
+
+Pass the loopback preview URL. No output endpoints or external media are used.
+"""
+import argparse
+from copy import deepcopy
+import json
+import math
+import re
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+from smoke_mvr_reconcile import moved
+
+
+def operator_edits(source):
+    show = deepcopy(source)
+    show['name'] = 'Nightfall revision rehearsal'
+    unit = show['fixtures'][0]['id']
+    first, wall = show['cues'][:2]
+    first['focus'][unit] = {'pan': 12, 'tilt': 6}
+    first['tracking'][unit]['fixedGobo']['protected'] = True
+    first['program'].setdefault('fields', {})['focus'] = 'operator'
+    layer = first['layers'][0]
+    layer['level'] = 0.37
+    layer['program'].setdefault('fields', {})['level'] = 'operator'
+    wall['pixels'] = dict(target='matrix-center', pattern='facets', palette='lagoon',
+                          level=57, speed=-54, detail=5, response=32)
+    wall['videoCall'] = dict(compositionId='34', deckId='71', columnId='91', deck='Tour',
+                             column=7, label='Cobalt crossfade')
+    wall['fade'] = 0.87
+    wall['program'].setdefault('fields', {}).update(pixels='operator', videoCall='operator', fade='operator')
+    return show
+
+
+def verify_revision(before, after):
+    # Compare the whole show, allowing only the approved mode, move and score.
+    expected = deepcopy(before)
+    old, new = expected['fixtures'][0], after['fixtures'][0]
+    assert old['enabled'] and old['personality']['catalog'] == 'rivale-65'
+    assert not new['enabled'] and new['personality']['catalog'] == 'rivale-42'
+    assert len(new['personality']['channels']) == 42
+    assert math.isclose((new['x'] - old['x']) * before['venue']['width'], .250, abs_tol=1e-7)
+    old.update(x=new['x'], enabled=False, personality=new['personality'])
+    assert expected['fixtures'] == after['fixtures'], 'Other fixtures or mounting data changed'
+    unit = old['id']
+    held = before['cues'][0]['layers'][0]
+    keep, = (layer for layer in after['cues'][0]['layers'] if layer['id'] == held['id'])
+    assert keep['level'] == .37 and keep['program']['fields']['level'] == 'operator'
+    assert keep['target'] == held['target'] and keep.get('mask') == held.get('mask')
+    first = after['cues'][0]
+    assert first['tracking'][unit]['fixedGobo'] == dict(kind='move', owner='operator',
+                                                       value='rivale-42:2', protected=True)
+    assert first['focus'][unit] == {'pan': 12, 'tilt': 6}
+    assert first['program']['fields']['focus'] == 'operator'
+    for key in ('pixels', 'videoCall', 'fade'):
+        wall = after['cues'][1]
+        assert wall[key] == before['cues'][1][key]
+        assert wall['program']['fields'][key] == 'operator'
+    for original, revised in zip(expected['cues'], after['cues'], strict=True):
+        # Matching Rivale wheel stops keep the same detent, even across modes.
+        wheel = original.get('tracking', {}).get(unit, {}).get('fixedGobo')
+        if wheel and wheel['value'] is not None:
+            assert wheel['value'].startswith('rivale-65:')
+            wheel['value'] = wheel['value'].replace('rivale-65:', 'rivale-42:', 1)
+        assert revised['layers'] != original['layers']
+        assert any(layer.get('program', {}).get('origin') == 'assistant' for layer in revised['layers'])
+        original['layers'] = revised['layers']
+        original['program'].setdefault('fields', {})['layers'] = 'assistant'
+        assert original == revised, f"Unexpected programming changes to {original['name']}"
+    assert expected == after, 'One or more unapproved show fields changed'
+
+
+def run(page, base):
+    q = page.locator
+    errors, writes = [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+
+    def restrict(route):
+        req = route.request
+        if req.method not in ('GET', 'HEAD'):
+            writes.append(req.method)
+        elif req.url.startswith(base) and '/api/' not in req.url:
+            return route.continue_()
+        return route.abort()
+
+    page.route('**/*', restrict)
+    page.route_web_socket('**/*', lambda ws: ws.on_message(lambda _: None))
+    page.set_default_timeout(25000)
+    page.goto(base + '?show=nightfall&mix=redrocks', wait_until='domcontentloaded')
+
+    def download(menu, action):
+        q(menu).first.click()
+        with page.expect_download() as saved:
+            q(f'#dialog [data-act={action}]').click()
+        content = saved.value.path().read_bytes()
+        page.keyboard.press('Escape')
+        expect(q('#dialog')).to_be_hidden()
+        return content
+
+    def save():
+        return json.loads(download('button.project', 'save').decode('utf-8-sig'))
+
+    def mvr(name, data):
+        return dict(name=name, mimeType='application/zip', buffer=data)
+
+    base_show = save()
+    assert len(base_show['fixtures']) == 400 and len(base_show['cues']) == 32
+    delivered = download('[data-act=files]:visible', 'exportMvr')
+    incoming = moved(delivered, 250, False)
+    local = operator_edits(base_show)
+    q('button.project').click()
+    with page.expect_file_chooser() as chooser:
+        q('#dialog [data-act=open]').click()
+    chooser.value.set_files(dict(name='Rehearsal.show.json', mimeType='application/json',
+                                 buffer=json.dumps(local).encode()))
+    expect(q('button.project span')).to_have_text(local['name'])
+    before = save()
+    assert before == local
+
+    def prepare():
+        q('#mi-prepare').click()
+        expect(q('#mi-ready')).to_contain_text('1 replacement')
+        expect(q('#mi-ready')).to_contain_text('32 cues rescored')
+        expect(q('#mi-apply')).to_be_enabled()
+
+    def plan():
+        q('[data-act=files]:visible').first.click()
+        with page.expect_file_chooser() as picker:
+            q('#dialog [data-act=importMvr]').click()
+        picker.value.set_files(mvr('Return.mvr', incoming))
+        expect(q('[data-mi=cad]')).to_have_attribute('aria-pressed', 'true')
+        q('#mi-base').set_input_files(mvr('Delivered.mvr', delivered))
+        expect(q('#mi-ancestor')).to_contain_text('Delivered.mvr')
+        expect(q('#mi-summary')).to_contain_text('400 verified fixtures · 1 to update')
+        q('#mi-reaim').check()
+        if not q('#mi-production').evaluate('e => e.open'):
+            q('#mi-production summary').first.click()
+        q('#mi-unit').select_option(index=0)
+        q('#mi-mode').select_option('rivale-42')
+        q('#mi-add-mode').click()
+        q('#mi-score').select_option('prism')
+        expect(q('#mi-apply')).to_be_disabled()
+        prepare()
+
+    plan()
+    q('#mi-score').select_option('nocturne')
+    expect(q('#mi-apply')).to_be_disabled()
+    q('#mi-score').select_option('prism')
+    expect(q('#mi-apply')).to_be_disabled()
+    prepare()
+    q('#mi-ribbon button').nth(1).click()
+    expect(q('#mi-before')).to_be_visible()
+    q('#mi-keep').check()
+    expect(q('#mi-ready')).to_contain_text('31 cues rescored')
+    expect(q('#mi-apply')).to_be_enabled()
+    q('#mi-keep').uncheck()
+    expect(q('#mi-ready')).to_contain_text('32 cues rescored')
+    q('#dialog footer [data-act=close]').click()
+    expect(q('#dialog')).to_be_hidden()
+    assert save() == before, 'Cancelling a prepared revision changed the live show'
+
+    plan()
+    q('#mi-impact').click()
+    expect(q('#mi-before')).to_be_visible()
+    expect(q('#mi-after')).to_be_visible()
+    expect(q('#mi-signal')).to_contain_text('Nightfall analysis')
+    expect(q('#mi-delta')).to_contain_text('23 released')
+    q('#mi-start').click()
+    expect(q('#mi-step')).to_be_enabled()
+    expect(q('#mi-seconds')).to_have_text('+0.000 s')
+    q('#mi-step').click()
+    expect(q('#mi-seconds')).to_have_text('+0.025 s')
+    expect(q('#mi-delta')).to_contain_text('23 released')
+    delta = q('#mi-delta').inner_text().replace(',', '')
+    counts = re.match(r'^(\d+) of (\d+) shared DMX slots changed', delta)
+    shared = sum(len(f['personality']['channels']) for f in before['fixtures']) - (65 - 42)
+    assert counts and 0 < int(counts[1]) <= int(counts[2]) == shared, delta
+    assert q('#mi-before').evaluate('c => c.toDataURL() !== document.querySelector("#mi-after").toDataURL()')
+    q('#mi-apply').click()
+    expect(q('#dialog')).to_be_hidden()
+    after = save()
+    verify_revision(before, after)
+    q('#undo').click()
+    assert save() == before, 'Undo failed to restore the original local edits'
+    q('#redo').click()
+    assert save() == after, 'Redo failed to restore the approved revision'
+    assert not errors and not writes, (errors, writes)
+    print('PASS Nightfall 400 mounts, MVR +250 mm, muted Rivale 65 to 42, protected focus, '
+          'wheel, level, pixels and video call, 32 rescored cues, individual keep, stale review, cancel, '
+          '25 ms comparison, undo and redo.')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('base', nargs='?', default='http://127.0.0.1:5302/')
+    args = parser.parse_args()
+    base = args.base.rstrip('/') + '/'
+    url = urlsplit(base)
+    if (not __debug__ or url.scheme not in ('http', 'https')
+            or url.hostname not in ('127.0.0.1', '::1', 'localhost')):
+        parser.error('Use a loopback preview with Python assertions enabled.')
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
+        try:
+            run(browser.new_page(viewport={'width': 1440, 'height': 920}, service_workers='block',
+                                 reduced_motion='reduce', locale='en-US'), base)
+        finally:
+            browser.close()
