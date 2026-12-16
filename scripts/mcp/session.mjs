@@ -11,6 +11,7 @@ const { agentLabel, agentOverview, agentCue, agentFixtures } = studio('agentInsp
 const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('agentDraft');
 const { agentImpact } = studio('agentImpact');
 const { arcPalettes, neutralArc } = studio('arcLook');
+const { confirmBalance } = studio('balanceTargets');
 const { transferSource, exportVersions, importVersions, packetLimit } = studio('assistantVersions');
 const { serializeTourShow } = studio('tourShow');
 const { validateShow } = studio('model');
@@ -160,7 +161,7 @@ export async function openSession({ show, out, versions }) {
           const color = palette && palette !== before.palette ? ' ' + palette : '';
           const line = 'cue ' + cue + ' arc' + color + ' level ' + result.level;
           if (!['met', 'partial'].includes(result.status) || before.locked || result.line !== line ||
-              !Number.isInteger(result.level) || result.level < 0 || result.level > 100 ||
+              !Number.isInteger(result.level) || result.level < 1 || result.level > 100 ||
               result.palette !== (palette ?? before.palette))
             throw Error('Unexpected visual edit. No draft was created.');
           lines.push(line);
@@ -168,11 +169,7 @@ export async function openSession({ show, out, versions }) {
         const report = { revision, parent: parent ?? 'source', cameras, wall, audio, solutions, warnings, scope,
           units: 'Mean display luma in percent. Deltas and errors are percentage points. Level is the Song arc setting in percent.' };
         if (lines.length) report.draft = propose({ revision, name, parent, lines }, next => {
-          for (const result of solutions) if (result.line) {
-            const arc = next.cues[result.cue - 1].arc ?? neutralArc();
-            if (arc.level !== result.level || arc.palette !== result.palette)
-              throw Error('Draft differs from the simulated look. No draft was created.');
-          }
+          confirmBalance(current, next, solutions);
         });
         return report;
       }
