@@ -1,4 +1,6 @@
 import type { Fixture, Venue } from './model';
+import type { Frame } from './engine';
+import { axes } from './heads';
 import { origin, triangles, type Point3, type SetPiece } from './scenic';
 
 type View = 'plan' | 'front' | 'iso';
@@ -22,6 +24,8 @@ export function drawMvr(
   fixtures: Fixture[],
   view: View,
   prior?: Fixture[],
+  frame?: Frame,
+  changed?: ReadonlySet<string>,
 ): void {
   const width = canvas.clientWidth,
     height = canvas.clientHeight;
@@ -50,7 +54,7 @@ export function drawMvr(
   }
   // Frame the actual plot in 3D. Empty overhead space is useful only in elevation.
   for (const x of [0, w])
-    for (const y of view === 'front' ? [0, h] : [0]) for (const z of [0, d]) include(x, y, z);
+    for (const y of view === 'front' || frame ? [0, h] : [0]) for (const z of [0, d]) include(x, y, z);
   const byId = new Map(fixtures.map((f) => [f.id, f]));
   const centers = fixtures.map((f) => include(f.x * w, (1 - f.y) * h, f.depth * d));
   const faces: Face[] = [];
@@ -145,7 +149,7 @@ export function drawMvr(
     Math.min(3, Math.sqrt((width * height) / Math.max(1, centers.length)) * 0.105),
   );
   ctx.strokeStyle = '#071725';
-  ctx.fillStyle = '#72f9ed';
+  ctx.fillStyle = frame ? '#344157' : '#72f9ed';
   ctx.lineWidth = Math.min(2, radius * 0.85);
   for (let i = 0; i < centers.length; i += 256) {
     ctx.beginPath();
@@ -159,6 +163,61 @@ export function drawMvr(
     ctx.fill();
   }
 
+  if (frame) {
+    // Use the brightest emitter of each fixture, and clip the head's
+    // centreline to the venue volume without changing either camera.
+    fixtures.forEach((f, i) => {
+      const pixels = frame.rgb.get(f.id);
+      if (!pixels || !f.enabled) return;
+      let peak = 0,
+        k = 0;
+      for (let j = 0; j < pixels.length; j += 3) {
+        const v = Math.max(pixels[j], pixels[j + 1], pixels[j + 2]);
+        if (v > peak) {
+          peak = v;
+          k = j;
+        }
+      }
+      const aim = frame.aim.get(f.id);
+      const a = centers[i];
+      // A fixed gamma curve preserves relative levels across both plots.
+      // Additive strokes keep dim rays from blacking out bright neighbours.
+      const channel = (i: number) => Math.round(255 * Math.pow(pixels[k + i] / 255, 1 / 2.2));
+      const color = peak ? 'rgb(' + channel(0) + ',' + channel(1) + ',' + channel(2) + ')' : '#263147';
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(sx(a), sy(a), radius + 0.75, 0, Math.PI * 2);
+      ctx.fill();
+      if (!aim || peak < 3) return;
+      const { ray } = axes(f, aim);
+      const reach = (p: number, v: number, limit: number) =>
+        Math.abs(v) < 1e-8 ? Infinity : (((v > 0 ? 1 : 0) - p) * limit) / v;
+      const r = Math.min(reach(f.x, ray.x, w), reach(f.y, ray.y, h), reach(f.depth, ray.depth, d));
+      const b = project(view, f.x * w + ray.x * r, (1 - f.y) * h - ray.y * r, f.depth * d + ray.depth * r);
+      ctx.beginPath();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = changed?.has(f.id) ? 1 : 0.6;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.4;
+      line(a, b);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx(b), sy(b), 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    });
+    if (changed && changed.size <= 64) {
+      ctx.strokeStyle = '#ffc784';
+      ctx.lineWidth = 1.5;
+      fixtures.forEach((f, i) => {
+        if (!changed.has(f.id)) return;
+        ctx.beginPath();
+        ctx.arc(sx(centers[i]), sy(centers[i]), radius + 4, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+    }
+  }
   if (prior) {
     ctx.strokeStyle = '#ffc784';
     ctx.lineWidth = 1.75;

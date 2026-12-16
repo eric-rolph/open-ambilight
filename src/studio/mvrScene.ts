@@ -16,6 +16,8 @@ type Rig = {
   fixtureCount?: number;
   exportedIds?: boolean;
   cadMatch?: boolean;
+  /** Original Studio archive with validated public UUID, mode and GDTF bindings. */
+  cadBase?: boolean;
 };
 export type ObjectStudy = {
   layer: string;
@@ -229,6 +231,7 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue, current?: C
       fixtureCount: d.fixtureCount,
       exportedIds,
       cadMatch: current && matchesCadRig(bytes, d, current),
+      cadBase: current && exportedIds && matchesCadRig(bytes, d, current, true),
     };
     data.origin = d.venue;
     data.floor = d.floor;
