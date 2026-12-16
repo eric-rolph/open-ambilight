@@ -16,6 +16,7 @@ const fields = [
 const reserved = /^(?:'|\s*[=+\-@＝＋－＠])/u;
 const control = /[\u0000-\u001f\u007f\u0085\u2028\u2029\ufeff\ud800-\udfff]/u;
 const limit = 4 * 1024 * 1024;
+const decimal = /^\d{1,9}(?:\.\d{1,9})?$/;
 // Keep sub-microsecond values in decimal notation, even below 1e-6.
 const seconds = (v: number) => v.toFixed(9).replace(/\.?0+$/, '');
 const safe = (v: string) => {
@@ -41,15 +42,18 @@ function record(c: Show['cues'][number], i: number) {
     safe(call?.label ?? ''),
   ];
 }
-function read(s: Show, bytes: Uint8Array) {
+function read(s: Show | undefined, bytes: Uint8Array) {
   if (!bytes.length || bytes.length > limit) throw Error('Use a TouchDesigner cue table up to 4 MiB.');
   const bom = bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191;
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
   const end = text.endsWith(newline);
   // Limit split counts before building an array from an untrusted table.
-  const lines = (end ? text.slice(0, -newline.length) : text).split(newline, s.cues.length + 2);
-  if (lines.length !== s.cues.length + 1) throw Error('Include the header and one row per Studio cue.');
+  const max = s?.cues.length ?? 512;
+  const lines = (end ? text.slice(0, -newline.length) : text).split(newline, max + 2);
+  if (s && lines.length !== s.cues.length + 1) throw Error('Include the header and one row per Studio cue.');
+  if (!s && (lines.length < 2 || lines.length > max + 1))
+    throw Error('Include a header and 1–512 cue rows.');
   const header = lines[0].split('\t', 129);
   if (
     header.length > 128 ||
@@ -69,27 +73,32 @@ function read(s: Show, bytes: Uint8Array) {
     const cells = line.split('\t', header.length + 1);
     if (cells.length !== header.length || cells.some((v) => control.test(v)))
       throw Error('Check tabs, line endings and column count in row ' + (n + 2) + '.');
-    const [id, ordinal, name, time] = columns.map((k) => cells[k]);
+    const [rawId, ordinal, name, time] = columns.map((k) => cells[k]);
+    const id = readText(rawId);
     const i = Number(ordinal) - 1;
     if (
       !/^[1-9]\d*$/.test(ordinal) ||
-      !s.cues[i] ||
-      s.cues[i].id !== readText(id) ||
+      i >= lines.length - 1 ||
+      !id.trim() || id.length > 128 ||
+      (s && s.cues[i].id !== id) ||
       seen.has(i) ||
       ids.has(id)
     )
       throw Error(
-        'Check cue_id and cue number in row ' + (n + 2) + '. Use every cue from this show exactly once.',
+        'Check cue_id and cue number in row ' + (n + 2) + '. ' +
+        (s ? 'Use every cue from this show exactly once.' : 'Use unique IDs and consecutive numbers starting at 1.'),
       );
     seen.add(i);
     ids.add(id);
     const label = readText(name);
     if (!label.trim() || label.length > 256)
       throw Error('Use a cue name of 1–256 characters for cue ' + ordinal + '.');
-    if (!/^\d{1,9}(?:\.\d{1,9})?$/.test(time))
+    if (!decimal.test(time))
       throw Error('Use seconds with up to nine decimal places for cue ' + ordinal + '.');
-    const expected = record(s.cues[i], i);
-    if (columns.some((c, j) => j >= 4 && c >= 0 && cells[c] !== expected[j])) different++;
+    if (s) {
+      const expected = record(s.cues[i], i);
+      if (columns.some((c, j) => j >= 4 && c >= 0 && cells[c] !== expected[j])) different++;
+    }
     byCue[i] = cells;
     return cells;
   });
@@ -106,6 +115,26 @@ function read(s: Show, bytes: Uint8Array) {
   };
 }
 type Table = ReturnType<typeof read>;
+
+/** A TSV has no show duration. Validate against Studio's 24-hour ceiling
+ * and fade limits in cue order. Preserve all column values for comparison. */
+export function returnTable(bytes: Uint8Array): Array<[string, unknown]> {
+  const { raw, columns, byCue, rows } = read(undefined, bytes);
+  let previous = -1;
+  for (const cells of byCue) {
+    const start = Number(cells[columns[3]]);
+    if ((previous === -1 && start !== 0) || start <= previous || start >= 86400)
+      throw Error('Cue starts must increase from zero and stay within 24 hours.');
+    previous = start;
+    if (columns[4] >= 0) {
+      const fade = cells[columns[4]];
+      if (!decimal.test(fade) || Number(fade) > 120)
+        throw Error('Use fade_s values from 0 through 120 seconds.');
+    }
+  }
+  return [['Columns', raw], ...rows.map((row): [string, string] =>
+    ['Cue ' + row[columns[1]], row.join('\t')])];
+}
 
 function review(s: Show, t: Table): Changes {
   const preview: Changes['preview'] = [];
