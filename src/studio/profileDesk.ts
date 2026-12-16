@@ -504,7 +504,17 @@ export class ProfileDesk {
     );
   }
 }
-export function reviewOutput(s: Show) {
+export function reviewOutput(s: Show, direct = false) {
+  const { content, blocked } = patchReview(s,direct);
+  const controls = direct
+    ? `<p>Use an ENTTEC DMX USB Pro 70304 on an exclusive DMX line. Your system may need a virtual COM driver. An adapter can retain its last look if communication fails.</p>
+    <label>Widget serial number (optional) <input id="usb-widget" inputmode="numeric" maxlength="8" placeholder="From the adapter"></label>
+    <label class="check"><input type="checkbox" id="verifiedUsb">This is a buffered USB Pro 70304. Open DMX USB is unsupported.</label>
+    ${btn('verifiedUsb','Power','Choose port & send','Connect the reviewed USB Pro', 'primary',blocked?'disabled':'')}`
+    : btn('verifiedConnect', 'Power', 'Connect & send', 'Start the reviewed output', 'primary', blocked ? 'disabled' : '');
+  open(direct?'Review direct USB output':'Verify the patched modes',content+controls,true);
+}
+export function patchReview(s: Show, direct = false) {
   const patch = buildPatch(s.fixtures);
   if (!patch.valid) throw Error(patch.errors[0]);
   const modes = modesIn(s.fixtures);
@@ -524,9 +534,7 @@ export function reviewOutput(s: Show) {
     .join('');
   const blocked = muted.length > 0;
   const drives = modes.map(driveLabels);
-  open(
-    'Verify the patched modes',
-    `<p>Each occupied universe sends all 512 slots, including zero for unused slots. Check the bridge’s universe offsets and confirm exclusive control. Verify slot order, fixed values, travel and movement clearance. Blackout clears off and fixed slots.</p>
+  const content = `<p>Each occupied universe sends all 512 slots, including zero for unused slots. ${direct ? 'The USB adapter receives U'+patch.universes[0]+'.' : 'Check the bridge’s universe offsets and confirm exclusive control.'} Verify slot order, fixed values, travel and movement clearance. Blackout clears off and fixed slots.</p>
     <p class="warn">Use dedicated lighting destinations. Studio cannot identify connected devices. Keep lasers and hazardous effects off these routes. Blackout is a lighting command, never an emergency stop.</p>
     ${blocked ? '<p class="warn">No initial position for muted fixtures ' + muted.slice(0, 12).join(', ') + (muted.length > 12 ? ' and ' + (muted.length - 12) + ' more' : '') + '. Review and enable these fixtures or remove them from the patch before connecting.</p>' : ''}
     <details open><summary>Studio addresses · ${patch.rows.length} fixtures · ${patch.universes.length} universes</summary><div class="slots">${addresses}</div></details>
@@ -540,7 +548,6 @@ export function reviewOutput(s: Show) {
     )
     .join('')}
   <label class="check"><input type="checkbox" id="verifiedModes" ${blocked ? 'disabled' : ''}>I checked every mode, address and movement area</label>
-  ${btn('verifiedConnect', 'Power', 'Connect & send', 'Start the reviewed output', 'primary', blocked ? 'disabled' : '')}`,
-    true,
-  );
+  `;
+  return {content,blocked};
 }

@@ -9,6 +9,7 @@ import { dialog, btn, esc, field, icon, input, open, select, range, type Icon } 
 import { type StudioAudio, isLauncher } from './audio';
 import type { RoutePlan } from './dmxRoutes';
 import type { StripOptions } from './strip';
+import { usbProSupported } from './usbPro';
 const item = (act: string, i: Icon, title: string, sub = '') =>
   `<button type="button" class="menuitem" data-act="${esc(act)}">${icon(i, 19)}<span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('ChevronRight', 14)}</button>`;
 const submit = (act: string, label: string, i: Icon = 'Check') =>
@@ -329,7 +330,7 @@ export function output(o: StripOptions, dmx: boolean, connected: string, busy: b
     ? item('routes', 'Cable', 'Review universe routes', plan.routes.length + (plan.routes.length === 1 ? ' route' : ' routes') + ' · Selected for this tab')
     : item('routes', 'Cable', 'Universe routing', 'Split, mirror or remap universes across controllers');
   const settings = unavailable
-    ? `<p>Patched DMX requires local Studio. Export this show and any route file separately. Open both in local Studio to use the DMX bridge. The web edition can edit, patch and preview the same show.</p><p><a href="https://github.com/eric-rolph/open-ambilight/blob/main/STUDIO.md#output-paths" target="_blank" rel="noopener">Local setup guide ↗</a></p>`
+    ? `<p>Network DMX requires local Studio. Export this show and any route file separately. Open both in local Studio to use the DMX bridge. The web edition can edit, patch and preview the same show.</p><p><a href="https://github.com/eric-rolph/open-ambilight/blob/main/STUDIO.md#output-paths" target="_blank" rel="noopener">Local setup guide ↗</a></p>`
     : dmx
       ? `${field('Local DMX bridge', input('out.bridgeUrl', o.bridgeUrl, 'Local bridge URL'))}
     ${plan
@@ -352,6 +353,8 @@ export function output(o: StripOptions, dmx: boolean, connected: string, busy: b
     `${field('Destination', select('device', { 'webhid-msi': 'MSI ARGB · WebHID', 'webhid-asus': 'ASUS Aura · WebHID', serial: 'USB strip · Serial', wled: 'WLED · Wi-Fi', bridge: 'Strip bridge · RGB stream', dmx: 'Patched DMX · Art-Net / sACN / USB Pro' }, dmx ? 'dmx' : o.backend, 'Destination'))}
     ${dmx ? routing : ''}${settings}${unavailable ? '' : `<div class="end">${btn('connect', 'Power', busy ? 'Connecting…' : 'Connect & send', 'Connect & send', 'primary', busy || (dmx && err) ? 'disabled' : '')}</div>`}
     ${!dmx ? routing : ''}
+    ${item('usbReview', 'Cable', 'Direct DMX USB Pro', plan ? 'Clear the selected network routes first' : usbProSupported() ? 'One universe · ENTTEC 70304 via Web Serial' : 'Requires Web Serial on HTTPS or localhost')}
+    ${item('workerDesk', 'Activity', 'Playback monitor', 'Worker clock · Stage preview and 512-channel tester')}
     ${isLauncher() ? item('consoleOptions', 'Radio', 'Preview an external console', 'Read-only · Art-Net, sACN or DMX USB') : ''}`,
   );
 }

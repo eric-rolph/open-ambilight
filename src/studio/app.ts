@@ -72,6 +72,7 @@ import { createShow, migrateClassic, fixture, makeLayer, palettes, fromSheet } f
 import { History, homeProject, storeKey } from './history';
 import { ShowFileStore } from './showFiles';
 import { installOffline } from './offlineStudio';
+import { usbProSupported } from './usbPro';
 import { readMSCCommand, validMSCList } from './msc';
 import { attachAtmosphere } from './atmospherePanel';
 import { MidiChase } from './chase';
@@ -154,7 +155,7 @@ const media = new MediaDeck(
 const profileDesk = new ProfileDesk();
 let editNumber = 0;
 let mvrSource: File | undefined;
-let pendingLayout = '';
+let pendingLayout = '', pendingUsbLayout = '';
 import { ConsoleInput } from './consoleInput';
 import { DmxOutput } from './dmx';
 import type { RoutePlan } from './dmxRoutes';
@@ -1699,7 +1700,7 @@ async function previewConsole() {
     );
   }
 }
-async function connect(verified = false) {
+async function connect(verified = false, direct = false) {
   if (manualDesk.values) throw Error('Release programmer values before connecting an output.');
   if (rehearsalRoom?.active) throw Error('Leave the Rehearsal room before connecting output.');
   if (signals) throw Error('Close the Signals preview before connecting lighting output.');
@@ -1714,11 +1715,27 @@ async function connect(verified = false) {
   if (msc) throw Error('Stop the MSC preview in MIDI input before connecting an output.');
   if (locked()) return;
   if (!s.fixtures.length) throw Error('Add fixtures before connecting.');
-  if (addressed && !menus.localOutputs()) throw Error('Open local Studio to send DMX.');
+  let serial = '';
+  if (direct) {
+    if (reviewedRoutes) throw Error('Clear the selected network routes before using direct USB.');
+    if (document.hidden || !usbProSupported()) throw Error('Use a visible tab with Web Serial on HTTPS or localhost.');
+    if (!patch.valid || patch.universes.length !== 1) throw Error(patch.errors[0] || 'Direct USB requires one occupied DMX universe.');
+    if (!verified || pendingUsbLayout !== patch.layoutKey) {
+      pendingUsbLayout = patch.layoutKey;
+      return reviewOutput(s, true);
+    }
+    if (!dialog.querySelector<HTMLInputElement>('#verifiedModes')?.checked ||
+        !dialog.querySelector<HTMLInputElement>('#verifiedUsb')?.checked)
+      throw Error('Confirm the USB adapter and the reviewed lighting patch before selecting a port.');
+    serial = dialog.querySelector<HTMLInputElement>('#usb-widget')!.value.trim();
+    if (serial && !/^\d{1,8}$/.test(serial)) throw Error('Use the 1–8 digit serial on the USB Pro.');
+    pendingUsbLayout = '';
+  }
+  if (!direct && addressed && !menus.localOutputs()) throw Error('Open local Studio to send DMX.');
   if (addressed && !patch.valid) throw Error(patch.errors[0]);
   if (addressed && reviewedRoutes && reviewedRoutes.layout !== patch.layoutKey)
     throw Error('Patch changed. Review the universe routes before connecting.');
-  if (addressed && patch.requiresReview) {
+  if (!direct && addressed && patch.requiresReview) {
     if (!verified || patch.layoutKey !== pendingLayout) {
       pendingLayout = patch.layoutKey;
       return reviewOutput(s);
@@ -1731,8 +1748,9 @@ async function connect(verified = false) {
   dialog.close();
   header();
   try {
-    connection = addressed
-      ? await dmx.connect(
+    connection = direct
+      ? await dmx.connectUsb(patch, patch.layoutKey, serial)
+      : addressed ? await dmx.connect(
           outputOptions.bridgeUrl,
           patch.requiresReview ? patch.layoutKey : undefined,
           reviewedRoutes && { plan: reviewedRoutes.plan, patch },
@@ -3212,7 +3230,7 @@ function startRun(list: SetList, index: number, player: StudioAudio, replayTakes
   if (session.issue) report(session.issue + ' Set limited to Preview.');
 }
 const runActions = new Set(
-  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs routes connect verifiedConnect disconnect close follow back next go cue play muteAudio camera seats angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi ltc midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
+  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs routes connect verifiedConnect usbReview verifiedUsb disconnect close follow back next go cue play muteAudio camera seats angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi ltc midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
     ' ',
   ),
 );
@@ -3366,6 +3384,7 @@ async function act(action: string) {
       'readProfile',
       'saveProfile',
       'verifiedConnect',
+      'verifiedUsb',
       'aimApply',
       'motorApply',
       'motorClear',
@@ -3569,7 +3588,7 @@ async function act(action: string) {
       followSpot = openFollow(s, {
         pose: () => scene.gpu.active ? scene : undefined,
         connected: locked,
-        canTake: () => mode === 'live' && dmx.connected && patch.valid && !deskInput.active && !media.active && !connecting,
+        canTake: () => mode === 'live' && dmx.connected && !dmx.directUsb && patch.valid && !deskInput.active && !media.active && !connecting,
         blackout: () => blackout,
         black: performBlackout,
         close: () => { scene.view = originalView; followSpot = undefined; dirty = true; },
@@ -3850,6 +3869,10 @@ async function act(action: string) {
     }
     case 'outputs':
       return route();
+    case 'usbReview':
+      return connect(false, true);
+    case 'verifiedUsb':
+      return connect(true, true);
     case 'verifiedConnect':
       return connect(true);
     case 'connect':
@@ -4131,7 +4154,7 @@ async function act(action: string) {
             queued || audio.loading || rehearsalRoom?.active)
           throw Error('Finish playback, editing and sharing before replacing a show.');
         if (history.changedElsewhere) throw Error('Another tab saved this show. Reopen Studio first.');
-        return s;
+        return mode === 'live' ? playbacks.materialize() : s;
       }, replace);
     }
     case 'independent': {
