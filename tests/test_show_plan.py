@@ -21,6 +21,83 @@ def request(brief, context=SUMMARY):
     return {"task": "plan", "brief": brief, "context": context}
 
 
+class ProductionRescoreTests(unittest.TestCase):
+    prefix = "Production rescore v1\n"
+    context = (prefix + "Allowed styles prism=Prism · euphoric EDM, nocturne=Nocturne · cinematic, "
+               "inferno=Embers, chrome=Chrome, lagoon=Tidal, candy=Kaleidoscope, velvet=Velvet, ice=Halation\n"
+               'Equipment {"moving_head":191,"moving_head (muted)":1,"matrix":128,"strip":80}\n'
+               'Active fixture counts by mapped capability {"zoom":191,"pan":191,"tilt":239}\n'
+               'Tempo 128 BPM, 32 cues, 2 locked.\n'
+               'Music [seconds,scene,energy,bass] [[0,"intro",18,10],[30,"drop",98,96]]')
+    brief = "Build from a restrained opening to a euphoric release"
+
+    @patch.object(ai, "HTTPConnection")
+    def test_wire_includes_summary_and_only_one_style(self, connect):
+        conn = connect.return_value
+        packet = {"choices": [{"message": {"content": '{"commands":["rescore prism"]}'}}]}
+        conn.getresponse.return_value = SimpleNamespace(status=200, read=lambda n: json.dumps(packet).encode())
+        self.assertEqual(ai.direct(request(self.brief, self.context)), {"commands": ["rescore prism"]})
+        sent = json.loads(conn.request.call_args.args[2])
+        system, user = sent["messages"]
+        self.assertEqual(system["role"], "system")
+        self.assertEqual(user["role"], "user")
+        self.assertIn(self.context, user["content"])
+        self.assertIn(self.brief, user["content"])
+        self.assertNotIn(self.context, system["content"])
+        response = sent["response_format"]["json_schema"]
+        self.assertTrue(response["strict"])
+        schema = response["schema"]
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(schema["required"], ["commands"])
+        self.assertEqual(set(schema["properties"]), {"commands"})
+        commands = schema["properties"]["commands"]
+        self.assertEqual((commands["minItems"], commands["maxItems"]), (1, 1))
+        styles = "prism nocturne inferno chrome lagoon candy velvet ice".split()
+        self.assertCountEqual(commands["items"]["enum"], ["rescore " + style for style in styles])
+        for style in styles:
+            expected = {"commands": ["rescore " + style]}
+            packet["choices"][0]["message"]["content"] = json.dumps(expected)
+            self.assertEqual(ai.direct(request(self.brief, self.context)), expected)
+
+    @patch.object(ai, "_complete")
+    def test_rejects_free_text_extra_keys_and_unrelated_operations(self, complete):
+        invalid = [None, "rescore prism", ["rescore prism"], {"commands": "rescore prism"},
+                   {"commands": ["rescore prism"], "note": "suggestion"}]
+        invalid.extend({"commands": lines} for lines in (
+            [], [1], [["rescore prism"]], ["rescore prism", "rescore ice"],
+            ["rescore prism", "master 50%"], ["rescore ice\nshow name Surprise"],
+            ["rescore ice\n"], ["Rescore prism"], ["rescore unknown"],
+            ["fixtures 1 remove"], ["start arena"], ["executor 1 go"]))
+        for reply in invalid:
+            complete.return_value = reply
+            with self.subTest(reply=reply), self.assertRaises(ai.ModelError):
+                ai.direct(request(self.brief, self.context))
+
+    @patch.object(ai, "_complete")
+    def test_only_the_exact_header_selects_the_style_workflow(self, complete):
+        complete.return_value = {"commands": ["master 50%"]}
+        brief = "Set master to 50%"
+        for context in (SUMMARY + "\n" + self.context, self.context.replace("v1", "v2")):
+            self.assertEqual(ai.direct(request(brief, context)), {"commands": ["master 50%"]})
+        with self.assertRaises(ai.ModelError):
+            ai.direct(request(brief, self.context))
+
+    @patch.object(ai, "_complete")
+    def test_rejects_invalid_requests_before_consulting_a_model(self, complete):
+        for data in [
+            request(self.brief, self.prefix + "  "),
+            request(self.brief, self.context.ljust(6001)),
+            request(self.brief, self.context + "\x00"),
+            request("a" * 1601, self.context),
+            request("Enable hardware", self.context),
+            request("Trigger executor 3", self.context),
+            {**request(self.brief, self.context), "commands": ["rescore prism"]},
+        ]:
+            with self.subTest(brief=data["brief"][:40]), self.assertRaises(ValueError):
+                ai.direct(data)
+        complete.assert_not_called()
+
+
 @patch.object(ai, "_complete")
 class TestIndividualTiming(unittest.TestCase):
     def test_cue_scope_and_exact_overrides(self, complete):
