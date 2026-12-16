@@ -217,6 +217,16 @@ fixtures 1-8 name Downstage
 fixtures 1-8 zoom 12
 ```
 
+## Compare frames
+
+Preview a set of steps or open a saved version. Choose **Compare frames** beside the camera. On narrow screens look for the split rectangle. The editor pauses. Choose **Original** or a saved look for A. B is the current proposal. Both follow the same song time, even when a cue boundary moves.
+
+- **Split** lets you drag the divider or focus it and use the arrow keys. **Pair** shows the complete views together. **Changes** displays the absolute RGB difference amplified three times. Black means equal pixels. The percentage counts pixels where any component differs by at least 8 of 255.
+- Select a draft cue, drag the time bar or use the inner arrows to step 25 ms. The outer buttons step a beat at the draft tempo. **Save pair** downloads the two complete frames with cue numbers and time. **Go to frame** moves the Assistant to that time in the proposal. Escape closes the comparison and leaves the paused cursor where it was.
+- **Show wall** keeps supported built-in visuals until a cue explicitly programs the matrix. **Patch pixels** reveals the underlying matrix where available. **Fixture pixels** works without WebGL and aligns samples by fixture ID. Check individual values in **Output check**.
+
+Frames are independent timeline stills at 640 × 360. The footer identifies the music analysis and wall source. Studio can use the loaded recording and current sensitivity. MCP uses measured Nightfall data at unit sensitivity for matching shows and neutral input otherwise. The stills omit added photo flashes, external media, manual playbacks and motion history. Recent seeks reuse exact pictures. New GPU draws can differ slightly. Screen luma describes the rendered picture. Physical exposure, audience safety and equipment behavior require separate specialist assessment.
+
 ## Command reference
 
 Replace uppercase placeholders with your values. `C`, `L` and `F` stand for a cue, layer and fixture selection. Numbers start at **1**. Each line sees the results of earlier lines. Inserting a cue or adding a layer can change later numbers. `current` follows the original selection. After `start` the selection resets to the first cue and layer. Use explicit layer numbers after a rescore.

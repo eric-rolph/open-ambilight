@@ -6,6 +6,14 @@ Start with [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/?sho
 
 In Studio, press **Ctrl+K** or **Cmd+K**, choose the **Open** folder in Show assistant, and select the returned `.versions.json`. Click the first name. Pause the preview, then use the selector under the stage to hear or see the other look at the same position. Check **Original**, **Proposed**, **Output check** and the warnings. Edit any step or adjust the motion key. **Apply changes** makes one undoable edit. **Cancel** leaves the show alone.
 
+## See the stage before revising
+
+Add `"--render"` to the server arguments to enable **render_comparison**. This requires an installed Google Chrome and WebGL 2 for venue views. The server starts a fresh headless browser for each request, runs the Studio renderer offline and closes the browser. Use a trusted client. The returned pictures and show details can become part of its conversation with a model provider. Omit the flag to keep visual rendering unavailable.
+
+> Show me the first drop from the upper row. Compare the original with my cooler version before and after the accent. Keep the video wall. Check that the cool look gives the finale room to grow. Tell me which measurements support the change and leave the decision to me.
+
+Pass `times` in seconds, up to three per call. The left image is the source or `against`. The right is the source or `id`. Omit both to check the source against itself. Images are lossless 640 × 360 PNG pairs in request order. The JSON reports the cue on each side, camera, actual wall source, analysis input, palette, coverage, mean and peak screen luma, clipping and changes. Choose `front`, `wide`, `side`, `audience`, `rear` (approximate Red Rocks row 69), or `pixels`. The last uses aligned fixture rows and samples large rigs to fit. Use `compare_output` for channel detail. The default `wall` is `show`. Use `patch` to inspect the matrix behind the graphics. Read the [operator guide](show-assistant.md#compare-frames) for limits.
+
 ## Connect a client
 
 Use a checkout of this repository with Node 22 and run `npm ci` once. The host launches one local process per session using [MCP standard input and output](https://modelcontextprotocol.io/specification/latest/basic/transports). No HTTP listener, browser extension, hardware bridge or additional model account is required by the server. The public website can open the review file. It does not start or connect to the process.
@@ -58,6 +66,7 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `propose_edit` | Give the returned revision and a unique name. Choose one lighting direction, a whole-song style or an array of exact steps. Use an optional starting cue, layer and fixture or continue a parent. |
 | `review_changes` | See editable commands, checks, confirmation requirements and pages of changed values. Studio retains the full review. |
 | `compare_output` | Sample source versus a draft, or two drafts using `against`. See rig-wide differences and selected channel details at up to eight instants. |
+| `render_comparison` | With `--render`, compare paired timeline images and screen measurements. |
 | `export_review` | With `--out`, export selected draft IDs as one Studio review file. |
 | `discard_draft` | Free an in-memory slot. Saved files remain intact. |
 
@@ -77,6 +86,10 @@ For example, use `propose_edit` with the current revision from `inspect_show` an
 The same planner enforces protected fields, tracking and patch validation. Create new projects and release locks in Studio. Use `direction` for a request like “Make the first drop glacier blue with 70% motion” or `style` for a whole-song draft. Long arrangements may require smaller edits. The client can select commands and reason about results. The server runs no autonomous background edits.
 
 ## What the tests establish
+
+`npm run test:mcp:render` exercises the optional Chrome path using a real local MCP client. With Chrome and Python Playwright installed, run `python scripts/smoke_frame_review.py http://127.0.0.1:5264/ path/to/review.versions.json` with the two Nightfall test looks or the visual rehearsal packet.
+
+To test a local vision model with image and JSON schema support, run `node scripts/mcp/rehearse_vision.mjs --model MODEL --port 1234 --out DIRECTORY`. The script supplies unlabeled images in both orders and as duplicates. It checks a model revision against real rendered measurements at three instants. Failed color controls or an invalid revision prevent export. A separate blind brightness ranking failure returns exit code 2 with an editable review file when the measured tests pass. Trust the screen measurements for that comparison. Model judgments can be inconsistent even with the same two pictures. The client orchestrates these calls. The model makes the creative choices within the test brief.
 
 `npm run test:mcp` launches the actual server over stdio. It exercises a 120-pixel strip and the 400-fixture Nightfall show, named alternatives, stale files, protection, field review, reloaded versions and output comparison. To keep the two sample looks, set `OA_MCP_PROOF` to an existing private directory. Run `python scripts/smoke_studio_mcp.py http://127.0.0.1:5264/ path/to/review.versions.json` against a local preview with Chrome and Python Playwright installed.
 
