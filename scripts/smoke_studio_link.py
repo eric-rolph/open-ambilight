@@ -132,6 +132,13 @@ async def exercise(page, base, client):
     await optics(source, "Would cross lock", "2", 25, scope="track", reject=True)
     stars = await optics(source, "Star field", "2", 25)
     rings = await optics(source, "Nested rings", "7", 15)
+    traces = [await tool("explain_output", id=which, time=31, fixture=1, attr="indexedGobo")
+              for which in (parent, stars["id"], rings["id"])]
+    assert all(trace["revision"] == source["revision"] and trace["cue"] == 7 for trace in traces)
+    assert all([c["channel"] for c in trace["channels"]] == [32, 33, 34] for trace in traces)
+    assert len({tuple(c["value"] for c in trace["channels"]) for trace in traces}) == 3
+    assert traces[1]["source"]["value"] == "rivale-65:2@reverse25"
+    assert traces[2]["source"]["value"] == "rivale-65:7@reverse15"
     assert stars["sharedSteps"] == 2 and stars["lines"] == ["cue 7 fixture 1-4 indexedgobo 2@reverse25 only"]
     amber = await tool("propose_edit", revision=source["revision"], parent=rings["id"], name="Amber rings",
                        lines=["cue 7 fixture 1-88 color #ff7210 only"])
@@ -267,6 +274,10 @@ async def exercise(page, base, client):
     assert strip["selectionView"] == "source" and not strip.get("sharedDraft")
     await tool("review_changes", id=second["id"], reject=True)
     dim = await tool("propose_edit", revision=strip["revision"], name="Home glow", lines=["master 43%"])
+    await tool("explain_output", id=stars["id"], fixture=1, cell=1, attr="level", time=1, reject=True)
+    final_pixel = await tool("explain_output", id=dim["id"], fixture=1, cell=120, attr="level", time=1)
+    assert final_pixel["master"] == .43 and final_pixel["cell"] == 120
+    assert [c["slot"] for c in final_pixel["channels"]] == [358, 359, 360]
     await submit(strip, dim["id"])
     await expect(rows).to_have_count(1, timeout=15000)
     await q("#sl-disconnect").click()

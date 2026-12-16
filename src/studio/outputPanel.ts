@@ -1,6 +1,6 @@
 import { cueAt, groups, roles, type Fixture, type Show } from './model';
 import { addressOf, attributeLabels, layerCoverage, outside, signalLabels, slotAddress, slotLabel, traceCsv, type Attribute } from './outputReview';
-import type { TraceReport, TraceRequest, TraceRow, TraceScope, TraceUpdate } from './outputTrace';
+import type { TraceMusicData, TracePeak, TraceReport, TraceRequest, TraceRow, TraceScope, TraceUpdate } from './outputTrace';
 import type { ShowPlan } from './showPlan';
 import { download, esc, icon, opts } from './ui';
 import './outputPanel.css';
@@ -10,6 +10,7 @@ export type TraceMusic = (signal: AbortSignal, progress: (n: number) => void) =>
 type Host = {
   show: Show; panel: HTMLElement; control: HTMLButtonElement; music: TraceMusic;
   plan(): ShowPlan | undefined; now(): number; seek(at: number): void;
+  inspect(peak: TracePeak, start: number, music: TraceMusicData): void;
   omit(index: number): void; undo(): void;
 };
 const n = (x: number) => x.toLocaleString();
@@ -34,10 +35,11 @@ function card(r: TraceRow, index: number, a: Show, b: Show, expected: string, at
   return `<div class="ot-row${flagged ? ' ot-out' : ''}">
     <div class="ot-line"><strong>${esc(f.name)}</strong><small>${address}</small></div>
     <div class="ot-line"><small>${esc(mark)}</small><small>${qty(r.slots,'slot')} · ${qty(r.frames,'frame')}</small></div>
-    ${peak ? `<button class="ot-peak" type="button" data-peak="${index}" title="Go to ${time(peak.at)} · ${esc(label)}">
+    ${peak ? `<div class="ot-example"><button class="ot-peak" type="button" data-peak="${index}" title="Go to ${time(peak.at)} · ${esc(label)}">
       <span>${icon('Play',11)} ${time(peak.at)}</span>
       <span>${slotAddress(peak.universe,peak.channel)} · ${esc(label)}</span>
-      <b>${peak.from} → ${peak.to}</b></button>` : ''}
+      <b>${peak.from} → ${peak.to}</b></button>
+      <button type="button" data-why="${index}" aria-label="Explain ${esc(label)} at ${time(peak.at)}">Explain</button></div>` : ''}
     </div>`;
 }
 
@@ -86,7 +88,7 @@ export function outputPanel(host: Host) {
   let expected = '', query = '', onlyOutside = false;
   let solo: ReadonlySet<string> | undefined;
   let last: ShowPlan | undefined;
-  let cached: TraceReport | undefined;
+  let cached: TraceReport | undefined, sampled: TraceMusicData | undefined;
   let selected: TraceScope = 'cue';
   let tutorial = false;
   let trial: {report:TraceReport; plan: ShowPlan; step:number} | undefined;
@@ -105,7 +107,7 @@ export function outputPanel(host: Host) {
     editor.hidden = false;
     desk.classList.remove('ot-open');
     control.setAttribute('aria-expanded','false');
-    if (invalidate) { last = cached = trial = undefined; control.hidden = true; }
+    if (invalidate) { sampled = last = cached = trial = undefined; control.hidden = true; }
   }
 
   function showReport(report: TraceReport, plan: ShowPlan) {
@@ -220,6 +222,10 @@ export function outputPanel(host: Host) {
       const visible = rows.slice(page*size,page*size+size);
       list.innerHTML = visible.map((row,i) => card(row,i,a,b,expected,attribute)).join('') ||
         '<p>No matching fixtures. Clear the filters to see all changes.</p>';
+      list.querySelectorAll<HTMLButtonElement>('[data-why]').forEach(el => el.onclick = () => {
+        const row = visible[Number(el.dataset.why)];
+        if (sampled) host.inspect((attribute ? row.attributes[attribute] : row.peak)!,report.start,sampled);
+      });
       list.querySelectorAll<HTMLButtonElement>('[data-peak]').forEach(el => el.onclick = () => {
         const row = visible[Number(el.dataset.peak)];
         host.seek((attribute ? row.attributes[attribute] : row.peak)!.at);
@@ -286,6 +292,7 @@ export function outputPanel(host: Host) {
           check.abort();
           task = undefined;
           $('busy').hidden = true;
+          sampled = music;
           showReport(data.report,plan);
         } else fail(data.error ?? 'Check failed. Review both patches.');
       };

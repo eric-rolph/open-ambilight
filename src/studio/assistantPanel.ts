@@ -23,6 +23,7 @@ import { linkPixels } from './pixelCommands';
 import { pixelOn } from './pixelLook';
 import { pixelRibbon } from './pixelRibbon';
 import { openFrameReview } from './frameReview';
+import { explainPanel } from './explainPanel';
 import { outputPanel, type TraceMusic } from './outputPanel';
 import { motionControls, setupMotion } from './motionAssistant';
 import { pixelControls, setupPixels } from './pixelPanel';
@@ -60,6 +61,7 @@ type Config = {
   isDirector: boolean;
   music: TraceMusic;
   outputGuide?: boolean;
+  explainAt?: number;
   incomingStep?: string;
   frozen?: boolean;
   input: string;
@@ -92,7 +94,7 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
     .join('');
 }
 
-export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, map, isDirector, music, frozen, input, apply, close, outputGuide, incomingStep }: Config) {
+export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, map, isDirector, music, frozen, input, apply, close, outputGuide, incomingStep, explainAt }: Config) {
   const launcher = isLauncher();
   const originalPosition = pos;
   // All previews from this immutable source share IDs for a common rig
@@ -149,7 +151,8 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
     <section id="sl-panel" aria-label="Studio link" hidden></section>
     <div id="sa-recovery" hidden><div><b>Unapplied draft</b><small></small></div>
       ${button('resume', 'Resume', 'History')}${button('discard', 'Discard')}</div>
-    <div class="sa-reference" id="sa-reference">${reference()}</div>
+    <div class="why-entry"><div class="sa-reference" id="sa-reference">${reference()}</div>
+      ${button('inspect','Explain output','Activity','aria-controls="sa-explain"')}</div>
     <section id="sa-shelf" aria-label="Rehearsal versions" hidden>
       <div class="sa-field"><label for="sa-name">Rehearsal versions</label>${button('hide-shelf', '', 'X', 'aria-label="Close versions"')}</div>
       <div class="sa-name-row"><input type="text" id="sa-name" maxlength="48" placeholder="Name this version">
@@ -273,6 +276,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
     <div id="sa-review-area" hidden></div>
     <div id="sa-info">${esc(input)} ${launcher ? 'The selected model receives cue and layer names, part names, mark settings and timings, selected fixture details, shared palette names and types, summaries of effects, playbacks and set pieces, and steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds AI and follow-up requests.'}</div>
    </div>
+   <section id="sa-explain" aria-label="Explain output" hidden></section>
    <section id="sa-output-panel" aria-label="Output check" hidden></section>
    <div id="sa-protect" hidden><label id="sa-confirm"><input type="checkbox" id="sa-ack"><span id="sa-ack-text"></span></label>
     ${button('backup', 'Save original', 'Download', 'title="Download a copy of the original show as JSON" aria-label="Save original show"')}</div>
@@ -365,7 +369,39 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
           : '');
   }
   const scroll = dialog.querySelector<HTMLElement>('.sa-scroll')!;
+  function seekOutput(after:boolean,seconds:number) {
+    playing = sync = false;
+    stamp = 0;
+    at = seconds;
+    if (after !== proposed) display(after);
+    at = clamp(seconds,0,Math.max(0,visible.duration-.00001));
+    audition(visible.take?.length ? -1 : undefined);
+    refreshIndex(cueAt(visible.cues,at));
+    transport();
+  }
+  const explanation = explainPanel({
+    show, music, panel:$('explain'), draft:()=>plan?.show, now:()=>at, seek:seekOutput,
+    append(line,time) {
+      if (controller || (!plan && lines.value.trim())) throw Error('Preview your pending steps first.');
+      const text = [lines.value.trim(),line].filter(Boolean).join('\n');
+      const next = planSteps(pos,text);
+      setDraft(text);
+      previewPlan(next,true);
+      if (plan === next) {
+        seekOutput(true,time);
+        action('output').focus({preventScroll:true});
+      }
+    },
+  });
+  function inspect(time:number) {
+    const fixture = Math.max(1,Math.min(visible.fixtures.length,pos.fixture+1));
+    explanation.open(fixture,proposed,clamp(Number.isFinite(time)?time:at,0,Math.max(0,visible.duration-.00001)));
+  }
+  action('inspect').onclick = () => inspect(at);
   const outputs = outputPanel({
+    inspect(peak,start,recording) {
+      explanation.open(peak.afterOwner+1,true,peak.at,{peak,start,music:recording});
+    },
     show, music, panel:$('output-panel'),control:action('output'),plan:() => plan,now:() => at,
     omit(index) {
       if (!plan || controller) throw Error('Finish the draft before editing the steps.');
@@ -384,13 +420,17 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       transport();
     },
   });
+  for (const item of ['versions','open','output','before','after']) {
+    action(item).addEventListener('click',explanation.close,{capture:true});
+  }
   action('versions').addEventListener('click',outputs.close,{capture:true});
   action('open').addEventListener('click',outputs.close,{capture:true});
-  dialog.addEventListener('cancel',outputs.cancel);
+  const cancelReport = (e:Event) => { if (!explanation.cancel(e)) outputs.cancel(e); };
+  dialog.addEventListener('cancel',cancelReport);
   // A second native cancel can be non-cancelable. Escape should reliably
   // return to the draft, even after reopening the check with the keyboard.
   const escapeReport = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) outputs.cancel(e);
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) cancelReport(e);
   };
   dialog.addEventListener('keydown',escapeReport);
   const scrub = $<HTMLInputElement>('scrub');
@@ -493,6 +533,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   let editGeneration = 0;
   function clearPlan() {
     editGeneration++;
+    explanation.close();
     outputs.clear();
     plan = undefined;
     action('frames').hidden = true;
@@ -827,7 +868,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   };
   const studioLink = linkPanel({
     dialog,show,map,
-    open() { outputs.close(); },
+    open() { explanation.close(); outputs.close(); },
     capture() {
       if (sourceCurrent && !sourceCurrent()) throw Error('The project changed. Reopen the assistant to share it.');
       const active = plan, text = lines.value, generation = editGeneration;
@@ -876,8 +917,9 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   const closePanel = () => dialog.close();
   const cleanup = () => {
     studioLink.close();
+    explanation.close();
     outputs.clear();
-    dialog.removeEventListener('cancel',outputs.cancel);
+    dialog.removeEventListener('cancel',cancelReport);
     dialog.removeEventListener('keydown',escapeReport);
     controller?.abort();
     roll.compact.removeEventListener('change',refreshRoll);
@@ -1491,6 +1533,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       if (saved) versions.discard();
       closePanel();
     } catch (e) {
+      explanation.close();
       outputs.close();
       warning(e instanceof Error ? e.message : 'Could not apply changes.');
     }
@@ -1553,6 +1596,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   refreshLighting();
   if (!dialog.open) dialog.showModal();
   lightWords.focus({ preventScroll: true });
+  if (explainAt !== undefined) inspect(explainAt);
   if (incomingStep) {
     // Leave recovery intact until the operator asks for a preview.
     append(incomingStep);

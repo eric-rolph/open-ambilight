@@ -47,6 +47,9 @@ const groups: { name: string; items: Command[] }[] = [
         'prompt ai command',
       ],
       [
+        'explainOutput', 'Activity', 'Explain output', 'Trace a fixture from cue to DMX and try a correction', '', 'inspect emitter owner playback mixer signal why channel tracking',
+      ],
+      [
         'programmer', 'Grid2x2', 'Cue programmer', 'Select fixtures, shape steps and link presets', '', 'selection grid cells programmer recipes phaser steps speed masters presets worlds filters command line',
       ],
       [
@@ -359,7 +362,7 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
     ['Direct with AI', 'assist', 'equipment', 'equipment:review', 'models'],
     ['Stage & rig', 'addFixture', 'venue', 'profiles', 'rigModes', 'tour', 'circuits', 'motorAudit'],
     ['Workspace', 'workspace', 'monitor'],
-    ['Rehearse & run', 'workerDesk', 'rigLab', 'sync', 'setlist', 'signals', 'followSpot', 'coverage', 'audience', 'routes', 'outputs'],
+    ['Rehearse & run', 'explainOutput', 'workerDesk', 'rigLab', 'sync', 'setlist', 'signals', 'followSpot', 'coverage', 'audience', 'routes', 'outputs'],
     ['Save & share', 'showFiles', 'packages', 'compareMvr', 'importMvr:cad', 'cadPractice', 'reviseMvr', 'changes', 'rehearsalRoom', 'independent', 'files', 'legacy'],
   ],
   draft: [
@@ -369,13 +372,13 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
   ],
   program: [
     ['Score the music', 'source', 'conduct', 'arc', 'lyrics', 'reference', 'equipment'],
-    ['Edit cues', 'workspace', 'programmer', 'tracking', 'programSources:cue', 'palettes', 'timing', 'stackEdit'],
+    ['Edit cues', 'workspace', 'programmer', 'explainOutput', 'tracking', 'programSources:cue', 'palettes', 'timing', 'stackEdit'],
     ['Design the look', 'motion', 'balance', 'paths', 'marks', 'fx', 'projection', 'media'],
     ['Work with AI', 'refine', 'assist', 'models'],
   ],
   prep: [
     ['Check the rig', 'preflight', 'equipment:review', 'rigLab', 'motorAudit', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
-    ['Rehearse', 'monitor', 'workerDesk', 'signals', 'stackEdit', 'timing', 'followSpot', 'marks', 'sync', 'setlist'],
+    ['Rehearse', 'explainOutput', 'monitor', 'workerDesk', 'signals', 'stackEdit', 'timing', 'followSpot', 'marks', 'sync', 'setlist'],
     ['Hand off & run', 'independent', 'rehearsalRoom', 'changes', 'exchange', 'files', 'packages', 'outputs'],
   ],
   exchange: [

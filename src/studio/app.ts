@@ -2984,7 +2984,7 @@ function editProduction(
     }
   }
 }
-function assist(guide = false, incomingStep?: string) {
+function assist(guide = false, incomingStep?: string, explain = false) {
   notLive();
   if (chase) throw Error('Stop timecode chase to rehearse edits.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
@@ -3030,6 +3030,7 @@ function assist(guide = false, incomingStep?: string) {
     sourceCurrent: () => !history.changedElsewhere && !chase && source === director &&
       source?.track === track && source?.synced === lock && stamp === JSON.stringify(s),
     incomingStep,
+    explainAt: explain ? (source?.seconds ?? (follow ? trackTime() : cue().time)) : undefined,
     projectKey,
     factory: !!example && !loadedProject && !history.undoable && show === s,
     pos,
@@ -3551,6 +3552,7 @@ async function act(action: string, reviewed?: Director) {
       'packages',
       'buildSet',
       'assist',
+      'explainOutput',
       'palettes',
       'programmer',
       'tracking',
@@ -4506,6 +4508,8 @@ async function act(action: string, reviewed?: Director) {
         patch,
         !stack && !run && !locked() && !chase,
       );
+    case 'explainOutput':
+      return assist(false, undefined, true);
     case 'assist':
       return assist();
     case 'refine':
