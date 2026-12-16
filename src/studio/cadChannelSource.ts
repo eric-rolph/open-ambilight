@@ -4,7 +4,14 @@ import { customChannels, wireRoles } from './controlPatch';
 import type { Fixture, Show } from './model';
 import { buildPatch } from './patch';
 import { cook } from './recipeDesk';
-import { attributeLabel, cellAttribute, describeMove, trackingIssue, validAttribute, type Attribute } from './tracking';
+import {
+  attributeLabel,
+  cellAttribute,
+  describeMove,
+  trackingIssue,
+  validAttribute,
+  type Attribute,
+} from './tracking';
 
 export type ReviewCue = { index: number; slot?: number };
 export type ChannelInput = { label: string; lines: string[] };
@@ -29,8 +36,14 @@ export function channelInputs(f: Fixture, slot: number) {
   };
   if (channel) {
     if (channel.state !== 'mapped') {
-      const label = channel.state === 'held' ? 'Patched value' : channel.state === 'off' ? 'Off'
-        : channel.role === 'shutterOpen' ? 'Steady open while emitting' : 'Fixed while enabled';
+      const label =
+        channel.state === 'held'
+          ? 'Patched value'
+          : channel.state === 'off'
+            ? 'Off'
+            : channel.role === 'shutterOpen'
+              ? 'Steady open while emitting'
+              : 'Fixed while enabled';
       notes.push(label + ' · ' + (channel.byte ?? 0));
       return { attrs, notes };
     }
@@ -57,16 +70,15 @@ export function channelInputs(f: Fixture, slot: number) {
 export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot: number): ChannelInput[] {
   const f = show.fixtures[owner];
   if (!f) return [];
-  const playback = row.slot === undefined ? undefined : show.executors?.find(x => x.slot === row.slot);
+  const playback = row.slot === undefined ? undefined : show.executors?.find((x) => x.slot === row.slot);
   const hasClaims = playback?.trackingPriority !== undefined;
   // Layer playbacks don't run the tracking stack, even when their steps
   // were copied from a main cue with stored instructions.
-  const layers = hasClaims ? undefined : playback?.steps.map(step => ({ ...step, tracking: undefined }));
+  const layers = hasClaims ? undefined : playback?.steps.map((step) => ({ ...step, tracking: undefined }));
   const cues = row.slot === undefined ? show.cues : hasClaims ? playback?.steps : layers;
   if (!cues?.[row.index]) return [{ label: 'No corresponding cue', lines: [] }];
-  const num = (i: number) => row.slot === undefined
-    ? 'Cue ' + callNumber(cues[i], i)
-    : 'Playback ' + row.slot + ' · Step ' + (i + 1);
+  const num = (i: number) =>
+    row.slot === undefined ? 'Cue ' + callNumber(cues[i], i) : 'Playback ' + row.slot + ' · Step ' + (i + 1);
   const { attrs, notes } = channelInputs(f, slot);
   const results: ChannelInput[] = [];
   if (!f.enabled) notes.unshift('Muted in this comparison.');
@@ -75,19 +87,29 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
   // over the stored look. A cell can also inherit a fixture-wide recipe.
   const recipes = hasClaims ? undefined : cues[row.index].recipes;
   if (show.desk && recipes?.length) {
-    const patch = new Map(show.fixtures.map(unit => [unit.id,unit]));
+    const patch = new Map(show.fixtures.map((unit) => [unit.id, unit]));
     const role = f.personality?.channels[slot]?.role.replace(/Fine$/, '');
     for (const recipe of recipes) {
-      const {p,members} = cook(show.desk,recipe,patch);
-      const hits = members.filter(m => m.id === f.id && (
-        attrs.some(key => key === p.attr || key === 'cell:' + m.cell + ':' + p.attr ||
-          (!m.cell && key.startsWith('cell:') && key.endsWith(':' + p.attr))) ||
-        (['focusDistance','iris','frost'].includes(p.attr) && (p.attr === 'focusDistance' ? 'focus' : p.attr) === role)
-      ));
+      const { p, members } = cook(show.desk, recipe, patch);
+      const hits = members.filter(
+        (m) =>
+          m.id === f.id &&
+          (attrs.some(
+            (key) =>
+              key === p.attr ||
+              key === 'cell:' + m.cell + ':' + p.attr ||
+              (!m.cell && key.startsWith('cell:') && key.endsWith(':' + p.attr)),
+          ) ||
+            (['focusDistance', 'iris', 'frost'].includes(p.attr) &&
+              (p.attr === 'focusDistance' ? 'focus' : p.attr) === role)),
+      );
       if (!hits.length) continue;
-      const target = hits.length > 1 ? hits.length + ' cells' : hits[0].cell ? 'Cell ' + hits[0].cell : 'Fixture';
-      results.push({ label: 'Recipe · Preset ' + p.n + ' · ' + p.name,
-        lines: [target + ' · ' + p.attr + ' · Group ' + recipe.group + ' · Part ' + recipe.part] });
+      const target =
+        hits.length > 1 ? hits.length + ' cells' : hits[0].cell ? 'Cell ' + hits[0].cell : 'Fixture';
+      results.push({
+        label: 'Recipe · Preset ' + p.n + ' · ' + p.name,
+        lines: [target + ' · ' + p.attr + ' · Group ' + recipe.group + ' · Part ' + recipe.part],
+      });
     }
   }
   for (const key of attrs) {
@@ -95,7 +117,8 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
     const { source, parent, fallback, claim, next, nextLane } = data;
     const lines: string[] = [];
     if (source) lines.push(num(source.index) + ' · ' + describeMove(source, key));
-    if (parent && fallback) lines.push('Fixture ' + fallback + ' · ' + num(parent.index) + ' · ' + describeMove(parent, fallback));
+    if (parent && fallback)
+      lines.push('Fixture ' + fallback + ' · ' + num(parent.index) + ' · ' + describeMove(parent, fallback));
     if (claim?.reclaimed !== undefined) lines.push('Reclaimed at ' + num(claim.reclaimed));
     if (claim && claim.index !== data.effective?.index) lines.push('Playback claim · ' + num(claim.index));
     lines.push(...data.contributions);
