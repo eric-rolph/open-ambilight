@@ -3,6 +3,7 @@ import { isHousePath } from './aerial';
 import { movementPriority, pointAim } from './heads';
 import { focusPathFrame, pathMover } from './focusPath';
 import { PlaybackRack } from './executorRuntime';
+import { resolveSequence } from './executors';
 import { inZone, type BalanceZone } from './balance';
 import type { Patch } from './patch';
 import { cueDuration } from './transition';
@@ -501,7 +502,8 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
   const paletteNames = new Map(s.library?.map((e) => [e.id, e.name]));
   const compressed: string[] = [];
   const idleParts: string[] = [];
-  for (const x of s.executors ?? []) {
+  for (const handle of s.executors ?? []) {
+    const x = resolveSequence(handle, s.executors!);
     for (const [index, step] of x.steps.entries()) {
       const label = 'Slot ' + x.slot + ' · Step ' + (index + 1) + ' · ' + step.name;
       if (step.transition?.parts) {

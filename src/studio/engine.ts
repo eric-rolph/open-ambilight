@@ -46,7 +46,7 @@ type Cache = { lut: Float32Array; overBlack: Uint8Array; concert?: ModularConcer
 type Tables = { entries: Cache[]; used: number; stamp: number };
 type PixelMaps = Maps & { local: Uint16Array };
 type Projection = PixelMaps & { runs?: ReturnType<typeof repeatedSamples> };
-type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number };
+type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number; stepBeats?: number };
 type CompiledLook = { rows: RenderLayer[]; balance?: CueBalance; aperture?: Float32Array;
   tracking?: ReadonlyMap<string, Look>;
   times?:import('./transition').RecipeTime[];
@@ -283,13 +283,14 @@ function arcBalance(
   age: number,
   bpm: number,
   executor: boolean,
+  stepBeats?: number,
 ): CueBalance | undefined {
   const arc = cue.arc,
     balance = cue.balance;
   if (!arc) return balance;
   let beats = 4;
   if (arc.shape !== 'steady') {
-    if (executor) beats = show.executors?.find((x) => x.steps.includes(cue))?.beat ?? 4;
+    if (executor) beats = stepBeats ?? show.executors?.find((x) => x.steps.includes(cue))?.beat ?? 4;
     else {
       const i = show.cues.indexOf(cue);
       const next = i >= 0 ? show.cues[i + 1] : show.cues.find((q) => q.time > cue.time);
@@ -731,7 +732,7 @@ export class ShowEngine {
     }
     return {
       rows, pixels,
-      balance: arcBalance(show, cue, age, bpm, executor),
+      balance: arcBalance(show, cue, age, bpm, executor, p.stepBeats),
       aperture: arc && aperture(arc.width),
       ...this.recipes.sample(show,cue,age,bpm,this.speedMasters,executor ? undefined : trackingAt(show.cues, cue)),
     };

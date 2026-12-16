@@ -231,13 +231,12 @@ function mergePlaybacks(
         [...shared].join(', ') +
         '. Starting a playback in a group can release another in that group.',
     );
-  const ids = new Map<string, string>();
+  const ids = new Map(bank.executors.map((x) => [x.id, append ? uid() : x.id]));
   const incoming = bank.executors.map((x) => {
-    const id = append ? uid() : x.id;
-    ids.set(x.id, id);
     return {
       ...x,
-      id,
+      id: ids.get(x.id)!,
+      ...(x.sequenceSource !== undefined ? { sequenceSource: ids.get(x.sequenceSource)! } : {}),
       slot: slots.get(x.slot) ?? x.slot,
       steps: x.steps.map((step) => remapCue(step, mapping, append, palettes)),
     };

@@ -246,6 +246,10 @@ function executorCommand(
   else if (verb === 'exclusive' && /^[0-8]$/.test(args)) e.exclusive = +args;
   else if (verb === 'motion' && (arg === 'on' || arg === 'off')) e.motion = arg === 'on';
   else if (verb === 'step') {
+    if (source.sequenceSource !== undefined) {
+      const owner = show.executors!.find((x) => x.id === source.sequenceSource);
+      throw Error(prefix + ' is linked. Edit playback ' + owner?.slot + ' or detach a copy in Live.');
+    }
     const match =
       /^([1-9]\d*|all)\s+((?:layers?|arc|rename|fade|focus|clear\s+focus|add\s+layer)\b.+)$/i.exec(args);
     if (!match) throw Error('Try executor 2 step 1 layer lead teal, half speed.');

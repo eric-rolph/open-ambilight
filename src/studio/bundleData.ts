@@ -378,10 +378,10 @@ function checkPlaybackFields(bank: Pick<Show, 'executors' | 'take'>, known: Set<
     list(bank.executors, maxPages * pageSize);
     let total = 0;
     for (const x of bank.executors) {
-      fields(x, 'id slot name steps mode beat level attack release blend motion exclusive trackingPriority priorityClass hardLtp assertAll controls');
+      fields(x, 'id slot name steps mode beat level attack release blend motion exclusive trackingPriority priorityClass hardLtp assertAll controls sequenceSource');
       list(x.steps, 32);
       if ((total += x.steps.length) > 256) throw Error('Use up to 256 steps across all playbacks.');
-      checkCueFields(x.steps, known);
+      if (x.steps.length || x.sequenceSource === undefined) checkCueFields(x.steps, known);
     }
   }
   if (bank.take !== undefined) {

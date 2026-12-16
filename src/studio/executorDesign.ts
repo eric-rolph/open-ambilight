@@ -1,6 +1,6 @@
 import { uid, type Show, type Cue, type Layer, type Colors } from './model';
 import { makeLayer } from './presets';
-import { pageSize, validateExecutors, type Executor } from './executors';
+import { pageSize, resolveSequence, validateExecutors, type Executor } from './executors';
 export const deskStyles = { festival: 'Festival', club: 'Club', theatre: 'Theatre', winter: 'Winter' };
 export type DeskStyle = keyof typeof deskStyles;
 
@@ -39,6 +39,23 @@ export function replacePage(s: Show, xs: Executor[]) {
   const take = s.take?.filter((e) => executors.some((x) => x.id === e.executor));
   const next = { ...s, executors, ...(take ? { take } : {}) };
   validateExecutors(next);
+  return next;
+}
+/** Only the owning playback stores the cues. Preserve the follower's identity and take. */
+export function bindSequence(x: Executor, bank: readonly Executor[], sourceSlot: number): Executor {
+  if (x.trackingPriority !== undefined) throw Error('Only layer playbacks can share sequences.');
+  if (sourceSlot === 0) {
+    if (!x.sequenceSource) return x;
+    const copy = resolveSequence(x, bank);
+    delete copy.sequenceSource;
+    copy.steps = copy.steps.map((cue, i) => snapshot(cue, i));
+    return copy;
+  }
+  const source = bank.find((a) => a.slot === sourceSlot);
+  if (!source || bank.some((a) => a.sequenceSource === x.id))
+    throw Error('Choose an independent sequence, and detach any followers of this playback first.');
+  const next = { ...x, sequenceSource: source.id, steps: [] };
+  resolveSequence(next, bank);
   return next;
 }
 type Recipe = [

@@ -10,6 +10,8 @@ export type Executor = {
   slot: number;
   name: string;
   steps: Cue[];
+  /** One-hop pointer to a layer playback. The stored steps array must be empty. */
+  sequenceSource?: string;
   mode: keyof typeof modes;
   beat: number;
   level: number;
@@ -50,6 +52,8 @@ export type InterruptedMoves = Map<
   >
 >;
 export type ExecutorFrame = {
+  /** The playing handle owns tempo even when it borrows its cues. */
+  stepBeats?: number;
   /** Master position before attack/release, for hard LTP and HTP scaling. */
   master?: number;
   envelope?: number;
@@ -84,6 +88,15 @@ export type DeskData = {
 const valid = (x: unknown, min: number, max: number) =>
   typeof x === 'number' && Number.isFinite(x) && x >= min && x <= max;
 const text = (s: unknown) => typeof s === 'string' && s.trim() && s.length <= 128 && !/[\x00-\x1f]/.test(s);
+/** Read-only runtime view. Never serialize the expanded handle. */
+export function resolveSequence(x: Executor, bank: readonly Executor[]): Executor {
+  if (x.sequenceSource === undefined) return x;
+  const source = bank.find((a) => a?.id === x.sequenceSource);
+  if (!text(x.sequenceSource) || !source || source.id === x.id || source.sequenceSource !== undefined ||
+      source.trackingPriority !== undefined || x.trackingPriority !== undefined || !source.steps?.length)
+    throw Error('Playback ' + x.slot + ' needs an independent layer sequence. Detach it before removing or tracking its source.');
+  return { ...x, steps: source.steps };
+}
 export function validateExecutors(s: DeskData): void {
   const xs = s.executors === undefined ? [] : s.executors;
   if (!Array.isArray(xs) || xs.length > pageSize * maxPages)
@@ -115,7 +128,7 @@ export function validateExecutors(s: DeskData): void {
       !Number.isInteger(x.exclusive) ||
       !valid(x.exclusive, 0, 8) ||
       !Array.isArray(x.steps) ||
-      !x.steps.length ||
+      (x.sequenceSource === undefined && !x.steps.length) ||
       x.steps.length > 32
     )
       throw Error('Check playback names, slots, levels, timing and stack lengths (1–32 steps).');
@@ -125,6 +138,11 @@ export function validateExecutors(s: DeskData): void {
     ids.add(x.id);
     validatePolicy(x);
     validateControls(x.controls);
+    if (x.sequenceSource !== undefined) {
+      if (x.steps.length) throw Error('A linked playback cannot store local steps. Detach it to edit a copy.');
+      resolveSequence(x, xs);
+      continue;
+    }
     validateCueStack({ cues: x.steps, fixtures: s.fixtures, duration: 86400 }, x.trackingPriority !== undefined);
     for (const cue of x.steps) {
       if (cue.marks !== undefined) throw Error('Marks belong to main cues only. Remove playback step marks.');

@@ -2,8 +2,8 @@ import { frameSettings, chooseFraming } from './framing';
 import { effects, groups, moves, patterns, signals, uid, blends, type Show, type Cue } from './model';
 import { makeLayer, palettes } from './presets';
 import { byId, dialog, esc, icon, open, opts, pad, type Icon } from './ui';
-import { makeExecutor, snapshot, replacePage } from './executorDesign';
-import { modes, mixes, type Executor } from './executors';
+import { bindSequence, makeExecutor, snapshot, replacePage } from './executorDesign';
+import { modes, mixes, resolveSequence, type Executor } from './executors';
 import { labelPriority } from './playbackRules';
 import { editedColor, keepLayerColor } from './arcColor';
 import { colorStatus } from './arcLayers';
@@ -35,6 +35,10 @@ export function programSlot(
   const stored = s.executors?.find((x) => x.slot === n);
   const x = stored ? structuredClone(stored) : makeExecutor(n, [current]);
   const draft = { ...s, executors: [...(s.executors ?? []).filter((a) => a.slot !== n), x] };
+  const followers = draft.executors.filter((a) => a.sequenceSource === x.id);
+  const sources = draft.executors.filter((a) => a.id !== x.id && !a.sequenceSource && a.trackingPriority === undefined);
+  const describe = (a: Executor) => pad(a.slot) + ' · ' + a.name;
+  const sourceOptions = Object.fromEntries(sources.map((a) => [a.slot, describe(a)]));
   let step = 0,
     layer = 0,
     cue = 'now',
@@ -86,7 +90,9 @@ export function programSlot(
       : 'Use layer colors through future palette changes';
   };
   const draw = () => {
-    const c = x.steps[step],
+    const source = sources.find((a) => a.id === x.sequenceSource);
+    const steps = resolveSequence(x, draft.executors).steps;
+    const c = steps[step],
       l = c.layers[layer];
     const palette = palettes.findIndex((p) => p.colors.every((v, i) => v === l.colors[i]));
     const title = stored ? 'Save playback' : 'Store playback';
@@ -103,7 +109,13 @@ export function programSlot(
     </div>
     <div class="pe-fields">${x.trackingPriority === undefined ? check('x.motion', 'Drive movement', x.motion) : ''}${x.mode === 'manual' ? '' : control('x.exclusive', 'Exclusive group · 0 off', x.exclusive, undefined, 0, 8, 1)}</div>
     ${bindings()}
-    <h3>Stack · ${x.steps.length} / 32 ${x.mode === 'manual' ? '' : check('animate', 'Run in preview', animate)}</h3>
+    ${followers.length ? '<p class="pe-link">Sequence edits also update ' + esc(followers.map(describe).join(', ')) + '.</p>'
+      : x.trackingPriority === undefined && sources.length ? `<div class="pe-link">
+        ${control('sequence', 'Sequence source', source?.slot ?? 0, { 0: source ? 'Detach as a local copy' : 'Local steps', ...sourceOptions })}
+        <p>${source ? 'Edit steps on playback ' + source.slot + ' or detach to edit a copy.' : 'Share another playback’s steps and keep independent controls, timing and level.'}</p>
+      </div>` : ''}
+    <h3>Stack · ${steps.length} / 32 ${x.mode === 'manual' ? '' : check('animate', 'Run in preview', animate)}</h3>
+    ${source ? control('step', 'Preview linked step', step, names(steps)) : `
     <div class="pe-tools">${control('step', 'Selected step', step, names(x.steps))}${action('up', 'Move step earlier', 'ArrowUp')}${action('down', 'Move step later', 'ArrowDown')}${action('drop', 'Remove step', 'Trash2')}</div>
     <div class="pe-tools">${control('cue', 'Capture from', cue, { now: 'Current cue + live looks', ...names(s.cues) })}${action('add', 'Add cue to stack', 'Plus', 'Add')}${action('replace', 'Replace step with this cue', 'Repeat2')}</div>
     <div class="pe-fields">${control('c.name', 'Step name', c.name)}${control('c.fade', 'Step fade (s)', c.fade, undefined, 0, 120, 0.001)}</div>
@@ -125,9 +137,10 @@ export function programSlot(
        ${action('unmask', 'Clear the selection filter', 'RotateCcw', 'Use whole group')}
        <div class="pe-mask">${s.fixtures.map((f, i) => (l.target === 'all' || f.group === l.target || l.mask?.includes(f.id) ? check('mask.' + i, esc(f.name), !!l.mask?.includes(f.id)) : '')).join('')}</div></details>
     `}
-    <div class="pe-fields">${control('copy', 'Also store a copy', copy, { 0: 'No copy', ...free })}</div>
+    `}
+    <div class="pe-fields">${control('copy', source ? 'Also store a linked playback' : 'Also store a copy', copy, { 0: 'No copy', ...free })}</div>
     <p>GO advances manual stacks. Launching a playback in an exclusive group fades out the others in that group. Step fades apply within the stack. Saving stops all running playbacks.</p>`;
-    if (x.trackingPriority === undefined) refreshColor();
+    if (!source && x.trackingPriority === undefined) refreshColor();
   };
   const validate = () => box.reportValidity();
   box.oninput = (e) => {
@@ -147,7 +160,26 @@ export function programSlot(
       if (k === 'protect') x.controls.protect = input.checked;
       return;
     }
-    const c = x.steps[step],
+    if (key === 'sequence') {
+      const slot = Number(input.value);
+      if (slot && !x.sequenceSource && stored &&
+          !confirm('Replace the local steps of ' + x.name + ' with a link? Recorded actions will play the new sequence. Saving can be undone.'))
+        return draw();
+      try {
+        const next = bindSequence(x, draft.executors, slot);
+        delete x.sequenceSource;
+        Object.assign(x, next);
+        step = layer = 0;
+        animate = false;
+        draw();
+      } catch (err) {
+        draw();
+        showError(err);
+      }
+      return;
+    }
+    if (x.sequenceSource && owner !== 'x' && !['step', 'animate', 'copy'].includes(key)) return;
+    const c = resolveSequence(x, draft.executors).steps[step],
       l = c.layers[layer];
     if (key === 'step') {
       layer = 0;
@@ -222,6 +254,7 @@ export function programSlot(
         return draw();
       }
       if (a === 'delete') {
+        if (followers.length) throw Error('Detach the following playbacks first: ' + followers.map(describe).join(', '));
         const count = s.take?.filter((e) => e.executor === x.id).length ?? 0;
         if (!confirm('Remove ' + x.name + (count ? ' and ' + count + ' recorded actions' : '') + '?')) return;
         save({
@@ -232,6 +265,7 @@ export function programSlot(
         dialog.close();
         return;
       }
+      if (x.sequenceSource) throw Error('Edit the source playback or detach a copy first.');
       const c = x.steps[step],
         l = c.layers[layer];
       if (a === 'keepColor') {

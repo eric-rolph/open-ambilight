@@ -1,4 +1,5 @@
 import { serializeTourShow } from './tourShow';
+import { resolveSequence } from './executors';
 import { connectionLabel } from './modelConnection';
 import './assistant.css';
 import { isLauncher } from './audio';
@@ -320,7 +321,8 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   function audition(slot?: number, step?: number) {
     requestedSlot = slot;
     requestedStep = step;
-    const x = visible.executors?.find((e) => e.slot === slot);
+    const playback = visible.executors?.find((e) => e.slot === slot);
+    const x = playback && resolveSequence(playback, visible.executors!);
     executor = x?.slot;
     executorStep = x && step && x.steps[step - 1] ? step : undefined;
     const slots = $<HTMLSelectElement>('slot'),

@@ -437,6 +437,15 @@ body:has(.playback-editor[open])
   padding-block: 12px;
   overflow-wrap: anywhere;
 }
+#pb-editor .pe-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-left: 10px;
+  border-left: 2px solid var(--violet);
+}
+#pb-editor .pe-link p {
+  margin: 6px 0 0;
+}
 #pb-editor .pe-bindings {
   border: 1px solid var(--line);
   border-radius: 6px;

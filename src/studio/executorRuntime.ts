@@ -1,7 +1,7 @@
 import type { ClaimStamp, ClaimTarget, Executor, ExecutorFrame, TakeEvent, InterruptedMoves } from './executors';
 import { rowAttributes, type Attribute, type TrackingRow } from './tracking';
 import { captureMoves } from './playbackTracking';
-import { maxTake } from './executors';
+import { maxTake, resolveSequence } from './executors';
 import type { Hold } from './executorControls';
 import { clamp, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
@@ -89,6 +89,7 @@ function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   return {
     ...(x.trackingPriority === undefined ? {} : { tracking: clock(r, step, prior, t - age, bpm) }),
     master: r.off?.master ?? (atFull(r) ? 1 : level),
+    stepBeats: x.beat,
     envelope: r.off ? strength(r,t,level) / r.off.master : strength(r,t,1),
     cue,
     previous: prior === undefined ? undefined : x.steps[prior],
@@ -102,6 +103,7 @@ function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   };
 }
 export function auditionExecutor(x: Executor, bpm: number, t: number, which?: number): ExecutorFrame {
+  if (!x.steps.length) throw Error('Resolve the linked sequence before auditioning.');
   const exact = which !== undefined || x.mode === 'manual';
   const index = clamp((which ?? 1) - 1, 0, x.steps.length - 1);
   const r: Run = { x, step: 0, born: 0, since: 0, origin: 1, latched: true };
@@ -109,6 +111,7 @@ export function auditionExecutor(x: Executor, bpm: number, t: number, which?: nu
     return {
       ...(x.trackingPriority === undefined ? {} : { tracking: clock(r, index, undefined, t, bpm) }),
       cue: x.steps[index],
+      stepBeats: x.beat,
       mix: 1,
       level: x.level,
       time: t,
@@ -234,6 +237,7 @@ export class PlaybackRack {
     }
   }
   change(x: Executor, action: EventType, t: number, bpm: number, value?: number, target?: ClaimTarget) {
+    if (!x.steps.length) throw Error('Resolve the linked sequence before playback.');
     this.expire(t, bpm);
     const prior = this.runs.get(x.id);
     if (action === 'reclaim') {
@@ -384,7 +388,7 @@ export class PlaybackRack {
     while (this.source && this.cursor < this.source.length && this.source[this.cursor].at <= t) {
       const e = this.source[this.cursor++];
       const x = this.seen?.find((x) => x.id === e.executor);
-      if (x) this.change(x, e.action, e.at, s.bpm, e.value, e.target);
+      if (x) this.change(resolveSequence(x, this.seen!), e.action, e.at, s.bpm, e.value, e.target);
     }
     return this.advance(t, s.bpm);
   }
@@ -398,7 +402,7 @@ export function inactiveReclaim(s: Show) {
   for (const e of s.take) {
     const x = byId.get(e.executor);
     if (!x) continue;
-    if (rack.change(x, e.action, e.at, s.bpm, e.value, e.target) === false) return e;
+    if (rack.change(resolveSequence(x, s.executors!), e.action, e.at, s.bpm, e.value, e.target) === false) return e;
   }
 }
 

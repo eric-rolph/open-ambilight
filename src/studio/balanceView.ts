@@ -32,7 +32,7 @@ export function balanceView(
   const strip = show.fixtures.length === 1 && show.fixtures[0].kind === 'strip';
   const banks = {
     '0': 'Cue stack',
-    ...Object.fromEntries((show.executors ?? []).map((e) => [e.slot, 'P' + e.slot + ' · ' + e.name])),
+    ...Object.fromEntries((show.executors ?? []).filter((e) => !e.sequenceSource).map((e) => [e.slot, 'P' + e.slot + ' · ' + e.name])),
   };
   return `<div class="bm-top">
   <div class="bm-brand">${icon('Gauge', 21)}<strong>Cue balance</strong></div>

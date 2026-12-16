@@ -84,7 +84,7 @@ export class PadGestures {
   private hold(x: Executor) {
     let result: Hold | undefined;
     for (const g of this.grips.values()) {
-      if (g.x !== x || !g.hold) continue;
+      if (g.x.id !== x.id || !g.hold) continue;
       if (g.hold === 'swop') return g.hold;
       if (!result || g.hold === 'bump') result = g.hold;
     }
@@ -113,12 +113,12 @@ export class PadGestures {
     this.grips.delete(id);
     if (hold && old !== this.hold(x)) this.send(x, this.hold(x) ?? 'release');
     if (release === 'none' || (cancel && release !== 'off')) return;
-    for (const g of this.grips.values()) if (g.x === x && g.pad === pad) return;
+    for (const g of this.grips.values()) if (g.x.id === x.id && g.pad === pad) return;
     this.send(x, release);
   }
   /** Forget a forced stop. A later key-up cannot re-arm the old hold. */
   forget(x: Executor) {
-    for (const [id, g] of this.grips) if (g.x === x && g.hold) this.grips.delete(id);
+    for (const [id, g] of this.grips) if (g.x.id === x.id && g.hold) this.grips.delete(id);
   }
   reset() {
     this.grips.clear();

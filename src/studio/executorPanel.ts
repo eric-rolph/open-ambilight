@@ -3,7 +3,7 @@ import { visibleColors } from './arcColor';
 import { byId, esc, icon, clock, pad, dialog, toast, type Icon } from './ui';
 import { generatePage } from './executorDesign';
 import { PlaybackRack, TakeRecorder, type EventType } from './executorRuntime';
-import { type ClaimTarget, type Executor, type ExecutorFrame, modes } from './executors';
+import { type ClaimTarget, type Executor, type ExecutorFrame, modes, resolveSequence } from './executors';
 import { openBuilder, type PagePreview } from './executorBuilder';
 import { programSlot } from './executorEditor';
 import { openTakeEditor } from './takeEditor';
@@ -59,7 +59,7 @@ function tile(slot: number, x?: Executor) {
   const col = visibleColors(first, first.layers.find((l) => l.enabled) ?? first.layers[0]);
   return `<div class="pb-channel" style="--ink:${col[1]};--a:${col[0]};--b:${col[2]}" data-slot="${slot}">
  <div class="pb-heading"><button data-pb="edit" aria-label="Edit playback ${slot}" title="Edit ${esc(x.name)}">${index}<strong>${esc(x.name)}</strong></button>
- ${button('tracking', 'Playback ' + slot + ' tracking and ownership', 'Rows3', x.trackingPriority === undefined ? 'Track' : x.priorityClass ? priorityNames[x.priorityClass] : 'P' + x.trackingPriority, x.trackingPriority === undefined ? '' : 'pb-tracked')}</div>
+ ${x.sequenceSource ? button('edit', 'Inspect linked sequence for playback ' + slot, 'Rows3', 'Link', 'pb-tracked') : button('tracking', 'Playback ' + slot + ' tracking and ownership', 'Rows3', x.trackingPriority === undefined ? 'Track' : x.priorityClass ? priorityNames[x.priorityClass] : 'P' + x.trackingPriority, x.trackingPriority === undefined ? '' : 'pb-tracked')}</div>
  <div class="pb-info"><span>${modes[x.mode]}</span>${x.trackingPriority === undefined ? '' : button('assert', 'Assert ' + x.name + ' tracked values without advancing', undefined, 'Assert')}<small></small></div>
  <div class="pb-meter"><i></i></div>
  <label><input type="range" min="0" max="1" step="0.01" value="${x.level}" aria-label="Playback ${slot} level"><output>${percent(x.level)}</output></label>
@@ -198,7 +198,9 @@ export class PlaybackDesk {
     return { ...this.h.show(), executors: this.list };
   }
   private slot(n: number) {
-    return this.list.find((x) => x.slot === n);
+    const list = this.list;
+    const x = list.find((x) => x.slot === n);
+    return x && resolveSequence(x, list);
   }
   private nth(n: number) {
     return (this.page - 1) * 8 + n;
@@ -537,6 +539,8 @@ export class PlaybackDesk {
     if (a === 'tracking') {
       const x = this.slot(n);
       if (!x) return;
+      if (this.list.some((item) => item.sequenceSource === x.id))
+        throw Error('Detach linked playbacks before converting their source to tracking.');
       let readOnly = this.rehearsing || this.h.setTakes();
       if (!readOnly) {
         try { this.h.editable(); } catch { readOnly = true; }

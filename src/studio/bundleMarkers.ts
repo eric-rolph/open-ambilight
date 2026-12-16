@@ -5,7 +5,7 @@ import { isHousePath } from './aerial';
 import { focusPathFrame } from './focusPath';
 import { validateEffects } from './fx';
 import { fixtureNumbers, numberIn, validateShow, type Cue, type Show } from './model';
-import { modes, mixes, pageSize, type Executor } from './executors';
+import { modes, mixes, pageSize, resolveSequence, type Executor } from './executors';
 import { cueDuration, detailLanes } from './transition';
 import { individualClocks, partOwners, partRows, stepScale } from './partClocks';
 import { allUses, libraryKinds, type LibraryEntry } from './library';
@@ -324,6 +324,7 @@ export function playbacksCsv(show: Show): string {
   const numbers = new Map(show.fixtures.map((fixture, i) => [fixture.id, i + 1]));
   const bank = [...(show.executors ?? [])].sort((a, b) => a.slot - b.slot);
   const multipart = bank.some((x) => x.steps.some((c) => c.transition?.parts));
+  const linked = bank.some((x) => x.sequenceSource);
   const tracked = bank.some(x=>x.trackingPriority!==undefined);
   function rules(x:Executor,cue:Cue) {
     if (!tracked) return [];
@@ -340,9 +341,9 @@ export function playbacksCsv(show: Show): string {
   return csv(
     'Page,Slot,Playback,Mode,Beats per step,Level (%),Attack (s),Release (s),Blend,Motion,Exclusive group,Step,Scene,Layer targets,Focus (pan / tilt),Notes,Take events per playback' +
       (multipart ? ',Cue parts,Stored transition s,Step transition s' : '') +
-      (tracked ? ',Priority,Intensity master,Stored Assert' : ''),
+      (tracked ? ',Priority,Intensity master,Stored Assert' : '') + (linked ? ',Sequence source slot' : ''),
     bank.flatMap((x) =>
-      x.steps.map((cue, i) => [
+      resolveSequence(x, bank).steps.map((cue, i) => [
         Math.ceil(x.slot / pageSize),
         x.slot,
         x.name,
@@ -380,6 +381,7 @@ export function playbacksCsv(show: Show): string {
             ]
           : []),
         ...rules(x,cue),
+        ...(linked ? [bank.find((e) => e.id === x.sequenceSource)?.slot ?? x.slot] : []),
       ]),
     ),
   );
