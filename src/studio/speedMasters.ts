@@ -9,6 +9,18 @@ export class SpeedMasters {
     this.overrides.clear();
     this.offsets = new WeakMap();
   }
+  set(master: number, bpm: number) {
+    if (
+      !Number.isInteger(master) ||
+      master < 1 ||
+      master > 8 ||
+      !Number.isFinite(bpm) ||
+      bpm < 1 ||
+      bpm > 1200
+    )
+      throw Error('Select a master from 1 to 8 and a tempo from 1 to 1200 BPM.');
+    this.overrides.set(master, bpm);
+  }
   tap(master: number, now: number) {
     let taps = this.taps.get(master) ?? [];
     if (taps.length && (now - taps.at(-1)! > 3000 || now <= taps.at(-1)!)) taps = [];

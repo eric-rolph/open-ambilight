@@ -2,6 +2,7 @@ import type { AudioAnalysisFrame } from '../types';
 import { CueStack } from './cueStack';
 import { ShowEngine, type Frame } from './engine';
 import { PlaybackRack } from './executorRuntime';
+import { resolveSequence } from './executors';
 import { clamp, cueAt, validateShow, type Show } from './model';
 import { buildPatch, type Patch } from './patch';
 import { cueDuration } from './transition';
@@ -22,6 +23,42 @@ export class PlayerCore {
   private readonly engine = new ShowEngine();
   private readonly stack?: CueStack;
   private readonly take?: PlaybackRack;
+  private manual?: PlaybackRack;
+  /** The stage gets simulated beam poses. Network output only ever sees outputAim. */
+  get preview(): Frame {
+    return this.blackout ? this.dark : this.engine.frame;
+  }
+  setMaster(value: number) {
+    if (!(Number.isFinite(value) && value >= 0 && value <= 1))
+      throw Error('Use a master level from 0 to 100%.');
+    this.show.master = value;
+    this.dirty = true;
+  }
+  tempo(master: number, bpm: number) {
+    this.engine.speedMasters.set(master, bpm);
+    this.dirty = true;
+  }
+  operate(slot: number, action: 'go' | 'off' | 'level' | 'assert', value?: number) {
+    if (this.take) throw Error('Recorded takes own the playbacks on this timeline.');
+    const bank = this.show.executors ?? [];
+    const handle = bank.find((x) => x.slot === slot);
+    if (!handle || !['go', 'off', 'level', 'assert'].includes(action))
+      throw Error('Choose a valid playback.');
+    if (action === 'level' && (!Number.isFinite(value) || value! < 0 || value! > 1))
+      throw Error('Use a fader level from 0 to 100%.');
+    if (this.state !== 'playing' || this.blackout) throw Error('Start playback before operating a fader.');
+    (this.manual ??= new PlaybackRack()).change(
+      resolveSequence(handle, bank),
+      action,
+      this.motionMs / 1000,
+      this.show.bpm,
+      value,
+    );
+    this.dirty = true;
+  }
+  handles() {
+    return this.manual?.active().map((x) => x.slot) ?? [];
+  }
   // The 3D preview has its own yoke positions (including audience looks).
   // Only the physical aim map can cross the player boundary.
   private readonly output: Frame = { rgb: this.engine.frame.rgb, aim: this.engine.outputAim };
@@ -299,7 +336,7 @@ export class PlayerCore {
       motionTime: this.motionMs / 1000,
       audio: sample ?? this.audioAt(time),
       blackout: false,
-      executors: this.take?.read(show, time),
+      executors: this.take?.read(show, time) ?? this.manual?.advance(this.motionMs / 1000, show.bpm),
       fxTime: stack && fxTime >= (show.cues[i + 1]?.time ?? show.duration) ? -1 : fxTime,
     });
     this.output.fxTime = frame.fxTime;
