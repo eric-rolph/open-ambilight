@@ -9,6 +9,8 @@ import { writeGLB } from './scenicGltf';
 
 const scene = 'GeneralSceneDescription.xml';
 const ns = 'c8d45c25-46c2-4968-a3b1-9de50b74290a';
+export const sceneryLayerId = v5('scenery', ns);
+export const scenicPieceId = (id: string) => v5('piece/' + id, ns);
 const MiB = 1024 * 1024;
 type Profile = ReturnType<typeof patchProfile>;
 export function plotProfiles(fixtures: readonly Fixture[]) {
@@ -63,7 +65,7 @@ function scenicLayer(
       if (++count > 240000) throw Error('Export fewer scenic layers. The plot exceeds 240,000 triangles.');
       for (const [u, v, w] of [a, c, b]) verts.push(u, v, -w);
     });
-    const id = v5('piece/' + p.id, ns);
+    const id = scenicPieceId(p.id);
     const file = 'set-' + id + '.glb';
     files[file] = new Uint8Array(writeGLB(new Float32Array(verts), p.mesh?.doubleSided));
     const pos = [
@@ -73,7 +75,7 @@ function scenicLayer(
     ];
     return `<SceneObject uuid="${id}" name="${xml(p.name)}"><Matrix>{1,0,0}{0,1,0}{0,0,1}{${pos.join(',')}}</Matrix><Geometries><Geometry3D fileName="${file}"/></Geometries></SceneObject>`;
   });
-  return `<Layer uuid="${v5('scenery', ns)}" name="Scenery"><ChildList>${nodes.join('')}</ChildList></Layer>`;
+  return `<Layer uuid="${sceneryLayerId}" name="Scenery"><ChildList>${nodes.join('')}</ChildList></Layer>`;
 }
 export function exportPortablePlot(
   fixtures: readonly Fixture[],

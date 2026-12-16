@@ -29,6 +29,7 @@ import {
 const FILE = 'GeneralSceneDescription.xml';
 const PROVIDER = 'Open Ambilight';
 const NS = 'bf19c2cd-4161-5d6d-90be-7c3bd26d0fe8';
+export const lightingLayerId = uuidV5('layer', NS);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_XML = 32 * 1024 * 1024;
 const RAD = Math.PI / 180;
@@ -109,7 +110,7 @@ export function exportMvr(
   }
   // A shared target is a distinct object, even if another target has the same label.
   const targets = new Map<string, MvrFocusPoint>();
-  const layerId = uuidV5('layer', NS);
+  const layerId = lightingLayerId;
   let next = 1;
   const children = fixtures.map((f, i) => {
     const uuid = stableUuid(f.id);
@@ -755,7 +756,11 @@ function parseMvr(
         outputTarget,
         name: node.getAttribute('name') || 'Fixture ' + (content(node, 'FixtureID') || i + 1),
         group: roles.includes(group) ? group : 'ambient',
-        focus: focus && focus.uuid !== saved?.annotatedFocusId ? focus.name : extra.focus,
+        focus:
+          focus && (typeof saved?.annotatedFocusId !== 'string' ||
+            focus.uuid.toLowerCase() !== saved.annotatedFocusId.toLowerCase())
+            ? focus.name
+            : extra.focus,
         x: round(0.5 + m[9] / (venue.width * 1000)),
         depth: round(0.5 + m[10] / (venue.depth * 1000)),
         y: round(1 - (m[11] - floor) / (venue.height * 1000)),
