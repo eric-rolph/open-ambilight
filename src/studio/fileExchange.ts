@@ -1,4 +1,5 @@
 import { inspectTable } from './touchTable';
+import { decodeTouchDat, encodeTouchDat } from './touchDat';
 import { inspectPairZip } from './maPairReview';
 import { scanEosLevels } from './eosLevels';
 import { reviewMidi, scanMidi, saveMidi } from './midiExchange';
@@ -23,7 +24,7 @@ import { createShow, makeLayer } from './presets';
 import { validateShow, type Show } from './model';
 
 export const fileTypes =
-  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio,.show,.vwx,.toe,.esf';
+  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.table,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio,.show,.vwx,.toe,.esf';
 export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv' | 'signals';
 export type Changes = {
   show: Show;
@@ -81,6 +82,7 @@ const guide: Record<string, string> = {
 export const extension = (name: string) => name.split('.').at(-1)?.toLowerCase() ?? '';
 const max: Record<string, number> = {
   tsv: 4,
+  table: 5,
   maxpat: 5,
   avc: 32,
   a3d: 64,
@@ -297,6 +299,15 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
     };
   }
   if (ext === 'tsv') return inspectTable(s, bytes);
+  if (ext === 'table') {
+    const review = inspectTable(s, decodeTouchDat(bytes));
+    return {
+      ...review,
+      title: 'TouchDesigner · Expanded Table DAT',
+      copyLabel: 'Write names and times to .table',
+      copy: (track, source) => encodeTouchDat(review.copy!(track, source)),
+    };
+  }
   if (ext === 'rpp') {
     const d = scanReaper(bytes);
     return {

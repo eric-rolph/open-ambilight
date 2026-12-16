@@ -18,6 +18,7 @@ import {
 } from './nativeProject';
 import { returnTypes } from './nativeReturn';
 import { touchBridge } from './touchNative';
+import { decodeTouchDat, encodeTouchDat } from './touchDat';
 
 const button = (id: string, text: string, primary = false) =>
   `<button type="button" class="${primary ? 'primary' : 'box'}" id="np-${id}">${esc(text)}</button>`;
@@ -167,9 +168,10 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
            ? `<div class="np-ready"><div class="np-file">${row(sent)}</div><small>${esc(summary)}</small>
          ${notes(transferNotes)}
          ${changes.length ? `<details><summary>Review ${changes.length} differences</summary><div class="np-issues">${notes(changes.slice(0, 100))}</div>${changes.length > 100 ? button('diff', 'Download all differences') : ''}</details>` : ''}
-         <div class="fe-actions">${button('save', 'Save revision')}${button('zip', 'Save handoff ZIP', true)}${p.kind === 'toe' ? button('bridge', 'Save Text DAT') : ''}${button('inspect', 'Inspect revision')}</div>
+         <div class="fe-actions">${button('save', 'Save revision')}${button('zip', 'Save handoff ZIP', true)}${button('inspect', 'Inspect revision')}</div>
          <p>The ZIP contains your original project and the revision. Keep the ZIP private. Review scripts and console commands offline.</p>
-         ${p.kind === 'toe' ? '<p>Paste the bridge into a Text DAT named oa_bridge in /project1. Follow its instructions to create the table and export it after reopening.</p>' : ''}</div>`
+         ${p.kind === 'toe' ? `<div class="fe-actions">${button('dat', extension(sent.name) === 'table' ? 'Save cue TSV' : 'Save .table')}${button('bridge', 'Save Text DAT')}</div>
+         <p>Use the .table with the <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/touch-native.md" target="_blank" rel="noopener noreferrer">local project helper</a> to build a new TOE. In the editor, you can instead paste the bridge into a Text DAT named oa_bridge in /project1.</p>` : ''}</div>`
            : ''
        }
        </article>`
@@ -204,7 +206,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         node.disabled = true;
       return;
     }
-    pick('open', nativeTypes + ',.mvr,.csv,.xml,.tsv,.zip', start, true);
+    pick('open', nativeTypes + ',.mvr,.csv,.xml,.tsv,.table,.zip', start, true);
     if (p) {
       pick(
         'attach',
@@ -257,9 +259,20 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       );
       on('inspect', () => options.review(sent!, draw));
       on('save', () => download(sent!.name, sent!, 'application/octet-stream'));
+      on('dat', () =>
+        run('Converting cue table…', async () => {
+          const binary = extension(sent!.name) === 'table';
+          const bytes = new Uint8Array(await sent!.arrayBuffer());
+          const data = binary ? decodeTouchDat(bytes) : encodeTouchDat(bytes);
+          if (options.active())
+            download(binary ? 'oa_cues.tsv' : 'oa_cues.table', data.slice(),
+              binary ? 'text/tab-separated-values;charset=utf-8' : 'application/octet-stream');
+        }),
+      );
       on('bridge', () =>
         run('Creating Text DAT…', async () => {
-          const script = touchBridge(new Uint8Array(await sent!.arrayBuffer()));
+          const data = new Uint8Array(await sent!.arrayBuffer());
+          const script = touchBridge(extension(sent!.name) === 'table' ? decodeTouchDat(data) : data);
           if (options.active()) download('oa_bridge.py', script, 'text/plain');
         }),
       );
@@ -287,7 +300,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       const pair = extension(sent.name) === 'zip';
       pick(
         'returned',
-        pair ? '.zip,.xml' : '.' + extension(sent.name),
+        pair ? '.zip,.xml' : ['tsv', 'table'].includes(extension(sent.name)) ? '.table,.tsv' : '.' + extension(sent.name),
         (fs) => {
           report = undefined;
           run('Comparing files…', async () => {

@@ -4,6 +4,7 @@ import { checkReturn, type ReturnTypeKey } from './nativeReturn';
 import { reviseMvr } from './mvrRevision';
 import { exportPortablePlot } from './portablePlot';
 import { exportTable } from './touchTable';
+import { decodeTouchDat } from './touchDat';
 import { touchBridge } from './touchNative';
 import { combinedEos } from './eosCombined';
 import { packPair } from './maPairReview';
@@ -32,7 +33,7 @@ export const platforms = {
   },
   toe: {
     title: 'TouchDesigner',
-    accepts: ['tsv'],
+    accepts: ['tsv', 'table'],
     how: 'Use a cue Table DAT or start from Studio cues. In a copy of your network, follow the bridge instructions to create a disconnected DAT. Save, reopen and export the table.',
   },
   rpp: {
@@ -54,6 +55,7 @@ const limits: Record<ReturnTypeKey, number> = {
   csv: 16,
   esf3d: 64,
   tsv: 4,
+  table: 5,
   rpp: 16,
   mvr: 128,
 };
@@ -126,12 +128,17 @@ function checkType(f: File) {
 }
 export async function compareFiles(show: Show, sent: File, returned: File, project?: Project) {
   const kind = checkType(sent);
-  if (checkType(returned) !== kind) throw Error('Both files must use the same format.');
+  const other = checkType(returned);
+  const crossTable = (kind === 'tsv' && other === 'table') || (kind === 'table' && other === 'tsv');
+  if (other !== kind && !crossTable) throw Error('Both files must use the same format.');
   if (project && !project.platform.accepts.includes(kind))
     throw Error('The files do not belong to this project type.');
   const a = new Uint8Array(await sent.arrayBuffer()),
     b = new Uint8Array(await returned.arrayBuffer());
-  const result = checkReturn(show, kind, a, b);
+  // Compare the cells across representations but fingerprint the actual files.
+  const result = crossTable
+    ? checkReturn(show, 'tsv', kind === 'table' ? decodeTouchDat(a) : a, other === 'table' ? decodeTouchDat(b) : b)
+    : checkReturn(show, kind, a, b);
   const expectedFile = await stamp(sent, a),
     returnedFile = await stamp(returned, b);
   return {
@@ -255,6 +262,7 @@ export async function packageProject(p: Project, sent: File) {
   files[manifest] = strToU8(JSON.stringify(meta, null, 2));
   files[readme] = instructions(p);
   if (k === 'tsv') files[bridge] = strToU8(touchBridge(data));
+  if (k === 'table') files[bridge] = strToU8(touchBridge(decodeTouchDat(data)));
   return zipSync(files, { level: 0 });
 }
 
@@ -289,7 +297,7 @@ export function unpackProject(bytes: Uint8Array) {
     'original.' + extension(String(meta.source?.name)),
     'studio.' + extension(String(meta.sent?.name)),
   ]);
-  if (allowed.has('studio.tsv')) allowed.add(bridge);
+  if (allowed.has('studio.tsv') || allowed.has('studio.table')) allowed.add(bridge);
   if (names.size !== allowed.size || [...names].some((name) => !allowed.has(name)))
     throw Error('The ZIP contents do not match the handoff manifest.');
   const restore = async (label: string, v: Project['source']) => {
@@ -314,6 +322,7 @@ export function unpackProject(bytes: Uint8Array) {
       }
       verifyText(readme, instructions(project));
       if (key(sent) === 'tsv') verifyText(bridge, strToU8(touchBridge(files['studio.tsv'])));
+      if (key(sent) === 'table') verifyText(bridge, strToU8(touchBridge(decodeTouchDat(files['studio.table']))));
       return { project, sent };
     },
   );

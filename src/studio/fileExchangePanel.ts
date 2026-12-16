@@ -1,6 +1,7 @@
 import './fileExchange.css';
 import { finderMarkup, exchangeFinder } from './exchangeFinder';
 import { exportTable } from './touchTable';
+import { encodeTouchDat } from './touchDat';
 import { inspectPair } from './maPairReview';
 import { createEosStudy } from './eosStudy';
 import { practiceLevels } from './intensityLook';
@@ -417,12 +418,14 @@ export function openFileExchange(
         group(
           'TouchDesigner · Table DAT',
           'Send cue starts, fades and video calls to a visualist. Review returned names and timing. ' +
-            guide('touchdesigner-table', 'Table guide') +
+            guide('touch-native', 'Project guide') +
             ' · ' +
             guide('signals', 'Live signals'),
-          choice('td', 'FolderOpen', 'Open TSV') + choice('td-save', 'Download', 'Save cue TSV'),
+          choice('td', 'FolderOpen', 'Open TSV or .table') + choice('td-save', 'Download', 'Save cue TSV') +
+            choice('td-dat', 'Download', 'Save .table'),
         );
-      on('td', () => pick('.tsv'));
+      on('td', () => pick('.tsv,.table'));
+      on('td-dat', () => save('oa_cues.table', encodeTouchDat(exportTable(s)).slice(), 'application/octet-stream'));
       on('td-save', () =>
         save(
           s.name + ' - Cues.tsv',

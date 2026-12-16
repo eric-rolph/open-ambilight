@@ -13,12 +13,38 @@ import {
 } from '../nativeProject';
 import { createShow, fixture } from '../presets';
 import { exportReaper } from '../reaperExchange';
+import { encodeTouchDat, decodeTouchDat } from '../touchDat';
+import { inspectExchange } from '../fileExchange';
 import { productionNightfall } from '../nightfallRig';
 
 const rig = productionNightfall(false, 'redrocks');
 const file = (name: string, bytes: string | Uint8Array) =>
   new File([typeof bytes === 'string' ? bytes : bytes.slice()], name);
 const ma = file('Blank.SHOW', 'GMA3\0offline template');
+
+it('compares native DAT and TSV cells, retaining the binary revision and its source fingerprints', async () => {
+  const p = await inspectProject(file('Network.toe', 'Opaque original'));
+  const tsv = fresh(rig, p);
+  const altered = (await tsv.text()).replace('First light', 'Altered light');
+  const dat = file('oa_cues.table', encodeTouchDat(strToU8(altered)));
+  const input = await handoff(rig, p, dat);
+  const copy = revised(input.original, input.actions[0].prepare().data);
+  const { sent } = await unpackProject(await packageProject(p, copy));
+  expect(sent.name).toMatch(/\.table$/);
+  expect(strFromU8(decodeTouchDat(new Uint8Array(await sent.arrayBuffer())))).toBe(await tsv.text());
+  const report = await compareFiles(rig, tsv, sent, p);
+  expect(report).toMatchObject({ differences: 0, expected: 33, identical: false });
+  expect(report.returnedFile.sha256).not.toBe(report.expectedFile.sha256);
+  expect((await compareFiles(rig, dat, tsv, p)).differences).toBe(1);
+  const review = await inspectExchange(rig, dat);
+  if (typeof review === 'string') throw Error('Expected cue review');
+  const draft = review.compare!();
+  expect(draft.changed).toBe(1);
+  expect(draft.show.cues[0].name).toBe('Altered light');
+  expect(strFromU8(decodeTouchDat(review.copy!(undefined, draft.show)))).toBe(altered);
+  await expect(compareFiles(rig, tsv, file('corrupt.table', 'oops'), p)).rejects.toThrow();
+  await expect(compareFiles(rig, tsv, file('different.xml', '<root/>'), p)).rejects.toThrow();
+});
 const xml = (name: string, body: string) => file(name, '<GMA3 DataVersion="2.5.1.1">' + body + '</GMA3>');
 const sequence = xml(
   'Sequence.xml',

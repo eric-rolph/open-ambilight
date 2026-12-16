@@ -8,6 +8,7 @@ import { scanMaPair } from './maPair';
 import { compareReturnedMounts } from './mvrCompare';
 import { reaperTimeline } from './reaperExchange';
 import { returnTable } from './touchTable';
+import { decodeTouchDat } from './touchDat';
 import type { Show } from './model';
 
 type Row = [string, unknown];
@@ -19,6 +20,7 @@ export const returnTypes = {
   esf3d: 'Augment3d root mounts, channel identity and embedded programming bytes',
   mvr: 'Mount UUIDs, transforms, focus, DMX breaks, profile links and modes',
   tsv: 'Table DAT rows and columns, including custom fields',
+  table: 'Expanded Table DAT rows and columns, including custom fields',
   rpp: 'Project marker and region numbers, names, flags and times',
 };
 export type ReturnTypeKey = keyof typeof returnTypes;
@@ -139,6 +141,7 @@ export function checkReturn(show: Show, kind: ReturnTypeKey, sent: Uint8Array, r
       result.issues.push('showdat.dat changed · review programming in Eos');
     return result;
   }
+  if (kind === 'table') return diff(table(decodeTouchDat(sent)), table(decodeTouchDat(returned)));
   const read = { xml, zip: paired, csv: eos, tsv: table, rpp: reaper }[kind];
   return diff(read(sent), read(returned));
 }

@@ -160,6 +160,18 @@ def run(page, base):
         assert archive.read("studio.tsv") == tsv and archive.read(script_name) == script
     load("np-returned", upload("Network.tsv", tsv.replace(b"\n", b"\r\n")))
     expect(q(".np-result")).to_contain_text("Compared fields match")
+    dat_name, dat = save("np-dat")
+    assert dat_name == "oa_cues.table" and dat.startswith(b"1\n*")
+    load("np-returned", upload(dat_name, dat))
+    expect(q(".np-result")).to_contain_text("Compared fields match")
+    assert not json.loads(save("np-report")[1])["identical"]
+    load("np-open", upload("Scenes.toe", toe), upload(dat_name, dat))
+    q("#np-prepare").click()
+    expect(q(".np-ready")).to_contain_text("0 differences")
+    assert save("np-save")[1] == dat and save("np-dat")[1] == tsv
+    assert save("np-bridge")[1] == script
+    load("np-returned", upload("Edited.tsv", tsv.replace(b"First light", b"Retimed")))
+    expect(q(".np-result")).to_contain_text("Cue 1")
     responsive()
     q("#np-back").click()
     expect(q(".np")).to_have_count(0)

@@ -226,9 +226,9 @@ const paths: Path[] = [
   },
   {
     title: 'TouchDesigner',
-    via: 'Table DAT · TSV',
-    open: 'Export the cue table as TSV. Keep the operator network in TouchDesigner.',
-    save: 'Cue starts and names with visualist columns retained in copies.',
+    via: 'Table DAT · TSV · TABLE',
+    open: 'Review a TSV or an expanded .table. Compare either with the returned cue table.',
+    save: 'Keep custom columns. Use the local helper to add a disconnected cue table to a new TOE copy.',
     tab: 3,
     target: 'td',
     also: 'touch designer derivative video vj',
