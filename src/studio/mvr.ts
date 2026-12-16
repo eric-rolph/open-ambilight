@@ -14,6 +14,7 @@ import { buildPatch } from './patch';
 import { applyPersonality, type Personality } from './personalities';
 import { directMixWheel } from './gdtfAdditive';
 import { mvrProfileSets, type GdtfMatch } from './mvrProfiles';
+import { hangManifest, readHangManifest, type HangDrawing } from './mvrHangs';
 import { patchProfile, pastPlanning } from './patchProfile';
 import { checkSavedLightingMode, SpecialistDeviceError } from './fixtureImport';
 import {
@@ -54,6 +55,7 @@ interface Metadata {
   linked?: boolean;
   datumMm?: number;
   deliveredPlot?: string;
+  hangs?: unknown;
 }
 
 export function rollOf(basis: number[]) {
@@ -108,6 +110,7 @@ export function exportMvr(
   fixtures: readonly Fixture[],
   venue: Venue,
   profiles?: readonly { file: string; mode: string }[],
+  supports?: HangDrawing,
 ): Uint8Array<ArrayBuffer> {
   validateRig([...fixtures], venue);
   if (profiles && profiles.length !== fixtures.length)
@@ -253,13 +256,15 @@ export function exportMvr(
         '</Matrix></FocusPoint>',
     );
   }
+  const deliveredPlot = profiles ? lightingRevision(revisionRows, venue.mvrFloorMm ?? 0) : undefined;
   const metadata = escapeXml(
     JSON.stringify({
       venue,
       units,
       linked: profiles ? true : undefined,
       datumMm: venue.mvrFloorMm,
-      deliveredPlot: profiles ? lightingRevision(revisionRows, venue.mvrFloorMm ?? 0) : undefined,
+      deliveredPlot,
+      hangs: supports && deliveredPlot ? hangManifest(supports, deliveredPlot) : undefined,
     }),
   );
   const xml =
@@ -648,6 +653,7 @@ function parseMvr(
 
   const ids = new Set<string>();
   const rows: PatchNode[] = [];
+  let originalProfiles = true;
   const fixtures = objects.flatMap(({ node, world: m, parent }, i): Fixture[] => {
     const uuid = node.getAttribute('uuid') ?? '';
     const key = uuid.toLowerCase();
@@ -660,6 +666,7 @@ function parseMvr(
     const match = metadata?.linked && candidate && typeof candidate.id === 'string' &&
       stableUuid(candidate.id).toLowerCase() === key ? matchesExport(candidate, spec, mode) : undefined;
     const saved = (metadata?.linked ? match : !spec && !mode) ? candidate : undefined;
+    if (!saved) originalProfiles = false;
     if (match === 'repacked')
       warnings.add('Repacked GDTF with identical files. Studio controls retained and affected fixtures disabled for review.');
     if (metadata?.linked && candidate && !saved)
@@ -884,7 +891,13 @@ function parseMvr(
           content(node,'GDTFSpec'), content(node,'GDTFMode'), focuses.get(content(node,'Focus').toLowerCase()),
         ]),floor)
       : undefined;
-    capture({root,objects:rows,fixtureCount:objects.length,floor,studio:!!metadata,deliveredPlot,currentPlot});
+    const hangs = metadata?.linked && metadata.hangs !== undefined
+      ? readHangManifest(metadata.hangs, deliveredPlot, originalProfiles ? currentPlot : undefined,
+          root, bytes, lightingLayerId, rows)
+      : undefined;
+    if (hangs && !hangs.deliveredHangs)
+      warnings.add('Studio support links could not be verified on this drawing. Review public MVR parents.');
+    capture({root,objects:rows,fixtureCount:objects.length,floor,studio:!!metadata,deliveredPlot,currentPlot,...hangs});
   }
   return { fixtures, venue, warnings: [...warnings] };
 }

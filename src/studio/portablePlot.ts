@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { v5 } from 'uuid';
 import { exportMvr, lightingLayerId, stableUuid } from './mvr';
+import { scenicPieceId, sceneryLayerId, hangDrawing } from './mvrHangs';
 import { patchProfile, xml } from './patchProfile';
 import { buildPatch, type PatchRow } from './patch';
 import type { Fixture, Venue } from './model';
@@ -8,9 +8,7 @@ import { origin, triangles, validateSet, type SetPiece } from './scenic';
 import { writeGLB } from './scenicGltf';
 
 const scene = 'GeneralSceneDescription.xml';
-const ns = 'c8d45c25-46c2-4968-a3b1-9de50b74290a';
-export const sceneryLayerId = v5('scenery', ns);
-export const scenicPieceId = (id: string) => v5('piece/' + id, ns);
+export { sceneryLayerId, scenicPieceId };
 export function checkPlotIds(fixtures: readonly Fixture[], set: readonly SetPiece[]) {
   const reserved = new Set([lightingLayerId]);
   if (set.length) {
@@ -106,10 +104,13 @@ export function exportPortablePlot(
 ): Uint8Array<ArrayBuffer> {
   checkPlotIds(fixtures, set);
   const { links, profiles } = plotProfiles(fixtures);
-  const files = unzipSync(exportMvr(fixtures, venue, links));
+  const models: Record<string, Uint8Array> = {};
+  const layer = set.length ? scenicLayer(set, venue, fixtures, models) : '';
+  const supports = layer ? hangDrawing(set, fixtures, stableUuid, layer, models) : undefined;
+  const files = unzipSync(exportMvr(fixtures, venue, links, supports));
   for (const p of profiles) files[p.file] = p.bytes;
   if (set.length) {
-    const layer = scenicLayer(set, venue, fixtures, files);
+    Object.assign(files, models);
     // Only the XML we just built is modified. Imported XML uses reviseMvr.
     const source = strFromU8(files[scene]);
     if (!source.includes('</Layers>')) throw Error('No layer list in the exported plot.');
