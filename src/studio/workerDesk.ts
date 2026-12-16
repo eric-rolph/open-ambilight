@@ -9,8 +9,8 @@ import type { StudioAudio } from './audio';
 import { channelName, slotAddress } from './outputReview';
 import { patchReview } from './profileDesk';
 import type { RoutePlan } from './dmxRoutes';
-import { recordingLength, recordingHash } from './nightfallRecording';
-import { matchesRecording } from './songTiming';
+import { recordingHash } from './nightfallRecording';
+import { rehearsalMusic } from './rehearsalMusic';
 import { preparePlayerAudio } from './playerAudio';
 import {
   unpackPreview,
@@ -62,22 +62,18 @@ export function openWorkerDesk(
   if (!patch.valid || !patch.universes.length)
     throw Error(patch.errors[0] || 'Patch a fixture to monitor output.');
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  const track = audio.playerTrack,
-    file = audio.fileBuffer;
-  const measured = show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
-  const recording =
-    (file
-      ? !show.beatSha256 || matchesRecording(show, audio)
-      : !!track?.bins && track.beatSha256 === show.beatSha256) &&
-    Math.abs(audio.duration - show.duration) <= 0.1;
-  const demo = audio.source === 'demo' && !audio.silentClock && !show.beatSha256;
+  const music = rehearsalMusic(show, audio);
+  const measured = music.audio === 'measured';
+  const recording = music.audio === 'recording';
+  const file = recording ? music.file : undefined;
+  const demo = music.audio === 'nightfall';
   const source = measured
     ? 'Nightfall · measured'
     : recording
       ? 'Recorded spectrum'
       : demo
         ? 'Nightfall · score'
-        : 'Beat grid';
+        : show.beatSha256 ? 'Beat grid · recording missing' : 'Beat grid';
   const canListen =
     !audio.silentClock &&
     (demo || (recording && !!file) || (measured && audio.recordingHash === recordingHash));
@@ -236,7 +232,7 @@ export function openWorkerDesk(
     lastPaint = -Infinity;
   const speeds = new Map<number, number>(),
     levels = new Map<number, number>();
-  let bins = measured ? undefined : recording ? track?.bins : undefined;
+  let bins = recording ? music.bins : undefined;
   const stack = () => select('Mode').value === 'stack';
   const rate = () => +select('Clock').value as 40 | 44;
   function send(m: PlaybackRequest) {

@@ -106,7 +106,7 @@ export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
       ['exchange:native', 'Pair the original with an exchange file. Reopen a copy in the other app and compare its return.'],
       ['compareMvr', 'For a returned MVR, compare fixture identities and modes before merging. Skip this for other formats.'],
       ['preflight', 'Check the result in Studio and investigate missing channels or cues.'],
-      ['rigLab', 'Run Current show again and load the earlier JSON as a baseline. Check changed cues and held channels.'],
+      ['rigLab', 'Run Current show again. Use Compare a previous run to load the saved JSON. Check changed cues and held channels.'],
     ],
   };
   if (!show.fixtures.length) {

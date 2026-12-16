@@ -119,6 +119,7 @@ import { generatePage } from './executorDesign';
 import { scaleTake, resolveSequence } from './executors';
 import { PlaybackRack, auditionExecutor, isolatedBackground, isolatedExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
+import { rehearsalMusic } from './rehearsalMusic';
 import { songGrid, snapBeat, restoreSongGrid, savedTiming, matchesRecording } from './songTiming';
 import { openTiming } from './timingPanel';
 import { timingStudy } from './timingDesk';
@@ -1546,22 +1547,15 @@ function load(type: string, accept: string, supplied?: File, revisionOnly = fals
   file.click();
 }
 function exchangeMusic(show: Show, live=false): import('./outputPanel').TraceMusic {
-  let outputBins: Uint8Array | undefined;
-  return async (signal,progress) => {
+  let cached: { file: AudioBuffer; bins: Uint8Array } | undefined;
+  return async (signal, progress) => {
     const sensitivity = audio.sensitivity;
-    if (show.beatSha256 === recordingHash && Math.abs(show.duration-recordingLength) < .001)
-      return {audio:'measured',sensitivity};
-    const track = audio.playerTrack;
-    if (!live && Math.abs(audio.duration-show.duration) <= .1) {
-      if (track?.bins && track.beatSha256 === show.beatSha256)
-        return {audio:'recording',bins:track.bins,sensitivity};
-      if (audio.fileBuffer && (!show.beatSha256 || matchesRecording(show,audio))) {
-        outputBins ??= await preparePlayerAudio(audio.fileBuffer,signal,progress);
-        return {audio:'recording',bins:outputBins,sensitivity};
-      }
-    }
-    const demo = !live && audio.source === 'demo' && !audio.silentClock && !show.beatSha256;
-    return {audio:demo ? 'nightfall' : 'clock',sensitivity};
+    const source = rehearsalMusic(show, audio, live);
+    if (source.audio !== 'recording') return { audio: source.audio, sensitivity };
+    if (source.bins) return { audio: 'recording', bins: source.bins, sensitivity };
+    const file = source.file;
+    if (cached?.file !== file) cached = { file, bins: await preparePlayerAudio(file, signal, progress) };
+    return { audio: 'recording', bins: cached.bins, sensitivity };
   };
 }
 

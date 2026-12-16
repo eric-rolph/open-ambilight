@@ -353,6 +353,10 @@ export function openLab(
           ...r.flags,
           ...r.review,
         ].join(' · ');
+        if (rig.value === 'current' && saved.beatSha256 && r.result.signal === 'clock') {
+          if (!r.flags.length) status.className = 'rl-warn';
+          status.append(' · Beat grid only. Reattach the matching recording to check music response.');
+        }
         if (r.unused) {
           const button = document.createElement('button');
           button.id = 'rl-coverage';

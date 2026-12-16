@@ -3,7 +3,7 @@ import { preparePlayerAudio } from './playerAudio';
 import type { StudioAudio } from './audio';
 import type { Show } from './model';
 import type { RigInput, RigReport } from './virtualRig';
-import { recordingHash } from './nightfallRecording';
+import { rehearsalMusic } from './rehearsalMusic';
 
 const fmt = (v: number) => v.toLocaleString();
 function details(r: RigReport) {
@@ -49,15 +49,10 @@ function details(r: RigReport) {
 
 export async function prepareRig(snapshot: Show, audio: StudioAudio, signal: AbortSignal, progress: (p:number)=>void) {
   const input: RigInput = { plan: { mode: 'timeline', show: snapshot, sensitivity: audio.sensitivity, audio: 'clock' } };
-  if (snapshot.beatSha256 !== recordingHash) {
-    if (audio.source === 'file' && audio.fileBuffer && Math.abs(audio.duration - snapshot.duration) < 0.1) {
-      input.bins = await preparePlayerAudio(audio.fileBuffer, signal, progress);
-      input.plan.audio = 'recording';
-    } else if (audio.playerTrack?.bins && Math.abs(audio.duration - snapshot.duration) < 0.1) {
-      input.bins = audio.playerTrack.bins;
-      input.plan.audio = 'recording';
-    } else if (audio.source === 'demo' && !audio.silentClock) input.plan.audio = 'nightfall';
-  }
+  const source = rehearsalMusic(snapshot, audio);
+  if (source.audio === 'recording')
+    input.bins = source.bins ?? await preparePlayerAudio(source.file, signal, progress);
+  input.plan.audio = source.audio === 'measured' ? 'clock' : source.audio;
   return input;
 }
 
