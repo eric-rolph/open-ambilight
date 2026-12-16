@@ -10,6 +10,7 @@ import argparse
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
+import json
 import socket
 import struct
 import threading
@@ -184,6 +185,116 @@ class Stream:
     levels: tuple[float, Reading] | None = None
     pending: tuple[float, Reading] | None = None
     priorities: tuple[float, bytes] | None = None
+    # Per-slot publication order. A repeated refresh must not steal LTP.
+    changes: list[int] | None = None
+
+
+@dataclass(frozen=True)
+class Policy:
+    mode: str
+    intensity: frozenset[int]
+    pairs: dict[int, int]
+    fine: frozenset[int]
+
+
+@dataclass(frozen=True)
+class MergePlan:
+    layout: int
+    policies: dict[int, Policy]
+
+
+def parse_merge_plan(raw: bytes) -> MergePlan:
+    """Studio exports one-based addresses. Reject overlapping or ambiguous mappings."""
+    def unique(items):
+        result = dict(items)
+        if len(result) != len(items):
+            raise ValueError("Duplicate key in console merge plan")
+        return result
+
+    def valid(n, lo, hi):
+        return type(n) is int and lo <= n <= hi
+
+    if len(raw) > 16 * 1024 * 1024:
+        raise ValueError("Use a console merge plan of 16 MiB or less")
+    try:
+        data = json.loads(raw.decode('utf-8'), object_pairs_hook=unique)
+    except RecursionError as exc:
+        raise ValueError("Excessive nesting in console merge plan") from exc
+    if (not isinstance(data, dict) or set(data) != {'version', 'kind', 'layout', 'universes'}
+            or not valid(data['version'], 1, 1) or data['kind'] != 'console-merge'
+            or not valid(data['layout'], 0, 0xffffffff) or not isinstance(data['universes'], list)
+            or not 1 <= len(data['universes']) <= MAX_RECORDS):
+        raise ValueError("Choose a Studio console merge file for 1–4096 universes")
+    policies = {}
+    for row in data['universes']:
+        if (not isinstance(row, dict) or set(row) != {'universe', 'mode', 'intensity', 'pairs'}
+                or not valid(row['universe'], 1, 32768) or row['universe'] in policies
+                or row['mode'] not in ('mixed', 'htp', 'ltp')
+                or not isinstance(row['pairs'], list) or len(row['pairs']) > 256
+                or not isinstance(row['intensity'], list) or len(row['intensity']) > 512):
+            raise ValueError("Check universe numbers and modes in the console merge plan")
+        used, pairs = set(), {}
+        for pair in row['pairs']:
+            if (not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]
+                    or any(not valid(n, 1, 512) or n in used for n in pair)):
+                raise ValueError("Use distinct coarse/fine addresses in 1–512")
+            used.update(pair)
+            pairs[pair[0]-1] = pair[1]-1
+        fine = frozenset(pairs.values())
+        levels = set()
+        for n in row['intensity']:
+            if not valid(n, 1, 512) or n-1 in fine or n-1 in levels:
+                raise ValueError("Use distinct intensity addresses without fine slots")
+            levels.add(n-1)
+        policies[row['universe']] = Policy(row['mode'], frozenset(levels), pairs, fine)
+    return MergePlan(data['layout'], policies)
+
+
+def parameter_merge(policy, bank):
+    """Choose one complete source per attribute. Keep the oldest winning timestamp."""
+    active = [s for s in bank.values() if s.levels and s.levels[1].slots]
+    if not active:
+        return b'', None
+    if len(active) == 1 and not active[0].priorities:
+        ts, packet = active[0].levels
+        return packet.slots, ts
+    size = max(len(s.levels[1].slots) for s in active)
+    slots = bytearray(size)
+    best = [-1] * size
+    scores = [-1] * size
+    winners = [None] * size
+    for state in active:
+        ts, packet = state.levels
+        levels, pap = packet.slots, state.priorities
+        stamp = min(ts, pap[0]) if pap else ts
+        for i, coarse in enumerate(levels):
+            if i in policy.fine:
+                continue
+            j = policy.pairs.get(i)
+            if j is not None and j >= len(levels):
+                continue
+            priority = packet.priority
+            if pap:
+                p = pap[1]
+                if i >= len(p) or (j is not None and j >= len(p)):
+                    continue
+                priority = p[i] if j is None else min(p[i], p[j])
+                if not priority:
+                    continue
+            if priority < best[i]:
+                continue
+            if policy.mode == 'htp' or (policy.mode == 'mixed' and i in policy.intensity):
+                score = coarse if j is None else (coarse << 8) + levels[j]
+            else:
+                score = state.changes[i] if j is None else max(state.changes[i], state.changes[j])
+            if priority == best[i] and score <= scores[i]:
+                continue
+            slots[i] = coarse
+            if j is not None:
+                slots[j] = levels[j]
+            best[i], scores[i], winners[i] = priority, score, stamp
+    oldest = min((ts for ts in winners if ts is not None), default=None)
+    return (slots, oldest) if oldest is not None else (b'', None)
 
 
 def sync_packet(data, art):
@@ -205,8 +316,8 @@ def stale_sequence(previous, current, art):
 
 
 class MergeConsole(Console):
-    """An explicit allowlist with HTP slot merge. Publication happens under one lock."""
-    def __init__(self, protocol, sources, start=None, *, synchronize=True):
+    """Allowlisted streams, byte HTP by default or a Studio parameter map."""
+    def __init__(self, protocol, sources, start=None, *, synchronize=True, merge_plan=None):
         if not 1 <= len(sources) <= 16:
             raise ValueError("Choose 1 to 16 source addresses")
         super().__init__(protocol, sources[0], start)
@@ -217,6 +328,23 @@ class MergeConsole(Console):
         self._clocks = {}
         self._clock_timeout = 4.0 if self.art else TIMEOUT
         self._count = 0
+        self.plan = merge_plan
+        self._publication = 0
+        if self.plan and max(self.plan.policies) + self.start - 1 > (32767 if self.art else 63999):
+            raise ValueError("Merge plan exceeds the input wire universe range")
+
+    def _publish(self, state, levels):
+        if self.plan:
+            new = levels[1].slots
+            old = state.levels[1].slots if state.levels and levels[0] - state.levels[0] < TIMEOUT else None
+            if old != new:
+                self._publication += 1
+                if not old:
+                    state.changes = [self._publication] * len(new)
+                else:
+                    state.changes = [state.changes[i] if i < len(old) and old[i] == value
+                                     else self._publication for i, value in enumerate(new)]
+        state.levels, state.pending = levels, None
 
     def _clock(self, sender, identity, group):
         return sender, b'' if self.art else identity, group
@@ -234,7 +362,7 @@ class MergeConsole(Console):
         for bank in self._streams.values():
             for (peer, identity), state in bank.items():
                 if state.pending and self._clock(peer, identity, state.pending[1].sync) == key:
-                    state.levels, state.pending = state.pending, None
+                    self._publish(state, state.pending)
 
     def receive(self, raw, sender):
         if sender not in self.sources:
@@ -254,7 +382,7 @@ class MergeConsole(Console):
                 self._sync(now, sender, sync)
                 return
             u = pkt.universe - self.start + 1
-            if not 1 <= u <= 32768:
+            if not 1 <= u <= 32768 or (self.plan and u not in self.plan.policies):
                 return
             identity = (sender, pkt.identity)
             bank = self._streams.get(u, {})
@@ -283,13 +411,13 @@ class MergeConsole(Console):
             if self.art and len(bank) > 1:
                 for other in bank.values():
                     if other.pending:
-                        other.levels, other.pending = other.pending, None
+                        self._publish(other, other.pending)
             elif self.synchronize and (self.art or pkt.sync):
                 clock = self._clocks.get(self._clock(sender, pkt.identity, pkt.sync))
                 if clock and (now - clock[0] < self._clock_timeout or (not self.art and not pkt.fallback)):
                     state.pending = now, pkt
                     return
-            state.levels, state.pending = (now, pkt), None
+            self._publish(state, (now, pkt))
 
     def _expire(self, now):
         active = set()
@@ -305,7 +433,7 @@ class MergeConsole(Console):
                     _, packet = state.pending
                     clock = self._clocks.get(self._clock(*ident, packet.sync))
                     if (self.art or packet.fallback) and (not clock or now - clock[0] >= self._clock_timeout):
-                        state.levels, state.pending = state.pending, None
+                        self._publish(state, state.pending)
                 for attr in ('levels','pending'):
                     value = getattr(state, attr)
                     if value and now - value[0] >= TIMEOUT:
@@ -322,9 +450,19 @@ class MergeConsole(Console):
         with self._lock:
             now = time.monotonic()
             self._expire(now)
-            out = bytearray(struct.pack(">4sBBHH", b"OAC1", int(not self.art), 0, self.start, 0))
+            magic = b"OAC2" if self.plan else b"OAC1"
+            out = bytearray(struct.pack(">4sBBHH", magic, int(not self.art), 0, self.start, 0))
+            if self.plan:
+                out.extend(struct.pack(">I", self.plan.layout))
             n = 0
             for u, bank in self._streams.items():
+                if self.plan:
+                    slots, oldest = parameter_merge(self.plan.policies[u], bank)
+                    if slots:
+                        out.extend(struct.pack(">HHH", u, int((now-oldest)*1000), len(slots)))
+                        out.extend(slots)
+                        n += 1
+                    continue
                 slots = bytearray()
                 best = [-1] * 512
                 # The browser has one TTL per universe. A fresh standby must
@@ -421,11 +559,14 @@ def main() -> None:
     parser.add_argument("--source", type=ipv4, action='append', help="Allowed desk IPv4, repeat for merge")
     parser.add_argument("--start-universe", type=int, help="Wire universe mapped to Studio universe 1")
     parser.add_argument("--merge", action="store_true", help="Merge explicitly allowed streams by priority and HTP")
+    parser.add_argument("--merge-plan", help="Studio parameter merge JSON for --merge (network preview only)")
     parser.add_argument("--sync", action="store_true", help="Process sync frames in the merge receiver")
     parser.add_argument("--join", action="append", default=[], help="Join sACN groups (1-16 or 100), repeat for sync group")
     parser.add_argument("--usb-port", help="Dedicated ENTTEC DMX USB Pro port for input")
     parser.add_argument("--usb-universe", type=int, help="Destination Studio universe for USB, default 1")
     args = parser.parse_args()
+    if args.merge_plan is not None and not args.merge:
+        parser.error("--merge-plan requires --merge")
     usb = args.protocol == 'usb'
     if usb:
         if not args.usb_port or args.source or args.interface or args.sync or args.merge or args.join or args.start_universe is not None:
@@ -448,7 +589,14 @@ def main() -> None:
                 print(f"DMX USB Pro preview on {args.usb_port} to U{console.universe}.", flush=True)
             else:
                 if args.merge or args.sync:
-                    console = MergeConsole(args.protocol, args.source, args.start_universe, synchronize=args.sync)
+                    plan = None
+                    if args.merge_plan is not None:
+                        with open(args.merge_plan, 'rb') as f:
+                            plan = parse_merge_plan(f.read(16 * 1024 * 1024 + 1))
+                    console = MergeConsole(args.protocol, args.source, args.start_universe,
+                                           synchronize=args.sync, merge_plan=plan)
+                    if plan:
+                        print(f"Parameter merge on {len(plan.policies)} universes, patch {plan.layout:08x}.", flush=True)
                 else:
                     console = Console(args.protocol, args.source[0], args.start_universe)
                 udp = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))

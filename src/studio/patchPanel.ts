@@ -1,4 +1,5 @@
 import { comparePlacement } from './patchCompare';
+import { parameterCount } from './dmxParameters';
 import { previewCue } from './patchSample';
 import { csv as writeCsv } from './tourData';
 import { dialog, download, esc } from './ui';
@@ -290,14 +291,19 @@ export function openPatchStudio(source: Show, save: (show: Show) => void, option
     root
       .querySelectorAll<HTMLElement>('[data-ps^="filter:"]')
       .forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.ps === 'filter:' + filter)));
+    const parameters = (n: number) => n.toLocaleString('en-US') + (n === 1 ? ' parameter' : ' parameters');
+    const budget = patch.valid
+      ? `<span title="Programmable controls · coarse and fine count together. Fixed and unused slots excluded.">${parameters(patch.rows.reduce((n, row) => n + parameterCount(row), 0))}</span>`
+      : '';
     q('summary').innerHTML =
-      `<span>${fixtures.length} fixture${fixtures.length === 1 ? '' : 's'}</span><span>${patch.universes.length} universe${patch.universes.length === 1 ? '' : 's'}</span><span class="${patch.valid ? 'ps-ok' : 'ps-alert'}">${patch.valid ? 'Clear patch' : (problems.size || patch.errors.length) + ' to check'}</span>`;
+      `<span>${fixtures.length} fixture${fixtures.length === 1 ? '' : 's'}</span>${budget}<span>${patch.universes.length} universe${patch.universes.length === 1 ? '' : 's'}</span><span class="${patch.valid ? 'ps-ok' : 'ps-alert'}">${patch.valid ? 'Clear patch' : (problems.size || patch.errors.length) + ' to check'}</span>`;
     q('selected').textContent =
       selected.size === 1
         ? '#' + (indices()[0] + 1) + '  ' + fixtures[indices()[0]].name
         : selected.size + ' fixtures';
     const footprint = indices().reduce((n, i) => n + patch.rows[i].channels, 0);
     q('meta').innerHTML =
+      (patch.valid ? parameters(indices().reduce((n, i) => n + parameterCount(patch.rows[i]), 0)) + ' · ' : '') +
       footprint.toLocaleString('en-US') +
       (footprint === 1 ? ' channel' : ' channels') +
       ' · ' +

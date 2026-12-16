@@ -90,6 +90,24 @@ with sync_playwright() as pw:
     field("First output 2").fill("101")
     expect(page.locator(".ur-status")).to_contain_text("74 packets")
     expect(page.locator(".ur-targets")).to_contain_text("U101")
+    merge = page.locator(".ur-merge")
+    merge.locator("summary").click()
+    policy = field("Merge mode for traced universe")
+    expect(policy).to_have_value("mixed")
+    policy.select_option("ltp")
+    action("merge-all").click()
+    expect(merge.locator("strong")).to_contain_text("58 LTP")
+    policy.select_option("htp")
+    raw_merge = save("merge-save")
+    compiled = json.loads(raw_merge)
+    assert compiled["kind"] == "console-merge" and len(compiled["universes"]) == 58
+    assert compiled["universes"][0]["mode"] == "htp" and compiled["universes"][1]["mode"] == "ltp"
+    policy.select_option("mixed")
+    with page.expect_file_chooser() as chooser:
+        action("merge-load").click()
+    chooser.value.set_files({"name": "merge.json", "mimeType": "application/json", "buffer": raw_merge.encode()})
+    expect(policy).to_have_value("htp")
+    merge.locator("summary").click()
     query = field("Find universe or fixture")
     query.fill("U58")
     expect(page.locator(".ur-targets")).to_contain_text("192.0.2.14")
@@ -162,6 +180,8 @@ with sync_playwright() as pw:
     field("Node IPv4 1").fill("192.0.2.11")
     expect(page.locator(".ur-status")).to_contain_text("1 universe mapped")
     expect(page.locator(".ur-source")).to_contain_text("360 / 512")
+    expect(page.locator(".ur-source")).to_contain_text("360 parameters")
+    page.locator(".ur-merge summary").click()
     for selector in (".ur-table", "#dialog"):
         assert page.locator(selector).evaluate("e=>e.scrollWidth<=e.clientWidth+1"), selector
     assert not errors, errors

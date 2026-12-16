@@ -8,6 +8,7 @@ import { readNative } from './nativeFrame';
 import { cuts, angles, framePosition, type FrameRole } from './gdtfFrame';
 import type { Fixture, Show } from './model';
 import type { Patch } from './patch';
+import { mergeLayout } from './dmxParameters';
 import type { ChannelRole, Personality } from './personalities';
 import { beamLevel, beamControls } from './beamControl';
 import { touringChart, zoomRange } from './touring';
@@ -18,20 +19,22 @@ const TTL = 2500;
 interface Snapshot {
   protocol: 'Art-Net' | 'sACN' | 'DMX USB';
   start: number;
+  mergeLayout?: number;
   records: Map<number, { slots: Uint8Array; expires: number }>;
 }
 
 export function decodeConsole(bytes: Uint8Array, now: number): Snapshot {
   const invalid = new Error('Invalid console preview data.');
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-  if (bytes.length < 10 || data.getUint32(0) !== 0x4f414331 || bytes[4] > 2 || bytes[5] !== 0) throw invalid;
+  const merged = bytes.length >= 14 && data.getUint32(0) === 0x4f414332 && bytes[4] < 2;
+  if (bytes.length < 10 || (!merged && data.getUint32(0) !== 0x4f414331) || bytes[4] > 2 || bytes[5] !== 0) throw invalid;
   const protocol = (['Art-Net','sACN','DMX USB'] as const)[bytes[4]];
   const start = data.getUint16(6),
     count = data.getUint16(8);
   const max = bytes[4] ? 63999 : 32767;
   if (count > 4096 || (bytes[4] && start < 1) || start > max || (bytes[4] === 2 && (count>1 || start!==1))) throw invalid;
   const records: Snapshot['records'] = new Map();
-  let i = 10;
+  let i = merged ? 14 : 10;
   for (let n = 0; n < count; n++) {
     if (i + 6 > bytes.length) throw invalid;
     const universe = data.getUint16(i),
@@ -52,7 +55,7 @@ export function decodeConsole(bytes: Uint8Array, now: number): Snapshot {
     i += length;
   }
   if (i !== bytes.length) throw invalid;
-  return { protocol, start, records };
+  return { protocol, start, records, ...(merged ? { mergeLayout: data.getUint32(10) } : {}) };
 }
 
 const angle = (coarse: number, fine: number | undefined, travel: number) =>
@@ -289,6 +292,7 @@ export class ConsoleInput {
   private snapshot?: Snapshot;
   private frame: Frame = { rgb: new Map(), aim: new Map() };
   private lastPatch?: Patch;
+  private staleMerge = false;
   private unresolved = new Map<string, string>();
 
   constructor(private readonly onError: (message: string) => void) {}
@@ -298,6 +302,7 @@ export class ConsoleInput {
   }
   get status() {
     if (!this.running) return 'Console preview off';
+    if (this.staleMerge) return 'Console merge patch changed · Export a new merge file and restart the receiver.';
     const data = this.snapshot;
     if (!data) return 'Connecting to console preview…';
     let count = 0;
@@ -305,6 +310,7 @@ export class ConsoleInput {
     for (const record of data.records.values()) if (record.expires > now) count++;
     return (
       (data.protocol === 'DMX USB' ? 'DMX USB · ' : `${data.protocol} ${data.start} → U1 · `) +
+      (data.mergeLayout === undefined ? '' : 'Parameter merge · ') +
       (count ? `${count} live universe${count === 1 ? '' : 's'}` : 'Waiting for console') +
       (count && this.unresolved.size ? ' · ' + this.unresolved.size + ' unresolved · ' +
         this.unresolved.values().next().value : '')
@@ -359,7 +365,9 @@ export class ConsoleInput {
       this.frame.aim.clear();
       this.lastPatch = patch;
     }
-    return paintConsole(this.frame, this.snapshot, performance.now(), patch, show, blackout, solo, this.unresolved);
+    const tag = this.snapshot?.mergeLayout;
+    this.staleMerge = tag !== undefined && mergeLayout(patch) !== tag;
+    return paintConsole(this.frame, this.staleMerge ? undefined : this.snapshot, performance.now(), patch, show, blackout, solo, this.unresolved);
   }
 
   stop(): void {
@@ -367,6 +375,7 @@ export class ConsoleInput {
     this.running = false;
     clearTimeout(this.timer);
     this.snapshot = undefined;
+    this.staleMerge = false;
     this.unresolved.clear();
     this.frame.rgb.clear();
     this.frame.aim.clear();

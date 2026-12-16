@@ -19,7 +19,19 @@ The first two commands correspond to the [synchronized routing example](dmx-tran
 - **Single desk** — Omit `--sync` and `--merge` for ordinary unsynchronized levels from one source. Simple sACN mode ignores synchronized data and per-address priority.
 - **Synchronization** — `--sync` enables the merge receiver, including multiple source identities from one allowed address. After a matching pulse, it buffers subsequent synchronized data for the next pulse. With multiple active Art-Net sources on a universe, the receiver ignores ArtSync for that universe. Leaving out `--sync` rejects sACN levels that specify a sync address, even with `--merge`.
 - **Multicast** — Repeat `--join` for sACN data and sync universes, up to 512 groups total. The OS may impose a lower limit. Multicast joins use the selected interface. Joined sACN and synchronized Art-Net listen on a wildcard socket so the OS can deliver group or broadcast traffic. The receiver filters by sender address. Address filtering cannot authenticate senders.
-- **Merging** — Repeat `--source` with `--merge` to allow up to 16 source IPs. Each universe accepts two Art-Net streams or 16 sACN streams. Highest priority wins each slot. Equal priorities take the higher level, including pan, tilt and other non-intensity attributes. A per-address priority of zero releases that address. The preview accepts up to 4,096 mapped universes and 8,192 merged streams.
+- **Merging** — Repeat `--source` with `--merge` to allow up to 16 source IPs. Each universe accepts two Art-Net streams or 16 sACN streams. Without a parameter map, highest priority wins each slot and equal priorities take the higher byte. A per-address priority of zero releases that address. The preview accepts up to 4,096 mapped universes and 8,192 merged streams.
+
+## Merge by parameter
+
+1. Open **Universe routing** and check **Patch trace**. Each programmable attribute counts once, including separate cells, paired coarse/fine controls and factory blade or rotation drives. A generic moving head occupies eight slots for six parameters. Fixed values, steady shutter gates, patch-only optics and unused addresses still consume slots. These counts describe the Studio encoder. Vendor license calculations may differ.
+2. Select a Studio universe and open **Console input merge**. Set a mode on that universe or use **Apply to all** and change individual exceptions. **Mixed** uses HTP for dimmers and intensity-only white emitters. Other attributes, including direct RGB, use LTP. For an additive RGB strip choose **HTP** to keep the highest component values. **LTP** follows the last published change per attribute, so unchanged refresh packets preserve ownership.
+3. Choose **Save merge**. This preview file is separate from the bridge's output routes. **Load merge** recalls choices for the same patch. Re-export it whenever addresses or modes change.
+
+```powershell
+python scripts/console_input.py --protocol sacn --interface 192.0.2.10 --source 192.0.2.1 --source 192.0.2.2 --merge --merge-plan console-merge.json
+```
+
+The receiver ignores universes outside the map. Priority wins before HTP or LTP. A mapped 16-bit control takes both bytes from one source, even if its fine address comes first. For mixed per-address priorities the weaker priority applies to the pair. A zero or missing priority releases the pair. Selector and motion attributes still arbitrate independently. The preview checks a layout tag, shows a warning and goes dark for a stale patch. This tag detects accidental changes and cannot authenticate sources. Use matched modes and inspect results in rehearsal. Preview never relays incoming packets to lighting outputs.
 
 ## Direct DMX
 

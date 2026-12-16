@@ -1,5 +1,6 @@
 import { type DmxRoute, type RoutePlan, multicastAddress, validateRoutePlan } from './dmxRoutes';
 import type { Patch } from './patch';
+import { parameterCount } from './dmxParameters';
 
 /** Pack occupied universes in patch order, splitting rows at gaps and node boundaries. */
 export function distributeRoutes(
@@ -49,6 +50,18 @@ export function patchPorts(patch: Patch): PatchedPort[] {
   }
   for (const port of index.values()) port.pieces.sort((a, b) => a.first - b.first);
   return [...index.values()];
+}
+
+export function portParameters(patch: Patch) {
+  const counts = new Map<number, number>();
+  for (const row of patch.rows) {
+    for (const { universe, count } of row.spans) {
+      // Custom modes always occupy a single span.
+      const amount = row.custom ? parameterCount(row) : (parameterCount(row) / row.fixture.ledCount) * count;
+      counts.set(universe, (counts.get(universe) ?? 0) + amount);
+    }
+  }
+  return counts;
 }
 
 export const routeLabels = { artnet: 'Art-Net', sacn: 'sACN' };

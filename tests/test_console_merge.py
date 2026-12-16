@@ -3,8 +3,9 @@ from unittest import TestCase
 from unittest.mock import patch, Mock
 import socket
 import struct
+import json
 
-from scripts.console_input import MergeConsole, UsbConsole, join_groups
+from scripts.console_input import MergeConsole, UsbConsole, join_groups, parse_merge_plan
 
 A, B = '192.0.2.4', '192.0.2.8'
 ACN = b'\0\x10\0\0ASC-E1.17\0\0\0'
@@ -24,6 +25,104 @@ def clock(seq, u=300, cid=CID):
 
 def art(seq, slots=b'\x20\x30'):
     return b'Art-Net\0\0P\0\x0e' + bytes([seq,0,0,0,0,len(slots)]) + slots
+
+
+def parameter_plan(**changes):
+    # 16-bit pan (fine precedes coarse), 16-bit dimmer and an 8-bit color.
+    universe = dict(universe=1, mode='mixed', pairs=[[4, 1], [2, 5]], intensity=[2])
+    universe.update(changes)
+    return dict(version=1, kind='console-merge', layout=0x1234abcd, universes=[universe])
+
+
+def merged_source(protocol='sacn', **changes):
+    plan = parse_merge_plan(json.dumps(parameter_plan(**changes)).encode())
+    return MergeConsole(protocol, [A, B], merge_plan=plan)
+
+
+class ParameterMergeTests(TestCase):
+    def setUp(self):
+        self.t = self.enterContext(patch('scripts.console_input.time.monotonic',return_value=100))
+        self.s = merged_source()
+        self.a = bytes([200, 20, 220, 210, 1])
+        self.b = bytes([4, 19, 30, 7, 255])
+
+    def test_last_change_is_per_parameter_and_ignores_refresh(self):
+        s = self.s
+        s.receive(data(1, self.a), A)
+        s.receive(data(1, self.b), B)
+        s.receive(data(2, self.a), A)
+        raw = s.snapshot()
+        self.assertEqual(raw[:14], b'OAC2\x01\x00\x00\x01\x00\x01\x12\x34\xab\xcd')
+        self.assertEqual(raw[20:], bytes([4, 20, 30, 7, 1]))
+        s.receive(data(3, bytes([199]) + self.a[1:]), A)
+        self.assertEqual(s.snapshot()[20:], bytes([199, 20, 30, 210, 1]))
+        s.receive(data(2, bytes([0, 255, 3, 0, 0])), A)  # out of order
+        s.receive(data(2, self.b, u=2), B)  # outside the plan
+        self.assertEqual(s.snapshot()[20:], bytes([199, 20, 30, 210, 1]))
+
+    def test_incomplete_word_and_per_address_priorities(self):
+        s = self.s
+        s.receive(data(1, self.a), A)
+        s.receive(data(1, self.b[:3], priority=170), B)
+        self.assertEqual(s.snapshot()[20:], bytes([200, 20, 30, 210, 1]))
+        s.receive(data(2, self.b), B)
+        s.receive(data(3, bytes([0, 200, 1, 170, 90]), pap=True), B)
+        self.assertEqual(s.snapshot()[20:], self.a)  # zero releases pair, weakest byte wins priority
+        s.receive(data(4, bytes([100, 140, 150, 150, 145]), pap=True), B)
+        self.assertEqual(s.snapshot()[20:], self.b)
+        s.receive(data(5, flags=64), B)
+        self.assertEqual(s.snapshot()[20:], self.a)
+
+    def test_htp_whole_word_and_ltp_on_artnet(self):
+        for mode, expected in [('htp', self.a), ('ltp', self.b)]:
+            desk = merged_source('artnet', mode=mode)
+            desk.receive(art(1, self.a+b'\x00'), A)
+            desk.receive(art(1, self.b+b'\x00'), B)
+            self.assertEqual(desk.snapshot()[20:], expected+b'\x00')
+
+    def test_mixed_release_at_sync_then_timeout_fallback(self):
+        s = self.s
+        s.receive(data(1, self.a), A)
+        s.receive(clock(1), B)
+        s.receive(data(1, self.b, sync=300), B)
+        self.assertEqual(s.snapshot()[20:], self.a)
+        self.t.return_value += .5
+        s.receive(data(2, self.a), A)
+        s.receive(clock(2), B)
+        self.assertEqual(s.snapshot()[20:], bytes([4, 20, 30, 7, 1]))
+        self.assertEqual(int.from_bytes(s.snapshot()[16:18], 'big'), 500)
+        self.t.return_value += 2
+        self.assertEqual(s.snapshot()[20:], self.a)
+        self.t.return_value += .5
+        self.assertEqual(len(s.snapshot()), 14)
+
+    def test_independent_universe_modes_and_start_mapping(self):
+        plan = parameter_plan(mode='ltp')
+        plan['universes'] += parameter_plan(universe=2,mode='htp')['universes']
+        parsed = parse_merge_plan(json.dumps(plan).encode())
+        s = MergeConsole('sacn', [A, B], start=101, merge_plan=parsed)
+        for u in (101, 102):
+            s.receive(data(1, self.a, u=u), A)
+            s.receive(data(1, self.b, u=u), B)
+        raw = s.snapshot()
+        self.assertEqual(raw[6:10], bytes([0, 101, 0, 2]))
+        self.assertEqual(raw[20:25], self.b)
+        self.assertEqual(raw[31:], self.a)
+        with self.assertRaises(ValueError):
+            MergeConsole('artnet', [A, B], start=32767, merge_plan=parsed)
+
+    def test_invalid_plans_do_not_degrade_to_byte_merge(self):
+        for changes in [dict(mode='highest'),dict(pairs=[[1,3],[3,2]]),dict(pairs=[[1,1]]),
+                        dict(pairs=[[0,1]]),dict(pairs=[[1,513]]),dict(pairs=[[2,True]]),
+                        dict(intensity=[1]),dict(intensity=[2,2]),dict(universe=0),dict(extra=True)]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                merged_source(**changes)
+        plan = parameter_plan()
+        plan['universes'] *= 2
+        for payload in [json.dumps(plan).encode(), b'{"kind":"console-merge","kind":"other"}',
+                        b'{"version":1,"routes":[]}']:
+            with self.assertRaises(ValueError):
+                parse_merge_plan(payload)
 
 
 class MergeTests(TestCase):

@@ -76,14 +76,26 @@ dialog.ur-dialog {
 .ur-error {
   color: var(--red);
 }
+.ur-merge,
 .ur-sync {
   border: 1px solid #393b4e;
   border-radius: 8px;
   font-size: 12px;
   padding: 10px 12px;
 }
-.ur-sync summary { cursor: pointer; color: #d7d3eb; }
-.ur-sync strong { font-weight: 500; color: #96dccb; margin-left: 7px; }
+.ur-merge summary, .ur-sync summary { cursor: pointer; color: #d7d3eb; }
+.ur-merge strong, .ur-sync strong { font-weight: 500; color: #96dccb; margin-left: 7px; }
+.ur-merge div, .ur-merge label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ur-merge div { margin-top: 12px; }
+.ur-merge label { margin-right: auto; }
+.ur-merge select { max-width: 100%; min-width: 0; }
+.ur-merge p { margin-top: 8px; overflow-wrap: anywhere; }
+.ur-merge code { color: #d7d3eb; }
 .ur-sync > label { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 .ur-sync fieldset {
   display: grid;

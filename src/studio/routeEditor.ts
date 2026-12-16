@@ -1,5 +1,6 @@
 import { type DmxRoute, type RoutePlan, parseRoutePlan, routeCoverage, syncBroadcast, validateRoutePlan } from './dmxRoutes';
-import { distributeRoutes, patchPorts, routeLabels, routeWorksheet, targetsFor } from './routePatch';
+import { distributeRoutes, patchPorts, portParameters, routeLabels, routeWorksheet, targetsFor } from './routePatch';
+import { consoleMergePlan, mergePolicies, recallConsoleMerge, type MergePolicy } from './dmxParameters';
 import type { Patch } from './patch';
 import { dialog, download, esc, icon, open, opts, type Icon } from './ui';
 import practicePlan from './festival.routes.json?raw';
@@ -26,6 +27,10 @@ export function editRoutes(
   submit: (plan: RoutePlan | undefined) => void,
 ) {
   const ports = patchPorts(patch);
+  const counts = portParameters(patch);
+  const parameterTotal = [...counts.values()].reduce((sum, n) => sum + n, 0);
+  let modes = new Map<number, MergePolicy>();
+  let loadMerge = false;
   const universes = patch.universes;
   const total = ports.length;
   const first = universes[0] ?? 1;
@@ -93,12 +98,24 @@ export function editRoutes(
   </div>
   <div class="ur-status" role="status"></div>
   <div class="ur-head ur-sub"><h3>Patch trace</h3>
+    ${patch.valid ? `<small title="Coarse and fine count together. Fixed and unused slots excluded.">${parameterTotal.toLocaleString()} parameters · ${patch.channels.toLocaleString()} DMX slots</small>` : ''}
     <div class="ur-key"><span>Routed</span><span>Mirrored</span><span>Missing</span></div>
     <input type="search" class="ur-filter" aria-label="Find universe or fixture" placeholder="Find U# or fixture" maxlength="100">
     <div class="ur-nav">${button('prev', 'ArrowLeft', 'Previous universes', '')}<small></small>${button('next', 'ChevronRight', 'Next universes', '')}</div>
   </div>
   <div class="ur-ports"></div>
   <div class="ur-trace"></div>
+  <details class="ur-merge"${patch.valid && total <= 4096 ? '' : ' hidden'}>
+    <summary>Console input merge <strong></strong></summary>
+    <div>
+      <label><span></span><select aria-label="Merge mode for traced universe">${opts(mergePolicies, 'mixed')}</select></label>
+      ${button('merge-all', 'Rows3', 'Apply traced mode to all occupied universes', 'Apply to all', 'box')}
+      ${button('merge-load', 'Upload', 'Import console merge JSON', 'Load merge')}
+      ${button('merge-save', 'Download', 'Export console merge JSON', 'Save merge', 'box')}
+    </div>
+    <p>Choose a universe above. At equal priority, HTP keeps the highest value and LTP follows the last change. Coarse and fine move together.</p>
+    <p>For read-only preview, save this file and start <code>console_input.py</code> with <code>--merge --merge-plan console-merge.json</code>. Output routes are separate.</p>
+  </details>
   <div class="ur-footer">
     <p>${previous ? 'Edits replace the selected plan when you apply.' : 'Applies to this tab only. Save JSON for the local bridge.'} <a target="_blank" rel="noopener" href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/show-network.md">Setup guide ↗</a></p>
     ${previous ? button('clear', 'X', 'Clear selection') : ''}
@@ -135,6 +152,22 @@ export function editRoutes(
   const autoInputs = auto.querySelectorAll('input');
   const autoProtocol = find<HTMLSelectElement>('.ur-auto select');
   const file = find<HTMLInputElement>('input[type=file]');
+  const merge = find<HTMLSelectElement>('.ur-merge select');
+  function drawMerge() {
+    const totals = { mixed: 0, htp: 0, ltp: 0 };
+    for (const u of universes) totals[modes.get(u) ?? 'mixed']++;
+    find('.ur-merge strong').textContent = `${totals.mixed} mixed · ${totals.htp} HTP · ${totals.ltp} LTP`;
+    find('.ur-merge label span').textContent = inspected > 0 ? 'U' + inspected : 'No match';
+    merge.value = modes.get(inspected) ?? 'mixed';
+    action('merge-all').disabled = merge.disabled = inspected < 1;
+  }
+  merge.onchange = () => {
+    if (inspected < 1) return;
+    modes.set(inspected, merge.value as MergePolicy);
+    revision++;
+    flag();
+    drawMerge();
+  };
   const msg = find('.ur-error');
   function flag(text = '') {
     msg.hidden = !text;
@@ -183,6 +216,7 @@ export function editRoutes(
     drawPorts();
   };
   function drawPorts() {
+    drawMerge();
     const total = matches.length;
     const nav = find('.ur-nav');
     nav.hidden = total <= pageSize;
@@ -208,7 +242,7 @@ export function editRoutes(
     }
     trace.hidden = false;
     const targets = plan ? targetsFor(plan, port.universe) : [];
-    trace.innerHTML = `<div class="ur-source"><b>U${port.universe}</b><span>${port.slots} / 512 ch</span></div>
+    trace.innerHTML = `<div class="ur-source"><b>U${port.universe}</b><span>${port.slots} / 512 ch</span>${patch.valid ? `<span>${counts.get(port.universe)} parameters</span>` : ''}</div>
     <div class="ur-pieces">${port.pieces.map((p) => `<span title="${esc(p.name)}"><b>${p.first}${p.first === p.last ? '' : '–' + p.last}</b>${esc(p.name)}</span>`).join('')}</div>
     ${icon('ArrowRight', 16)}
     <div class="ur-targets">${targets.map((t) => `<span>${esc(t.protocol)} · ${esc(t.ip)} <b>U${t.output}</b></span>`).join('') || (plan ? 'No destination' : 'Awaiting a valid route')}</div>`;
@@ -318,12 +352,21 @@ export function editRoutes(
     if (!data) return;
     file.value = '';
     const request = ++revision;
+    const merging = loadMerge;
+    loadMerge = false;
     try {
-      if (data.size > 65536) throw Error('Choose a route plan of 64 KiB or less.');
+      if (merging && data.size > 16 * 1024 * 1024) throw Error('Choose a merge plan of 16 MiB or less.');
+      if (!merging && data.size > 65536) throw Error('Choose a route plan of 64 KiB or less.');
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
         await data.arrayBuffer(),
       );
       if (!root.isConnected || request !== revision) return;
+      if (merging) {
+        modes = recallConsoleMerge(patch, text);
+        flag();
+        drawMerge();
+        return;
+      }
       const incoming = parseRoutePlan(text);
       showTransport(incoming);
       replace(incoming.routes);
@@ -389,7 +432,18 @@ export function editRoutes(
             ).routes,
           );
           break;
+        case 'merge-all':
+          for (const u of universes) modes.set(u, merge.value as MergePolicy);
+          revision++;
+          flag();
+          drawMerge();
+          break;
+        case 'merge-save':
+          download('console-merge.json', JSON.stringify(consoleMergePlan(patch, modes)) + '\n');
+          break;
+        case 'merge-load':
         case 'load':
+          loadMerge = target.dataset.router === 'merge-load';
           file.click();
           break;
         case 'add': {
