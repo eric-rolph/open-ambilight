@@ -280,6 +280,9 @@ export class Director {
   get hasFixtures() {
     return !!this.available.length;
   }
+  get groupCount() {
+    return this.available.length;
+  }
   get count() {
     return this.map
       ? this.cues.length
@@ -566,7 +569,7 @@ export class Director {
       );
       if (signal.aborted || this.abort.signal.aborted) return;
       if (routed !== session()) throw Error('AI connections changed. Compose again with the new model.');
-      const concept = validateConcept(data);
+      const concept = validateConcept(data, this.available);
       if (develop) {
         // The current live look must finish on its own clock. Only score future entrances.
         concept.looks[chapters.indexOf(this.active.scene)] = this.look;

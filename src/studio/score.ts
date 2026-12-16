@@ -232,23 +232,28 @@ function clean(x: unknown, n = 72) {
         .slice(0, n)
     : '';
 }
-export function validateConcept(input: any): Concept {
+export function validateConcept(input: any, allowed: readonly StageGroupRole[] = roles): Concept {
   if (!Array.isArray(input?.looks) || !clean(input.title) || !clean(input.model))
     throw Error('The model returned an incomplete concept.');
+  const scenes = new Set(input.looks.map((look: any) => look?.scene));
+  if (input.looks.length !== chapters.length || !chapters.every((scene) => scenes.has(scene)))
+    throw Error('Expected exactly eight distinct chapters from Opening to Afterglow. Try another variation.');
   const looks = chapters.map((scene) => {
     const v = input.looks.find((l: any) => l?.scene === scene);
     if (
       !v ||
       !Array.isArray(v.colors) ||
       v.colors.length !== 3 ||
-      v.colors.some((s: any) => typeof s !== 'string' || !/^#[a-f\d]{6}$/i.test(s)) ||
-      !Object.hasOwn(effects, v.effect) ||
+      [...v.colors].some((s: any) => typeof s !== 'string' || !/^#[a-f\d]{6}$/i.test(s)) ||
       typeof v.effect !== 'string' ||
+      !Object.hasOwn(effects, v.effect) ||
       !roles.includes(v.lead) ||
       !Number.isFinite(v.speed) ||
       !Number.isFinite(v.level)
     )
       throw Error('Invalid ' + scene + ' design. Try another variation.');
+    if (!allowed.includes(v.lead))
+      throw Error(sceneNames[scene] + ' calls for an unavailable lead group (' + v.lead + '). Check the rig or compose again.');
     return {
       scene,
       colors: [...v.colors] as Colors,

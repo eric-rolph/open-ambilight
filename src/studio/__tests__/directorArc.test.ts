@@ -128,7 +128,7 @@ function file(options: Options = {}) {
   );
   const batches: Batch[] = [];
   const model = vi.spyOn(request, 'localRequest').mockImplementation(async (_route, body, signal) => {
-    if (!('task' in body)) return { ...builtIn('velvet'), model: 'test-model' };
+    if (!('task' in body)) return stripScore('velvet', 'test-model');
     if (body.task !== 'arc') throw Error('Unexpected model task');
     const batch = body as Batch;
     batches.push(batch);
@@ -143,6 +143,11 @@ function file(options: Options = {}) {
   directors.push(d);
   return { d, model, batches, readings, map, buffer };
 }
+function stripScore(style: Parameters<typeof builtIn>[0], model: string) {
+  const score = builtIn(style);
+  for (const look of score.looks) look.lead = 'center';
+  return { ...score, model };
+}
 const waitUntil = (ready: () => boolean) =>
   vi.waitFor(() => expect(ready()).toBe(true), { interval: 5, timeout: 2000 });
 const idle = (d: Director) => waitUntil(() => d.ready && !d.pending);
@@ -150,6 +155,20 @@ const looks = (d: Director) => d.cues.map((c) => c.arc);
 const settle = () => new Promise<void>((done) => setTimeout(done, 0));
 
 describe('Automatic local recording direction', () => {
+  it('rejects leads outside the active rig before replacing a complete score or requesting arc decisions', async () => {
+    const { d, batches, model } = file();
+    await idle(d);
+    expect(d.groupCount).toBe(1);
+    const before = d.snapshot, concept = structuredClone(d.concept), count = batches.length;
+    const invalid = stripScore('ice', 'wrong-rig');
+    invalid.looks[4].lead = 'truss';
+    model.mockResolvedValueOnce(invalid);
+    await d.design(true);
+    expect(d.problem).toMatch(/Drop.*unavailable lead group.*truss/);
+    expect(d.snapshot).toEqual(before);
+    expect(d.concept).toEqual(concept);
+    expect(batches).toHaveLength(count);
+  });
   it('reconsults a selected model on a track cached with the default connection', async () => {
     const { d, model } = file({ direction: { quality: 'quick' } });
     await idle(d);
@@ -298,7 +317,7 @@ describe('Automatic local recording direction', () => {
         concept = structuredClone(d.concept);
       expect(before.cues[1].arc).toEqual(look(2));
       fresh = true;
-      model.mockResolvedValueOnce({ ...builtIn('ice'), model: 'replacement' });
+      model.mockResolvedValueOnce(stripScore('ice', 'replacement'));
       const revision = d.design(true);
       await waitUntil(() => batches.length === 4);
       expect(readings).toHaveBeenCalledOnce();
@@ -341,12 +360,12 @@ describe('Automatic local recording direction', () => {
     });
     await idle(d);
     take = 1;
-    model.mockResolvedValueOnce({ ...builtIn('ice'), model: 'older' });
+    model.mockResolvedValueOnce(stripScore('ice', 'older'));
     const older = d.design(true);
     await waitUntil(() => batches.length === 3);
     const staleSignal = model.mock.calls.at(-1)![2];
     take = 2;
-    model.mockResolvedValueOnce({ ...builtIn('chrome'), model: 'replacement' });
+    model.mockResolvedValueOnce(stripScore('chrome', 'replacement'));
     await d.design(true);
     expect(staleSignal.aborted).toBe(true);
     expect(d.problem).toBe('');

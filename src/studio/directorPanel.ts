@@ -5,6 +5,7 @@ import { beamStyles, framingStyles } from './beamScore';
 import { usesCloud, modelName, session, connectionLabel } from './modelConnection';
 import { arcColors, arcPalettes, arcShapes } from './arcLook';
 import { Director } from './director';
+import { directionReview } from './directionReview';
 import { programPreviewReason, reviewProgram } from './programming';
 import { isLauncher } from './audio';
 import { schemes } from './harmony';
@@ -182,14 +183,19 @@ export function refreshBoard(d: Director) {
   const root = colorRoot(d.looks);
   const graded = d.looks.map((look) => grade(look, d.direction, root));
   const count = hueCount(graded);
+  const [first, ...more] = directionReview(graded, d.groupCount, d.brief);
+  const note = (text: string) => `<p>${esc(text)}</p>`;
+  const review = first ? note(first) : '';
+  const additional = more.length
+    ? `<details><summary>${more.length} more design suggestion${more.length === 1 ? '' : 's'}</summary>
+       ${more.map(note).join('')}</details>`
+    : '';
   const advice =
     d.direction.rule === 'arc'
       ? count
         ? 'The drop inverts the opening hue. The finale brings it back in a triad. Choose Original to restore.'
         : 'Neutral swatches stay neutral. Choose Original to restore.'
-      : d.direction.rule === 'auto' && count > 0 && count < 3
-        ? 'Similar lead colors. Try Color arc for contrast between sections.'
-        : '';
+      : '';
   updateHTML(
     'dir-colors',
     `<div class="dir-swatches" aria-label="Section palettes">${graded
@@ -200,7 +206,8 @@ export function refreshBoard(d: Director) {
       )
       .join(
         '',
-      )}</div><small>${count} lead hue${count === 1 ? '' : 's'} · ${graded.length} sections</small>${advice ? '<p>' + advice + '</p>' : ''}`,
+      )}</div><small>${count} lead hue${count === 1 ? '' : 's'} · ${graded.length} sections</small>
+      ${advice ? note(advice) : ''}${review}${additional}`,
   );
   byId('dir-colors')
     .querySelectorAll('button')
