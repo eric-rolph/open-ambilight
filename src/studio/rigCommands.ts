@@ -203,8 +203,10 @@ function remove(show: Show, indices: number[]): Change {
   verify(show, fixtures, show.venue, cues);
   // Stored playback masks must stay empty if all members disappear.
   // Keep the stricter timeline mask guard above for direct cue edits.
-  if (show.executors || show.library) {
+  if (show.executors || show.take || show.library || show.desk || !fixtures.length) {
     const trimmed = mergeRig(show, fixtures);
+    show.scenic = trimmed.scenic;
+    if (show.desk) show.desk = trimmed.desk;
     if (show.executors) show.executors = trimmed.executors;
     if (show.take) show.take = trimmed.take;
     if (show.library) show.library = trimmed.library;
@@ -277,6 +279,7 @@ function swap(show: Show, indices: number[], p: Personality): Change {
     repacked = true;
   }
   verify(show, fixtures);
+  mergeRig(show, fixtures);
   show.fixtures = fixtures;
   return {
     title: 'Swap ' + indices.length + ' × ' + p.name,
@@ -498,6 +501,9 @@ export function applyRigCommand(show: Show, line: string): Change | undefined {
   } else detail = edit(edits, action, params, text);
   const fixtures = overlay(show.fixtures, indices, edits);
   verify(show, fixtures);
+  // A preview optic can change which channels a strip exposes. Address,
+  // position and value edits leave the fixture identity and capabilities intact.
+  if (action === 'optic') mergeRig(show, fixtures);
   show.fixtures = fixtures;
   return {
     title: 'Edit ' + indices.length + ' fixture' + (indices.length === 1 ? '' : 's') + ' · ' + selector,

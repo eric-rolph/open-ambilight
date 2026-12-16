@@ -1,5 +1,6 @@
 import { comparePlacement } from './patchCompare';
 import { parameterCount } from './dmxParameters';
+import { remapDesk } from './deskRig';
 import { previewCue } from './patchSample';
 import { csv as writeCsv } from './tourData';
 import { dialog, download, esc } from './ui';
@@ -452,6 +453,7 @@ export function openPatchStudio(source: Show, save: (show: Show) => void, option
   }
   function candidate() {
     if (!snap.patch.valid) throw Error(snap.patch.errors[0]);
+    if (source.desk) remapDesk(source, snap.fixtures);
     const show = validateShow({ ...source, fixtures: snap.fixtures });
     serializeTourShow(show);
     return show;

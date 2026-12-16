@@ -9,6 +9,7 @@ import {
   type Show,
 } from './model';
 import { mapRig, type TourLink, type TourRules } from './tourMap';
+import { protectRecipeClocks, remapDesk } from './deskRig';
 import { routeTourPixels, type PixelReview } from './tourPixels';
 import { reviewBalance } from './bundleBalance';
 import type { BalanceZone } from './balance';
@@ -228,6 +229,11 @@ export function applyTour(
     after = members(show.fixtures);
   const unassigned = after.get('all')!.filter((id) => !assigned.has(id));
   const warnings: string[] = [];
+  if (source.desk) {
+    show.desk = structuredClone(remapDesk(source, show.fixtures, mapped));
+    if (show.desk.groups.length)
+      warnings.push('Programmer groups retain their stored grid coordinates and cell numbers. Review position, phase and timing on the destination rig.');
+  }
   const pixels = routeTourPixels(source,show,links,rules,selection,warnings);
   const empty = findings(),
     disabled = findings(),
@@ -524,6 +530,7 @@ export function applyTour(
         merged.add(label + ' · ' + [...from].map((r) => groups[r]).join(' + ') + ' → ' + groups[to]);
     const result = { ...cue, layers, focus: focus(cue) };
     transferTiming(result, label);
+    protectRecipeClocks(cue, result);
     return result;
   }
   show.cues = show.cues.map((c, i) => transform(c, 'Cue ' + (i + 1)));

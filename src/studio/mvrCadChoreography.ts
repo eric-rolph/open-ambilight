@@ -2,6 +2,7 @@ import { rankHeads, axes, along, pointAim } from './heads';
 import { pathMover } from './focusPath';
 import { fieldKept } from './programFields';
 import { trackingAt } from './tracking';
+import { cook } from './recipeDesk';
 import type { Show, Cue, Fixture, Venue } from './model';
 import type { CadChange } from './mvrCad';
 
@@ -64,6 +65,7 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
     }
   }
   const groups = new Set(fixtures.filter((f) => affected.has(f.id)).map((f) => f.group));
+  const patch = new Map(show.fixtures.map((f) => [f.id, f]));
   function stack(cues: Cue[], slot?: number) {
     const result = cues.map((cue, index) => {
       const layers = cue.layers.filter(
@@ -72,10 +74,19 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
           (l.mask ? l.mask.some((id) => affected.has(id)) : l.target === 'all' || groups.has(l.target)),
       );
       const tracking = trackingAt(cues, cue);
+      const recipeAim = new Set<string>();
+      const recipeEffects = new Set<string>();
+      for (const r of cue.recipes ?? []) {
+        const { p, members } = cook(show.desk!, r, patch);
+        for (const m of members) if (affected.has(m.id)) {
+          recipeEffects.add('Preset ' + p.n + ' · ' + p.attr);
+          if (p.attr === 'pan' || p.attr === 'tilt') recipeAim.add(m.id);
+        }
+      }
       let tracked = 0;
       if (tracking) for (const id of tracking.keys()) if (affected.has(id)) tracked++;
       const highlights = Object.keys(cue.focus).filter((id) => affected.has(id));
-      if (!layers.length && !tracked && !highlights.length) return cue;
+      if (!layers.length && !tracked && !highlights.length && !recipeEffects.size) return cue;
       if (slot === undefined) impact.cues++;
       else impact.steps++;
       const row: CadCue = {
@@ -83,7 +94,7 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
         slot,
         name: cue.name,
         layers: layers.length,
-        effects: [...new Set(layers.map((l) => l.effect))],
+        effects: [...new Set(layers.map((l) => l.effect)), ...recipeEffects],
         paths: layers.filter((l) => l.focusPath?.active || l.point).length,
         tracked,
         focuses: highlights.length,
@@ -101,6 +112,7 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
           rotated.has(id) ||
           cue.arc?.locked ||
           fieldKept(cue, 'focus') ||
+          recipeAim.has(id) ||
           carried?.pan !== undefined ||
           carried?.tilt !== undefined ||
           !!cue.marks?.[id];

@@ -25,8 +25,13 @@ export function cuePreserves(c: Cue) {
   // Older projects have no edit history. Honor explicit controls without
   // assuming that a generated effect, mask or default fade is a human trim.
   if (Object.keys(c.focus).length && !fieldSource(c,'focus') && !c.program?.released?.includes('focus')) keys.add('focus');
-  for (const k of ['marks','trigger','balance','videoCall','pixels','pixelTracks','recipes','callNumber'] as const)
+  for (const k of ['marks','trigger','balance','videoCall','pixels','pixelTracks'] as const)
     if (c[k] !== undefined && !fieldSource(c,k) && !c.program?.released?.includes(k)) keys.add(k);
+  // A regenerated score does not recreate the existing programmer pools or
+  // external cue addresses. Keep adopted links until explicitly released,
+  // even when the original author was the assistant.
+  for (const k of ['recipes','callNumber'] as const)
+    if (c[k] !== undefined && !c.program?.released?.includes(k)) keys.add(k);
   if (c.arc?.locked) keys.add('layers');
   return keys;
 }

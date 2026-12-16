@@ -13,6 +13,7 @@ import { validateTransition, type Transition } from './transition';
 import { validateMarks, type Mark } from './marks';
 import { validateCallNumbers } from './callNumbers';
 import { validateDesk, type Desk, type Recipe } from './recipeDesk';
+import { protectRecipeClocks, remapDesk } from './deskRig';
 import { validateTracking, type TrackingRow } from './tracking';
 import { validateAssertion, type Assertion } from './playbackRules';
 import { validateProjection, type ProjectionDesign } from './projection';
@@ -594,6 +595,7 @@ export function mergeRig(s: Show, list: Fixture[], venue = s.venue): Show {
       focus: Object.fromEntries(Object.entries(c.focus).filter(([id]) => ids.has(id))),
     };
     const trimmed = trimFixtureTiming(next, ids);
+    protectRecipeClocks(c, trimmed);
     // Keep surviving identities without silently reinterpreting their moves
     // on a smaller pixel bank or a different motor/optical personality.
     if (trimmed.tracking) validateTracking(trimmed.tracking, ids, patch);
@@ -604,16 +606,22 @@ export function mergeRig(s: Show, list: Fixture[], venue = s.venue): Show {
   const updates = s.executors
     ? { executors: s.executors.map((x) => ({ ...x, steps: x.steps.map(trim) })) }
     : {};
-  return {
+  const result = {
     ...s,
     fixtures: list,
     venue,
     scenic,
     cues,
+    ...(s.desk ? { desk: remapDesk(s, list) } : {}),
     ...(s.library ? { library: trimLibrary(s.library, ids) } : {}),
     ...(s.take ? { take: remapTake(s.take, (id) => ids.has(id) ? [id] : []) } : {}),
     ...updates,
   };
+  // Blank patches are allowed only when all references can detach. An
+  // identical ID can also hide a replacement with fewer Assert attributes.
+  if (!list.length) return validateShow(result);
+  if (result.take?.length) validateExecutors(result);
+  return result;
 }
 export function fixtureNumbers(mask: string[], fixtures: Fixture[]) {
   const ids = new Set(mask),
