@@ -139,7 +139,7 @@ def exercise(page, site, folder):
         "theatre": ["programmer", "tracking", "timing", "marks", "stackEdit", "monitor"],
         "return": ["compareMvr", "importMvr:cad", "programSources:cue", "preflight", "exchange"],
         "direct": ["programSources:cue", "equipment", "assist", "refine", "timing", "showFiles"],
-        "handoff": ["exchange", "showFiles", "exchange:native", "compareMvr", "preflight"],
+        "handoff": ["exchange", "showFiles", "exchange:native", "compareMvr", "preflight", "rigLab"],
         "check": ["preflight", "equipment", "rigLab", "workerDesk", "packages"],
     }
     q('[data-phase="exchange"]').click()
@@ -155,7 +155,8 @@ def exercise(page, site, folder):
     expect(results.first).to_be_focused()
     for question, task in (("How do I sync lights to music?", "song"), ("round trip", "handoff"),
                            ("changed truss", "return"), ("How do I compare stages?", "return"),
-                           ("test without hardware", "check")):
+                           ("test without hardware", "check"), ("Why are my lights lagging?", "check"),
+                           ("Check a returned project", "handoff")):
         search.fill(question)
         search.press("ArrowDown")
         expect(q('[data-guide="' + task + '"]')).to_be_focused()
@@ -165,6 +166,10 @@ def exercise(page, site, folder):
     for task, actions in routes.items():
         guide.select_option(task)
         assert results.evaluate_all("els => els.map(e => e.dataset.act)") == actions
+        if task == "check":
+            expect(q('.sm-guide [data-act="workerDesk"]')).to_contain_text("Timing history")
+        if task == "handoff":
+            expect(q('.sm-guide [data-act="rigLab"]')).to_contain_text("Current show")
         if task == "return":
             step = q('.sm-guide [data-act="importMvr:cad"]')
             expect(step).to_contain_text("Split view")

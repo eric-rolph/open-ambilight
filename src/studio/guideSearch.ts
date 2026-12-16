@@ -51,8 +51,17 @@ const phrases: Record<string, string[]> = {
     'transfer a project',
     'app compatibility',
     'other apps',
+    'share a show',
+    'open a project from another app',
+    'check a returned project',
+    'transfer my show',
+    'move my show to another app',
   ],
-  check: ['test my rig', 'test without hardware', 'virtual rehearsal', 'practice offline', 'rehearse a show'],
+  check: [
+    'test my rig', 'test without hardware', 'virtual rehearsal', 'practice offline', 'rehearse a show',
+    'check playback timing', 'why are my lights lagging', 'why are my lights skipping',
+    'find skipped frames', 'check for dropped frames', 'test a show without lights',
+  ],
 };
 
 // Phrase matching keeps file names, operator commands and short searches out

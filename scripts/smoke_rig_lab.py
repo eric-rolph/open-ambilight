@@ -51,6 +51,7 @@ with sync_playwright() as pw:
         start = q("#rl-at").input_value()
         q('#rl [data-tab="timing"]').click()
         expect(q("#rl-design")).to_have_count(0)
+        expect(q("#rl-rehearse")).to_have_count(0)
         q("#rl-cycle").select_option("1")
         expect(q("#rl-cycle")).to_be_focused()
         expect(q("#rl-at")).to_have_value(start)
@@ -152,8 +153,36 @@ with sync_playwright() as pw:
         expect(q('#top .output')).to_contain_text("Preview")
         expect(q('#transport [data-act="play"]')).to_be_visible()
         shot("design")
+
+        # A separate current show exercises the other exit without rerunning the full tour.
+        page.set_viewport_size({"width": 1440, "height": 990})
+        page.goto(sys.argv[1].rstrip("/") + "/?show=sandstone&panel=lab", timeout=45000, wait_until="domcontentloaded")
+        expect(q("#rl-count")).to_contain_text("88 fixtures", timeout=30000)
+        q("#rl-go").click()
+        done()
+        second = save("sandstone-browser")
+        q('#rl [data-tab="timing"]').click()
+        q("#rl-cycle").select_option("1")
+        q("#rl-bytes summary").click()
+        q("#rl-fixture").select_option("87")
+        expect(q(".rl-bytes small").first).to_have_text("2.185")
+        at = second["result"]["timing"]["byCue"][1]["atMs"]
+        assert at > 0
+        q("#rl-rehearse").click()
+        desk = q("#dialog.wd-desk[open]")
+        expect(desk).to_have_attribute("data-state", "ready", timeout=30000)
+        expect(desk).to_have_attribute("data-output", "preview")
+        expect(desk).to_have_attribute("data-blackout", "true")
+        expect(desk).to_have_attribute("data-cue", "2")
+        expect(q("#wdClock")).to_have_value("40")
+        expect(q("#wdUniverse option:checked")).to_have_text("Universe 2")
+        assert abs(float(desk.get_attribute("data-time")) * 1000 - at) < .001
+        expect(q("#wdGo")).to_be_enabled()
+        shot("rehearsal")
+        q("#wdClose").click()
+        expect(desk).to_have_count(0)
         assert not errors, errors
-        print("Passed cancel, comparison, slot injection, Nightfall, music, faults, gear, timing stages, stored receiver frames, channel inspection, narrow layout and return to Design", flush=True)
+        print("Passed cancel, comparison, slot injection, Nightfall, music, faults, gear, timing stages, stored receiver frames, channel inspection, narrow layout, return to Design and 40 Hz rehearsal handoff", flush=True)
     except Exception:
         page.screenshot(path=str(out / "error.png"))
         print(errors, page.locator("#rl-feedback").all_text_contents(), flush=True)

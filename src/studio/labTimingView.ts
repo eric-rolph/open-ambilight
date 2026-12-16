@@ -21,7 +21,7 @@ export function timingView(r: LabReport, focus: number, ready: boolean, canEdit:
      <span>${name}</span><b>${duration(value)}</b>
      <small>p99 ${duration(p99)} <span class="${count ? 'late' : ''}">${count} over 25&nbsp;ms</span></small></button>`;
   const lead = t.readyOver
-    ? 'Some frames took over 25 ms to prepare. Check playback at 40 Hz in Playback monitor.'
+    ? 'Some frames took over 25 ms to prepare. Check scheduled playback at 40 Hz.'
     : overBudget
       ? 'Every frame was ready within 25 ms. Some cycles crossed the limit during receiver checks.'
       : 'Every cycle finished within 25 ms in this run.';
@@ -54,15 +54,15 @@ export function timingView(r: LabReport, focus: number, ready: boolean, canEdit:
       <div class="rl-split">${breakdown}</div>
       <div class="rl-meter" aria-hidden="true">${portions.map(([,ms,color]) => `<i style="width:${100*ms/scale}%;background:${color}"></i>`).join('')}<b style="left:${100*t.budgetMs/scale}%"></b></div>
       <div class="rl-line"><span>Ready · ${duration(cycle.readyMs)}</span><b class="${cycle.totalMs > t.budgetMs ? 'late' : ''}">Total · ${duration(cycle.totalMs)}</b></div>
-      ${canEdit ? '<button class="box" id="rl-design">Open this time in Design</button>' : ''}
+      ${canEdit ? `<button class="box" id="rl-design">Open this time in Design</button>
+      <button class="box" id="rl-rehearse">Rehearse at 40 Hz</button>` : ''}
     </div>
   </section>
-  <small>Decoded channels · No injected faults, video or special effects. Optics are simulated.${canEdit ? ' Design opens the full timeline and closes this report. Save JSON to keep the results.' : ''}</small>
+  <small>Decoded channels · No injected faults, video or special effects. Optics are simulated.${canEdit ? ' Both actions close this report. Save JSON to keep the results. Design opens the full timeline. Playback monitor starts in Preview only at this time and stays dark until GO.' : ''}</small>
   <details id="rl-bytes"><summary>Inspect fixture channels</summary></details>
   <details><summary>How to read these times</summary>
   <p>Setup took ${duration(r.result.setupMs)} before playback. ${r.result.preparationFrames ? 'A disposable player sampled ' + r.result.preparationFrames + ' opening frames before GO.' : 'No opening frames were prepared.'} The timed run starts on a fresh player at frame one. At 40 Hz there are 25 ms per frame. Ready includes playback, motor checks and encoding. The full cycle also decodes a healthy receiver and checks it against the intended output. p99 indicates how long 99% of samples took or less. The white line marks the 25 ms limit.</p>
   <p>Elapsed times include scheduling pauses. Startup counts. Faults, extra blackout tests, graphics, network delivery and physical response are outside the measurement. The two peaks can occur on different frames.</p>
-  ${canEdit ? '<p>To check scheduled playback, choose 40 Hz in Preview only.</p><button class="box" data-act="workerDesk">Playback monitor</button>' : ''}
   </details>`;
 }
 
@@ -129,6 +129,7 @@ export function samplePreview(show: Show, patch: Patch) {
   const size = new ResizeObserver(schedule);
   size.observe(host);
   return {
+    universe: () => patch.rows[selected.fixture]?.spans[selected.range]?.universe ?? patch.universes[0],
     display(root: HTMLElement, cycle: Cycle, wire?: Uint8Array) {
       const viewport = root.querySelector<HTMLElement>('#rl-viewport')!;
       const details = root.querySelector<HTMLDetailsElement>('#rl-bytes')!;

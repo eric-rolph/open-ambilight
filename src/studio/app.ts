@@ -3344,6 +3344,46 @@ function canInspectShow() {
   return !(locked() || stack || run || director || mode === 'live' || chase || msc || signals ||
     calls.recording || playbacks.running || auditionPlan || audio.loading || !audio.seekable || queued || midiDevices.size);
 }
+async function openPlaybackMonitor(rehearsal?: { time: number; universe: number; check: () => void }) {
+  const check = () => {
+    notLive();
+    rehearsal?.check();
+    if (run || stack || chase || msc || director || playbacks.running || auditionPlan || calls.recording ||
+        queued || rehearsalRoom?.active || signals || manualDesk.values || followSpot || media.active ||
+        midiDevices.size || audio.loading || !audio.seekable || audio.streaming)
+      throw Error('Release live inputs, programmer values and other playback before opening the monitor.');
+  };
+  check();
+  const { openWorkerDesk } = await import('./workerDesk');
+  check();
+  if (dialog.open) return;
+  const { view, plan } = scene;
+  const snapshot = structuredClone(mode === 'live' ? playbacks.materialize() : s);
+  audio.pause();
+  workerDeskOpen = true;
+  scene.view = 'stage';
+  scene.plan = false;
+  const finish = () => {
+    workerDeskOpen = false;
+    Object.assign(scene, { view, plan });
+    dirty = true;
+    render();
+  };
+  try {
+    openWorkerDesk(snapshot, audio, outputOptions.bridgeUrl, reviewedRoutes, (frame, status, now) => {
+      if (!status.blackout && status.mode === 'timeline' && graphics.wall !== 'off' && graphics.hasWall())
+        demoWall.attach(snapshot, status.time, graphics.wall === 'full', graphics.wallEdit, frame);
+      try {
+        scene.render(demoWall.renderShow(snapshot), frame, '', status.blackout, now);
+      } finally {
+        demoWall.detach();
+      }
+    }, finish, rehearsal && { time: rehearsal.time, universe: rehearsal.universe });
+  } catch (error) {
+    finish();
+    throw error;
+  }
+}
 async function act(action: string, reviewed?: Director) {
   if (workerDeskOpen) return;
   const [a, v] = action.split(':'),
@@ -4327,46 +4367,8 @@ async function act(action: string, reviewed?: Director) {
       return;
     case 'aiWrite':
       return director?.design(true);
-    case 'workerDesk': {
-      const check = () => {
-        notLive();
-        if (run || stack || chase || msc || director || playbacks.running || auditionPlan || calls.recording ||
-            queued || rehearsalRoom?.active || signals || manualDesk.values || followSpot || media.active ||
-            midiDevices.size || audio.loading || !audio.seekable || audio.streaming)
-          throw Error('Release live inputs, programmer values and other playback before opening the monitor.');
-      };
-      check();
-      const { openWorkerDesk } = await import('./workerDesk');
-      check();
-      if (dialog.open) return;
-      const { view, plan } = scene;
-      const snapshot = structuredClone(mode === 'live' ? playbacks.materialize() : s);
-      audio.pause();
-      workerDeskOpen = true;
-      scene.view = 'stage';
-      scene.plan = false;
-      const finish = () => {
-        workerDeskOpen = false;
-        Object.assign(scene, { view, plan });
-        dirty = true;
-        render();
-      };
-      try {
-        openWorkerDesk(snapshot, audio, outputOptions.bridgeUrl, reviewedRoutes, (frame, status, now) => {
-          if (!status.blackout && status.mode === 'timeline' && graphics.wall !== 'off' && graphics.hasWall())
-            demoWall.attach(snapshot, status.time, graphics.wall === 'full', graphics.wallEdit, frame);
-          try {
-            scene.render(demoWall.renderShow(snapshot), frame, '', status.blackout, now);
-          } finally {
-            demoWall.detach();
-          }
-        }, finish);
-      } catch (error) {
-        finish();
-        throw error;
-      }
-      return;
-    }
+    case 'workerDesk':
+      return openPlaybackMonitor();
     case 'showFiles': {
       notLive();
       const { openShowFiles } = await import('./showFilesPanel');
@@ -4394,11 +4396,23 @@ async function act(action: string, reviewed?: Director) {
       const base = s;
       const canLocate = () => canInspectShow() && !audio.streaming && !manualDesk.values && !media.active &&
         !rehearsalRoom?.active && !followSpot && !comparison;
-      const locate = (atMs: number, snapshot: Show) => {
-        if (!canLocate() || s !== base || JSON.stringify(snapshot) !== JSON.stringify(s))
-          throw Error('Return to an idle preview and rerun the lab on the current show.');
+      const locate = async (atMs: number, snapshot: Show, monitorUniverse?: number) => {
+        const check = () => {
+          if (history.changedElsewhere) throw Error('Another tab saved this show. Reopen Studio before rehearsing.');
+          if (!canLocate() || s !== base || JSON.stringify(snapshot) !== JSON.stringify(s))
+            throw Error('Return to an idle preview and rerun the lab on the current show.');
+        };
+        check();
         const time = atMs / 1000;
         if (!Number.isFinite(time) || time < 0 || time >= s.duration) throw Error('Invalid frame time.');
+        if (monitorUniverse !== undefined) {
+          // Wait for the lab to release its worker and stage before reusing the same dialog.
+          await new Promise<void>((resolve) => {
+            dialog.addEventListener('close', () => resolve(), { once: true });
+            dialog.close();
+          });
+          return openPlaybackMonitor({ time, universe: monitorUniverse, check });
+        }
         dialog.close();
         audio.pause();
         previous = undefined;

@@ -1,5 +1,5 @@
 import './lab.css';
-import { clock, dialog, download, esc, icon, open, opts } from './ui';
+import { clock, dialog, download, esc, icon, open, opts, toast } from './ui';
 import type { StudioAudio } from './audio';
 import type { Show } from './model';
 import { prepareRig } from './virtualRigPanel';
@@ -56,7 +56,11 @@ function initial() {
  <div class="rl-foot">${icon('Monitor')} Offline only · No equipment output, physical qualification or audience clearance. Laser design stays in simulation.</div></div>`;
 }
 
-export function openLab(current: Show, audio: StudioAudio, locate?: (atMs: number, snapshot: Show) => void) {
+export function openLab(
+  current: Show,
+  audio: StudioAudio,
+  locate?: (atMs: number, snapshot: Show, monitorUniverse?: number) => void | Promise<void>,
+) {
   const saved = structuredClone(current);
   open('Touring rig lab', initial(), true);
   const root = dialog.querySelector<HTMLElement>('#rl')!;
@@ -416,7 +420,7 @@ export function openLab(current: Show, audio: StudioAudio, locate?: (atMs: numbe
     }
     reset();
   };
-  root.onclick = (e) => {
+  root.onclick = async (e) => {
     const t = e.target as Element,
       b = t.closest<HTMLElement>('button,[data-cue]');
     if (b?.id === 'rl-go') {
@@ -445,11 +449,15 @@ export function openLab(current: Show, audio: StudioAudio, locate?: (atMs: numbe
     if (b?.id === 'rl-worst' || b?.id === 'rl-full') return timing('full', '#rl-full');
     if (b?.id === 'rl-ready') return timing('ready', '#rl-ready');
     if (b?.id === 'rl-inspect') return timing('cue', '#rl-cycle');
-    if (b?.id === 'rl-design' && locate && rig.value === 'current') {
+    if ((b?.id === 'rl-design' || b?.id === 'rl-rehearse') && locate && rig.value === 'current') {
       const cycle = selectedCycle();
-      if (cycle) {
-        try { locate(cycle.atMs, saved); }
-        catch (e) { error(e); }
+      if (!cycle || !preview) return;
+      try {
+        await locate(cycle.atMs, saved, b.id === 'rl-rehearse' ? preview.universe() : undefined);
+      } catch (e) {
+        if (!dialog.open || !root.isConnected) return toast(e, 6200);
+        error(e);
+        status.scrollIntoView({ block: 'nearest' });
       }
       return;
     }

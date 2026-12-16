@@ -78,8 +78,8 @@ export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
     steps: [
       ['preflight', 'Check the show for cue and patch issues.'],
       ['equipment', 'Compare the equipment with the demands of the score.'],
-      ['rigLab', 'Inspect representative frames and test equipment failures.'],
-      ['workerDesk', 'Check the timing of virtual DMX playback.'],
+      ['rigLab', 'Run Current show. In Timing, select a cue and inspect the stage and fixture channels.'],
+      ['workerDesk', 'Choose 40 Hz in Preview only. Press GO, then pause and use Timing history to locate a skipped beat.'],
       ['packages', 'Prepare a recovery copy and a handoff for the crew.'],
     ],
   };
@@ -99,13 +99,14 @@ export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
   const handoff: TaskGuide = {
     id: 'handoff',
     name: 'Work with another app',
-    note: 'Keep the native project and its exported copy together. Check which data survives before committing to the transfer.',
+    note: 'Keep the original and its export together. To compare playback, run Touring rig lab on Current show and save JSON before importing changes.',
     steps: [
       ['exchange', 'Search for an app or file extension. Check the supported direction and what transfers.'],
       ['showFiles', 'Save the current Studio show separately before bringing in changes.'],
       ['exchange:native', 'Pair the original with an exchange file. Reopen a copy in the other app and compare its return.'],
       ['compareMvr', 'For a returned MVR, compare fixture identities and modes before merging. Skip this for other formats.'],
-      ['preflight', 'Check the result in Studio and investigate any changes before rehearsal.'],
+      ['preflight', 'Check the result in Studio and investigate missing channels or cues.'],
+      ['rigLab', 'Run Current show again and load the earlier JSON as a baseline. Check changed cues and held channels.'],
     ],
   };
   if (!show.fixtures.length) {
