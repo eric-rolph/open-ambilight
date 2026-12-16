@@ -19,12 +19,13 @@ async function compile() {
 }
 
 let busy = false;
-export async function renderReview(request, signal) {
+export async function renderReview(request, caller) {
   if (busy) throw Error('Another preview is rendering. Wait for it to finish.');
   busy = true;
   let browser;
   const close = () => browser?.close().catch(() => {});
-  const timeout = setTimeout(close, 45000);
+  const timeout = AbortSignal.timeout(45000);
+  const signal = AbortSignal.any([caller, timeout]);
   signal.addEventListener('abort', close, { once: true });
   try {
     signal.throwIfAborted();
@@ -43,11 +44,25 @@ export async function renderReview(request, signal) {
     await page.addScriptTag({ content: bundle });
     // Pass only validated serialized show data as arguments. Never interpolate
     // a name, a command or a show into JavaScript, a path or the document.
-    const result = await page.evaluate(args => window.StudioFrames.render(args), request);
+    const result = await page.evaluate(async args => {
+      try {
+        return await window.StudioFrames.render(args);
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : 'Could not render the score.' };
+      }
+    }, request);
+    signal.throwIfAborted();
+    if ('error' in result) throw Error(result.error);
     if (result.images.some(image => image.length > 1500000)) throw Error('Preview image exceeds the allowed size.');
     return result;
+  } catch (error) {
+    if (timeout.aborted) throw Error('Rendering exceeded 45 seconds. Try fewer cues or views.');
+    if (caller.aborted) throw Error('Rehearsal canceled.');
+    // Playwright diagnostics may contain installation paths and call logs.
+    const message = error instanceof Error ? error.message.split(/[\r\n]/, 1)[0] : '';
+    throw Error(message && !/^(?:page|browser|browserType)\./.test(message)
+      ? message : 'Chrome could not complete the rehearsal. Try the pixels view or compare_output.');
   } finally {
-    clearTimeout(timeout);
     signal.removeEventListener('abort', close);
     await close();
     busy = false;

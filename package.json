@@ -7,7 +7,7 @@
     "dev": "vite",
     "test": "vitest run",
     "mcp": "node scripts/mcp/server.mjs",
-    "test:mcp:render": "node --test scripts/mcp/test_render.mjs",
+    "test:mcp:render": "node --test --test-concurrency=1 scripts/mcp/test_render.mjs scripts/mcp/test_look.mjs",
     "test:mcp": "node --test scripts/mcp/test_server.mjs",
     "lab": "jiti scripts/touring_lab.ts",
     "build": "tsc && vite build && node scripts/buildPlayer.mjs",

@@ -10,6 +10,7 @@ const studio = name => jiti('../../src/studio/' + name + '.ts');
 const { agentLabel, agentOverview, agentCue, agentFixtures } = studio('agentInspect');
 const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('agentDraft');
 const { agentImpact } = studio('agentImpact');
+const { arcPalettes, neutralArc } = studio('arcLook');
 const { transferSource, exportVersions, importVersions, packetLimit } = studio('assistantVersions');
 const { serializeTourShow } = studio('tourShow');
 const { validateShow } = studio('model');
@@ -64,6 +65,7 @@ function catalog(show, plan, { section, start, count }) {
 }
 
 export const diagnostic = message => agentLabel(message, 900);
+export const palettes = Object.keys(arcPalettes);
 
 export async function openSession({ show, out, versions }) {
   const readShow = () => read(show, 16 * 1024 * 1024);
@@ -86,13 +88,27 @@ export async function openSession({ show, out, versions }) {
     if (!items.has(id)) throw Error('Unknown or discarded draft. Inspect the show to list available drafts.');
     return items.get(id);
   }
-  function remember(name, data, created = Date.now()) {
+  function available(name) {
     if (items.size >= limit) throw Error('Session full. Discard a draft first (12 maximum).');
     if ([...items.values()].some(d => d.name === name)) throw Error('Choose a different draft name.');
+  }
+  function remember(name, data, created = Date.now()) {
+    available(name);
     const id = randomUUID();
     const summary = { id, name, ...draftSummary(data) };
     items.set(id, { ...data, name, created, summary });
     return summary;
+  }
+  function checkRevision(expected) {
+    if (expected !== revision) throw Error('Different show revision. Inspect the source again.');
+    requireCurrent();
+  }
+  function propose({ revision: expected, name, parent, ...edit }, verify) {
+    checkRevision(expected);
+    const data = agentDraft(base, edit, revision, parent ? find(parent) : undefined);
+    verify?.(data.plan.show);
+    requireCurrent();
+    return remember(name, data);
   }
   if (versions) {
     const incoming = importVersions(read(versions, packetLimit), source);
@@ -102,7 +118,7 @@ export async function openSession({ show, out, versions }) {
     }
   }
   return {
-    revision, writable: !!folder,
+    revision, writable: !!folder, requireCurrent,
     overview({ id }) {
       return { ...agentOverview(id ? find(id).plan.show : base), revision, view: id ?? 'source',
         canExport: !!folder, drafts: [...items].map(([id, { name }]) => ({ id, name })) };
@@ -113,10 +129,54 @@ export async function openSession({ show, out, versions }) {
       const plan = args.id && find(args.id).plan;
       return catalog(plan?.show ?? base, plan, args);
     },
-    propose({ revision: expected, name, parent, ...edit }) {
-      if (expected !== revision) throw Error('Different show revision. Inspect the source again.');
-      requireCurrent();
-      return remember(name, agentDraft(base, edit, revision, parent ? find(parent) : undefined));
+    propose: args => propose(args),
+    startLook({ revision: expected, name, parent, goals, cameras, wall }) {
+      checkRevision(expected);
+      available(name);
+      if (new Set(goals.map(g => g.cue)).size !== goals.length) throw Error('Give one goal per cue.');
+      if (new Set(cameras).size !== cameras.length) throw Error('Choose each camera once.');
+      if (goals.length * cameras.length > 4) throw Error('Choose at most four cue-camera combinations.');
+      const current = parent ? find(parent).plan.show : base;
+      if (goals.some(g => !current.cues[g.cue - 1])) throw Error('Choose cues inside the selected show.');
+      const ordered = [...goals].sort((a, b) => a.cue - b.cue);
+      const request = { show: serializeTourShow(current), goals: ordered, cameras, wall };
+      function finish({ audio, solutions, scope }) {
+        // A renderer can take several seconds. The host can replace its
+        // source or the client can discard the parent while we wait.
+        requireCurrent();
+        if (parent) find(parent);
+        const lines = [], warnings = [];
+        if (!Array.isArray(solutions) || solutions.length !== ordered.length) throw Error('Incomplete visual rehearsal.');
+        for (const [i, result] of solutions.entries()) {
+          const { cue, palette, delta } = ordered[i];
+          const before = current.cues[cue - 1].arc ?? neutralArc();
+          if (result.cue !== cue || result.target !== delta) throw Error('Visual goal mismatch.');
+          if (result.status !== 'met' && result.status !== 'unchanged')
+            warnings.push('Cue ' + cue + ' · ' + result.reason);
+          if (!result.line) continue;
+          // Accept only a level and the explicitly requested palette.
+          // Rebuild the line locally and pass the complete edit through
+          // the same patch, ownership and protection checks as propose_edit.
+          const color = palette && palette !== before.palette ? ' ' + palette : '';
+          const line = 'cue ' + cue + ' arc' + color + ' level ' + result.level;
+          if (!['met', 'partial'].includes(result.status) || before.locked || result.line !== line ||
+              !Number.isInteger(result.level) || result.level < 0 || result.level > 100 ||
+              result.palette !== (palette ?? before.palette))
+            throw Error('Unexpected visual edit. No draft was created.');
+          lines.push(line);
+        }
+        const report = { revision, parent: parent ?? 'source', cameras, wall, audio, solutions, warnings, scope,
+          units: 'Mean display luma in percent. Deltas and errors are percentage points. Level is the Song arc setting in percent.' };
+        if (lines.length) report.draft = propose({ revision, name, parent, lines }, next => {
+          for (const result of solutions) if (result.line) {
+            const arc = next.cues[result.cue - 1].arc ?? neutralArc();
+            if (arc.level !== result.level || arc.palette !== result.palette)
+              throw Error('Draft differs from the simulated look. No draft was created.');
+          }
+        });
+        return report;
+      }
+      return { request, finish };
     },
     changes({ id, start, count }) {
       const { summary, plan } = find(id);
