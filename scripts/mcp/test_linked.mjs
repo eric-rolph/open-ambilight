@@ -84,16 +84,19 @@ test('tab mode cannot read or write files, inspect a fallback show or apply comm
   }
   const { client, call, pair, post } = await connect(t, '--render');
   const names = (await client.listTools()).tools.map(x => x.name);
-  assert.equal(names.length, 16);
-  for (const name of ['studio_link', 'send_to_studio', 'disconnect_studio', 'propose_look', 'render_comparison'])
+  assert.equal(names.length, 17);
+  for (const name of ['studio_link', 'send_to_studio', 'disconnect_studio', 'propose_look', 'render_comparison', 'explain_output'])
     assert.ok(names.includes(name));
   assert.ok(!names.includes('export_review'));
+  const point = { fixture: 1, time: 1, attr: 'color', cell: 120 };
+  await call('explain_output', point, /pair studio/i);
   await call('inspect_show', {}, /pair studio/i);
   assert.ok((await call('command_guide')).topics.includes('optics'));
   await call('studio_link', { path: 'any' }, /invalid/i);
   await call('disconnect_studio', { key: 'x' }, /invalid/i);
   const tab = await pair();
   await call('inspect_fixtures', {}, /pair studio/i);
+  await call('explain_output', point, /pair studio/i);
   const s = createShow('strip120');
   s.name = 'Home test';
   s.cues[0].program = { pinned: ['name'] };
@@ -117,11 +120,17 @@ test('tab mode cannot read or write files, inspect a fallback show or apply comm
   assert.equal(info.canSend, true);
   assert.equal(info.revision, revision);
   assert.deepEqual(info.drafts, []);
+  const lastPixel = await call('explain_output', point);
+  assert.equal(lastPixel.revision, revision);
+  assert.equal(lastPixel.view, 'source');
+  assert.equal(lastPixel.cell, 120);
+  assert.deepEqual(lastPixel.channels.map(ch => ch.slot), [358, 359, 360]);
   await call('propose_edit', { revision, name: 'Overwrite', lines: ['cue 1 rename Changed'] }, /protected/i);
   await call('propose_edit', { revision, name: 'Replace', lines: ['start strip120'] }, /in Studio/i);
   await call('propose_edit', { revision, name: 'Output', lines: ['send output'] }, /unknown/i);
   assert.deepEqual(await tab('poll'), {});
   assert.deepEqual(await call('disconnect_studio'), { state: 'disconnected' });
+  await call('explain_output', point, /pair studio/i);
   await call('inspect_show', {}, /pair studio/i);
   await tab('poll', {}, 403);
   assert.equal((await call('studio_link')).state, 'waiting');
@@ -175,6 +184,12 @@ test('linked proposals preserve a human prefix, shared selections and fixture id
   assert.equal((await call('studio_link')).sharedDraft, parent);
   assert.doesNotMatch(JSON.stringify(info), /confidential/);
   assert.equal((await call('inspect_show', { id: parent })).rig.fixtures, 2);
+  const target = { fixture: 2, time: 1.25, attr: 'level' };
+  await call('explain_output', target, /fixture/i);
+  const trace = await call('explain_output', { ...target, id: parent });
+  assert.equal(trace.view, parent);
+  assert.equal(trace.fixture, 2);
+  assert.doesNotMatch(JSON.stringify(trace), /confidential/);
   await call('discard_draft', { id: parent }, /operator/i);
   await call('send_to_studio', { revision, ids: [parent] }, /new draft/i);
   const line = 'fixtures 2 name Key';
@@ -318,6 +333,7 @@ test('every successful share rotates revision and discards old offers, including
   await call('send_to_studio', { revision, ids: [id] }, /revision/i);
   await call('send_to_studio', { ...fresh, ids: [id] }, /unknown/i);
   await call('inspect_show', { id }, /unknown/i);
+  await call('explain_output', { id, fixture: 1, time: 31, attr: 'indexedGobo' }, /unknown/i);
   const strip = await capture(createShow('strip120'));
   await tab('share', { snapshot: strip });
   assert.equal((await call('inspect_show')).rig.fixtures, 1);

@@ -39,7 +39,7 @@ test('real stdio client rehearses Nightfall, compares channel results and reopen
   const { client, call } = await connect(t, '--out', path);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), [
-    'command_guide', 'compare_output', 'discard_draft', 'export_review', 'inspect_cue', 'inspect_fixtures',
+    'command_guide', 'compare_output', 'discard_draft', 'explain_output', 'export_review', 'inspect_cue', 'inspect_fixtures',
     'inspect_optics', 'inspect_production', 'inspect_show', 'propose_edit', 'propose_optics', 'review_changes',
   ]);
   const guide = await client.readResource({ uri: 'ambilight://studio/commands' });
@@ -173,6 +173,17 @@ test('wheel rehearsal separates preview patterns from encoded slots and follows 
   assert.equal(result.changes.find(x => x.key === reading.key).changedBytes, 3);
   const addresses = reading.bytes.map(x => [x.universe, x.channel, x.value]);
   assert.deepEqual(addresses, [[1, 32, 34], [1, 33, 168], [1, 34, 180]]);
+  const seek = { id: physical.id, fixture: 1, time: 31, attr: 'indexedGobo' };
+  const trace = await call('explain_output', seek);
+  assert.equal(trace.view, physical.id);
+  assert.equal(trace.revision, revision);
+  assert.equal(trace.cue, 7);
+  assert.equal(trace.audio, 'measured');
+  assert.equal(trace.history.start, 31);
+  assert.equal(trace.history.frames, 1);
+  assert.deepEqual(trace.channels.map(x => [x.universe, x.channel, x.value]), addresses);
+  assert.ok(trace.source.rows.length);
+  assert.equal((await call('explain_output', { ...seek, slot: 33 })).channels.find(x => x.slot === 33).value, 168);
   const wire = await compare(physical.id);
   assert.deepEqual(wire.samples.map(s => s.changed), [0, 3, 0]);
   assert.deepEqual(wire.samples[1].channels.filter(x => x.before.value !== x.after.value)
@@ -291,6 +302,137 @@ test('structured optics proposals validate the whole interval before returning a
   assert.deepEqual(triangle.inserts, [{ key:'indexedGobo', slot:'3', pattern:'Nested triangle' }]);
 });
 
+test('point explanations preserve competing recorded claims, split addresses and operator privacy', async t => {
+  const jiti = createJiti(import.meta.url);
+  const { createShow, fixture, makeLayer } = jiti('../../src/studio/presets.ts');
+  const { makeExecutor } = jiti('../../src/studio/executorDesign.ts');
+  const { serializeTourShow } = jiti('../../src/studio/tourShow.ts');
+  const show = createShow('blank');
+  show.fixtures = [fixture('strip', 'center', .5, .5, .5, {
+    id: 'rail', name: 'confidential.wav', ledCount: 120, dmxUniverse: 72, dmxChannel: 508, circuit: 'confidential circuit',
+  })];
+  show.duration = 10;
+  show.master = show.levels.center = 1;
+  show.cues = [{ time: 0, id: 'cue', name: 'confidential.mp3', notes: 'confidential note', fade: 0, focus: {},
+    layers: [makeLayer({ effect: 'solid', target: 'all', level: 1, signal: 'off',
+      colors: ['#ff0000', '#ff0000', '#ff0000'] })] }];
+  const move = value => ({ value, owner: 'operator', kind: 'move' });
+  const playback = (slot, trackingPriority, color, level) => {
+    const x = { ...makeExecutor(slot, show.cues), trackingPriority, attack: 0, release: 0 };
+    x.steps[0].tracking = { rail: { 'cell:2:color': move(color), 'cell:2:level': move(level) } };
+    return x;
+  };
+  const top = playback(5, 80, '#0000ff', .6), lower = playback(3, 40, '#00ff00', .25);
+  show.executors = [top, lower];
+  show.take = [
+    { at: 1, executor: top.id, action: 'go' },
+    { at: 2, executor: lower.id, action: 'go' },
+    { at: 3, executor: top.id, action: 'off' },
+    { at: 4, executor: lower.id, action: 'off' },
+  ];
+  const path = join(temp(t), 'split.show.json');
+  const text = serializeTourShow(show);
+  writeFileSync(path, text);
+  const { call, client } = await connect(t, '--show', path);
+  const tool = (await client.listTools()).tools.find(x => x.name === 'explain_output');
+  assert.equal(tool.annotations.readOnlyHint, true);
+  assert.equal(tool.annotations.openWorldHint, false);
+  const choices = tool.inputSchema.properties.attr.enum;
+  for (const attr of ['blade3b', 'moduleturn', 'zoom', 'prism2', 'iris', 'frost', 'focusDistance'])
+    assert.ok(choices.includes(attr));
+
+  const point = { fixture: 1, cell: 2, time: 2.5, attr: 'color' };
+  const inspect = overrides => call('explain_output', { ...point, ...overrides });
+  const { revision } = await call('inspect_show');
+  const trace = await inspect({});
+  assert.equal(trace.view, 'source');
+  assert.equal(trace.revision, revision);
+  assert.equal(trace.take, true);
+  assert.equal(trace.audio, 'clock');
+  assert.deepEqual(trace.latest, { at: 2, slot: 3, action: 'go' });
+  assert.equal(trace.cell, 2);
+  assert.equal(trace.time, 2.5);
+  assert.deepEqual(trace.rgb, [0, 0, 153]);
+  assert.deepEqual(trace.channels.map(x => [x.slot, x.universe, x.channel, x.value]),
+    [[4, 73, 1, 0], [5, 73, 2, 0], [6, 73, 3, 153]]);
+  const extra = (await inspect({ slot: 1 })).channels.find(x => x.slot === 1);
+  assert.deepEqual([extra.related, extra.universe, extra.channel, extra.value], [false, 72, 508, 255]);
+  assert.deepEqual([...new Set(trace.claims.map(c => c.slot))].sort(), [3, 5]);
+  assert.ok(trace.claims.every(c => c.reason && c.step === 1));
+  assert.equal(trace.totalClaims, 2);
+  assert.deepEqual(trace.contributingSlots, [5]);
+  assert.equal(trace.claimSummary, 'Executor 5 wins this tracked attribute.');
+  const page1 = await inspect({ count: 1 });
+  assert.equal(page1.nextStart, 2);
+  const page2 = await inspect({ start: page1.nextStart, count: 1 });
+  assert.equal(page2.nextStart, null);
+  assert.deepEqual([...page1.claims, ...page2.claims], trace.claims);
+  for (const part of [page1, page2]) {
+    assert.deepEqual(part.rgb, trace.rgb);
+    assert.deepEqual(part.channels, trace.channels);
+    assert.deepEqual(part.contributingSlots, [5]);
+  }
+  await call('explain_output', { ...point, start: 3 }, /number/i);
+  assert.doesNotMatch(JSON.stringify(trace), /confidential/);
+  const next = await inspect({ cell: 3 });
+  assert.deepEqual(next.rgb, [255, 0, 0]);
+  assert.equal(next.claimSummary, 'No recorded executor contributes a tracked claim here.');
+  assert.deepEqual((await inspect({ time: 3.5 })).rgb, [0, 64, 0]);
+  assert.deepEqual((await inspect({ time: 4.5 })).rgb, [255, 0, 0]);
+  assert.deepEqual((await inspect({ time: .5 })).rgb, [255, 0, 0]);
+  const blend = await call('propose_edit', { revision, name: 'Blend', lines: ['executor 5 level 60%'] });
+  const shared = await inspect({ id: blend.id, count: 1 });
+  assert.deepEqual(shared.contributingSlots, [3, 5]);
+  assert.equal(shared.claimSummary, 'Executors 3, 5 contribute to this tracked attribute.');
+  assert.deepEqual(shared.rgb, [0, 78, 117]);
+  const solo = await inspect({ id: blend.id, time: 1.5 });
+  assert.equal(solo.claimSummary, 'Executor 5 blends into this tracked attribute.');
+  const mute = await call('propose_edit', { revision, name: 'Unmask', lines: ['executor 5 level 0%'] });
+  const exposed = await inspect({ id: mute.id });
+  assert.equal(exposed.claimSummary, 'Executor 3 wins this tracked attribute.');
+  assert.deepEqual(exposed.rgb, [0, 64, 0]);
+  const dimmer = await call('propose_edit', { revision, name: 'Half', lines: ['master 50%'] });
+  const dimmed = await inspect({ id: dimmer.id, attr: 'level' });
+  assert.deepEqual(dimmed.rgb, [0, 0, 77]);
+  assert.equal(dimmed.view, dimmer.id);
+  assert.deepEqual(await inspect({}), trace);
+  for (const bad of [
+    { cell: 0 }, { attr: 'cell:2:color' }, { attr: 'unknown' }, { time: -1 }, { time: '2' },
+    { fixture: .5 }, { slot: 0 }, { count: 26 }, { start: 0 }, { arm: true }, { music: {} }, { path }, { programmer: {} },
+  ]) await call('explain_output', { ...point, ...bad }, /invalid/i);
+  for (const bad of [{ cell: 121 }, { fixture: 2 }, { slot: 361 }, { time: 10 }])
+    await call('explain_output', { ...point, ...bad }, /cell|emitter|fixture|slot|channel|time|show|position|seconds/i);
+  await call('discard_draft', { id: dimmer.id });
+  await call('explain_output', { ...point, id: dimmer.id }, /discarded/i);
+  assert.equal(readFileSync(path, 'utf8'), text);
+
+  // All 64 slots compete on a single level. The final winner is deliberately
+  // outside page one, and the latest GO has the lowest priority.
+  const bank = Array.from({ length: 64 }, (_, i) => playback(i + 1, i + 1, '#0000ff', (i + 1) / 64));
+  show.executors = bank;
+  show.take = bank.toReversed().map((x, i) => ({ at: i / 64, executor: x.id, action: 'go' }));
+  const other = join(temp(t), 'full-bank.show.json');
+  writeFileSync(other, serializeTourShow(show));
+  const full = await connect(t, '--show', other);
+  const all = [];
+  for (let start = 1; start; ) {
+    const part = await full.call('explain_output', { ...point, attr: 'level', start });
+    assert.equal(part.start, start);
+    assert.equal(part.totalClaims, 64);
+    assert.equal(part.claims.length, Math.min(25, 65 - start));
+    assert.deepEqual(part.rgb, [0, 0, 255]);
+    assert.deepEqual(part.contributingSlots, [64]);
+    assert.equal(part.claimSummary, 'Executor 64 wins this tracked attribute.');
+    assert.ok(Buffer.byteLength(JSON.stringify(part)) <= 128 * 1024);
+    all.push(...part.claims);
+    assert.ok(part.nextStart == null || part.nextStart > start);
+    start = part.nextStart;
+  }
+  assert.deepEqual(all.map(c => c.slot), Array.from({ length: 64 }, (_, i) => i + 1));
+  assert.ok(all.slice(0, -1).every(c => c.status === 'overridden'));
+  assert.equal(all.at(-1).status, 'winner');
+});
+
 test('studio source, custom rig, locked fields, stale file rejection and writable boundary', async t => {
   const dir = temp(t), file = join(dir, 'home.show.json');
   const jiti = createJiti(import.meta.url);
@@ -336,6 +478,10 @@ test('studio source, custom rig, locked fields, stale file rejection and writabl
   assert.equal(test.fixture.before, 1);
   assert.equal(readFileSync(file, 'utf8'), text);
   writeFileSync(file, text + '\n');
+  // Like inspect_show, a point query reads the original session snapshot.
+  const snapshot = await call('explain_output', { fixture: 1, cell: 1, time: .75, attr: 'color' });
+  assert.equal(snapshot.revision, revision);
+  assert.doesNotMatch(JSON.stringify(snapshot), /confidential/);
   await call('export_review', { ids: [d.id] }, /Source file changed/);
   await call('propose_edit', { revision, name: 'Later', lines: ['master 3%'] }, /Source file changed/);
   assert.deepEqual(readdirSync(dir), ['home.show.json']);

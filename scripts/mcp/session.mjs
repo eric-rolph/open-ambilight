@@ -11,6 +11,7 @@ const studio = name => jiti('../../src/studio/' + name + '.ts');
 const { agentLabel, agentOverview, agentCue, agentFixtures } = studio('agentInspect');
 const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('agentDraft');
 const { agentImpact } = studio('agentImpact');
+const { explainOutput } = studio('explainOutput');
 const { readLinkAnalysis } = studio('linkAnalysis');
 const { compareWheels, compareWheelRange, wheelMenu } = studio('wheelEvidence');
 const { wheelSteps, verifyWheelSteps, directions, wheelValue } = studio('wheelDirection');
@@ -84,6 +85,7 @@ function catalog(show, plan, { section, start, count }, map) {
 
 export const diagnostic = message => agentLabel(message, 900);
 export const palettes = Object.keys(arcPalettes);
+export const outputAttributes = studio('outputLanes').lanes;
 
 // The same catalog ID can correspond to multiple revisions. Only share menus
 // whose compiled mappings match. Re-match by raw ID before redacting labels.
@@ -276,6 +278,21 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       return info;
     },
     fixtures({ id, start, count }) { return agentFixtures(id ? find(id).plan.show : base, start, count); },
+    explain({ id, start = 1, count = 25, ...query }) {
+      const show = id ? find(id).plan.show : base;
+      const { claims, ...sample } = explainOutput(show, query);
+      // Always resolve every active playback before paging. A later claim on
+      // another page can override, blend with or tie a claim on this page.
+      const slice = page(claims, start, count, c => c);
+      const contributingSlots = [...new Set(claims.filter(c =>
+        ['winner', 'blend', 'tie'].includes(c.status)).map(c => c.slot))];
+      const claimSummary = !contributingSlots.length ? 'No recorded executor contributes a tracked claim here.'
+        : contributingSlots.length > 1 ? 'Executors ' + contributingSlots.join(', ') + ' contribute to this tracked attribute.'
+        : 'Executor ' + contributingSlots[0] + (claims.some(c => c.status === 'winner')
+          ? ' wins this tracked attribute.' : ' blends into this tracked attribute.');
+      return { revision, view: id ?? 'source', claimSummary, contributingSlots, ...sample,
+        start, totalClaims: slice.total, nextStart: slice.nextStart, claims: slice.rows };
+    },
     optics({ id, against, time, fixture, fixtureSide = 'before' }) {
       const left = against ? find(against).plan.show : base;
       const right = id ? find(id).plan.show : base;
