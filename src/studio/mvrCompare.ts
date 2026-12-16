@@ -231,8 +231,9 @@ export function compareReturnedMounts(expected: Uint8Array, returned: Uint8Array
   if (!a.rows.length && !scene.expected) throw Error('The reference plot has no fixture mounts or usable scenery.');
   issues.push(...scene.issues);
   notes.push(...scene.notes);
-  if (!a.rows.length) return { expected: scene.expected, returned: scene.returned, issues, notes };
-  return { expected: a.rows.length, returned: b.rows.length, issues, notes };
+  const geometry = { expected: scene.expected, returned: scene.returned, requiresReview: scene.requiresReview };
+  if (!a.rows.length) return { expected: scene.expected, returned: scene.returned, issues, notes, scene: geometry };
+  return { expected: a.rows.length, returned: b.rows.length, issues, notes, scene: geometry };
 }
 
 function differences(a: Mount, b: Mount, match: Match): ComparisonRow {

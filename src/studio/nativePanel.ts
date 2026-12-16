@@ -109,7 +109,11 @@ function graphView(graph?: Graph, plan?: string, field?: Inventory['fields'][num
         : ''
     }</details>`;
 }
-type Options = { active: () => boolean; back: () => void; review: (file: File, resume: () => void) => void };
+type Options = {
+  active: () => boolean;
+  back: () => void;
+  review: (file: File, resume: (copy?: File) => void) => void;
+};
 
 export function nativePanel(body: HTMLElement, show: Show, initial: File[], options: Options) {
   let project: Awaited<ReturnType<typeof inspectProject>> | undefined;
@@ -296,9 +300,11 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
        }
        </article>`
       : '';
+    const reviewPlot = report?.scene;
     const result = report
-      ? `<div class="np-result ${report.differences ? 'np-mismatch' : ''}" role="status">
-        <strong>${report.differences ? differenceCount(report.differences) : 'Compared fields match'} · ${report.expected} sent / ${report.returned} returned</strong>
+      ? `<div class="np-result ${report.differences || reviewPlot?.requiresReview ? 'np-mismatch' : ''}" role="status">
+        <strong>${report.differences ? differenceCount(report.differences) : reviewPlot?.requiresReview ? 'Review CAD changes' : 'Compared fields match'} · ${report.expected} sent / ${report.returned} returned</strong>
+        ${reviewPlot ? `<small>Scene objects · ${reviewPlot.expected} sent / ${reviewPlot.returned} returned${reviewPlot.requiresReview ? ' · Check metadata, commands and model changes below.' : ''}</small>` : ''}
         <small>${esc(report.returnedFile.name)} · ${esc(report.scope)}</small>
         ${notes(comparisonNotes(report.notes).slice(0, 20))}${report.notes.length > 20 ? '<small>See the full report for additional notes.</small>' : ''}${report.identical ? '<p>Identical bytes. This could be the same file. A reload cannot be inferred.</p>' : ''}
         ${report.issues.length ? `<div class="np-issues">${notes(report.issues.slice(0, 50))}</div>${report.issues.length > 50 ? '<small>Showing the first 50 differences. Save the full report to review every changed record.</small>' : ''}` : ''}
@@ -392,7 +398,30 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         p.kind === 'show',
       );
       on('embedded', () => run('Reading scene…', () => link()));
-      on('review', () => options.review(reviewFile!, draw));
+      const editCopy = (file: File) =>
+        options.review(file, (copy) => {
+          if (!copy) return draw();
+          resetRevision();
+          run('Checking the saved revision…', async () => {
+            const base = input?.original ?? (extension(copy.name) === p.kind ? p.file : file);
+            const comparison = await compareFiles(show, base, copy, p);
+            if (p.kind === 'show' && extension(copy.name) === 'xml' && input?.original)
+              plan = maLabelPlan(
+                new Uint8Array(await base.arrayBuffer()),
+                new Uint8Array(await copy.arrayBuffer()),
+              );
+            sent = copy;
+            changes = comparison.issues;
+            transferNotes = comparisonNotes(comparison.notes);
+            summary =
+              'Latest saved copy · ' +
+              differenceCount(changes.length) +
+              ' from ' +
+              base.name +
+              '. Compare a fresh return.';
+          });
+        });
+      on('review', () => editCopy(reviewFile!));
       on('fresh', () =>
         run('Preparing export…', async () => {
           resetRevision();
@@ -478,7 +507,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
           if (options.active()) download('Studio.native.zip', zip.slice(), 'application/zip');
         }),
       );
-      on('inspect', () => options.review(sent!, draw));
+      on('inspect', () => editCopy(sent!));
       on('save', () => download(sent!.name, sent!, 'application/octet-stream'));
       on('dat', () =>
         run('Converting cue table…', async () => {

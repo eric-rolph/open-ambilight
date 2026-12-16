@@ -178,6 +178,22 @@ def run(page, base):
     assert save("np-save") == (avc_name, renamed)
     load("np-returned", upload("Effect edit.avc", renamed.replace(b'opacity="0.4"', b'opacity="1"')))
     expect(q(".np-mismatch")).to_contain_text("column 1 / layer 1")
+    load("np-returned", upload("Saved.avc", renamed))
+    expect(q(".np-result")).to_contain_text("Compared fields match")
+    q("#np-inspect").click()
+    q(".vj-unit summary").first.click()
+    q('[data-label="1"]').fill("Second pass")
+    q('[data-label="1"]').press("Tab")
+    latest = save("vj-copy")
+    assert b"Second pass" in latest[1]
+    save("vj-csv")
+    q("#vj-back").click()
+    expect(q(".np-ready")).to_contain_text("Latest saved copy")
+    expect(q("#np-report")).to_have_count(0)
+    expect(q("#np-archive")).to_have_count(0)
+    assert save("np-save") == latest
+    with ZipFile(BytesIO(save("np-zip")[1])) as final:
+        assert final.read("studio.avc") == latest[1] and final.read("original.avc") == avc
     q("#np-back").click()
 
     message = dict(id="obj-1", maxclass="message", text="27", numinlets=2, numoutlets=1,

@@ -182,7 +182,12 @@ function diff(a: Inventory, b: Inventory, redact = false) {
   return { scope: a.scope, expected: a.rows.length, returned: b.rows.length, issues, notes };
 }
 
-export function checkReturn(show: Show, kind: ReturnTypeKey, sent: Uint8Array, returned: Uint8Array) {
+export function checkReturn(
+  show: Show,
+  kind: ReturnTypeKey,
+  sent: Uint8Array,
+  returned: Uint8Array,
+): ReturnType<typeof diff> & { scene?: ReturnType<typeof compareReturnedMounts>['scene'] } {
   if (kind === 'maxpat') {
     const source = maxInventory(sent);
     return diff(source, sent === returned ? source : maxInventory(returned), true);

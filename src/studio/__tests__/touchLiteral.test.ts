@@ -26,6 +26,9 @@ function file(operators: unknown[]) {
 }
 it('binds a single visual edit to its project, operator and record without copying other fields', async () => {
   const { fields } = await visualInventory(source, file([node]));
+  expect(
+    (await visualInventory(source, file([{ ...node, path: '/project1/Façade (1)' }]))).fields[0].operator,
+  ).toBe('/project1/Façade (1)');
   const text = visualPlan(source, fields[0], '-0.875');
   expect(JSON.parse(text)).toEqual({
     schema: 'open-ambilight/touch-literal/1',

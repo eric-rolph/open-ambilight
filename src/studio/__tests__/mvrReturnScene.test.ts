@@ -107,6 +107,7 @@ describe('MVR return scene fidelity', () => {
     const returned = archive(wrapped(), { vw: true, model: glb(vertices, true) });
     const report = compare(src, returned);
     expect(report.issues).toEqual([]);
+    expect(report.scene).toEqual({ expected: 1, returned: 1, requiresReview: true });
     expect(report.notes.join()).toMatch(/Vectorworks.*winding.*1 world triangle/);
     expect(compare(returned, returned).issues).toEqual([]);
     expect(compare(src, archive(wrapped(), { vw: true, model: glb(vertices) })).issues.join()).toContain(
@@ -132,6 +133,13 @@ describe('MVR return scene fidelity', () => {
     );
     expect(compare(src, changed).issues.join()).toMatch(/Position.*DMXInvertTilt.*placement/);
     expect(compare(src, archive(lamp('') + body('Truss', 1, mesh, move(0.0009)))).issues).toEqual([]);
+    const dropped = compare(
+      archive(lamp('<Function>Wash</Function>') + body()),
+      archive(lamp('') + body(), { vw: true }),
+    );
+    expect(dropped.scene.requiresReview).toBe(true);
+    expect(dropped.notes.join()).toContain('Function labels omitted');
+    expect(compare(src, src).scene.requiresReview).toBe(false);
     const commands = '<CustomCommands><CustomCommand>unexpected</CustomCommand></CustomCommands>';
     expect(compare(src, archive(lamp(commands) + body(), { vw: true })).issues.join()).toContain(
       'CustomCommands',

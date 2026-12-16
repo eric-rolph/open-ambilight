@@ -39,7 +39,7 @@ Sparse handling applies when no deck contains modern column records and the file
 
 Under **Label & layers**, version 7 clips with an explicit string name can be relabeled by deck, column and layer. Names containing paths stay read-only. Newly assigned clip names update the local tag vocabulary for the next music or model draft. Applying calls to a Studio show does not store the clip edits. Keep the AVC copy.
 
-For a known video generator Studio exposes selected direct, static decimal values such as Metaballs radius, Rings gap and SineWave amplitude. Check the limits shown beside each field. Studio leaves ambiguous, modulated, duplicate and unknown parameters alone. **Undo** restores a draft edit. After a manual AVC edit use **Choose sent file** to select that exact saved revision for comparison.
+For a known video generator Studio exposes selected direct, static decimal values such as Metaballs radius, Rings gap and SineWave amplitude. Check the limits shown beside each field. Studio leaves ambiguous, modulated, duplicate and unknown parameters alone. **Undo** restores a draft edit. When you enter from Native projects, **Save AVC copy** followed by **Native project** sets the saved revision as the sent file and clears any earlier comparison. For edits made separately, use **Choose sent file** to select the exact saved revision.
 
 ## Arena 7.29 native save and reload
 

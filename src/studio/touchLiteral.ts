@@ -42,9 +42,17 @@ export async function visualInventory(source: string, file: File) {
       op.exports.length ||
       !Array.isArray(op.editableLiterals) ||
       op.editableLiterals.length > keys.length ||
-      op.path.length > 512 ||
-      !/^\/[\w.-]+(?:\/[\w.-]+)*$/.test(op.path) ||
-      op.path.split('/').some((name: string) => name === '..' || name === '.') ||
+      op.path.length > 513 ||
+      !op.path.startsWith('/') ||
+      op.path
+        .slice(1)
+        .split('/')
+        .some(
+          (name: string) =>
+            !/^[\p{L}\p{N}_. ()-]{1,180}$/u.test(name) ||
+            /[. ]$/.test(name) ||
+            /^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])$/i.test(name.split('.')[0].trimEnd()),
+        ) ||
       !Array.isArray(op.parameters) ||
       new Set(op.editableLiterals).size !== op.editableLiterals.length
     )

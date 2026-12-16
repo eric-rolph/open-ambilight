@@ -454,7 +454,7 @@ export function openFileExchange(
     selectTab(2);
     openVideo(planningDeck(s), '');
   }
-  function openVideo(video: NonNullable<Review['video']>, filename: string, resume?: () => void) {
+  function openVideo(video: NonNullable<Review['video']>, filename: string, resume?: () => void, saveCopy = save) {
     videoReview(
       body,
       s,
@@ -465,9 +465,10 @@ export function openFileExchange(
         apply(show);
         dialog.close();
       },
-      save,
+      saveCopy,
       notify,
     );
+    if (resume) body.querySelector('#vj-back')!.innerHTML = icon('ArrowLeft', 14) + ' Native project';
   }
   function practice() {
     if (s.cues.length < 2) throw Error('Use a show with at least two cues to practice a timing change.');
@@ -482,12 +483,12 @@ export function openFileExchange(
       true,
     );
   }
-  function present(r: Review, f: File, practiceFile = false, domain = 0, resume?:()=>void) {
+  function present(r: Review, f: File, practiceFile = false, domain = 0, resume?:()=>void, saveCopy = save) {
     const ext = extension(f.name);
     if (r.frames) return void openFrames(r.frames);
     if (r.video) {
       selectTab(2);
-      return openVideo(r.video, f.name, resume);
+      return openVideo(r.video, f.name, resume, saveCopy);
     }
     if (r.max) {
       const { surface, tracks } = r.max;
@@ -535,7 +536,7 @@ export function openFileExchange(
     on('back', resume ?? (() => render(tab)));
     if (practiceFile) on('sample', () => save(f.name, f, 'audio/midi'));
     sections?.forEach((item, i) =>
-      on('domain-' + i, () => present({ ...item.review(), domains: sections }, f, false, i, resume)),
+      on('domain-' + i, () => present({ ...item.review(), domains: sections }, f, false, i, resume, saveCopy)),
     );
     if (r.levels) {
       const { bytes } = r.levels;
@@ -545,7 +546,7 @@ export function openFileExchange(
           apply(next, undefined, index);
           dialog.close();
         },
-        save: (data) => save(f.name.slice(0, -4) + ' - Levels.csv', new Uint8Array(data), 'text/csv'),
+        save: (data) => saveCopy(f.name.slice(0, -4) + ' - Levels.csv', new Uint8Array(data), 'text/csv'),
         send: desk?.send,
         study: () => {
           const study = createEosStudy(bytes);
@@ -561,6 +562,8 @@ export function openFileExchange(
             f,
             false,
             domain,
+            resume,
+            saveCopy,
           );
         },
         notify,
@@ -569,7 +572,7 @@ export function openFileExchange(
     }
     const track = get<HTMLSelectElement>('track');
     const write = (proposal?: Show) =>
-      save(
+      saveCopy(
         r.paired
           ? 'Studio pair' + (proposal ? ' - Proposed.zip' : ' - Current.zip')
           : f.name.slice(0, -ext.length - 1) + (proposal ? ' - Proposed.' : ' - Studio copy.') + ext,
@@ -761,7 +764,18 @@ export function openFileExchange(
           void inspectExchange(s,file).then(r=>{
             if(!current()) return;
             if(typeof r==='string') throw Error('Select a supported export.');
-            present(r,file,false,0,()=>{selectTab(-1);notify();resume()});
+            let lastCopy: File | undefined;
+            const capture: typeof save = (name, data, mime) => {
+              save(name, data, mime);
+              // A call sheet or production ZIP is never a revised composition.
+              if (extension(name) === extension(file.name))
+                lastCopy = new File([data], name, { type: mime });
+            };
+            present(r, file, false, 0, () => {
+              selectTab(-1);
+              notify();
+              resume(lastCopy);
+            }, capture);
           }).catch(e=>{if(current()){resume();notify(message(e),true)}});
         },
       });

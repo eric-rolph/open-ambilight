@@ -252,6 +252,7 @@ function verifyMountSettings(source: Element, target: Element, issues: string[],
     );
   if (privateData(source) && !privateData(target))
     notes.push('Studio metadata was removed. Keep the original show for grouping and programming.');
+  return !!(commands || functions || (privateData(source) && !privateData(target)));
 }
 
 export function compareSceneReturns(
@@ -264,7 +265,7 @@ export function compareSceneReturns(
     b = scene(returned, target);
   const notes: string[] = [];
   const issues = [...a.issues.map((s) => 'Sent · ' + s), ...b.issues.map((s) => 'Returned · ' + s)];
-  verifyMountSettings(source, target, issues, notes);
+  const settingsChanged = verifyMountSettings(source, target, issues, notes);
   const used = new Set<string>();
   let wrappedCount = 0,
     reversedCount = 0,
@@ -349,5 +350,11 @@ export function compareSceneReturns(
         (largest * 1000).toFixed(6) +
         ' mm.',
     );
-  return { expected: a.objects.size, returned: b.objects.size, issues, notes };
+  return {
+    expected: a.objects.size,
+    returned: b.objects.size,
+    issues,
+    notes,
+    requiresReview: !!(settingsChanged || repackaged || reversedCount || wrappedCount),
+  };
 }
