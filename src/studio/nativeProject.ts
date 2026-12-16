@@ -1,0 +1,320 @@
+import { zipSync, unzipSync, strToU8 } from 'fflate';
+import { inspectExchange, extension, type Review } from './fileExchange';
+import { checkReturn, type ReturnTypeKey } from './nativeReturn';
+import { reviseMvr } from './mvrRevision';
+import { exportPortablePlot } from './portablePlot';
+import { exportTable } from './touchTable';
+import { touchBridge } from './touchNative';
+import { combinedEos } from './eosCombined';
+import { packPair } from './maPairReview';
+import type { Show } from './model';
+
+export const platforms = {
+  show: {
+    title: 'grandMA3',
+    accepts: ['xml', 'mvr', 'zip'],
+    how: 'Pair one pool object, a linked sequence and timecode XML pair, or an MVR patch. Import reviewed copies into a spare offline show. Save As, reload, then export the same objects again.',
+  },
+  vwx: {
+    title: 'Vectorworks Spotlight',
+    accepts: ['mvr'],
+    how: 'Export MVR with linked GDTFs. Use the CAD review to resolve fixture changes. Import the revised MVR in a copy of your drawing, save, reopen and export again.',
+  },
+  esf: {
+    title: 'ETC Eos',
+    accepts: ['csv'],
+    how: 'Export a CSV with targets, channels or recorded levels. Merge only the reviewed sections into an offline copy. Save, reload and export the same sections.',
+  },
+  esf3d: {
+    title: 'ETC Eos + Augment3d',
+    accepts: ['csv', 'esf3d'],
+    how: 'Use the embedded scene for mount positions or pair a CSV for Eos data. Save a separate offline copy in Eos, reopen and return the show or the same CSV sections.',
+  },
+  toe: {
+    title: 'TouchDesigner',
+    accepts: ['tsv'],
+    how: 'Use a cue Table DAT or start from Studio cues. In a copy of your network, follow the bridge instructions to create a disconnected DAT. Save, reopen and export the table.',
+  },
+  rpp: {
+    title: 'REAPER',
+    accepts: ['rpp'],
+    how: 'Review point markers against Studio cues. Open the copy in REAPER, save as a separate project, then reopen and return the saved RPP. Keep its media paths intact.',
+  },
+};
+type Kind = keyof typeof platforms;
+export const nativeTypes = Object.keys(platforms)
+  .map((k) => '.' + k)
+  .join(',');
+export const isProject = (f: File) => Object.hasOwn(platforms, extension(f.name));
+export const isBundle = (f: File) => /\.native\.zip$/i.test(f.name);
+const MiB = 1024 * 1024;
+const limits: Record<ReturnTypeKey, number> = {
+  xml: 16,
+  zip: 34,
+  csv: 16,
+  esf3d: 64,
+  tsv: 4,
+  rpp: 16,
+  mvr: 128,
+};
+const key = (f: File) => extension(f.name) as ReturnTypeKey;
+function bound(file: File, mb: number) {
+  if (!file.size || file.size > mb * MiB) throw Error('Use a non-empty file up to ' + mb + ' MiB.');
+}
+async function digest(data: Uint8Array) {
+  if (!globalThis.crypto?.subtle)
+    throw Error('Open Studio over HTTPS or localhost for file integrity checks.');
+  const bytes =
+    data.buffer instanceof ArrayBuffer && data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
+      ? data.buffer
+      : data.slice().buffer;
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) =>
+    x.toString(16).padStart(2, '0'),
+  ).join('');
+}
+async function stamp(file: File, data: Uint8Array) {
+  return { name: file.name, size: file.size, sha256: await digest(data) };
+}
+export async function inspectProject(file: File) {
+  if (!isProject(file)) throw Error('Choose a native project.');
+  const kind = extension(file.name) as Kind;
+  bound(file, kind === 'rpp' ? 16 : kind === 'esf3d' ? 64 : 256);
+  const data = new Uint8Array(await file.arrayBuffer());
+  const text = new TextDecoder().decode(data.subarray(0, 32));
+  let identification = 'Extension only · contents opaque';
+  if (kind === 'show') {
+    if (data.length < 16 || !text.startsWith('GMA3\0')) throw Error('Expected a grandMA3 backup header.');
+    identification = 'GMA3 header · contents opaque';
+  }
+  if (kind === 'vwx' && /^VW\d+\./.test(new TextDecoder().decode(data.subarray(14, 24))))
+    identification = 'VW header · contents opaque';
+  if (kind === 'esf3d' && !text.startsWith('PK')) throw Error('Expected an Eos archive.');
+  if (kind === 'rpp' && !text.trimStart().startsWith('<REAPER_PROJECT'))
+    throw Error('Expected a REAPER project.');
+  if (kind === 'rpp' || kind === 'esf3d') identification = 'Project header · review supported fields below';
+  return { kind, platform: platforms[kind], identification, file, source: await stamp(file, data) };
+}
+type Project = Awaited<ReturnType<typeof inspectProject>>;
+export function splitProjects(files: File[]) {
+  const originals = files.filter(isProject);
+  if (originals.length !== 1 || files.length > 2)
+    throw Error('Select one native project and optionally its corresponding export.');
+  const project = originals[0],
+    companion = files.find((f) => f !== project);
+  const service = platforms[extension(project.name) as Kind];
+  if (companion && !service.accepts.includes(key(companion)))
+    throw Error(service.title + ' accepts ' + service.accepts.join(' or ').toUpperCase() + '.');
+  return { project, companion };
+}
+export async function objectFile(files: File[]) {
+  if (files.length === 1) return files[0];
+  if (files.length === 2 && files.every((f) => extension(f.name) === 'xml')) return packPair(files);
+  throw Error('Choose one export or a sequence and timecode XML pair.');
+}
+export async function projectFiles(files: File[]) {
+  if (files.length === 3 && files.some((f) => extension(f.name) === 'show')) {
+    const project = files.find((f) => extension(f.name) === 'show')!;
+    return splitProjects([project, await objectFile(files.filter((f) => f !== project))]);
+  }
+  return splitProjects(files);
+}
+function checkType(f: File) {
+  const k = key(f);
+  if (!Object.hasOwn(limits, k)) throw Error('Select an exchange file with a supported type.');
+  bound(f, limits[k]);
+  return k;
+}
+export async function compareFiles(show: Show, sent: File, returned: File, project?: Project) {
+  const kind = checkType(sent);
+  if (checkType(returned) !== kind) throw Error('Both files must use the same format.');
+  if (project && !project.platform.accepts.includes(kind))
+    throw Error('The files do not belong to this project type.');
+  const a = new Uint8Array(await sent.arrayBuffer()),
+    b = new Uint8Array(await returned.arrayBuffer());
+  const result = checkReturn(show, kind, a, b);
+  const expectedFile = await stamp(sent, a),
+    returnedFile = await stamp(returned, b);
+  return {
+    format: 'open-ambilight.native-return/1',
+    studio: show.name,
+    source: project?.source,
+    expectedFile,
+    returnedFile,
+    identical: expectedFile.sha256 === returnedFile.sha256,
+    ...result,
+    differences: result.issues.length,
+    scopeLimit:
+      'File comparison only. Native reload, playback and physical output require independent evidence.',
+  };
+}
+
+export type ProjectAction = {
+  label: string;
+  prepare: () => { data: Uint8Array; summary: string; notes: string[] };
+};
+export type Handoff = { original: File; actions: ProjectAction[]; info: string; warnings: string[] };
+export async function handoff(show: Show, p: Project, companion?: File): Promise<Handoff> {
+  const own = p.kind === 'esf3d' || p.kind === 'rpp';
+  const file = companion ?? (own ? p.file : undefined);
+  if (!file || !p.platform.accepts.includes(key(file)) || (isProject(file) && file !== p.file))
+    throw Error('Choose an export from the same project.');
+  const kind = checkType(file);
+  if (kind === 'mvr') {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const { compareMvr } = await import('./mvrCompare');
+    const report = compareMvr(show, data);
+    return {
+      original: file,
+      info:
+        report.returnedMounts +
+        ' mounts · ' +
+        report.totals.uuid +
+        ' UUID matches · ' +
+        report.totals.changed +
+        ' differences',
+      warnings: [
+        ...report.warnings,
+        'Use CAD review before returning a revision. A fresh plot is available separately.',
+      ],
+      actions: [
+        {
+          label: 'Update linked mounts in MVR',
+          prepare: () => {
+            const result = reviseMvr(data, show.fixtures, show.venue);
+            return {
+              data: result.bytes ?? data,
+              summary: result.changes.length + ' mounts revised · ' + result.count + ' total',
+              notes: [],
+            };
+          },
+        },
+      ],
+    };
+  }
+  const review = await inspectExchange(show, file);
+  if (
+    typeof review === 'string' ||
+    (kind === 'zip' && !review.paired) ||
+    (kind === 'xml' && !review.title.startsWith('grandMA3')) ||
+    (kind === 'csv' && !review.title.startsWith('ETC Eos'))
+  )
+    throw Error('Use a supported ' + p.platform.title + ' export.');
+  const actions: ProjectAction[] = [];
+  const add = (r: Review) => {
+    if (!r.copy || (r.tracks && !r.tracks.length)) return;
+    for (const track of r.tracks?.map((t) => t.name) ?? [undefined]) {
+      actions.push({
+        label: [r.copyLabel ?? r.title, track].filter(Boolean).join(' · '),
+        prepare: () => {
+          const data = r.copy!(track);
+          const report = checkReturn(show, kind, data, data);
+          return { data, summary: report.expected + ' records · ' + report.scope, notes: r.warnings };
+        },
+      });
+    }
+  };
+  if (review.domains) for (const d of review.domains) add(d.review());
+  else add(review);
+  if (
+    kind === 'csv' &&
+    review.domains?.some((d) => d.name === 'Patch') &&
+    review.domains.some((d) => d.name === 'Cue lists')
+  )
+    actions.push(...combinedEos(show, new Uint8Array(await file.arrayBuffer())));
+  return { original: file, actions, info: review.info, warnings: review.warnings };
+}
+export function fresh(show: Show, p: Project) {
+  if (p.kind === 'toe') return new File([exportTable(show).slice()], 'Studio-cues.tsv');
+  if (p.platform.accepts.includes('mvr'))
+    return new File([exportPortablePlot(show.fixtures, show.venue, show.set)], 'Studio-plot.mvr');
+  throw Error('Use an original export for this application.');
+}
+export function revised(file: File, data: Uint8Array) {
+  return new File([data.slice()], file.name.replace(/\.[^.]+$/, '') + ' - Studio.' + key(file));
+}
+
+const manifest = 'handoff.json';
+const readme = 'Read me.txt';
+const bridge = 'oa_bridge.py';
+const maximum = 128 * MiB;
+const instructions = (p: Project) =>
+  strToU8(
+    'Original project and Studio revision. Keep a backup. Review in an offline copy before using.\n' +
+      p.platform.how,
+  );
+export async function packageProject(p: Project, sent: File) {
+  const k = checkType(sent);
+  if (!p.platform.accepts.includes(k)) throw Error('Incompatible handoff format.');
+  if (p.file.size + sent.size > maximum)
+    throw Error('Over 128 MiB together. Keep the original and download the revision separately.');
+  const original = new Uint8Array(await p.file.arrayBuffer()),
+    data = new Uint8Array(await sent.arrayBuffer());
+  if ((await digest(original)) !== p.source.sha256) throw Error('The native file changed. Start again.');
+  const files: Record<string, Uint8Array> = { ['original.' + p.kind]: original, ['studio.' + k]: data };
+  const meta = { format: 'open-ambilight.native/1', source: p.source, sent: await stamp(sent, data) };
+  files[manifest] = strToU8(JSON.stringify(meta, null, 2));
+  files[readme] = instructions(p);
+  if (k === 'tsv') files[bridge] = strToU8(touchBridge(data));
+  return zipSync(files, { level: 0 });
+}
+
+// Rehydrate only the known original and revision. Never evaluate code or extract paths.
+export function unpackProject(bytes: Uint8Array) {
+  if (bytes.length > 140 * MiB) throw Error('Choose a Studio native ZIP up to 140 MiB.');
+  const names = new Set<string>();
+  let total = 0;
+  const files = unzipSync(bytes, {
+    filter: (e) => {
+      if (
+        names.has(e.name) ||
+        (![manifest, readme, bridge].includes(e.name) &&
+          !/^(original|studio)\.[a-z0-9]{2,6}$/.test(e.name)) ||
+        names.size >= 5 ||
+        e.compression !== 0 ||
+        e.size !== e.originalSize ||
+        (total += e.size) > 140 * MiB ||
+        (e.name === manifest && e.size > 16384)
+      )
+        throw Error('Unexpected native ZIP entry.');
+      names.add(e.name);
+      return true;
+    },
+  });
+  if (!files[manifest]) throw Error('Missing handoff manifest.');
+  const meta = JSON.parse(new TextDecoder().decode(files[manifest]));
+  if (meta?.format !== 'open-ambilight.native/1') throw Error('Unknown handoff version.');
+  const allowed = new Set([
+    manifest,
+    readme,
+    'original.' + extension(String(meta.source?.name)),
+    'studio.' + extension(String(meta.sent?.name)),
+  ]);
+  if (allowed.has('studio.tsv')) allowed.add(bridge);
+  if (names.size !== allowed.size || [...names].some((name) => !allowed.has(name)))
+    throw Error('The ZIP contents do not match the handoff manifest.');
+  const restore = async (label: string, v: Project['source']) => {
+    if (!v || typeof v.name !== 'string' || !v.name || /[\\/\x00-\x1f]/.test(v.name))
+      throw Error('Invalid project name.');
+    const field = label + '.' + extension(v.name),
+      data = files[field];
+    if (!data || data.length !== v.size || (await digest(data)) !== v.sha256)
+      throw Error('The project or revision failed its SHA-256 check.');
+    return new File([data.slice()], v.name);
+  };
+  return Promise.all([restore('original', meta.source), restore('studio', meta.sent)]).then(
+    async ([file, sent]) => {
+      const project = await inspectProject(file);
+      if (!project.platform.accepts.includes(checkType(sent)))
+        throw Error('Incompatible project and revision.');
+      if (file.size + sent.size > maximum) throw Error('Native handoff exceeds 128 MiB.');
+      function verifyText(name: string, expected: Uint8Array) {
+        const data = files[name];
+        if (data.length !== expected.length || !expected.every((v, i) => data[i] === v))
+          throw Error(name + ' differs from the current Studio template. Inspect the archive offline.');
+      }
+      verifyText(readme, instructions(project));
+      if (key(sent) === 'tsv') verifyText(bridge, strToU8(touchBridge(files['studio.tsv'])));
+      return { project, sent };
+    },
+  );
+}

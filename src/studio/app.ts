@@ -1495,7 +1495,7 @@ function exchangeMusic(show: Show, live=false): import('./outputPanel').TraceMus
   };
 }
 
-async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design') {
+async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native') {
   const check = () => {
     notLive();
     if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
@@ -3692,7 +3692,7 @@ async function act(action: string) {
     }
     case 'open':
       notLive();
-      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio');
+      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio,.show,.vwx,.toe,.esf');
     case 'compareMvr': {
       notLive();
       const {openMvrCompare}=await import('./mvrComparePanel');
@@ -5142,7 +5142,14 @@ if (example || audio.recordingHash) {
 if (options.get('panel') === 'exchange' && !autoBenchmark) {
   audio.pause();
   render();
-  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : options.get('view') === 'timing' ? exchangeFiles('timing') : options.get('view') === 'levels' ? exchangeFiles('levels') : options.get('view') === 'frames' ? exchangeFiles('frames') : options.get('view') === 'design' ? exchangeFiles('design') : act('exchange'));
+  const view = options.get('view');
+  safe(() => {
+    if (options.get('video') === 'plan') return exchangeFiles('video');
+    if (view === 'fixtures') return exchangeFiles('bodies');
+    if (view === 'timing' || view === 'levels' || view === 'frames' || view === 'design' || view === 'native')
+      return exchangeFiles(view);
+    return act('exchange');
+  });
 } else if (options.get('panel') === 'signals' && !autoBenchmark) {
   audio.pause();
   render();

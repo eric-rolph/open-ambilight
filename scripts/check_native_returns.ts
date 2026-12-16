@@ -76,7 +76,7 @@ function compare(
   };
 }
 
-function maReload(prefix:string, count:number, rig:typeof show) {
+function maReload(prefix: string, count: number, rig: typeof show) {
   const file = (label: string) => readFileSync(join(root, 'grandma3', prefix + label));
   const source = file('In.xml'),
     revision = file('Revision.xml'),
@@ -106,7 +106,7 @@ function maReload(prefix:string, count:number, rig:typeof show) {
   };
 }
 audit('grandMA3', () => maReload('OA_Round_', 3, show));
-audit('grandMA3Nightfall', () => maReload('OA_Full_', 32, productionNightfall(false,'redrocks')));
+audit('grandMA3Nightfall', () => maReload('OA_Full_', 32, productionNightfall(false, 'redrocks')));
 
 audit('Vectorworks', () => {
   const plot = (name: string) => readFileSync(join(outputs, name + '.mvr'));

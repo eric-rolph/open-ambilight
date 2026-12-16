@@ -13,6 +13,15 @@ type Path = {
 };
 const paths: Path[] = [
   {
+    title: 'Native projects',
+    via: 'Handoff ZIP · SHOW · VWX · ESF · ESF3D · TOE · RPP',
+    open: 'Keep a native project with a supported export. Compare the returned fields after a reload.',
+    save: 'Private ZIP with the unmodified project and a revision, or a comparison report.',
+    tab: 0,
+    target: 'native',
+    also: 'round trip return comparison backup hash',
+  },
+  {
     title: 'Studio production',
     via: 'ZIP · JSON · OAP',
     open: 'Recover a show or individual modules.',

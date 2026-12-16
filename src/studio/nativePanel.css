@@ -1,0 +1,88 @@
+dialog.file-exchange .np {
+  & article,
+  & .np-ready,
+  & .np-result {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--well);
+    padding: 14px;
+  }
+  & h4 {
+    margin: 0;
+    color: var(--violet);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  & h4 span {
+    margin-left: 8px;
+    color: #f4f3fb;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  & .np-types,
+  & .np-file,
+  & .np-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 6px 12px;
+  }
+  & .np-types {
+    color: #c0bdd2;
+    font-size: 12px;
+  }
+  & .np-file {
+    justify-content: space-between;
+    font-size: 13px;
+  }
+  & .np-ready,
+  & .np-result {
+    background: #142629;
+    border-color: #28514e;
+  }
+  & .np-mismatch {
+    background: #2a2020;
+    border-color: #594033;
+  }
+  & .np-line select {
+    flex: 1 1 230px;
+    min-width: 0;
+    font-size: 12px;
+  }
+  & summary {
+    cursor: pointer;
+    color: #c7bef0;
+    font-size: 12px;
+  }
+  & code {
+    display: block;
+    font-size: 11px;
+    color: #a4adb9;
+    padding-top: 8px;
+  }
+  & .np-issues {
+    max-height: 160px;
+    overflow: auto;
+  }
+  & #np-status:empty {
+    display: none;
+  }
+  & #np-back {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  & .np-result button {
+    justify-self: start;
+  }
+  & .np-file strong,
+  & .np-file span,
+  & .fe-heading strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

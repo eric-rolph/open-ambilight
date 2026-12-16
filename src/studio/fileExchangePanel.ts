@@ -53,7 +53,7 @@ export function openFileExchange(
   s: Show,
   apply: (next: Show, whole?: 'reference' | 'stack', holdCue?: number) => void,
   next: OpenNext,
-  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design',
+  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native',
   desk?: Omit<PoseDesk, 'show'> & {
     unlink: () => void;
     music?: import('./outputPanel').TraceMusic;
@@ -70,7 +70,7 @@ export function openFileExchange(
   </div>
   <div class="fe-tabs" role="group" aria-label="Exchange formats">${targets.map(([t, i], n) => `<button type="button" data-fe-tab="${n}">${icon(i, 15)}${t}</button>`).join('')}</div>
   <div id="fe-body"></div><div id="fe-note" role="status" hidden></div>
-  <div class="fe-foot"><span>${icon('LockKeyhole', 13)} Local files · originals stay intact</span>${guide('file-exchange', 'Formats & limits')}${choice('zip', 'Download', 'Production ZIP')}</div>
+  <div class="fe-foot"><span>${icon('LockKeyhole', 13)} Local files · originals stay intact</span>${guide('file-exchange', 'Formats & limits')}${choice('native', 'Repeat2', 'Native projects')}${choice('zip', 'Download', 'Production ZIP')}</div>
  </div>`,
     true,
   );
@@ -477,7 +477,7 @@ export function openFileExchange(
       true,
     );
   }
-  function present(r: Review, f: File, practiceFile = false, domain = 0) {
+  function present(r: Review, f: File, practiceFile = false, domain = 0, resume?:()=>void) {
     const ext = extension(f.name);
     if (r.frames) return void openFrames(r.frames);
     if (r.video) {
@@ -524,10 +524,11 @@ export function openFileExchange(
     <div class="fe-headline">${back()}${modes}${select}${practiceFile ? choice('sample', 'Download', 'Practice MIDI') : ''}</div>
     <div class="fe-heading"><strong>${esc(r.title)}</strong><small>${esc(f.name)}</small><span class="fe-status">${esc(r.info)}</span></div>
   <div id="fe-diff"></div><div class="fe-actions">${r.copy ? choice('copy', 'Download', r.copyLabel!) : ''}${r.timing ? choice('proposed', 'Download', 'Save proposed copy') + choice('assistant', 'Sparkles', 'Edit in Assistant') : ''}${choice('apply', 'Check', r.usitt ? 'Replace with rehearsal show' : r.reference ? 'Open reference rig' : 'Apply to Studio', true)}</div></div>`;
-    on('back', () => render(tab));
+    if(resume) get('back').innerHTML=icon('ArrowLeft',14)+' Native project';
+    on('back', resume ?? (() => render(tab)));
     if (practiceFile) on('sample', () => save(f.name, f, 'audio/midi'));
     sections?.forEach((item, i) =>
-      on('domain-' + i, () => present({ ...item.review(), domains: sections }, f, false, i)),
+      on('domain-' + i, () => present({ ...item.review(), domains: sections }, f, false, i, resume)),
     );
     if (r.levels) {
       const { bytes } = r.levels;
@@ -736,8 +737,35 @@ export function openFileExchange(
       }
     }
   }
+  async function openProjects(files: File[]) {
+    const number = advance();
+    const current = () => active() && number === generation;
+    selectTab(-1);
+    notify();
+    body.textContent = 'Opening native projects…';
+    try {
+      const {nativePanel} = await import('./nativePanel');
+      if (current()) nativePanel(body, s, files, {
+        active: current,
+        back: () => render(0),
+        review: (file, resume) => {
+          if (extension(file.name) === 'mvr') return void read(file);
+          body.textContent='Reviewing export…';
+          void inspectExchange(s,file).then(r=>{
+            if(!current()) return;
+            if(typeof r==='string') throw Error('Select a supported export.');
+            present(r,file,false,0,()=>{selectTab(-1);notify();resume()});
+          }).catch(e=>{if(current()){resume();notify(message(e),true)}});
+        },
+      });
+    } catch(e) {
+      if(current()) { render(0); notify(message(e), true); }
+    }
+  }
   function acceptFiles(files: File[], plot = false) {
-    if (files.length === 1) void read(files[0], false, plot);
+    if (!plot && files.some(f=>/\.(show|vwx|esf|toe|native\.zip)$/i.test(f.name) ||
+        (files.length>1 && /\.esf3d$/i.test(f.name)))) void openProjects(files);
+    else if (files.length === 1) void read(files[0], false, plot);
     else if (files.length === 2 && files.every((f) => extension(f.name) === 'xml')) void pair(files);
     else if (files.length) notify('Choose one file or a grandMA3 sequence and timecode XML pair.', true);
   }
@@ -790,6 +818,7 @@ export function openFileExchange(
     requirePlot = false;
   };
   on('pick', () => pick());
+  on('native', () => void openProjects([]));
   on('zip', () => save(s.name + '.production.zip', productionZip(s), 'application/zip'));
   for (const b of root.querySelectorAll<HTMLButtonElement>('[data-fe-tab]'))
     b.onclick = () => render(+b.dataset.feTab!);
@@ -805,7 +834,8 @@ export function openFileExchange(
     root.classList.remove('fe-drag');
     acceptFiles(Array.from(e.dataTransfer?.files ?? []));
   };
-  if (initial === 'design') render(2);
+  if (initial === 'native') void openProjects([]);
+  else if (initial === 'design') render(2);
   else if (initial === 'bodies') {
     render(0);
     get('inspect').click();
@@ -817,6 +847,6 @@ export function openFileExchange(
     render(1);
     get('practice-levels').click();
   } else if (initial === 'frames') void openFrames();
-  else if (initial) void read(initial);
+  else if (initial) acceptFiles([initial]);
   else render(0);
 }

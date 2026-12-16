@@ -33,15 +33,31 @@ function paired(show: Show, seq: Uint8Array, tc: Uint8Array): Review {
   };
 }
 
-export async function inspectPair(show: Show, files: File[]): Promise<Review> {
+async function pairFiles(files: File[]) {
   if (files.length !== 2 || files.some((f) => !f.size || f.size > limit)) throw Error(required);
   const [a, b] = await Promise.all(files.map(async (f) => new Uint8Array(await f.arrayBuffer())));
   const first = scanMaObjects(a);
   if (!first) throw Error(required);
-  return first.kind === 'sequence' ? paired(show, a, b) : paired(show, b, a);
+  return first.kind === 'sequence' ? ([a, b] as const) : ([b, a] as const);
+}
+export async function inspectPair(show: Show, files: File[]): Promise<Review> {
+  const [seq, tc] = await pairFiles(files);
+  return paired(show, seq, tc);
+}
+export async function packPair(files: File[]) {
+  const [sequence, timecode] = await pairFiles(files);
+  scanMaPair(sequence, timecode);
+  return new File(
+    [zipSync({ [sequenceKey]: sequence, [timecodeKey]: timecode }, { level: 3 }).slice()],
+    'Sequence and timecode.zip',
+  );
 }
 
 export function inspectPairZip(show: Show, bytes: Uint8Array): Review {
+  const { sequence, timecode } = readPairZip(bytes);
+  return paired(show, sequence, timecode);
+}
+export function readPairZip(bytes: Uint8Array) {
   // A dedicated return package, never an extractor for arbitrary ZIP content.
   // Validate all entries and expanded sizes before allocating either XML.
   if (!bytes.length || bytes.length > 34 * 1024 * 1024) throw Error('Choose a paired ZIP up to 34 MiB.');
@@ -77,5 +93,5 @@ export function inspectPairZip(show: Show, bytes: Uint8Array): Review {
   } catch {
     throw Error(invalid);
   }
-  return paired(show, contents[sequenceKey], contents[timecodeKey]);
+  return { sequence: contents[sequenceKey], timecode: contents[timecodeKey] };
 }
