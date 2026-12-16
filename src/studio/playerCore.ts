@@ -321,7 +321,7 @@ export class PlayerCore {
     this.lastMs = nowMs;
   }
 
-  tick(nowMs: number, external?: ExternalPosition): Frame {
+  tick(nowMs: number, external?: ExternalPosition, probe?: import('./renderProbe').RenderProbe): Frame {
     this.checkClock(nowMs, external);
     if (external) this.follow(nowMs, external);
     const sample = this.advance(nowMs, true);
@@ -335,6 +335,7 @@ export class PlayerCore {
     const age = stack?.age ?? time - cue.time;
     const fxTime = stack ? cue.time + age : time;
     const frame = this.engine.render({
+      probe,
       show,
       cue,
       time,

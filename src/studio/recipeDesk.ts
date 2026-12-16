@@ -195,12 +195,20 @@ function mix(a: Value, b: Value, t: number) {
   }
   return t < 0.5 ? a : b;
 }
+export type StepSample = { from: number; to: number; mix: number };
 export function sampleSteps(
   steps: Resolved,
   cycle: number,
   total = steps.reduce((n, s) => n + s.width, 0),
+  sample?: StepSample,
 ): Value {
-  if (steps.length === 1) return steps[0].value;
+  if (steps.length === 1) {
+    if (sample) {
+      sample.from = sample.to = 0;
+      sample.mix = 1;
+    }
+    return steps[0].value;
+  }
   let at = (cycle - Math.floor(cycle)) * total;
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
@@ -208,7 +216,13 @@ export function sampleSteps(
       const t = step.transition ? Math.min(1, (100 * at) / (step.width * step.transition)) : 1;
       const u = 1 - t;
       const shaped = u * u * t * (1 - step.accel / 100) + u * t * t * (2 + step.decel / 100) + t * t * t;
-      return mix(steps[(i + steps.length - 1) % steps.length].value, step.value, shaped);
+      const from = (i + steps.length - 1) % steps.length;
+      if (sample) {
+        sample.from = from;
+        sample.to = i;
+        sample.mix = shaped;
+      }
+      return mix(steps[from].value, step.value, shaped);
     }
     at -= step.width;
   }
@@ -347,6 +361,35 @@ const scratch = new WeakMap<Cue, Set<string>>();
 export function auditionOwners(cue: Cue, keys: Set<string>) {
   scratch.set(cue, keys);
 }
+
+/** Follow the same selection, phasing and shaping as RecipeRuntime. Both a
+ * fixture and a cell can have a value. The tracking mixer decides which wins. */
+export function recipeSamples(show: Show, cue: Cue, id: string, attr: Lane, cell: number | undefined,
+  age: number, clock: SpeedMasters) {
+  const desk = show.desk;
+  if (!desk || !cue.recipes) return [];
+  const patch = new Map(show.fixtures.map(f => [f.id, f]));
+  const held = scratch.get(cue);
+  return cue.recipes.flatMap((recipe, index) => {
+    if (pool(desk.presets, recipe.preset, 'preset').attr !== attr) return [];
+    const { members, p, steps, total } = cook(desk, recipe, patch);
+    const saved = p.master ? desk.masters[p.master - 1] : p.bpm || show.bpm;
+    const { cycles, bpm } = clock.peekCycles(recipe, p.master, age, saved);
+    const part = !recipe.timed && cue.transition?.parts?.find(q => q.number === recipe.part);
+    return members.flatMap(m => {
+      if (m.id !== id || (m.cell && m.cell !== cell) || held?.has(pointKey(m) + ':' + p.attr)) return [];
+      const step: StepSample = { from: 0, to: 0, mix: 1 };
+      const value = sampleSteps(steps, cycles + m.phase / 360, total, step);
+      const timing = recipe.timed ? { source: 'spread', delay: m.delay, duration: m.fade, ease: 'linear' }
+        : part ? { source: 'part', delay: part.delay, duration: part.duration, ease: part.ease } : undefined;
+      return [{
+        line: index + 1, cell: m.cell, value, cycles, bpm, saved, phase: m.phase,
+        timing, step, recipe, preset: p, steps,
+      }];
+    });
+  });
+}
+
 export class RecipeRuntime {
   private plans = new WeakMap<
     Recipe[],

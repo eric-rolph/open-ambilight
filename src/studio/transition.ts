@@ -442,6 +442,7 @@ export function transitionPixels(
   previous: ExecutorImage | undefined,
   timing: ReturnType<typeof fixtureTiming>,
   neutral: Float64Array | number = 0,
+  probe?: import('./renderProbe').FadeProbe,
 ) {
   if (!current && !previous) {
     dest.fill(0, 0, count * 3);
@@ -476,6 +477,10 @@ export function transitionPixels(
       const cell = timing.cells?.get(i + 1);
       const clock = current ? cell?.up : cell?.down;
       if (clock) weight = current ? partProgress(clock) : 1 - partProgress(clock);
+      if (probe?.cell === i + 1) {
+        probe.level = current ? weight : 1 - weight;
+        probe.lane = current ? 'up' : 'down';
+      }
       const k = image.indices ? image.indices[i] : j;
       for (let c = 0; c < 3; c++) {
         const base = typeof neutral === 'number' ? neutral : neutral[j + c];
@@ -514,6 +519,11 @@ export function transitionPixels(
         : hue;
     const a = previous.indices ? previous.indices[i] : j;
     const b = current.indices ? current.indices[i] : j;
+    if (probe?.cell === i + 1) {
+      probe.color = color;
+      probe.level = color;
+      probe.lane = 'together';
+    }
     if (!split) {
       for (let c = 0; c < 3; c++) dest[j + c] = from[a + c] * (1 - color) + to[b + c] * color;
       continue;
@@ -534,6 +544,10 @@ export function transitionPixels(
         : spatialDown
           ? progress(downWindow, staggered(downAt, stagger, rank), downEdge)
           : down;
+    if (probe?.cell === i + 1) {
+      probe.level = level;
+      probe.lane = rising ? 'up' : 'down';
+    }
     if (level === color && (level === 0 || level === 1)) {
       const image = level ? to : from;
       const k = level ? b : a;

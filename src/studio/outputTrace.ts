@@ -59,10 +59,12 @@ export function tracePlayer(show: Show, q: TraceMusicData, start: number) {
   player.command('go',0);
   if (start) player.command('seek',0,Math.min(show.duration,start));
   let packet: Uint8Array<ArrayBuffer> | undefined;
+  let output: ReturnType<PlayerCore['tick']>;
   return {
     patch: player.patch, player,
-    read(ms: number) {
-      const frame = player.tick(ms);
+    get output() { return output; },
+    read(ms: number, probe?: import('./renderProbe').RenderProbe) {
+      const frame = output = player.tick(ms, undefined, probe);
       return packet = encodeDmx(player.patch,frame.rgb,player.status().blackout,frame.aim,packet);
     },
   };

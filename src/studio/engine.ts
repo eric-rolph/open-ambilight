@@ -18,6 +18,7 @@ import { trackedAxis, motorPose, battenSign } from './fixtureAxis';
 import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
 import { mixClaims, playbackClaims } from './playbackTracking';
+import { sampleCell, samplePose, type RenderProbe } from './renderProbe';
 import { mixExecutor } from './executorMix';
 import { applyTracking, BalanceImage, neutralGrade, type CueBalance } from './balance';
 import { trackingAt, type TrackedLook } from './tracking';
@@ -68,6 +69,7 @@ export interface Frame {
   aim: Map<string, Aim>;
 }
 export interface Playback {
+  probe?: RenderProbe;
   /** Private operator holds, evaluated after playback ownership and never captured by a GO. */
   programmer?: ReadonlyMap<string, TrackedLook>;
   pickups?: ReadonlyMap<string,Pickup>;
@@ -906,6 +908,7 @@ export class ShowEngine {
     for (let ordinal = 0; ordinal < count; ordinal++) {
       const f = show.fixtures[ordinal];
       const rgb = this.frame.rgb.get(f.id)!;
+      const probe = p.probe?.fixture === f.id ? p.probe : undefined;
       const manual = p.programmer?.get(f.id);
       if (manual && f.kind === 'matrix') this.frame.matrixImage = true;
       const intensity =
@@ -946,7 +949,8 @@ export class ShowEngine {
       if (timing) {
         const to = this.paint(layers, f, rgb, maps, this.front);
         const from = held ?? (this.paint(prev!, f, this.temp, maps, this.back) ? this.back : undefined);
-        transitionPixels(capture?.bytes ?? dest, f.ledCount, to ? this.front : undefined, from, timing);
+        transitionPixels(capture?.bytes ?? dest, f.ledCount, to ? this.front : undefined, from, timing, 0, probe?.fade);
+        if (probe) probe.timing = {position:timing.position,beam:timing.beam,detail:timing.detail};
         if (capture) {
           capture.preview = preview;
           capture.physical = physical;
@@ -967,11 +971,26 @@ export class ShowEngine {
         if (buses) {
           if (to + from < 1) dest.fill(0, 0, rgb.length);
           if (to || from) mixExecutor(dest, rgb.length, 'replace', this.front, this.back, to, from);
-        } else finishGraded(rgb, this.front, this.back, to, from, intensity);
+        } else {
+          if (probe) {
+            const i = (probe.cell-1)*3;
+            const a = this.front.indices?.[probe.cell-1] ?? i, b = this.back.indices?.[probe.cell-1] ?? i;
+            probe.main = [0,1,2].map(k => (to ? this.front.bytes[a+k]*to : 0) + (from ? this.back.bytes[b+k]*from : 0));
+          }
+          finishGraded(rgb, this.front, this.back, to, from, intensity);
+        }
       } else {
         if (!this.paint(layers, f, rgb, maps)) rgb.fill(0);
         if (prev && !this.paint(prev, f, this.temp, maps)) this.temp.fill(0, 0, rgb.length);
         if (buses) beginMix(dest, rgb, prev ? this.temp : undefined, mix);
+        else if (probe) {
+          const back = prev && sampleCell(this.temp, probe.cell, 1-mix);
+          probe.main = sampleCell(rgb, probe.cell, prev ? mix : 1).map((x,i)=>x+(back?.[i]??0));
+        }
+      }
+      if (probe) {
+        if (timing || buses) probe.main = sampleCell(!buses && capture ? capture.bytes : dest,probe.cell);
+        probe.mainPose = samplePose(physical);
       }
       if (buses) {
         for (const { frame, layers, prev, incoming, outgoing, transition, parts } of buses) {
@@ -1017,6 +1036,11 @@ export class ShowEngine {
             preview = move(preview, true);
             physical = move(physical, false);
           }
+          if (probe) probe.layers.push({
+            slot:frame.handle, step:frame.step===undefined?undefined:frame.step+1,
+            mode:frame.blend, mix:frame.mix, level:frame.level, motion:frame.motion,
+            rgb:sampleCell(dest,probe.cell), pose:frame.motion ? samplePose(physical) : undefined,
+          });
         }
       }
       const owners = claims?.get(f.id);
@@ -1024,13 +1048,19 @@ export class ShowEngine {
         // Do not write back into the interrupted-recall buffers.
         if (preview) preview = { ...preview };
         if (physical) physical = { ...physical };
-        mixClaims(owners, f, ordinal, count, dest, undefined, undefined, layers.tracking?.get(f.id));
+        mixClaims(owners, f, ordinal, count, dest, undefined, undefined, layers.tracking?.get(f.id), probe);
+        if (probe) probe.claimed = sampleCell(dest,probe.cell);
       }
       if (timing || buses) finishMix(rgb, !buses && capture ? capture.bytes : dest, intensity);
       else if (!graded && (prev || intensity !== 1)) {
         finishBase(rgb, prev ? this.temp : undefined, mix, intensity, this.gainLookup);
       }
       const ink = words?.[f.group];
+      if (probe) {
+        probe.gain = sampleCell(rgb,probe.cell);
+        probe.lyrics = !!ink;
+        probe.programmer = !!manual;
+      }
       if (ink) tintLyric(ink, f, rgb, count === 1);
       // All buses have finished using the accumulator. Keep the held image
       // outside the main recall buffers, including on interrupted fades.
@@ -1048,7 +1078,8 @@ export class ShowEngine {
       }
       if (preview && physical) {
         marks?.apply(ordinal, f, rgb, preview, physical, overridden);
-        if (owners?.length) mixClaims(owners, f, ordinal, count, undefined, preview, physical);
+        if (probe && marks) probe.marked = samplePose(physical);
+        if (owners?.length) mixClaims(owners, f, ordinal, count, undefined, preview, physical, undefined, probe);
         if (manual && Object.keys(manual).some((k) => k !== 'color' && k !== 'level' && k !== 'cells')) {
           // Preserve both the recall and the mark's last pose, including
           // independently programmed framing blades nested under native.
@@ -1070,7 +1101,12 @@ export class ShowEngine {
         }
         if (show.equipmentPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!, time);
         const visual = this.drives.get(f.id)!.update(preview, p.motionTime);
-        const motors = this.outputDrives.get(f.id)!.update(motorPose(f, physical), p.motionTime);
+        const goal = motorPose(f,physical);
+        if (probe) {
+          probe.goal = samplePose(goal);
+          probe.pickup = !!pickup;
+        }
+        const motors = this.outputDrives.get(f.id)!.update(goal, p.motionTime);
         this.outputAim.set(f.id, motors);
         // Inspect the output drive AFTER damping. Never send the audience flyout
         // back to the drive or apply a second round of preview smoothing to it.
