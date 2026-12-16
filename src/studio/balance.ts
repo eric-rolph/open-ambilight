@@ -137,7 +137,7 @@ export class BalanceImage {
 // A stored dimmer owns the peak of each emitter. A stored color owns only
 // the ratios, so an unlit pixel stays dark under a color change. Operate on
 // this endpoint's private image, never the layer LUT shared by other fixtures.
-function applyTracking(rgb: Float64Array, size: number, track: TrackedLook) {
+export function applyTracking(rgb: Float64Array, size: number, track: TrackedLook, levelGain = 1) {
   // Resolve a cell from the original graded pixel. In particular, a cell can
   // come up in its original hue even when the parent dimmer is parked at zero.
   if (track.cells?.size) {
@@ -146,14 +146,16 @@ function applyTracking(rgb: Float64Array, size: number, track: TrackedLook) {
     for (const n of [...track.cells.keys()].sort((a, b) => a - b)) {
       const at = (n - 1) * 3;
       if (at >= size) break;
-      if (at > start) applyTracking(rgb.subarray(start, at), at - start, parent);
-      applyTracking(rgb.subarray(at, at + 3), 3, { ...parent, ...track.cells.get(n) });
+      if (at > start) applyTracking(rgb.subarray(start, at), at - start, parent, levelGain);
+      applyTracking(rgb.subarray(at, at + 3), 3, { ...parent, ...track.cells.get(n) }, levelGain);
       start = at + 3;
     }
-    if (start < size) applyTracking(rgb.subarray(start), size - start, parent);
+    if (start < size) applyTracking(rgb.subarray(start), size - start, parent, levelGain);
     return;
   }
-  const level = track.level === undefined ? undefined : track.level * 255;
+  // A post-mix manual hold replaces the dimmer, so only its explicit level
+  // still needs the group and master gain. Color-only edits keep the existing peak.
+  const level = track.level === undefined ? undefined : track.level * 255 * levelGain;
   if (level === 0) return rgb.fill(0, 0, size);
   if (track.color) {
     const hex = Number.parseInt(track.color.slice(1), 16);

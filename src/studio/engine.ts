@@ -19,7 +19,7 @@ import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
 import { mixClaims, playbackClaims } from './playbackTracking';
 import { mixExecutor } from './executorMix';
-import { BalanceImage, neutralGrade, type CueBalance } from './balance';
+import { applyTracking, BalanceImage, neutralGrade, type CueBalance } from './balance';
 import { trackingAt, type TrackedLook } from './tracking';
 import { resolveChoreography, sampleChoreography } from './choreography';
 import { arcColors, arcLevel } from './arcLook';
@@ -68,6 +68,8 @@ export interface Frame {
   aim: Map<string, Aim>;
 }
 export interface Playback {
+  /** Private operator holds, evaluated after playback ownership and never captured by a GO. */
+  programmer?: ReadonlyMap<string, TrackedLook>;
   pickups?: ReadonlyMap<string,Pickup>;
   fxTime?: number;
   /** Live media and uncommitted previews can replace the main desk's output. */
@@ -343,26 +345,29 @@ function arcPose(
     }
   }
   const track = look.tracking?.get(f.id);
-  if (track) {
-    for (const axis of ['pan', 'tilt', 'zoom'] as const)
-      if (track[axis] !== undefined) {
-        const [key, value] = trackedAxis(f, axis, track[axis]);
-        aim[key] = value;
-      }
-    for (const key of ['iris','frost','focusDistance'] as const) if(track[key]!==undefined)aim[key]=track[key];
-    if (track.gobo !== undefined) {
-      aim.gobo = track.gobo;
-      aim.rotation = 0;
-    }
-    if (track.fixedGobo !== undefined) aim.fixedGobo = track.fixedGobo;
-    if (track.indexedGobo !== undefined) aim.indexedGobo = track.indexedGobo;
-    if (track.secondGobo !== undefined) aim.secondGobo = track.secondGobo;
-    if (track.prism1 !== undefined) aim.prism1 = track.prism1;
-    if (track.prism2 !== undefined) aim.prism2 = track.prism2;
-    for (const key of nativeLanes)
-      if (track[key] !== undefined) (aim.native ??= {})[key] = track[key];
-  }
+  if (track) applyPose(f, aim, track);
   return aim;
+}
+
+function applyPose(f: Fixture, aim: Aim, track: Look) {
+  for (const axis of ['pan', 'tilt', 'zoom'] as const)
+    if (track[axis] !== undefined) {
+      const [key, value] = trackedAxis(f, axis, track[axis]);
+      aim[key] = value;
+    }
+  for (const key of ['iris', 'frost', 'focusDistance'] as const)
+    if (track[key] !== undefined) aim[key] = track[key];
+  if (track.gobo !== undefined) {
+    aim.gobo = track.gobo;
+    aim.rotation = 0;
+  }
+  if (track.fixedGobo !== undefined) aim.fixedGobo = track.fixedGobo;
+  if (track.indexedGobo !== undefined) aim.indexedGobo = track.indexedGobo;
+  if (track.secondGobo !== undefined) aim.secondGobo = track.secondGobo;
+  if (track.prism1 !== undefined) aim.prism1 = track.prism1;
+  if (track.prism2 !== undefined) aim.prism2 = track.prism2;
+  for (const key of nativeLanes)
+    if (track[key] !== undefined) (aim.native ??= {})[key] = track[key];
 }
 
 // Adjacent LEDs on a long strip often hit the very same sample in every
@@ -572,7 +577,7 @@ class RecallMix {
 // Only compositing scales with the pixel count. Compute color and movement
 // from small lookup tables, reusing one RGB buffer per fixture.
 export class ShowEngine {
-  readonly speedMasters = new SpeedMasters();
+  constructor(readonly speedMasters = new SpeedMasters()) {}
   private recipes = new RecipeRuntime();
   readonly frame: Frame = { rgb: new Map(), aim: new Map() };
   private spatial = new Map<string, { geometry: string; maps: Projection }>();
@@ -618,8 +623,8 @@ export class ShowEngine {
     this.routedMatrix = fixtures.some(f => f.kind === 'matrix' && f.pixelFeed !== undefined);
   }
 
-  prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
-    this.speedMasters.clear();
+  prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>, resetSpeed = true) {
+    if (resetSpeed) this.speedMasters.clear();
     this.recipes.clear();
     this.bindPixels(fixtures);
     this.projections = projections;
@@ -882,6 +887,8 @@ export class ShowEngine {
     for (let ordinal = 0; ordinal < count; ordinal++) {
       const f = show.fixtures[ordinal];
       const rgb = this.frame.rgb.get(f.id)!;
+      const manual = p.programmer?.get(f.id);
+      if (manual && f.kind === 'matrix') this.frame.matrixImage = true;
       const intensity =
         p.blackout || !f.enabled || (p.solo && p.solo !== f.group) ? 0 : show.master * show.levels[f.group];
       if (!intensity && !recall) {
@@ -1006,6 +1013,14 @@ export class ShowEngine {
       }
       const ink = words?.[f.group];
       if (ink) tintLyric(ink, f, rgb, count === 1);
+      // All buses have finished using the accumulator. Keep the held image
+      // outside the main recall buffers, including on interrupted fades.
+      if (manual && (manual.level !== undefined || manual.color || manual.cells?.size)) {
+        if (this.mixBuffer.length < rgb.length) this.mixBuffer = new Float64Array(rgb.length);
+        this.mixBuffer.set(rgb);
+        applyTracking(this.mixBuffer, rgb.length, manual, intensity);
+        finishMix(rgb, this.mixBuffer, 1);
+      }
       // Intensity-only fixtures cannot display the RGB tint of a cue.
       // Show each cell's transmitted peak value in the preview as well.
       if (this.intensityOnly.has(f.id)) {
@@ -1015,6 +1030,14 @@ export class ShowEngine {
       if (preview && physical) {
         marks?.apply(ordinal, f, rgb, preview, physical, overridden);
         if (owners?.length) mixClaims(owners, f, ordinal, count, undefined, preview, physical);
+        if (manual && Object.keys(manual).some((k) => k !== 'color' && k !== 'level' && k !== 'cells')) {
+          // Preserve both the recall and the mark's last pose, including
+          // independently programmed framing blades nested under native.
+          preview = { ...preview, native: preview.native && { ...preview.native } };
+          physical = { ...physical, native: physical.native && { ...physical.native } };
+          applyPose(f, preview, manual);
+          applyPose(f, physical, manual);
+        }
         const pickup = p.pickups?.get(f.id);
         if (pickup) {
           // Keep the underlying recalled look intact for a clean operator release.
