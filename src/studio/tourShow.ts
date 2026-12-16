@@ -17,7 +17,8 @@ import { remapFixtureTiming } from './fixtureTimingRefs';
 import { remapTake } from './executors';
 import { serializeNative } from './fixtureStorage';
 import { reviewMarks } from './markReports';
-import { goboWheels, matchingDetent, wheelNames } from './goboSlots';
+import { goboWheels, isWheel, matchingDetent, wheelNames } from './goboSlots';
+import { attributeLabel, rowAttributes, trackingIssue } from './tracking';
 import { laneBounds } from './timingDesk';
 import { lanes, type Transition } from './transition';
 import { leafLanes, partOwners } from './partClocks';
@@ -304,6 +305,34 @@ export function applyTour(
     return { to, donors };
   });
   function transferTiming(cue: Cue, label: string) {
+    // Validate before remapping. The missing callback also handles Assert references
+    // after remapping, when a destination ID may equal another source's ID.
+    for (const [id, row] of Object.entries(cue.tracking ?? {})) {
+      const targets = mapped.get(id)!;
+      for (const attr of rowAttributes(row)) {
+        const move = row[attr]!;
+        if (!move.protected) continue;
+        const from = src.get(id)!;
+        const what =
+          (isWheel(attr) ? 'protected wheel move' : 'protected instruction') + ' · ' + attributeLabel(attr);
+        if (!targets.length)
+          throw Error(
+            label + ' · ' + from.name + ' needs a destination for a ' + what +
+            '. Assign a match or unlock the source in Cue tracking before skipping it.',
+          );
+        // Wheel tokens are translated and checked against physical detents below.
+        if (isWheel(attr)) continue;
+        for (const target of targets) {
+          const to = dst.get(target)!;
+          const issue = trackingIssue(to, attr, move.value);
+          if (issue)
+            throw Error(
+              label + ' · ' + from.name + ' → ' + to.name + ' · ' + what + '. ' + issue +
+              ' Choose a compatible fixture or revise the source in Cue tracking.',
+            );
+        }
+      }
+    }
     remapFixtureTiming(
       cue,
       (id) => mapped.get(id)!,
@@ -311,12 +340,7 @@ export function applyTour(
       (id, part) =>
         partLost.add(label + ' · Part ' + part.number + ' ' + part.name + ' · ' + src.get(id)!.name),
       (id) => markLost.add(label + ' · ' + src.get(id)!.name),
-      (id) => {
-        const where = label + ' · ' + src.get(id)!.name;
-        if (goboWheels.some((wheel) => cue.tracking?.[id]?.[wheel]?.protected))
-          throw Error(where + ' needs a destination for a protected wheel move.');
-        trackingLost.add(where);
-      },
+      (id) => trackingLost.add(label + ' · ' + src.get(id)!.name),
     );
     // A target cannot run another manufacturer's stationary wheel token.
     // Preserve compatible detents. Report incompatible lanes in the transfer
@@ -331,7 +355,9 @@ export function applyTour(
         else {
           const where = label + ' · ' + to.name + ' · ' + wheelNames[wheel];
           if (move.protected)
-            throw Error(where + ' has no equivalent for a protected wheel move. Choose a matching mode.');
+            throw Error(
+              where + ' has no equivalent for a protected wheel move. Choose a matching mode or unlock the source in Cue tracking.',
+            );
           delete row[wheel];
           incompatibleWheel.add(where);
         }

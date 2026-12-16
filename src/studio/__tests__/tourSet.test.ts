@@ -95,6 +95,21 @@ describe('saved rig maps across a set', () => {
     expect(draft.warnings.join(' ')).toContain('All enabled songs');
     expect(draft.list.items[0].show.cues[0].layers[0].mask).toEqual([]);
   });
+  it('rejects a map atomically if a later song protects an instruction for an omitted fixture', async () => {
+    const source = createShow('theatre');
+    const id = source.fixtures[0].id;
+    const transfer = freshTransfer(source, createShow('theatre'));
+    transfer.rules.pins[id] = [];
+    const list = { ...emptySet(), items: [createSetItem(source), createSetItem(source)] };
+    list.items[1].show.cues[2].tracking = {
+      [id]: { level: { kind: 'move', value: 0, protected: true, owner: 'operator' } },
+    };
+    const map = new Blob([serializeTransfer(source, transfer)]);
+    const before = structuredClone(list);
+    await expect(reviewSetTour(list, map, signal())).rejects.toThrow(/Song 2.*Cue 3.*protected.*Level/i);
+    expect(list).toEqual(before);
+  });
+
   it('rejects a mismatched later song atomically, then allows it as a skipped spare', async () => {
     const { list, b, map } = project();
     b.show.fixtures[0].x = 0.66;

@@ -7,7 +7,7 @@ import { copyFixtureTiming, removeFixtureTiming, remapFixtureTiming } from '../f
 import { mergeRig, validateShow } from '../model';
 import { createShow, fixture, makeLayer } from '../presets';
 import { applyTour } from '../tourShow';
-import { trackingAt } from '../tracking';
+import { protectInstruction, trackingAt } from '../tracking';
 
 const level = { value: 0.4, owner: 'operator', kind: 'block', protected: true } as const;
 const color = { value: '#b8a7e4', owner: 'assistant', kind: 'move' } as const;
@@ -61,6 +61,51 @@ describe('tracking across show handoffs', () => {
     rows.x.level!.value = null;
     expect(rows.y.level).toEqual(level);
     expect(s.cues[0].tracking).toEqual({ a: { level }, b: { color } });
+  });
+
+  it('blocks an unmatched protected fixture even after a skip, until the operator unlocks the source', () => {
+    const s = plot('a', 'b');
+    s.cues[1].tracking = { b: { color, level } };
+    const dest = plot('a');
+    const rules = { mode: 'identity' as const, roles: {}, pins: {} };
+    const skip = { ...rules, pins: { b: [] } };
+    const before = structuredClone(s);
+    for (const map of [rules, skip, { ...rules, roles: { truss: null } }]) {
+      expect(() => applyTour(s, dest, map)).toThrow(/Cue 2.*Head 1.*protected.*Level.*Cue tracking/i);
+    }
+    expect(s).toEqual(before);
+    s.cues = protectInstruction(s.cues, 1, 'b', 'level', false);
+    const result = applyTour(s, dest, skip);
+    expect(result.show.cues[1].tracking).toBeUndefined();
+    expect(result.warnings.join()).toMatch(/removed tracking.*Cue 2.*Head 1/i);
+  });
+
+  it('protects a stored playback restore even when the value is null and the author was the assistant', () => {
+    const s = plot('a', 'b');
+    const x = { ...makeExecutor(7, s.cues), trackingPriority: 0 };
+    const restore = { value: null, owner: 'assistant', kind: 'restore', protected: true } as const;
+    x.steps[2].tracking = { a: { pan: restore } };
+    s.executors = [x];
+    const rules = { mode: 'identity' as const, roles: {}, pins: { a: [] } };
+    expect(() => applyTour(s, plot('b'), rules)).toThrow(/Playback 7 \/ step 3.*Head 0.*protected.*Pan/i);
+    const next = applyTour(s, plot('b', 'x'), { ...rules, pins: { a: ['x'] } });
+    expect(next.show.executors![0].steps[2].tracking).toEqual({ x: { pan: restore } });
+  });
+
+  it('rejects the entire assignment when just one clone cannot reproduce a protected cell', () => {
+    const bar = (id: string, count: number, channel: number) =>
+      fixture('strip', 'rim', 0.5, 0.4, 0.4, { id, name: id, ledCount: count, dmxChannel: channel });
+    const s = plot('a');
+    s.fixtures = [bar('original', 6, 1)];
+    s.cues[0].tracking = { original: { 'cell:5:color': { ...color, protected: true } } };
+    const dest = plot('x', 'y');
+    dest.fixtures = [bar('full', 6, 1), bar('short', 4, 41)];
+    const rules = { mode: 'identity' as const, roles: {}, pins: { original: ['full', 'short'] } };
+    const before = structuredClone(s);
+    expect(() => applyTour(s, dest, rules)).toThrow(/Cue 1.*original.*short.*protected.*Cell 5 color/i);
+    expect(s).toEqual(before);
+    const corrected = applyTour(s, dest, { ...rules, pins: { original: ['full'] } });
+    expect(corrected.show.cues[0].tracking).toEqual({ full: s.cues[0].tracking.original });
   });
 
   it('carries dropped source cues into a range by attribute, including releases and protected blocks', () => {
