@@ -6,6 +6,7 @@ import { cueDuration } from './transition';
 import { cook } from './recipeDesk';
 import type { Show, Cue, Fixture, Venue } from './model';
 import type { CadChange } from './mvrCad';
+import { cadDynamicImpact, type CadDynamicImpact } from './cadDynamicImpact';
 
 export type CadCue = {
   index: number;
@@ -52,16 +53,30 @@ export function reconcileChoreography(
   const rotated = new Set<string>();
   const affected = new Set(membership);
   for (const edit of changes) {
-    if (!edit.selected || edit.field === 'name' || edit.field === 'plotFocus' || edit.field === 'hang') continue;
+    if (!edit.selected || edit.field === 'name' || edit.field === 'plotFocus' || edit.field === 'hang')
+      continue;
     const id = show.fixtures[edit.row].id;
     if (edit.field === 'xyz') mounts.set(id, edit.row);
     if (edit.field === 'axes') rotated.add(id);
     affected.add(id);
   }
   const rows: CadCue[] = [];
-  const impact = { rows, cues: 0, steps: 0, adjusted: 0, skipped: 0, reordered: 0 };
+  const impact = {
+    rows,
+    cues: 0,
+    steps: 0,
+    adjusted: 0,
+    skipped: 0,
+    reordered: 0,
+    dynamic: undefined as CadDynamicImpact | undefined,
+  };
   const next = { ...show, fixtures };
   if (!affected.size) return { next, impact };
+  const routed = new Set<string>();
+  if (mounts.size || membership.size || rotated.size) {
+    impact.dynamic = cadDynamicImpact(show, next);
+    for (const r of impact.dynamic.rows) routed.add((r.slot ?? 'main') + '/' + r.index);
+  }
   if (mounts.size || membership.size) {
     const before = rankHeads(show.fixtures);
     for (const [id, rank] of rankHeads(fixtures)) {
@@ -102,7 +117,9 @@ export function reconcileChoreography(
       // During a timed transition the previous look still owns part of the
       // output even when the incoming look targets completely different units.
       const incomingFade = slot === undefined && previousDirect && cueDuration(cue) > 0;
-      previousDirect = !!(layers.length || tracked || highlights.length || recipeEffects.size);
+      previousDirect =
+        !!(layers.length || tracked || highlights.length || recipeEffects.size) ||
+        routed.has((slot ?? 'main') + '/' + index);
       // Staggers and spatial layers can depend on patch order and count.
       if (!previousDirect && !incomingFade && !membership.size) return cue;
       if (slot === undefined) impact.cues++;

@@ -359,6 +359,30 @@ dialog.mi-panel {
     font-size: 12px;
     margin-bottom: 7px;
   }
+  & #mi-highlight { color: #ffcb91; font-size: 12px; }
+  & #mi-dependencies {
+    margin: 10px 0;
+    border-block: 1px solid var(--border);
+    padding: 8px 0;
+    font-size: 12px;
+  }
+  & .mi-depend-head, & .mi-depend-head > div, & #mi-dependencies label {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  & .mi-depend-head strong { margin-right: 8px; }
+  & .mi-depend-head button { font-size: 12px; min-height: 32px; padding: 4px 9px; }
+  & [data-jump] { margin-left: auto; }
+  & [data-breakdown] { max-height: 180px; overflow-y: auto; margin: 7px 0; scrollbar-width: thin; }
+  & #mi-dependencies details { margin: 0; border-top: 1px solid #303242; padding: 6px 5px; }
+  & #mi-dependencies summary { color: #ecedf5; line-height: 1.55; }
+  & #mi-dependencies summary span { display: inline-block; min-width: 80px; color: #c9b8ff; }
+  & #mi-dependencies summary b { color: #ffcb91; font-weight: 500; float: right; margin-left: 7px; }
+  & #mi-dependencies summary::after { content: ''; display: block; clear: both; }
+  & #mi-dependencies label { margin: 6px 0; color: var(--hint); }
+  & #mi-dependencies select { flex: 1 1 160px; min-width: 0; max-width: 100%; }
   & #mi-audition small {
     display: block;
     margin-top: 5px;
@@ -613,8 +637,9 @@ dialog.mi-panel {
     & #mi-modes.mi-with-cad button:first-child {
       grid-column: 1/-1;
     }
+    & #mi-dependencies summary b { display: block; float: none; margin-left: 14px; }
     & #mi-list {
-      height: 208px;
+      height: 245px;
     }
     & .mi-lineup, & .mi-scoring, & .mi-ask {
       grid-template-columns: minmax(0, 1fr);

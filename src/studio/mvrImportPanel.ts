@@ -7,6 +7,8 @@ import { productionControls, productionPanel, scoreChoice, productionRows } from
 import type { SongMap } from './songScan';
 import type { CadCue } from './mvrCadChoreography';
 import { cadAudition } from './cadAudition';
+import { cadImpactPanel } from './cadImpactPanel';
+import { cadDynamicImpact } from './cadDynamicImpact';
 import { callNumber } from './callNumbers';
 import type { TraceMusic } from './outputPanel';
 import { openMvrCompare } from './mvrComparePanel';
@@ -205,11 +207,13 @@ export function openMvrImport(
       </div>
       <label id="mi-simulate" hidden><input type="checkbox" id="mi-virtual"> Rehearse replacement fixtures virtually. Plots and DMX differences reflect the simulation. Apply keeps replacements muted.</label>
       <label id="mi-simulate-add" hidden><input id="mi-virtual-add" type="checkbox"> Include new units in the virtual plot and DMX comparison. Apply keeps them muted.</label>
+      <p id="mi-highlight" role="status"></p>
       <div class="mi-pair">
         <figure><figcaption>Studio</figcaption><canvas id="mi-before" aria-label="Current cue"></canvas></figure>
         <figure><figcaption id="mi-proposed-label">Proposed</figcaption><canvas id="mi-after" aria-label="Revised cue"></canvas></figure>
       </div>
       <p id="mi-delta"></p>
+      <div id="mi-dependencies" hidden></div>
       ${scoreChoice}
       <p id="mi-reference"></p>
       <small id="mi-caption"></small>
@@ -286,6 +290,7 @@ export function openMvrImport(
     let simulation: { source: Show; show: Show } | undefined;
     auditionAdded.onchange = compareCue;
     let rows: CadCue[] = [];
+    const dependencies = cadImpactPanel(el('dependencies'), show, cue, compareCue);
     const production = productionPanel(host, show, controller.signal, song, () => refresh(true), (index) => {
       cue.value = 'main/' + index;
       audition.open = true;
@@ -336,6 +341,16 @@ export function openMvrImport(
       );
       for (const id of production.review?.modes ?? []) changed.add(id);
       for (const id of draft.update.membership) changed.add(id);
+      el('highlight').textContent = '';
+      const highlight = dependencies.highlight();
+      if (highlight) {
+        changed.clear();
+        changed.add(highlight);
+        const fixture = next.fixtures.find(f => f.id === highlight);
+        const old = show.fixtures.find(f => f.id === highlight);
+        el('highlight').textContent = 'Highlight · ' + (fixture?.name ?? old?.name ?? 'Fixture') +
+          (fixture ? old ? '' : ' (added)' : ' (removed)');
+      }
       preview.show({
         after: next,
         row,
@@ -559,6 +574,7 @@ export function openMvrImport(
       el('supports').hidden = true;
       if (!preserve) production.invalidate();
       rows = [];
+      el('dependencies').hidden = true;
       if (mode !== 'cad') production.update(false);
       if (mode === 'cad' && pairing) {
         for (const field of Object.keys(cadFields) as CadField[]) {
@@ -652,6 +668,10 @@ export function openMvrImport(
           rows = production.pending ? [] : production.review
             ? productionRows(draft.next, impact.rows)
             : impact.rows;
+          const routing = production.review
+            ? cadDynamicImpact(show, draft.next)
+            : impact.dynamic;
+          dependencies.prepare(routing, draft.next, rows);
           if (rows.length) {
             audition.hidden = false;
             el('impact').textContent =
@@ -660,8 +680,9 @@ export function openMvrImport(
               ' cues · ' +
               (production.review ? rows.length - show.cues.length : impact.steps) +
               ' playback steps · ' +
-              impact.reordered +
-              ' heads change order or spacing';
+              (routing?.reordered ?? impact.reordered) +
+              ' heads change order or spacing' +
+              (routing?.remapped ? ' · ' + routing.remapped + ' fixtures remapped on pixel surfaces' : '');
             const previous = cue.value;
             cue.replaceChildren(
               ...rows.map(
