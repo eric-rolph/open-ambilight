@@ -1,4 +1,5 @@
 import { openBalance } from './balancePanel';
+import { recordEdits } from './programFields';
 import { cueFor, withBalances } from './balancePlan';
 import { TourChoices } from './tourChoicePanel';
 import { TourPixelPanel, coverage } from './tourPixelPanel';
@@ -730,7 +731,7 @@ export function openTour(
           selectedStep ?? { cue: index },
           (edited) => {
             if (opening !== version) throw Error('The rig changed. Reopen Cue balance.');
-            applyDraft(transfer, preset, true, false, withBalances(source, edited));
+            applyDraft(transfer, preset, true, false, withBalances(program, edited));
             kept = true;
           },
           track,
@@ -877,7 +878,11 @@ export function openTour(
   }
   function output() {
     const name = source.name + ' · ' + dest().name;
-    return { ...result.show, name: name.slice(0, 256) };
+    const { cues, executors } = result.show;
+    const next = { ...result.show, ...structuredClone({ cues, executors }) };
+    next.name = name.slice(0, 256);
+    recordEdits(program, next, 'operator');
+    return next;
   }
   function confirm() {
     if (!patch.valid) throw Error('Resolve patch conflicts or repatch first.');

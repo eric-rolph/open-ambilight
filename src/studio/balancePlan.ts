@@ -10,6 +10,7 @@ import {
 import type { BalanceLook } from './balanceMeter';
 import { matchingCues } from './cueCommands';
 import type { Show, Cue } from './model';
+import { recordEdits } from './programFields';
 import { sceneNames } from './score';
 import type { Step } from './showPlan';
 
@@ -169,6 +170,9 @@ export function withBalances(source: Show, edited: Show): Show {
       if (incoming !== undefined) validateBalance(incoming);
       const copy = { ...cue };
       setBalance(copy, structuredClone(incoming ?? {}));
+      // Import only the grade's author. Other programming belongs to the original rig.
+      const author = next[i].program?.fields?.balance;
+      if (author) recordEdits({ cues: [cue] }, { cues: [copy] }, author);
       return copy;
     });
   }

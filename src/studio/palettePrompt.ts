@@ -1,7 +1,9 @@
 import { isLauncher } from './audio';
-import { type LibraryEntry, type LibraryKind, libraryKinds } from './library';
+import { type LibraryEntry, type LibraryKind, libraryKinds, syncLibrary } from './library';
 import { paletteSuggestion } from './libraryCommands';
 import { type Show } from './model';
+import { guardProgram } from './programming';
+import { recordEdits } from './programFields';
 import { suggestPlan } from './showPlan';
 import { esc, icon } from './ui';
 
@@ -26,13 +28,26 @@ export function promptField(e: LibraryEntry) {
     </div></details>`;
 }
 
+/** Validate every linked cue and playback before replacing the editable draft. */
+export function paletteEdit(show: Show, entry: LibraryEntry, text: string, assistant: boolean) {
+  const values = paletteSuggestion(show, entry, text);
+  if (JSON.stringify(values) === JSON.stringify(entry.values)) throw Error('These settings are already in use.');
+  const { cues, executors, library } = show;
+  const next = { ...show, ...structuredClone({ cues, executors, library }) };
+  next.library![library!.indexOf(entry)].values = values;
+  syncLibrary(next);
+  if (assistant) guardProgram(show, next);
+  recordEdits(show, next, assistant ? 'assistant' : 'operator');
+  return next;
+}
+
 export function bindPrompt(
   parent: HTMLElement,
   show: Show,
   e: LibraryEntry,
   cue: number,
   layer: number,
-  apply: (value: LibraryEntry['values']) => void,
+  apply: (next: Show) => void,
 ) {
   const input = parent.querySelector<HTMLTextAreaElement>('#lp-request')!;
   const reply = parent.querySelector<HTMLElement>('#lp-reply')!;
@@ -40,6 +55,8 @@ export function bindPrompt(
   const test = parent.querySelector<HTMLButtonElement>('#lp-test')!;
   let controller: AbortController | undefined;
   let original = '';
+  let generated: string | undefined;
+  const canonical = (value: string) => value.trim().replace(/ +/g, ' ').toLowerCase();
   const number = show.library!.indexOf(e) + 1;
   function fail(error: unknown) {
     reply.textContent = error instanceof Error ? error.message : 'Try a more specific edit.';
@@ -65,10 +82,9 @@ export function bindPrompt(
     try {
       if (parent.closest('dialog')?.querySelector(':invalid'))
         throw Error('Finish editing the fields below first.');
-      const value = paletteSuggestion(show, e, input.value);
-      if (JSON.stringify(value) === JSON.stringify(e.values))
-        throw Error('These settings are already in use.');
-      apply(value);
+      const assistant = generated === canonical(input.value);
+      if (assistant && original !== JSON.stringify(e.values)) throw Error('The palette changed. Try again.');
+      apply(paletteEdit(show, e, input.value, assistant));
     } catch (err) {
       fail(err);
     }
@@ -80,7 +96,7 @@ export function bindPrompt(
       if (!text) return fail('Describe the change first.');
       reset();
       const generation = (controller = new AbortController());
-      original = JSON.stringify(e.values);
+      const atRequest = JSON.stringify(e.values);
       ask.textContent = 'Cancel';
       test.disabled = true;
       reply.textContent = 'Drafting with AI…';
@@ -94,12 +110,14 @@ export function bindPrompt(
           generation.signal,
         );
         if (!input.isConnected || generation.signal.aborted) return;
-        if (original !== JSON.stringify(e.values)) throw Error('The palette changed. Try again.');
+        if (atRequest !== JSON.stringify(e.values)) throw Error('The palette changed. Try again.');
         if (!line.startsWith(prefix) || /[\r\n]/.test(line))
           throw Error('Ask for one change to ' + e.name + ' only.');
         const proposal = line.slice(prefix.length);
-        paletteSuggestion(show, e, proposal);
+        paletteEdit(show, e, proposal, true);
         reset();
+        original = atRequest;
+        generated = canonical(proposal);
         input.value = proposal;
         reply.textContent = 'AI draft ready. Edit the command or choose Try edit to preview.';
       } catch (error) {

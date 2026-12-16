@@ -34,6 +34,7 @@ import {
 } from './paletteDesk';
 import { detail, tap, select, numeric, swatch, symbols, libraryFields, bindFields } from './libraryFields';
 import { bindPrompt, promptField } from './palettePrompt';
+import { recordEdits } from './programFields';
 import './library.css';
 const kinds = Object.keys(libraryKinds) as LibraryKind[];
 const summary = (s: Show) => JSON.stringify({ cues: s.cues, executors: s.executors, library: s.library });
@@ -90,8 +91,9 @@ export function openLibrary(
       for (const value of Object.values(layer.links ?? {})) uses.set(value, (uses.get(value) ?? 0) + 1);
     return uses;
   }
-  function checkpoint() {
+  function checkpoint(attributed = false) {
     validateLibrary(draft);
+    if (!attributed) recordEdits(JSON.parse(current.data), draft, 'operator');
     const next = snapshot();
     if (next.data !== current.data) {
       undo.push(current);
@@ -216,10 +218,11 @@ export function openLibrary(
     ${tap('capture', 'Update palette from selected layer', 'Repeat2')}${tap('copy', 'Duplicate palette', 'Copy')}${tap('remove', 'Remove palette, keep current looks', 'Trash2')}</div></div>
     <input id="lp-name" aria-label="Palette name" maxlength="96" value="${esc(e.name)}" required>
      ${promptField(e)}`;
-    cancelPrompt = bindPrompt(q('master'), draft, e, index, slot ? 0 : layer, (values) => {
-      e.values = values;
-      syncLibrary(draft);
-      checkpoint();
+    cancelPrompt = bindPrompt(q('master'), draft, e, index, slot ? 0 : layer, (next) => {
+      draft.library = next.library;
+      draft.cues = next.cues;
+      draft.executors = next.executors;
+      checkpoint(true);
       preview = loc.layer.links?.[e.kind] === e.id ? 'draft' : 'try';
       draw();
       warn(e.name + ' updated in draft · ' + count(usesOf(draft, e.id).length, 'linked layer'));

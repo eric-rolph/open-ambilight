@@ -2,6 +2,8 @@ import { isLauncher } from './audio';
 import { balanceZones, neutralGrade, inZone, type BalanceGrade, type BalanceZone } from './balance';
 import { measureLook, contributingLayers, type BalanceLook, type ZoneMeter } from './balanceMeter';
 import { balancePlan, balanceTarget, cueFor } from './balancePlan';
+import { guardProgram } from './programming';
+import { recordEdits } from './programFields';
 import {
   balanceSuggestion,
   rotateZone,
@@ -46,6 +48,12 @@ const compactNames: Partial<Record<BalanceZone, string>> = {
   other: 'Other pixels',
 };
 const label = (z: BalanceZone) => compactNames[z] ?? balanceZones[z];
+
+export function balanceEdit(before: Show, next: Show, assistant: boolean) {
+  if (assistant) guardProgram(before, next);
+  recordEdits(before, next, assistant ? 'assistant' : 'operator');
+  return next;
+}
 
 export function openBalance(
   source: Show,
@@ -108,6 +116,7 @@ export function openBalance(
   let story = false,
     storyCache: ReturnType<typeof scoreArc> | undefined;
   let custom: ArcPalette = { ...anchors.polar };
+  let suggestedLines: string | undefined, suggestedStory: string | undefined;
   const palette = () => (field('arc').value === 'custom' ? custom : anchors[field('arc').value]);
   const playback = () => draft.executors?.find((x) => x.slot === look.slot);
   let follow = false;
@@ -420,7 +429,9 @@ export function openBalance(
   function apply(lines: string[], gesture = '') {
     record(balancePlan(draft, lines, look.cue), gesture);
   }
-  function record(next: Show, gesture = '') {
+  function record(next: Show, gesture = '', assistant = false) {
+    balanceEdit(draft, next, assistant);
+    if (story) switchStory(false);
     if (!gesture || drag !== gesture) {
       back.push(draft);
       if (back.length > 64) back.shift();
@@ -649,8 +660,8 @@ export function openBalance(
     if (!result.steps.length) return;
     const tag = arcs[field('arc').value] ?? 'Custom',
       here = result.steps.find((x) => x.index === current());
-    switchStory(false);
-    record(result.show);
+    const assistant = field('arc').value === 'custom' && suggestedStory === arcLine(palette());
+    record(result.show, '', assistant);
     field('lines').value = here?.line ?? '';
     status(tag + ' · ' + result.steps.length + ' edited' + (here ? ' · ' + here.chapter : ''));
   });
@@ -797,7 +808,7 @@ export function openBalance(
       return;
     }
     const lines = scopedLines(field('lines').value.trim().split(/\r?\n/), scope(), meter);
-    apply(lines);
+    record(balancePlan(draft, lines, look.cue), '', suggestedLines === lines.join('\n'));
   });
   if (ai) {
     const ask = async () => {
@@ -817,8 +828,10 @@ export function openBalance(
           const response = await requestStory(field('brief').value, context, job.signal);
           if (request !== job) return;
           custom = response;
+          suggestedStory = arcLine(response);
           field('arc').value = 'custom';
           plot();
+          guardProgram(draft, storyCache!.show);
           status('Review all eight hues, then preview.');
           return;
         }
@@ -832,7 +845,8 @@ export function openBalance(
           job.signal,
         );
         if (request !== job) return;
-        field('lines').value = text;
+        guardProgram(draft, balancePlan(draft, text.split('\n'), look.cue));
+        field('lines').value = suggestedLines = text;
         status('Review, then preview.');
       } catch (e) {
         if (request === job) status(message(e), true);
