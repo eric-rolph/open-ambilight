@@ -7,11 +7,13 @@ A visualist can use the lighting cue list to choose media or coordinate a transi
 1. Open [Nightfall in File exchange](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&at=61). In **Music & timing** choose **Save cue TSV**. Production ZIP also includes `video/cues.tsv` for eligible shows.
 2. Load the table in a Table DAT. Keep a backup and choose a new filename for the revision. Keep a header, a literal tab between cells and a single line per row. Preserve empty trailing cells. The [File Out DAT](https://docs.derivative.ca/File_Out_DAT) supports TSV output. Check your export settings and use the `.tsv` extension.
 3. Keep the two identity columns. Edit `cue_name` or `start_s`. Add columns for your own scene names or media keys. Keep the lighting desk's programmed fades and the VJ's video calls in their respective workflows.
-4. Choose **Open TSV** in Studio. Review the checked names and times. Names need separate approval from timing. Use the linked lane controls to audition timing changes for visual effects and other supported lanes. Deselect label changes to send a timing-only proposal to the Assistant.
+4. Choose **Open TSV or .table** in Studio. Review the checked names and times. Names need separate approval from timing. Use the linked lane controls to audition timing changes for visual effects and other supported lanes. Deselect label changes to send a timing-only proposal to the Assistant.
 5. **Save proposed copy** writes the reviewed cue names and start times to a new TSV. **Save current cue table** writes the current Studio names and times into the returned file. Both preserve row order, custom columns and the other source fields. **Apply to Studio** changes the open show. Save before leaving the review.
 6. Reopen the result against the same show. Review fades, references, operator timing and media separately. Generate a fresh TSV to refresh those references. Keep the previous copy for any custom columns.
 
 ## Table contract
+
+For a binary `.table` from a native project, follow the [local Windows project guide](touch-native.md). A proposed copy keeps its input format. Use **Compare return** to compare binary and TSV cells directly.
 
 | Column | Meaning |
 | --- | --- |
