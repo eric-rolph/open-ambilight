@@ -137,6 +137,51 @@ def run(page, base):
     assert not selected["issues"] and selected["differences"] == 0 and selected["identical"]
     print("grandMA3 XML labels, ZIP integrity, changed part and comparison report passed", flush=True)
 
+    avc = (b'<Composition numDecks="1" currentDeckIndex="0" uniqueId="12">'
+           b'<versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29"/>'
+           b'<Deck uniqueId="13" numColumns="1" deckIndex="0" numLayers="1">'
+           b'<Column uniqueId="9" columnIndex="0"/><Clip uniqueId="72" columnIndex="0" layerIndex="0">'
+           b'<VideoTrack><RenderPass opacity="0.4"/></VideoTrack></Clip></Deck></Composition>')
+    load("np-open", upload("Main.avc", avc))
+    q("#np-prepare").click()
+    expect(q(".np-ready")).to_contain_text("1 difference")
+    avc_name, renamed = save("np-save")
+    assert ElementTree.fromstring(renamed).find("Deck/Column/Params/Param").get("value") == names[0]
+    archive, raw = save("np-zip")
+    load("np-open", upload(archive, raw))
+    expect(q(".np-ready")).to_contain_text("both SHA-256 hashes match")
+    assert save("np-save") == (avc_name, renamed)
+    load("np-returned", upload("Effect edit.avc", renamed.replace(b'opacity="0.4"', b'opacity="1"')))
+    expect(q(".np-mismatch")).to_contain_text("column 1 / layer 1")
+    q("#np-back").click()
+
+    node = {"name": "Test", "class": {"id": "test", "version": 1},
+            "bounds": {"x": 0, "y": 90, "width": 70, "height": 60},
+            "constants": {"amplitude": {"type": "float", "value": 0.5}}}
+    patch = {"formatVersion": {"major": 1, "minor": 1, "patch": 0},
+             "patch": {"nodes": {"5": node}, "connections": [], "ui": {"camera": {"x": 2, "y": 3}}}}
+    wire = json.dumps(patch).encode()
+    load("fe-pick", upload("Draft.wire", wire))
+    q("#np-mode").select_option("2")
+    q("#np-value").fill("1.25")
+    q("#np-prepare").click()
+    expect(q(".np-ready")).to_contain_text("0.5 → 1.25")
+    expect(q("#np-value")).to_have_value("1.25")
+    wire_name, modified = save("np-save")
+    graph = json.loads(modified)
+    output = graph["patch"]["nodes"]["5"]
+    assert output["constants"]["amplitude"]["value"] == 1.25
+    assert output["bounds"]["x"] == output["bounds"]["y"] == 64
+    graph["patch"]["ui"]["camera"]["x"] = 18
+    load("np-returned", upload(wire_name, json.dumps(graph).encode()))
+    expect(q(".np-result")).to_contain_text("Compared fields match")
+    expect(q(".np-result")).to_contain_text("camera position")
+    responsive()
+    q("#np-value").fill("2")
+    expect(q("#np-save,#np-returned,#np-report,#np-sent-row")).to_have_count(0)
+    expect(q("#np-sent")).to_contain_text("Choose sent file")
+    print("Arena labels, changed effect, Wire graph edits and stale revision clearing passed", flush=True)
+
     toe = b"Opaque TouchDesigner placeholder for a browser smoke test"
     load("np-open", upload("Scenes.toe", toe))
     expect(q("#np-report")).to_have_count(0)

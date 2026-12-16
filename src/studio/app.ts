@@ -3692,7 +3692,7 @@ async function act(action: string) {
     }
     case 'open':
       notLive();
-      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.table,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio,.show,.vwx,.toe,.esf');
+      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.wire,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.table,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio,.show,.vwx,.toe,.esf');
     case 'compareMvr': {
       notLive();
       const {openMvrCompare}=await import('./mvrComparePanel');

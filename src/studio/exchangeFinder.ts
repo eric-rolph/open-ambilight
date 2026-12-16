@@ -14,7 +14,7 @@ type Path = {
 const paths: Path[] = [
   {
     title: 'Native projects',
-    via: 'Handoff ZIP · SHOW · VWX · ESF · ESF3D · TOE · RPP',
+    via: 'Handoff ZIP · SHOW · VWX · ESF · ESF3D · TOE · RPP · AVC · WIRE',
     open: 'Keep a native project with a supported export. Compare the returned fields after a reload.',
     save: 'Private ZIP with the unmodified project and a revision, or a comparison report.',
     tab: 0,
@@ -160,6 +160,15 @@ const paths: Path[] = [
     tab: 2,
     target: 'avc',
     also: 'vj video',
+  },
+  {
+    title: 'Resolume Wire',
+    via: 'WIRE',
+    open: 'Inspect an uncompiled patch and compare a returned graph.',
+    save: 'Move the layout or edit a disconnected numeric input in a copy.',
+    tab: 2,
+    target: 'wire',
+    also: 'nodes graph vj video',
   },
   {
     title: 'Wall Studio',

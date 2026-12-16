@@ -337,10 +337,11 @@ export function openFileExchange(
               : ''),
         ) +
         group(
-          'Resolume · Arena & Avenue',
-          'Pair video columns with lighting cues, prepare VJ calls and save column labels in a copy. ' +
-            guide('resolume', 'Deck workflow'),
+          'Resolume · Arena, Avenue & Wire',
+          'Link video columns to cues or edit a Wire patch in a copy. ' +
+            guide('resolume', 'Deck workflow') + ' · ' + guide('wire-project', 'Wire patches'),
           choice('avc', 'Clapperboard', 'Choose AVC') +
+            choice('wire', 'FolderOpen', 'Open Wire patch') +
             choice('vj-demo', 'Clapperboard', 'Plan without a file') +
             choice('vj-csv', 'FolderOpen', 'Open call sheet'),
         ) +
@@ -357,6 +358,7 @@ export function openFileExchange(
             choice('otio', 'Download', 'Save OTIO'),
         );
       on('avc', () => pick('.avc'));
+      on('wire', () => pick('.wire'));
       on('vj-demo', openPlanner);
       on('vj-csv', () => pick('.csv'));
       on('mounts-open', () => pick('.glb', true));
@@ -452,13 +454,13 @@ export function openFileExchange(
     selectTab(2);
     openVideo(planningDeck(s), '');
   }
-  function openVideo(video: NonNullable<Review['video']>, filename: string) {
+  function openVideo(video: NonNullable<Review['video']>, filename: string, resume?: () => void) {
     videoReview(
       body,
       s,
       video,
       filename,
-      () => render(2),
+      resume ?? (() => render(2)),
       (show) => {
         apply(show);
         dialog.close();
@@ -485,7 +487,7 @@ export function openFileExchange(
     if (r.frames) return void openFrames(r.frames);
     if (r.video) {
       selectTab(2);
-      return openVideo(r.video, f.name);
+      return openVideo(r.video, f.name, resume);
     }
     if (r.max) {
       const { surface, tracks } = r.max;
@@ -766,7 +768,7 @@ export function openFileExchange(
     }
   }
   function acceptFiles(files: File[], plot = false) {
-    if (!plot && files.some(f=>/\.(show|vwx|esf|toe|native\.zip)$/i.test(f.name) ||
+    if (!plot && files.some(f=>/\.(show|vwx|esf|toe|wire|native\.zip)$/i.test(f.name) ||
         (files.length>1 && /\.esf3d$/i.test(f.name)))) void openProjects(files);
     else if (files.length === 1) void read(files[0], false, plot);
     else if (files.length === 2 && files.every((f) => extension(f.name) === 'xml')) void pair(files);

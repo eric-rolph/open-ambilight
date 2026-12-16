@@ -54,6 +54,18 @@ dialog.file-exchange .np {
     min-width: 0;
     font-size: 12px;
   }
+  & #np-value {
+    width: 120px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  & .np-graph > * + * {
+    margin-top: 10px;
+  }
+  & .np-graph table {
+    width: 100%;
+    font-variant-numeric: tabular-nums;
+  }
   & summary {
     cursor: pointer;
     color: #c7bef0;
