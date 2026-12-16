@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cadChannelSource, channelInputs } from '../cadChannelSource';
+import { emptyDesk, stepValue } from '../recipeDesk';
+import { defaultSpread, selectGrid } from '../selectionGrid';
 import { makeExecutor } from '../executorDesign';
 import { goboSlots } from '../goboSlots';
 import { applyPersonality, type Personality } from '../personalities';
@@ -119,6 +121,22 @@ describe('CAD channel programming history', () => {
     expect(channelInputs(rail, 3).notes.join(' ')).toContain('Shared output');
   });
 
+  it('traces cooked presets only on the assigned emitter and skips recipes on tracking playbacks', () => {
+    const s = createShow('strip120');
+    s.desk = emptyDesk();
+    s.desk.groups = [{ n: 2, name: 'Edge', points: selectGrid(s.fixtures, '1.2') }];
+    s.desk.presets = [{ n: 3, name: 'Copper', scope:'universal', attr:'color', steps:[stepValue('#ff9900')], bpm:120, master:0 }];
+    s.cues[0].recipes = [{ group:2, preset:3, part:1, spread:defaultSpread, timed:false }];
+    const x = makeExecutor(2,[s.cues[0]]);
+    x.trackingPriority = 0;
+    s.executors = [x];
+    expect(cadChannelSource(s, { index:0 }, 0,3)[0]).toEqual({
+      label:'Recipe · Preset 3 · Copper', lines:['Cell 2 · color · Group 2 · Part 1'],
+    });
+    expect(cadChannelSource(s, { index:0 }, 0,0)[0].label).not.toContain('Recipe');
+    expect(cadChannelSource(s, { index:0, slot:2 }, 0,3)[0].label).not.toContain('Recipe');
+  });
+
   it('uses the playback layer mix without claiming tracking copied from the main cue', () => {
     const s = createShow('blank');
     const f = head();
@@ -139,7 +157,7 @@ describe('CAD channel programming history', () => {
     const [claimed, fallback] = cadChannelSource(s, { index: 0, slot: 3 }, 0, 5);
     expect(claimed.lines).toEqual([expect.stringMatching(/Step 1.*80%.*Operator/)]);
     expect(fallback.label).toMatch(/Unclaimed/);
-    expect(fallback.lines).toEqual(['Layer mix', expect.stringContaining('Hand-built copper')]);
+    expect(fallback.lines).toEqual(['No claim · step layers inactive']);
   });
 
   it('keeps isolated playback origin, Assert and later block separate from the main cue', () => {
@@ -165,7 +183,7 @@ describe('CAD channel programming history', () => {
     const [released] = cadChannelSource(s, { index: 5, slot: 6 }, 0, 0);
     expect(released.label).toMatch(/Unclaimed/);
     expect(released.lines[0]).toMatch(/Step 5.*Release/);
-    expect(released.lines).toContain('Fixture aim');
+    expect(released.lines).toContain('No claim · step layers inactive');
     expect(cadChannelSource(s, { index: 3 }, 0, 1)[0].lines[0]).toMatch(/Cue 1.*75.*Operator/);
   });
 });

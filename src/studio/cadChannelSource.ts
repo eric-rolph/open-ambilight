@@ -3,6 +3,7 @@ import { callNumber } from './callNumbers';
 import { customChannels, wireRoles } from './controlPatch';
 import type { Fixture, Show } from './model';
 import { buildPatch } from './patch';
+import { cook } from './recipeDesk';
 import { attributeLabel, cellAttribute, describeMove, trackingIssue, validAttribute, type Attribute } from './tracking';
 
 export type ReviewCue = { index: number; slot?: number };
@@ -60,7 +61,7 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
   const hasClaims = playback?.trackingPriority !== undefined;
   // Layer playbacks don't run the tracking stack, even when their steps
   // were copied from a main cue with stored instructions.
-  const layers = playback?.steps.map(step => ({ ...step, tracking: undefined }));
+  const layers = hasClaims ? undefined : playback?.steps.map(step => ({ ...step, tracking: undefined }));
   const cues = row.slot === undefined ? show.cues : hasClaims ? playback?.steps : layers;
   if (!cues?.[row.index]) return [{ label: 'No corresponding cue', lines: [] }];
   const num = (i: number) => row.slot === undefined
@@ -70,6 +71,25 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
   const results: ChannelInput[] = [];
   if (!f.enabled) notes.unshift('Muted in this comparison.');
   if (notes.length) results.push({ label: 'Patch', lines: notes });
+  // The engine cooks compatible members (after world, filter and spread)
+  // over the stored look. A cell can also inherit a fixture-wide recipe.
+  const recipes = hasClaims ? undefined : cues[row.index].recipes;
+  if (show.desk && recipes?.length) {
+    const patch = new Map(show.fixtures.map(unit => [unit.id,unit]));
+    const role = f.personality?.channels[slot]?.role.replace(/Fine$/, '');
+    for (const recipe of recipes) {
+      const {p,members} = cook(show.desk,recipe,patch);
+      const hits = members.filter(m => m.id === f.id && (
+        attrs.some(key => key === p.attr || key === 'cell:' + m.cell + ':' + p.attr ||
+          (!m.cell && key.startsWith('cell:') && key.endsWith(':' + p.attr))) ||
+        (['focusDistance','iris','frost'].includes(p.attr) && (p.attr === 'focusDistance' ? 'focus' : p.attr) === role)
+      ));
+      if (!hits.length) continue;
+      const target = hits.length > 1 ? hits.length + ' cells' : hits[0].cell ? 'Cell ' + hits[0].cell : 'Fixture';
+      results.push({ label: 'Recipe · Preset ' + p.n + ' · ' + p.name,
+        lines: [target + ' · ' + p.attr + ' · Group ' + recipe.group + ' · Part ' + recipe.part] });
+    }
+  }
   for (const key of attrs) {
     const data = attributeSource({ cues, library: show.library }, row.index, f, key, hasClaims);
     const { source, parent, fallback, claim, next, nextLane } = data;
@@ -79,10 +99,8 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
     if (claim?.reclaimed !== undefined) lines.push('Reclaimed at ' + num(claim.reclaimed));
     if (claim && claim.index !== data.effective?.index) lines.push('Playback claim · ' + num(claim.index));
     lines.push(...data.contributions);
-    if (hasClaims && !data.effective && layers) {
-      const mix = attributeSource({ cues: layers, library: show.library }, row.index, f, key);
-      lines.push(mix.title, ...mix.contributions);
-    }
+    // Tracking playbacks skip the layer mixer, even with no active claim.
+    if (hasClaims && !data.effective) lines.push('No claim · step layers inactive');
     if (next !== undefined && nextLane)
       lines.push('Next instruction · ' + num(next) + ' · ' + attributeLabel(nextLane));
     results.push({ label: attributeLabel(key) + ' · ' + data.title, lines });
