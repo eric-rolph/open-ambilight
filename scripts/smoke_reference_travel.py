@@ -196,7 +196,29 @@ def check(site, path, amd):
             f"Look 4 simulated peak error {peak('Draft'):.3f} → {peak('Proposal'):.3f} degrees"
         )
         assert peak("Proposal") < peak("Draft")
-        assert len(checks) == (28 if path else 192) * 6 * 2
+        # The imported rehearsal follows the active patch, which can include
+        # tilting pixel bars. Check every export key, including both passes.
+        def driven(fixture):
+            if not fixture["enabled"] or not before["levels"][fixture["group"]]:
+                return False
+            profile = fixture.get("personality")
+            if profile:
+                return any(ch["role"] in ("pan", "tilt") for ch in profile["channels"])
+            return fixture["profile"] == "head"
+
+        drives = {f["id"] for f in before["fixtures"] if driven(f)}
+        if not path:
+            assert len(drives) == 192
+        frames = json.loads(before["referencePassages"][0]["score"])["study"]["frames"]
+        expected = {
+            (version, str(look), fixture)
+            for version in ("Draft", "Proposal")
+            for look in range(2, len(frames) + 1)
+            for fixture in drives
+        }
+        actual = {(r["Version"], r["Look"], r["Fixture ID"]) for r in checks}
+        assert len(actual) == len(checks), "Duplicate movement check"
+        assert actual == expected, (len(expected - actual), "missing", len(actual - expected), "unexpected")
         keep.click()
         after = draft()
         verify(before, after)
