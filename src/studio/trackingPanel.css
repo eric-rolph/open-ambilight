@@ -336,6 +336,54 @@ dialog.tracking-panel {
     background: #352f48;
     cursor: default;
   }
+  & #tk-trace {
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    background: #10131c;
+    color: #d9deef;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  & #tk-trace summary {
+    padding: 7px 9px;
+    color: var(--carried);
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: inherit;
+  }
+  & #tk-trace summary:hover {
+    background: #202930;
+  }
+  & #tk-trace summary:focus-visible {
+    outline: 2px solid var(--stored);
+    outline-offset: 1px;
+  }
+  & #tk-history {
+    padding: 0 9px 9px;
+    line-height: 1.4;
+  }
+  & #tk-history small {
+    display: block;
+    margin-top: 5px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  & #tk-history button {
+    margin: 6px 6px 0 0;
+    background: #2d2840;
+    color: var(--stored);
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+  & .tk-source-list {
+    max-height: min(26dvh, 180px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  & .tk-source-list > div {
+    padding: 5px 0;
+    border-top: 1px solid var(--edge);
+  }
   & .tk-value {
     gap: 7px;
   }

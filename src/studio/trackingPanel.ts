@@ -1,4 +1,5 @@
 import { groups, patterns, type Cue, type Show } from './model';
+import { attributeSource } from './attributeSource';
 import { editTrackingRange, sameInstruction } from './trackingRange';
 import { equipment } from './equipment';
 import { isNative, nativeLanes, nativeLabel, nativeMap, type NativeLane } from './nativeFrame';
@@ -14,10 +15,12 @@ import {
   protectInstruction,
   rowAttributes,
   traceFixture,
+  trackedSource,
   trackingBounds,
   trackingIssue,
   trackLabel,
   type Attribute,
+  type Instruction,
   type Operation,
   type Trace,
 } from './tracking';
@@ -69,6 +72,13 @@ const plates: Record<Pattern, string> = {
 const field = <T extends HTMLElement = HTMLElement>(key: string) => dialog.querySelector<T>('#tk-' + key)!;
 const input = (key: string) => field<HTMLInputElement>(key);
 const btn = (key: string) => field<HTMLButtonElement>(key);
+function storedDescription(move: Instruction, attr: Attribute) {
+  const description = describeMove(move, attr);
+  if (move.value !== null) return description;
+  const placeholder = trackLabel(move, attr);
+  return move.kind === 'move' ? description.replace(placeholder + ' · ', '')
+    : description.replace(placeholder, 'Released');
+}
 function cell(t: Trace | undefined, index: number, attr: Attribute, num: (i: number) => string, issue?: string, fallback?: string) {
   if (issue) return `<button type="button" class="tk-cell" data-t-lane="${attr}" title="${esc(issue)}" disabled>—</button>`;
   const local = t?.index === index;
@@ -136,7 +146,7 @@ export function openTracking(
   const unit = () => show.fixtures[fixture];
   const id = () => unit().id;
   const lanes = () => pair(bank, emitter, blade, second);
-  const source = () => traceFixture(current(), id(), attr)[index];
+  const source = () => trackedSource(current(), index, id(), attr);
   const fixtureNames = show.fixtures.map(
     (f, i) => `${i + 1} · ${f.name} · ${groups[f.group]}${f.enabled ? '' : ' · Disabled'}`,
   );
@@ -178,6 +188,10 @@ export function openTracking(
         <h3 id="tk-title"></h3>
         <div class="tk-tabs"><button type="button"></button><button type="button"></button></div>
         <div id="tk-origin"></div>
+        <details id="tk-trace">
+          <summary><span id="tk-trace-label"></span></summary>
+          <div id="tk-history"></div>
+        </details>
         <div id="tk-ops">${choices}</div>
         <p id="tk-explain"></p>
         <div id="tk-level" class="tk-value">
@@ -368,6 +382,58 @@ export function openTracking(
     }
     first = false;
   }
+  function showTrace(trace: ReturnType<typeof attributeSource>) {
+    const cues = current();
+    const { source, parent, claim, start, fallback, effective, next, nextLane, title, contributions, notes } = trace;
+    const last = (next ?? cues.length) - 1;
+    const span = num(start) + (last > start ? '–' + num(last) : '');
+    const detail = effective || scope ? span : source || parent ? 'Released ' + span : 'Inspect sources';
+    field('trace-label').textContent = title + ' · ' + detail;
+    const rows = [...contributions];
+    if (parent && fallback) {
+      const label = storedDescription(parent, fallback);
+      rows.unshift('Fixture ' + fallback + ' · ' + num(parent.index) + ' · ' + label);
+    }
+    if (trace.protected && !source?.protected) rows.push('Protected by the fixture instruction.');
+    if (claim) {
+      const move = instruction(cues[claim.index], id(), fallback ?? attr)!;
+      rows.push('Playback claim · ' + num(claim.index) + ' · ' + storedDescription(move, fallback ?? attr));
+      if (claim.reclaimed !== undefined) rows.push('Stored Assert · ' + num(claim.reclaimed));
+    }
+    const trail = field('history');
+    trail.innerHTML = '<div class="tk-source-list">' +
+      rows.map(label => '<div>' + esc(label) + '</div>').join('') + '</div>' +
+      notes.map(text => '<small>' + esc(text) + '</small>').join('');
+    const jump = (to: number, key: Attribute, label: string) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label + ' · ' + num(to) + ' ↗';
+      button.title = attributeLabel(key) + ' · ' + cues[to].name;
+      button.onclick = () => {
+        keepPending();
+        index = to;
+        if (key !== attr) bank = 'light';
+        attr = key;
+        reset();
+        field('trace').querySelector('summary')!.focus({ preventScroll: true });
+      };
+      trail.append(button);
+    };
+    if (parent && fallback) jump(parent.index, fallback, 'Fixture ' + fallback);
+    if (claim && claim.index !== effective?.index) jump(claim.index, fallback ?? attr, 'Claim');
+    if (next !== undefined && nextLane) {
+      const change = instruction(cues[next], id(), nextLane)!;
+      const description = storedDescription(change, nextLane);
+      const boundary = document.createElement('small');
+      boundary.textContent = num(next) + ' · ' + attributeLabel(nextLane) + ' · ' + description;
+      trail.append(boundary);
+      jump(next, attr, 'Next boundary');
+    } else {
+      const tail = document.createElement('small');
+      tail.textContent = scope ? 'No later instruction in this playback.' : 'No later tracking instruction.';
+      trail.append(tail);
+    }
+  }
   function reset() {
     dirty = false;
     multi.checked = false;
@@ -377,22 +443,22 @@ export function openTracking(
     op = 'track';
     selectedSlot = undefined;
     browse();
-    const active = source();
     const f = unit();
+    const trace = attributeSource({ cues: current(), library: show.library }, index, f, attr, !!scope);
+    const { source: active, parent } = trace;
     const parentKey = isColor(attr) ? 'color' : 'level';
-    const parent = bank === 'emitters' && active?.value == null
-      ? traceFixture(current(), id(), parentKey)[index] : undefined;
     const startValue = active?.value ?? parent?.value;
     field('title').textContent = num(index) + ' · ' + current()[index].name + (bank === 'emitters' ? ' · Cell ' + emitter : '');
     field('origin').innerHTML = active
       ? `<button id="tk-jump" type="button" ${active.index === index ? 'disabled' : ''}>${active.index === index ? 'Stored here' : 'From ' + num(active.index) + ' ↗'}</button>
-      <span>${esc(active.value === null && (scope || bank === 'emitters')
-        ? describeMove(active, attr).replace(trackLabel(active, attr), 'Released') : describeMove(active, attr))}</span>`
+      <span>${esc(storedDescription(active, attr))}</span>`
+      : bank === 'emitters' ? 'Follows the fixture'
       : scope ? 'No move on this playback' : isWheel(attr) ? 'Follows the patched wheel setting'
       : isNative(attr) ? 'At home · ' + trackLabel(undefined, attr)
-      : bank === 'emitters' ? 'Follows the fixture' : 'Follows the animated layers';
+      : 'No stored move';
     if (parent?.value != null)
       field('origin').append(' · Fixture ' + trackLabel(parent, parentKey) + ' from ' + num(parent.index));
+    showTrace(trace);
     if (active)
       btn('jump').onclick = () => {
         keepPending();
@@ -582,7 +648,7 @@ export function openTracking(
             if (trace?.value == null) {
               if (bank === 'emitters') {
                 const key = isColor(attr) ? 'color' : 'level';
-                const parent = traceFixture(cues, id(), key)[i];
+                const parent = trackedSource(cues, i, id(), key);
                 if (parent?.value != null) return 'Fixture ' + trackLabel(parent, key);
               }
               if (scope) return 'Unclaimed';
