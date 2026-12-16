@@ -7,6 +7,7 @@ import shutil
 import struct
 import unittest
 from contextlib import redirect_stderr
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -402,7 +403,136 @@ class ProjectTests(unittest.TestCase):
         self.assertNotIn("0.4242", report.read_text())
         for name, value in json.loads(compare.read_bytes()).items():
             self.assertEqual(result[name], value)
+        plan = self.work / "plan.json"
+        output = self.work / "planned.toe"
+        verification = self.work / "planned.json"
+        fields = {
+            "schema": "open-ambilight/touch-literal/1",
+            "inputSHA256": sha256(original).hexdigest(),
+            "operator": node["path"],
+            "parameter": key,
+            "value": "0.4242",
+            "recordSHA256": digest,
+        }
+        request = [
+            "--trusted",
+            str(project),
+            "--plan",
+            str(plan),
+            "--out",
+            str(output),
+            "--report",
+            str(verification),
+        ]
+        with redirect_stderr(io.StringIO()):
+            for override in (
+                {"inputSHA256": "0" * 64},
+                {"recordSHA256": "0" * 64},
+                {"value": "2"},
+            ):
+                plan.write_text(json.dumps({**fields, **override}))
+                self.assertEqual(toe.main(request), 2)
+                self.assertFalse(output.exists() or verification.exists())
+        plan.write_text(json.dumps(fields))
+        self.assertEqual(toe.main(request), 0)
+        planned = json.loads(verification.read_bytes())
+        self.assertEqual(planned["inputSHA256"], fields["inputSHA256"])
+        self.assertEqual(planned["planSHA256"], sha256(plan.read_bytes()).hexdigest())
+        self.assertNotIn("planSHA256", result)
+        self.assertEqual(
+            planned["returnedSHA256"], sha256(output.read_bytes()).hexdigest()
+        )
+        self.assertEqual(planned["issues"], result["issues"])
+        self.assertEqual(planned["counts"], {"parameters": 1})
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(toe.main(request), 2)
+        self.assertEqual(
+            planned["returnedSHA256"], sha256(output.read_bytes()).hexdigest()
+        )
         self.assertEqual(project.read_bytes(), original)
+
+    def test_edit_plan_rejects_wrong_source_duplicate_fields_coercion_and_unknowns(
+        self,
+    ):
+        project = self.work / "example.toe"
+        plan = self.work / "edit.json"
+        result = self.work / "new.toe"
+        report = self.work / "changes.json"
+        project.write_bytes(b"placeholder")
+        fields = {
+            "schema": "open-ambilight/touch-literal/1",
+            "inputSHA256": sha256(project.read_bytes()).hexdigest(),
+            "operator": "/project1/visual",
+            "parameter": "colorr",
+            "value": "0.5",
+            "recordSHA256": "a" * 64,
+        }
+        plan.write_text(json.dumps(fields))
+        self.assertEqual(
+            toe.read_plan(plan, project.read_bytes()),
+            (
+                ("/project1/visual", "colorr", "0.5"),
+                "a" * 64,
+                sha256(plan.read_bytes()).hexdigest(),
+            ),
+        )
+        args = [
+            "--trusted",
+            str(project),
+            "--plan",
+            str(plan),
+            "--out",
+            str(result),
+            "--report",
+            str(report),
+        ]
+        with patch.object(toe, "edit_visual") as native, redirect_stderr(io.StringIO()):
+            for extra in (
+                ["--inventory"],
+                ["--set-literal", "/op", "colorr", "0.2"],
+                ["--expect-record", "a" * 64],
+                ["--update"],
+                ["--compare", str(project)],
+            ):
+                self.assertEqual(toe.main([*args, *extra]), 2)
+            self.assertEqual(toe.main(args[:4]), 2)
+            raw = json.dumps(fields)
+            examples = [
+                "{}",
+                "[]",
+                "true",
+                "[" * 2000,
+                "null",
+                raw + "0",
+                raw + " " * (16 * 1024),
+                raw[:-1] + r', "va\u006cue": "0.5"}',
+                raw[:-1] + ', "operator":"/op"}',
+                json.dumps({k: v for k, v in fields.items() if k != "recordSHA256"}),
+            ]
+            examples.extend(
+                json.dumps({**fields, **change})
+                for change in (
+                    {"schema": "open-ambilight/touch-literal/2"},
+                    {"value": 0.5},
+                    {"value": False},
+                    {"value": "0.5\n"},
+                    {"value": "1e-7"},
+                    {"inputSHA256": "b" * 64},
+                    {"operator": "../outside"},
+                    {"operator": "/a/../b"},
+                    {"parameter": "a.b"},
+                    {"recordSHA256": "x" * 64},
+                    {"recordSHA256": ["a" * 64]},
+                    {"extra": True},
+                    {"value": "op('x')"},
+                )
+            )
+            for i, bad in enumerate(examples):
+                plan.write_text(bad)
+                with self.subTest(index=i):
+                    self.assertEqual(toe.main(args), 2)
+                    self.assertFalse(result.exists() or report.exists())
+            native.assert_not_called()
 
     def test_invalid_graph_actions_fail_before_any_native_tool_is_started(self):
         project = self.work / "example.toe"

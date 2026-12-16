@@ -18,13 +18,20 @@ from tempfile import TemporaryDirectory
 
 if __package__:
     from .touch_graph import (
+        DECIMAL,
         compare_graphs,
         graph_report,
         graph_snapshot,
         revise_literal,
     )
 else:
-    from touch_graph import compare_graphs, graph_report, graph_snapshot, revise_literal
+    from touch_graph import (
+        DECIMAL,
+        compare_graphs,
+        graph_report,
+        graph_snapshot,
+        revise_literal,
+    )
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = Path(r"C:\Program Files\Derivative\TouchDesigner\bin")
@@ -482,6 +489,45 @@ def process(project, table, tools, parent="project1", *, update=False):
         return report, rebuilt, data
 
 
+def read_plan(filename, project):
+    """Bind one Studio edit to the supplied project before running any native tools."""
+    check(filename.suffix.lower() == ".json", "Choose a Studio edit plan JSON.")
+    raw = read(local(filename), 16 * 1024)
+
+    def unique(pairs):
+        item = dict(pairs)
+        check(len(item) == len(pairs), "Duplicate edit plan key.")
+        return item
+
+    try:
+        plan = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+    except (RecursionError, json.JSONDecodeError) as exc:
+        raise ValueError("Invalid edit plan JSON.") from exc
+    keys = {"schema", "inputSHA256", "operator", "parameter", "value", "recordSHA256"}
+    check(
+        isinstance(plan, dict)
+        and plan.keys() == keys
+        and all(isinstance(v, str) for v in plan.values())
+        and plan["schema"] == "open-ambilight/touch-literal/1",
+        "Expected a single Studio visual edit plan.",
+    )
+    check(
+        plan["inputSHA256"] == sha256(project).hexdigest(),
+        "Edit plan does not match this project. Choose the original file.",
+    )
+    path, key, value = plan["operator"], plan["parameter"], plan["value"]
+    check(
+        path.startswith("/")
+        and len(path) <= 513
+        and all(component(p) for p in path[1:].split("/"))
+        and re.fullmatch("[A-Za-z_][A-Za-z_0-9]{0,127}", key)
+        and DECIMAL.fullmatch(value)
+        and re.fullmatch("[0-9a-f]{64}", plan["recordSHA256"]),
+        "Invalid edit plan target, decimal or record fingerprint.",
+    )
+    return (path, key, value), plan["recordSHA256"], sha256(raw).hexdigest()
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument(
@@ -498,6 +544,7 @@ def main(argv=None):
         help="Studio .table to insert into a fresh project copy",
     )
     cli.add_argument("--out", type=Path, help="New rebuilt .toe")
+    cli.add_argument("--plan", type=Path, help="Studio single-field edit plan JSON")
     cli.add_argument(
         "--set-literal",
         nargs=3,
@@ -539,13 +586,14 @@ def main(argv=None):
             args.set_literal or args.expect_record is None,
             "--expect-record requires --set-literal.",
         )
-        if args.set_literal:
+        if args.set_literal or args.plan:
             check(
                 args.out
+                and not (args.set_literal and args.plan)
                 and not graph
                 and not any((args.table, args.update, args.extract))
                 and args.parent == "project1",
-                "Use --set-literal with --out and no table operations.",
+                "Use --plan or --set-literal with --out and no table operations.",
             )
             check(
                 args.expect_record is None
@@ -579,10 +627,15 @@ def main(argv=None):
             check(args.table.suffix.lower() == ".table", "Choose a Studio .table.")
             table = read(local(args.table), MAX_TABLE)
         project = read(local(args.project), 128 * MIB)
-        if args.set_literal:
-            report, output = edit_visual(
-                project, args.bin, args.set_literal, args.expect_record
+        if args.set_literal or args.plan:
+            field, expected, plan_hash = (
+                read_plan(args.plan, project)
+                if args.plan
+                else (args.set_literal, args.expect_record, None)
             )
+            report, output = edit_visual(project, args.bin, field, expected)
+            if plan_hash is not None:
+                report["planSHA256"] = plan_hash
         elif graph:
             if args.compare:
                 check(

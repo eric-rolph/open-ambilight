@@ -40,18 +40,15 @@ The parser covers observed `.n`, `.parm` and `.cparm` records. It bounds detaile
 
 ## Revise a saved visual parameter
 
-In the inventory, look for an operator with `editableLiterals`. Choose one of those parameter names. To guard against stale edits, pass that field's `sha256` from the operator's `parameters` array with `--expect-record`. This hashes one parameter record, independently of the project fingerprint.
-
-For example, if the project contains an eligible Displace TOP at `/project1/displace1`, run the following commands from the checkout.
+In **Native projects**, open the original TOE. Under **Edit a visual parameter**, select **Choose inventory** and load `Network.json` from the inventory command above. Select the operator and field, enter a decimal and choose **Save edit plan**. Apply that plan to a new copy with the local helper.
 
 ```powershell
-$inventory = Get-Content -Raw -LiteralPath Network.json | ConvertFrom-Json
-$node = $inventory.operators | Where-Object path -CEQ /project1/displace1
-$parameter = $node.parameters | Where-Object name -CEQ displaceweight1
-python scripts/touch_project.py --trusted Design.toe --set-literal /project1/displace1 displaceweight1 0.5 --expect-record $parameter.sha256 --out RevisedVisual.toe --report ChangedVisual.json
+python scripts/touch_project.py --trusted Design.toe --plan Edit.json --out RevisedVisual.toe --report ChangedVisual.json
 ```
 
-Open the original in Studio. Under **Compare TouchDesigner networks**, choose the new TOE and comparison JSON together. The command returns 0 after verifying exactly one changed parameter. The report retains the two file fingerprints without copying parameter values. A separate `--compare` of the same files should return 1 for that intended difference.
+Use your actual plan filename. The plan includes the new value, so keep it private. The helper checks both the project and parameter record hashes. If either changed, generate a fresh inventory and review the edit again. For direct command-line edits, replace `--plan Edit.json` with `--set-literal /project1/displace1 displaceweight1 0.5 --expect-record SHA256`, using the operator, eligible field and record hash from your inventory.
+
+Open the original in Studio. Under **Compare TouchDesigner networks**, choose the new TOE and comparison JSON together. The command returns 0 after verifying exactly one changed parameter. The report includes both project fingerprints and, with `--plan`, the SHA-256 of the exact plan file. Keep the downloaded plan unchanged for review. A separate `--compare` should return 1 for the intended difference.
 
 The helper supports existing plain decimals from 0 through 1 for RGB and alpha on Constant TOPs, text and background color on Text TOPs, and diffuse or specular RGB on Phong MATs. Displace TOP weights can range from −1 to 1. These are conservative editing limits. Only a single unquoted value with the observed zero flag is eligible. The helper excludes custom parameters, exports on that operator, expression or binding records, menus, code, pulses and device settings. See Derivative's [parameter modes](https://derivative.ca/UserGuide/Parameter_Mode) for how the editor treats a constant, expression, export or binding. Operator scripts and external inputs can still alter behavior at runtime.
 
