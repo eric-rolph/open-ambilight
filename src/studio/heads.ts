@@ -151,7 +151,7 @@ export function rankHeads(fixtures: Fixture[]) {
   return ranks;
 }
 
-function pathFor(layer: Layer, f: Fixture) {
+export function pathFor(layer: Layer, f: Fixture) {
   if (layer.movement && layer.movement !== 'auto') return layer.movement;
   switch (layer.effect) {
     case 'solid':

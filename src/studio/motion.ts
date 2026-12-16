@@ -24,6 +24,12 @@ const projections = {
 } as const;
 
 export type Field = 'stage' | (typeof projections)[keyof typeof projections];
+export function effectField(effect: Layer['effect']): Field | undefined {
+  return Object.hasOwn(projections, effect) ? projections[effect as keyof typeof projections] : undefined;
+}
+export function localEffect(effect: Layer['effect']) {
+  return ['pixels', 'pulse', 'spark', 'concert', 'radial', 'sound', 'marquee', 'tracer'].includes(effect);
+}
 export type Maps = Record<Field, Uint16Array>;
 export interface Motion {
   /** Whole revolutions since the start of a keyframed figure. */
@@ -86,8 +92,9 @@ export function motionTable(
   score?: { turns: number; progress: number },
 ): Motion | undefined {
   const { effect, speed, spread } = layer;
-  if (!Object.hasOwn(projections, effect)) return;
-  const row: Motion = { field: projections[effect as keyof typeof projections] };
+  const field = effectField(effect);
+  if (!field) return;
+  const row: Motion = { field };
   // Choreographed layers complete whole cycles. Keep the original free-running
   // periods for unscored looks. Audio still modulates the intensity.
   const turns = score?.turns;

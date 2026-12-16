@@ -8,7 +8,7 @@ import { rgbToHsv } from '../driver/postProcess';
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
-import { motionTable, project, samples, type Maps, type Motion } from './motion';
+import { localEffect, motionTable, project, samples, type Maps, type Motion } from './motion';
 import { activeLyrics, tintLyric } from './lyrics';
 import { overlayPickup, type Pickup } from './followRoute';
 import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
@@ -140,9 +140,7 @@ function table(
   }
   if (motion) return { layer: l, lut, overBlack, amount, local: false, ...motion, turns };
   const speed = t * l.speed;
-  const local = ['pixels', 'pulse', 'spark', 'concert', 'radial', 'sound', 'marquee', 'tracer'].includes(
-    l.effect,
-  );
+  const local = localEffect(l.effect);
   const c = l.colors.map(hexToRgb);
   const concert = (l.effect === 'concert' ? engine : undefined)?.render(
     samples,
