@@ -36,7 +36,7 @@ export type TakeEvent = {
   target?: ClaimTarget;
   value?: number;
 };
-export type ClaimStamp = { at: number; serial: number };
+export type ClaimStamp = { at: number; serial: number; action?: 'assert' | 'reclaim' | 'raised' };
 export type InterruptedMoves = Map<
   string,
   Map<
@@ -52,6 +52,10 @@ export type InterruptedMoves = Map<
   >
 >;
 export type ExecutorFrame = {
+  /** Owning slot and zero-based step, including handles that share a sequence. */
+  handle?: number;
+  step?: number;
+  phase?: 'attack' | 'release';
   /** The playing handle owns tempo even when it borrows its cues. */
   stepBeats?: number;
   /** Master position before attack/release, for hard LTP and HTP scaling. */

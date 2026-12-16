@@ -86,11 +86,15 @@ function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   // A timed chase scales the whole cue together so every part fits its beat.
   const duration = cueDuration(cue);
   const fade = x.mode === 'manual' ? duration : Math.min(duration, span(x, bpm));
+  const envelope = r.off ? strength(r,t,level) / r.off.master : strength(r,t,1);
   return {
+    handle: x.slot,
+    step,
+    phase: r.off ? 'release' : envelope < 1 ? 'attack' : undefined,
     ...(x.trackingPriority === undefined ? {} : { tracking: clock(r, step, prior, t - age, bpm) }),
     master: r.off?.master ?? (atFull(r) ? 1 : level),
     stepBeats: x.beat,
-    envelope: r.off ? strength(r,t,level) / r.off.master : strength(r,t,1),
+    envelope,
     cue,
     previous: prior === undefined ? undefined : x.steps[prior],
     mix: prior === undefined ? 1 : ramp(age, fade),
@@ -109,6 +113,8 @@ export function auditionExecutor(x: Executor, bpm: number, t: number, which?: nu
   const r: Run = { x, step: 0, born: 0, since: 0, origin: 1, latched: true };
   if (exact)
     return {
+      handle: x.slot,
+      step: index,
       ...(x.trackingPriority === undefined ? {} : { tracking: clock(r, index, undefined, t, bpm) }),
       cue: x.steps[index],
       stepBeats: x.beat,
@@ -254,7 +260,7 @@ export class PlaybackRack {
         (k) => row[k]!.value !== null && (target.attr === 'all' || k === target.attr),
       );
       if (!attrs.length) return false;
-      const stamp = { at: t, serial: ++this.serial };
+      const stamp: ClaimStamp = { at: t, serial: ++this.serial, action: 'reclaim' };
       // Published frame clocks retain the original ownership after a later button press.
       const selected = new Map(prior.selected);
       const next = new Map(selected.get(target.fixture));
@@ -265,7 +271,7 @@ export class PlaybackRack {
     }
     if (action === 'assert') {
       if (prior && !prior.off && x.trackingPriority !== undefined) {
-        prior.asserted = { at: t, serial: ++this.serial };
+        prior.asserted = { at: t, serial: ++this.serial, action: 'assert' };
         prior.selected = undefined;
       }
       return;
@@ -275,7 +281,7 @@ export class PlaybackRack {
       // Raising a parked explicit master can take intensity without
       // reclaiming pan or color. Legacy numeric-only desks keep GO order.
       if (prior && !prior.off && x.priorityClass && !this.level(x) && value! > 0)
-        prior.raised = { at:t, serial:++this.serial };
+        prior.raised = { at:t, serial:++this.serial, action:'raised' };
       this.levels.set(x.id, clamp(value!));
       return;
     }

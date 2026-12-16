@@ -8,6 +8,7 @@ import { clamp, type Cue, type Fixture } from './model';
 import { rowAttributes, type Attribute, type Instruction, type TrackedLook } from './tracking';
 import { compilePartClocks, fixtureTiming, progress, waveRank } from './transition';
 import { asserted, priorityRank } from './playbackRules';
+import { finishClaims, type ClaimRecord, type ClaimTrace, type ClaimValue } from './claimTrace';
 
 type Source = { value: NonNullable<Instruction['value']>; index: number; reclaimed?: number };
 type Stack = Map<string, Map<Attribute, Source>>;
@@ -401,6 +402,61 @@ export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[]
   return result;
 }
 
+function pixelValue(dest: Float64Array, i: number, lane:'level'|'color') {
+  return lane === 'level' ? Math.max(dest[i],dest[i+1],dest[i+2])/255 : [dest[i],dest[i+1],dest[i+2]];
+}
+
+function poseValue(aim:Aim, f:Fixture, attr:'pan'|'tilt'|'zoom'|'gobo'|GoboWheel|NativeLane) {
+  if (isNative(attr)) return aim.native?.[attr] ?? 0;
+  if (isWheel(attr) || attr === 'gobo') return aim[attr] ?? null;
+  const [axis,sign] = trackedAxis(f,attr,1);
+  // Undo the batten's world-axis mapping to report in the programmed axis.
+  return sign * (aim[axis] ?? lens(f));
+}
+
+function observe(trace: ClaimTrace, id: string, c: Claim, lane: Attribute,
+  mix: number, w:number, before: ClaimValue, k=0, excluded=false) {
+  const { bus, attr, frame, stamp } = c;
+  const level = lane === 'level';
+  const mode = level && bus.x.priorityClass === 'htp' ? 'htp' : level && bus.x.hardLtp ? 'hard' :
+    attr === 'gobo' || isWheel(attr) ? 'snap' : 'ltp';
+  const envelope = clamp(frame.envelope ?? 1);
+  const weight = !w ? 0 : mode === 'snap' ? Number(w >= .5) :
+    mode === 'hard' || mode === 'htp' ? envelope * contribution(c,mix,k) : w;
+  const inactive = !weight || (lane === 'color' && Array.isArray(before) && !before.some(Boolean));
+  // A cell may be returning to the blanket with an intervening owner.
+  // In that case the release belongs to the original cell at its old time.
+  const outgoing = c.returning && c.to === undefined && bus.prior !== undefined;
+  const held = bus.origins?.get(id);
+  const prior = (key:Attribute) => bus.origins ? held?.get(key) : playbackOrigin(bus.x.steps,bus.prior!,id,key);
+  const previous = c.from !== undefined && bus.prior !== undefined ? prior(attr) ?? prior(lane) : undefined;
+  const index = outgoing && previous ? previous.index : c.source;
+  const row = bus.x.steps[index]?.tracking?.[id];
+  const sourceAttr = row?.[attr]?.value != null && (!c.returning || outgoing) ? attr : lane;
+  const origin = row?.[sourceAttr];
+  const frozen = c.pixels ? (level ? c.pixels.values[k] : Array.from(c.pixels.values.subarray(k*3,k*3+3)))
+    : c.rgb?.slice();
+  const result: ClaimRecord = {
+    attr, lane, sourceAttr, slot:bus.x.slot, step:bus.step+1, sourceStep:index+1,
+    ...(previous && {fromStep:previous.index+1}),
+    ...(frame.phase && {phase:frame.phase}),
+    ...(frozen!==undefined && {frozen}),
+    ...(c.reclaimed!==undefined && !outgoing && {assertStep:c.reclaimed+1}),
+    ...(stamp.action && {action:stamp.action}),
+    ...(origin && {owner:origin.owner,kind:origin.kind,protected:!!origin.protected}),
+    priority:bus.x.trackingPriority!, priorityClass:bus.x.priorityClass ?? 'normal', mode,
+    at:stamp.at, serial:stamp.serial, mix, weight, envelope, master:clamp(frame.master ?? frame.level),
+    ...(mode==='htp' && {bid:0}),
+    ...(c.from!==undefined && {from:c.from}), ...(c.to!==undefined && {to:c.to}),
+    before, after:before, status: excluded ? 'excluded' : inactive ? 'inactive' : 'winner',
+    reason:excluded ? 'Separate claim for cell ' + trace.cell :
+      !w ? (c.to===undefined ? 'Released' : 'No weight at this point in the fade') :
+      !weight ? 'Below wheel snap threshold' : inactive ? 'No level to color' : '',
+  };
+  trace.claims.push(result);
+  return result;
+}
+
 /** Resolve dimmers before chromaticity so a color-only bus cannot light a pixel,
  * and a separate level owner can reveal the same hue even over black. */
 export function mixClaims(
@@ -412,7 +468,9 @@ export function mixClaims(
   preview?: Aim,
   physical?: Aim,
   base?: TrackedLook,
+  trace?: ClaimTrace,
 ) {
+  const first = trace?.claims.length;
   const clocks = new Map<ExecutorFrame, Timing>();
   // HTP compares dimmers per emitter after master scaling. Its other
   // parameters remain independent, latest-wins claims.
@@ -440,6 +498,7 @@ export function mixClaims(
         if (lane === 'color' || !preview || !physical) continue;
         const mix = poseClock(attr, time, frame.mix);
         const w = weight(c, mix);
+        const record = trace && observe(trace, f.id, c, attr, mix, w, poseValue(physical, f, attr));
         if (!w) continue;
         for (const aim of [preview, physical]) {
           if (isNative(attr)) {
@@ -458,12 +517,17 @@ export function mixClaims(
             aim[key] = start + (target - start) * w;
           }
         }
+        if (record) record.after = poseValue(physical, f, attr);
         continue;
       }
       if (!dest || (attr !== lane && !attr.endsWith(':' + lane))) continue;
       const a = lane === 'color' ? (c.rgb ?? color(String(c.from ?? c.to))) : undefined;
       const b = lane === 'color' ? color(String(c.to ?? c.from)) : undefined;
       const end = cell || f.ledCount;
+      if (trace && c.excluded?.has(trace.cell)) {
+        const k = trace.cell - 1;
+        observe(trace, f.id, c, lane, frame.mix, 0, pixelValue(dest, k*3, lane), k, true);
+      }
       for (let k = cell ? cell - 1 : 0; k < end; k++) {
         if (c.excluded?.has(k + 1)) continue;
         const i = k * 3;
@@ -475,6 +539,8 @@ export function mixClaims(
           ? pixelClock(time, lane === 'color' ? lane : rising ? 'up' : 'down', k, f.ledCount)
           : frame.mix;
         const w = weight(c, mix, k);
+        const record = trace && trace.cell === k+1 &&
+          observe(trace, f.id, c, lane, mix, w, pixelValue(dest, i, lane), k);
         if (!w) continue;
         if (!a || !b) {
           const mode = c.bus.x.priorityClass;
@@ -487,6 +553,7 @@ export function mixClaims(
             const envelope = clamp(frame.envelope ?? 1) * contribution(c, mix, k);
             htp[i + 1] = Math.max(htp[i + 1], envelope);
             htp[i + 2] = Math.max(htp[i + 2], w * target);
+            if (record) record.bid = w * target / 255;
             level = htp[i] * (1 - htp[i + 1]) + htp[i + 2];
           } else if (c.bus.x.hardLtp) {
             const envelope = clamp(frame.envelope ?? 1) * contribution(c, mix, k);
@@ -508,6 +575,8 @@ export function mixClaims(
           const scale = peak / Math.max(dest[i], dest[i + 1], dest[i + 2]);
           for (let j = i; j < i + 3; j++) dest[j] *= scale;
         }
+        if (record) record.after = pixelValue(dest, i, lane);
       }
     }
+  if (trace) finishClaims(trace.claims, first!);
 }
