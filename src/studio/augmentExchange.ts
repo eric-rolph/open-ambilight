@@ -190,6 +190,12 @@ function decode(bytes: Uint8Array) {
   return { outer, files, units };
 }
 
+export function augmentInventory(file: Uint8Array) {
+  const { outer, units } = decode(file);
+  if (!outer) throw invalid('Choose an Eos show with embedded scene.');
+  return { units, programming: outer['showdat.dat'] };
+}
+
 export function readAugment(file: Uint8Array): { fixtures: Fixture[]; venue: Venue; warnings: string[] } {
   const { units } = decode(file);
   const floor = Math.min(0, ...units.map((u) => u.pos.z));

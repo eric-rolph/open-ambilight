@@ -25,6 +25,7 @@ function read(bytes: Uint8Array) {
   const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(raw)) fail('Expected UTF-8 project text.');
   const entries: Point[] = [];
+  const timeline: { id: number; name: string; time: number; flags: number }[] = [];
   const regions = new Map<number, number>();
   const warnings: string[] = [];
   const pointIds = new Set<number>();
@@ -94,6 +95,7 @@ function read(bytes: Uint8Array) {
       time = real(m[2], 'marker time'),
       flags = integer(m[7], 'marker flags');
     const name = m[3] ?? m[4] ?? m[5] ?? m[6];
+    timeline.push({ id, name, time, flags });
     maxId = Math.max(maxId, id);
     if (flags & 1) {
       // Region edges can overlap, share numbers with points and carry empty labels.
@@ -116,7 +118,11 @@ function read(bytes: Uint8Array) {
       (regions.size === 1 ? 'One region stays' : regions.size + ' regions stay') +
         ' in the project. Only point markers can supply cue times.',
     );
-  return { raw, entries, regions: regions.size, warnings, locked, at, newline, maxId, count, bpm };
+  return { raw, entries, timeline, regions: regions.size, warnings, locked, at, newline, maxId, count, bpm };
+}
+
+export function reaperTimeline(bytes: Uint8Array) {
+  return read(bytes).timeline;
 }
 
 export function scanReaper(bytes: Uint8Array) {

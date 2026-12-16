@@ -17,7 +17,7 @@ const validName = (s: string) =>
 const limit = 16 * 1024 * 1024;
 type Label = { number: number; value: string; fields: Element[] };
 type Event = { field: Element; at: number; destination?: string };
-type Track = { name: string; count: number; events: Event[]; origin: number; end: number };
+type Track = { name: string; count: number; events: Event[]; origin: number; end: number; target: string };
 type Parsed = { raw: string; object: Element; warnings: string[] } & (
   | { kind: 'sequence'; tracks: { name: string; count: number }[]; labels: Label[] }
   | { kind: 'timecode'; tracks: Track[] }
@@ -149,7 +149,7 @@ function lane(obj: Element, group: Element, track: Element) {
   events.sort((a, b) => a.at - b.at);
   const count = events.filter((e) => e.destination).length;
   if (!count) return;
-  return { name: label(track) || target.slice(-80), events, count, end };
+  return { name: label(track) || target.slice(-80), events, count, end, target };
 }
 
 function timecode(obj: Element, raw: string, warnings: string[]): Parsed {

@@ -5,6 +5,7 @@ import type { Show } from './model';
 import { children, exportMvr, IDENTITY, readScene, transform } from './mvr';
 import { mvrProfileSets, type GdtfMatch } from './mvrProfiles';
 import { plotProfiles } from './portablePlot';
+import { readEquipmentFiles } from './mvrArchive';
 import { patchProfile, pastPlanning } from './patchProfile';
 
 type Rig = Pick<Show, 'fixtures' | 'venue'>;
@@ -185,6 +186,48 @@ function inventory(bytes: Uint8Array) {
     }
   }
   return { rows, mounts };
+}
+
+/** Compare two actual archive inventories, independently of the open Studio show.
+ * A fallback by name or fixture number is useful for review, never proof of identity. */
+export function compareReturnedMounts(expected: Uint8Array, returned: Uint8Array) {
+  const a = inventory(expected), b = inventory(returned);
+  if (!a.rows.length) throw Error('The reference plot has no fixture mounts.');
+  const issues: string[] = [];
+  const filename = (spec: string) => /\.gdtf$/i.test(spec) ? spec : spec + '.gdtf';
+  const names = (rows: Mount[]) => new Set(rows.map(m => m.spec).filter(Boolean).map(filename));
+  const originals = readEquipmentFiles(expected, names(a.rows));
+  const actual = readEquipmentFiles(returned, names(b.rows));
+  const checked = new Map<string, boolean>();
+  let renamed = 0, lostNumbers = 0, remaining = 128 * 1024 * 1024;
+  for (const row of pair(a.rows, b.rows)) {
+    const source = row.studio ?? row.returned!;
+    const details = [...(row.studio?.issues ?? []), ...(row.returned?.issues ?? [])];
+    if (row.match !== 'uuid' || !row.studio || !row.returned) details.push(row.match === 'number' || row.match === 'name' ? 'UUID changed' : row.match);
+    else {
+      const x = row.studio, y = row.returned;
+      const from = filename(x.spec), to = filename(y.spec);
+      const file = originals[from], copy = actual[to];
+      const k = JSON.stringify([from, to]);
+      if (!checked.has(k)) {
+        if ((remaining -= file?.length ?? 0) < 0) throw Error('Too many GDTF comparisons.');
+        checked.set(k, !!file?.length && file.length === copy?.length && file.every((v,i) => v === copy[i]));
+      }
+      const same = checked.get(k);
+      if (!same) details.push('Missing or changed GDTF contents');
+      for (const field of differences(x, y, row.match).changes) {
+        if (field === 'Profile link' && same) renamed++;
+        else if (field === 'Numeric ID' && x.numericID && !y.numericID && x.fixtureID === x.numericID && y.fixtureID === x.fixtureID) lostNumbers++;
+        else details.push(field);
+      }
+      if (x.breaks !== y.breaks) details.push('DMX breaks');
+    }
+    if (details.length) issues.push(source.name + ' · ' + source.uuid + ' / ' + source.break + ' · ' + [...new Set(details)].join(', '));
+  }
+  const notes: string[] = [];
+  if (renamed) notes.push(renamed + ' profile links renamed with byte-identical GDTF files.');
+  if (lostNumbers) notes.push(lostNumbers + ' redundant numeric IDs removed. FixtureID and UUID retained.');
+  return { expected: a.rows.length, returned: b.rows.length, issues, notes };
 }
 
 function differences(a: Mount, b: Mount, match: Match): ComparisonRow {
