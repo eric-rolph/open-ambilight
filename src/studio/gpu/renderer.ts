@@ -113,6 +113,9 @@ class Surfaces {
 // and deck reflections. Never copy its texture into fixture output buffers.
 export type SurfaceDraw = (gl: GL, camera: Camera, width: number, height: number) => void;
 
+/** Keep the same beam gain and room spill in a paired venue rehearsal. */
+export type LightReference = { lamps: number; fixtures: number };
+
 /** Deferred forward light volumes. The show engine is authoritative. The renderer
  * reads the same Frame that leaves the desk and never changes output bytes. */
 export class Renderer {
@@ -219,12 +222,15 @@ export class Renderer {
     this.count = indices.length;
     this.dirty = false;
   }
-  private populate(show: Show, frame: Frame, black: boolean, seconds: number) {
+  get lightScale() {
+    return this.surfaces?.scale;
+  }
+  private populate(show: Show, frame: Frame, black: boolean, seconds: number, lamps: number) {
     this.expanded = 0;
     for (const batch of this.beams) batch.used = 0;
     if (black) return;
     const { width: W, height: H, depth: D } = show.venue;
-    const gain = Math.min(1, Math.pow(27 / Math.max(1, this.lamps.length), 0.56));
+    const gain = Math.min(1, Math.pow(27 / Math.max(1, lamps), 0.56));
     const diag = Math.hypot(W, H, D);
     for (const f of this.lamps) {
       const b = frame.rgb.get(f.id);
@@ -340,6 +346,7 @@ export class Renderer {
     haze: boolean,
     now: number,
     surface?: SurfaceDraw,
+    reference?: LightReference,
   ) {
     const gl = this.gl;
     const v = show.venue;
@@ -383,7 +390,7 @@ export class Renderer {
     }
     const c = cameraFor(v, pose, w, h);
     this.bodies.update(show,frame,black);
-    this.populate(show, frame, black, airTime);
+    this.populate(show, frame, black, airTime, reference?.lamps ?? this.lamps.length);
     let r = 0,
       g = 0,
       b = 0;
@@ -438,7 +445,7 @@ export class Renderer {
         rg += right * green ** 2;
         rb += right * blue ** 2;
       }
-    const denom = Math.max(1, show.fixtures.length) * 255;
+    const denom = Math.max(1, reference?.fixtures ?? show.fixtures.length) * 255;
     const gb = targets.scene;
     gb.bind();
     gl.disable(gl.BLEND);
