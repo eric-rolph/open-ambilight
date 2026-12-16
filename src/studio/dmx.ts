@@ -3,10 +3,12 @@ import { validFraming } from './framing';
 import { nativeLanes, validNative } from './nativeFrame';
 import { encodeDmx, type Aim, type Aims, type Colors, type Patch } from './patch';
 import { isAtmosphere, ManualAtmosphere } from './atmosphere';
+import { openUsbPro } from './usbPro';
 
 interface Session {
-  endpoint: string;
-  token: string;
+  send: (frame: Uint8Array<ArrayBuffer>) => Promise<{ universes?: number }>;
+  stop: () => Promise<unknown>;
+  directUsb?: true;
   maxUniverse: number;
   maxUniverses: number;
   usbUniverse?: number;
@@ -57,7 +59,11 @@ export class DmxOutput {
   private count = 0;
   private rate = 0;
 
-  constructor(private readonly onError: (message: string) => void) {}
+  private stoppingUsb?: Promise<void>;
+
+  // A clocked worker already submits on absolute deadlines. A second relative
+  // throttle would discard good frames after tiny amounts of scheduler jitter.
+  constructor(private readonly onError: (message: string) => void, private readonly clocked = false) {}
 
   get connected(): boolean {
     return !!this.session;
@@ -65,8 +71,47 @@ export class DmxOutput {
   get atmosphere() {
     return this.session?.manual;
   }
+  get directUsb() {
+    return !!this.session?.directUsb;
+  }
   get fps(): number {
     return this.connected ? this.rate : 0;
+  }
+
+  private reset(layout: string) {
+    this.held.clear();
+    this.layout = layout;
+    this.busy = this.dark = this.pendingBlackout = false;
+    this.lastSent = -Infinity;
+    this.count = this.rate = 0;
+    this.lastSample = performance.now();
+  }
+
+  /** Invoke in a user gesture after review, including for generic profiles.
+   * The selected port never enters the showfile or an unattended player. */
+  async connectUsb(patch: Patch, reviewedLayout: string, serial = ''): Promise<string> {
+    if (this.clocked) throw Error('Open the direct USB port from the Studio output panel.');
+    if (this.opening || this.session || this.stoppingUsb) throw Error('DMX is already in use.');
+    this.opening = true;
+    this.cancelled = false;
+    let session: Session | undefined;
+    try {
+      const usb = await openUsbPro(patch, reviewedLayout, serial, () => this.cancelled, (reason) => {
+        if (session && this.session === session) this.fail(reason);
+      });
+      if (this.cancelled || patch.layoutKey !== reviewedLayout || !patch.valid) {
+        await usb.stop();
+        throw Error('USB connection cancelled. Review the patch again.');
+      }
+      this.session = session = {
+        send: usb.send, stop: usb.stop, directUsb: true,
+        maxUniverses: 1, maxUniverse: usb.universe, usbUniverse: usb.universe, reviewedLayout,
+      };
+      this.reset(reviewedLayout);
+      return usb.name;
+    } finally {
+      this.opening = false;
+    }
   }
 
   /** reviewedLayout is supplied only after an operator has reviewed this exact
@@ -77,7 +122,7 @@ export class DmxOutput {
     routing?: { plan: RoutePlan; patch: Patch },
     occupied?: readonly number[],
   ): Promise<string> {
-    if (this.opening || this.session) throw new Error('DMX is already open or connecting.');
+    if (this.opening || this.session || this.stoppingUsb) throw new Error('DMX is already open or connecting.');
     const input = address.trim();
     const url = new URL(/^https?:\/\//i.test(input) ? input : 'http://' + input);
     if (
@@ -141,8 +186,8 @@ export class DmxOutput {
         throw e;
       }
       const session: Session = (this.session = {
-        endpoint,
-        token: data.token,
+        send: (body) => post(endpoint, data.token, body),
+        stop: () => post(endpoint + '/stop', data.token),
         maxUniverse: data.maxUniverse,
         maxUniverses: data.maxUniverses,
         usbUniverse,
@@ -156,12 +201,7 @@ export class DmxOutput {
             if (this.session === session) this.fail('Manual release unconfirmed. ' + message(error));
           },
         );
-      this.held.clear();
-      this.layout = review?.layout ?? '';
-      this.busy = this.dark = this.pendingBlackout = false;
-      this.lastSent = -Infinity;
-      this.count = this.rate = 0;
-      this.lastSample = performance.now();
+      this.reset(review?.layout ?? '');
       return (
         data.outputs.join(' + ') +
         (review
@@ -176,6 +216,9 @@ export class DmxOutput {
   send(patch: Patch, colors: Colors, blackout = false, aims?: Aims, manualAllowed = false): void {
     const session = this.session;
     if (!session) return;
+    // First write establishes the reviewed heads' actual starting positions
+    // in the dark. The next render can light them after the write completes.
+    if (session.directUsb && !this.buffer) blackout = true;
     if (session.usbUniverse !== undefined &&
         (patch.universes.length !== 1 || patch.universes[0] !== session.usbUniverse)) {
       this.fail('DMX USB Pro requires a patch occupying only U' + session.usbUniverse + '. Reconnect after review.');
@@ -212,7 +255,8 @@ export class DmxOutput {
       return;
     }
     const now = performance.now();
-    if (blackout === this.dark && now - this.lastSent < 25) return;
+    if (!this.clocked && (blackout === this.dark || (session.directUsb && !blackout)) && now - this.lastSent < 25)
+      return;
     this.lastSent = now;
     this.dark = blackout;
     this.layout = patch.layoutKey;
@@ -273,11 +317,12 @@ export class DmxOutput {
     this.buffer = encodeDmx(patch, colors, blackout, this.held, this.buffer);
     const expectedUniverses = patch.universes.length;
     this.busy = true;
-    void (session.manual?.send(this.buffer) ?? post(session.endpoint, session.token, this.buffer))
+    void (session.manual?.send(this.buffer) ?? session.send(this.buffer))
       .then((reply) => {
         if (this.session !== session) return;
         // Older bridges omit this count. Manual holds have their own reply contract.
-        if (!session.manual && reply.universes !== undefined && reply.universes !== expectedUniverses)
+        if (!session.manual && reply && 'universes' in reply && reply.universes !== undefined &&
+            reply.universes !== expectedUniverses)
           throw Error('DMX bridge acknowledged a partial frame. Check universe routing before reconnecting.');
         this.busy = false;
         this.count++;
@@ -304,15 +349,22 @@ export class DmxOutput {
 
   async disconnect(): Promise<void> {
     this.cancelled = true;
+    if (this.stoppingUsb) return this.stoppingUsb;
     const session = this.session;
     this.session = undefined;
     this.buffer = undefined;
     if (!session) return;
     session.manual?.close();
+    if (session.directUsb) {
+      this.stoppingUsb = session.stop().then(() => {}, error => {
+        this.onError('USB blackout unconfirmed. ' + message(error));
+      }).finally(() => { this.stoppingUsb = undefined; });
+      return this.stoppingUsb;
+    }
     // The bridge invalidates this token before acknowledging the blackout. Any late
     // in-flight request cannot re-light the desk, even when the tab is unloading.
     try {
-      await post(session.endpoint + '/stop', session.token);
+      await session.stop();
     } catch (error) {
       this.onError(`Blackout unconfirmed. ${message(error)}`);
     }
