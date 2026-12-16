@@ -2,6 +2,8 @@
 
 Use **Ctrl+K** or **Cmd+K** in Studio, or choose **Show file > Show assistant**. Disconnect output, stop timecode chase and let any pending Director score finish first.
 
+For an external assistant, use the [local MCP server](studio-mcp.md). The **Open** folder accepts a saved steps file or a matching `.versions.json` review bundle. Choose a version to preview it before applying.
+
 ## Direct the lights
 
 For a fixture-level change, choose **Examples → Tracking** or enter `cue 2 fixture 2 level 70% only`. Check the source and any protection under **Cues → Tracking**. The [tracking guide](cue-tracking.md) covers carry, restore, block and release.
