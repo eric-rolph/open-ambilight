@@ -3,28 +3,29 @@ import type { Show } from './model';
 import { buildPatch, type Patch } from './patch';
 import { clock } from './ui';
 import { mountOffline } from './offlineStudio';
+import { findTargets } from './showTargets';
+import { isNightfallRig } from './nightfallRig';
+import { findExchange, isNativeProjectQuery } from './exchangeFinder';
+import { directLookup, exactTool, rankTools, type Command } from './toolSearch';
 import './showMenu.css';
 
-type Command = [
-  action: string,
-  glyph: Icon,
-  title: string,
-  description: string,
-  shortcut?: string,
-  keywords?: string,
-];
 const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Music & design',
     items: [
+      ['source', 'AudioLines', 'Audio source', 'Load a song or listen to PC audio', '', 'spotify input system microphone tab loopback wav mp3 song music file import sound listen capture'],
       [
         'conduct',
         'Sparkles',
-        'Create a show from music',
-        'Play a file or listen to your PC',
+        'Show Director',
+        'Create lighting for the current music',
         '',
-        'spotify sound ai director system audio loopback microphone song',
+        'ai director create a show from music song generate drops score automate',
       ],
+      ['refine', 'Paintbrush', 'Refine cues', 'Compare AI edits with the original', '', 'revise prompt ai changes keep color preview'],
+      ['addFixture', 'Plus', 'Add fixtures', 'Choose a light type and placement', '', 'add light lights strip stage create insert moving head bar pixels'],
+      ['tracking', 'Rows3', 'Cue tracking', 'Trace and edit values across cues', '', 'tracking intensity pan tilt zoom gobo emitters rgb block assert'],
+      ['programSources:cue', 'History', 'Programming sources', 'Trace authorship and protect edits', '', 'ai ownership human locks regeneration tracking history'],
       [
         'models',
         'Cpu',
@@ -144,7 +145,7 @@ const groups: { name: string; items: Command[] }[] = [
         'Pixel mapping',
         'Map an image or video to lights',
         '',
-        'media led matrix strip',
+        'media led matrix strip wall studio vj video mapping image projector',
       ],
     ],
   },
@@ -237,7 +238,12 @@ const groups: { name: string; items: Command[] }[] = [
         '',
         'packages zip electrics recovery modules import export',
       ],
-      ['exchange', 'FolderOpen', 'File exchange', 'Compare patches, plans and cue timing', '', 'import export open save files vectorworks grandMA3 Eos Augment3d QLC+ Ableton Live xLights GDTF MVR SVG ALS QXW CSV ESF3D XSQ USITT ASCII ASC grandMA2 XML Max maxpat Resolume AVC video columns compare revision'],
+      ['exchange', 'FolderOpen', 'File exchange', 'Open a file or find a supported format', '', 'import export open save files app compare revision'],
+      ['exchange:native', 'Repeat2', 'Native projects', 'Pair originals and exports, verify returns', '', 'round trip handoff return compare projects revisions native.zip'],
+      ['compareMvr', 'Grid3x3', 'Compare a returned MVR', 'Check mounts, profiles and addresses', '', 'mvr cad drawing exchange return'],
+      ['reviseMvr', 'FileText', 'Update an MVR plot', 'Return a revised copy with original assets', '', 'mvr cad drawing exchange revision'],
+      ['rigModes', 'SlidersHorizontal', 'Touring fixture modes', 'Review manufacturers and channel counts', '', 'personality rivale extended compact generic rig dmx'],
+      ['outputs', 'Radio', 'Output settings', 'Review connections and devices', '', 'preview connect network controllers usb wled dmx adalight serial hardware'],
       [
         'files',
         'FileText',
@@ -314,169 +320,258 @@ const groups: { name: string; items: Command[] }[] = [
   },
 ];
 
-function action([id, glyph, title, detail, key, terms]: Command) {
-  return `<button type="button" data-act="${id}" data-terms="${esc([title, detail, terms ?? '', key ?? ''].join(' ').toLowerCase())}" class="sm-entry" title="${esc(title + ' · ' + detail)}">
- ${icon(glyph, 17)}<span><b>${esc(title)}</b><small>${esc(detail)}</small></span>${key ? '<kbd>' + esc(key) + '</kbd>' : ''}</button>`;
-}
+const tools = groups.slice(0, -1).flatMap(g => g.items);
+const practice = groups.at(-1)!.items;
+const registry = new Map(tools.map(item => [item[0], item]));
+const fileActions: Command[] = [
+  ['new', 'Plus', 'New show', 'Pick a venue, home or LED strip'],
+  ['open', 'FolderOpen', 'Open file', 'Choose music, a show, a drawing or an exchange file'],
+  ['save', 'Download', 'Export show', 'Download a Studio JSON copy'],
+  ['help', 'CircleHelp', 'Quick guide & shortcuts', 'Learn the controls', '?'],
+  ['undo', 'Undo2', 'Undo', 'Revert the last show edit'],
+  ['redo', 'Redo2', 'Redo', 'Restore the last undone edit'],
+];
 const workflow = {
-  all: 'All tools',
-  draft: 'Design',
-  program: 'Program',
-  prep: 'Live prep',
-};
+  all: ['All tools', 'LayoutGrid'],
+  draft: ['Stage & rig', 'Box'],
+  program: ['Programming', 'SlidersHorizontal'],
+  prep: ['Live prep', 'Radio'],
+  exchange: ['Files & exchange', 'Repeat2'],
+  practice: ['Practice shows', 'Disc3'],
+} satisfies Record<string, [string, Icon]>;
 type Phase = keyof typeof workflow;
-function overview(s: Show, patch: Patch, key: Phase) {
-  const missing = s.fixtures.filter((f) => !f.circuit.trim() || !f.watts).length;
-  const manual = s.cues.filter((c) => !c.trigger).length;
-  const locked = s.cues.filter((c) => c.arc?.locked).length;
-  const scored = s.cues.filter((c) => c.arc).length;
-  const context: Record<Phase, string> = {
-    all:
-      s.fixtures.length +
-      ' fixtures · ' +
-      patch.pixels.toLocaleString() +
-      ' pixels · ' +
-      s.cues.length +
-      ' cues',
-    draft:
-      patch.universes.length +
-      ' universes · ' +
-      (missing ? missing + ' missing circuit or load' : 'All loads assigned'),
-    program: scored + ' of ' + s.cues.length + ' cues scored · ' + locked + ' locked · ' + clock(s.duration),
-    prep:
-      manual +
-      ' GO cues · ' +
-      (s.executors?.length ?? 0) +
-      ' playbacks · ' +
-      (s.take?.length ?? 0) +
-      ' recorded actions',
-  };
-  return context[key];
+const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
+  all: [
+    ['Create a show', 'source', 'conduct', 'buildSet', 'refine'],
+    ['Prepare the production', 'patchStudio', 'preflight', 'exchange', 'exchange:native'],
+    ['Shape the music', 'arc', 'motion', 'balance', 'lyrics', 'media', 'fx', 'projection', 'reference'],
+    ['Program cues', 'programmer', 'tracking', 'programSources:cue', 'timing', 'palettes', 'paths', 'marks', 'stackEdit'],
+    ['Direct with AI', 'assist', 'equipment', 'models'],
+    ['Stage & rig', 'addFixture', 'venue', 'profiles', 'rigModes', 'tour', 'circuits', 'motorAudit'],
+    ['Rehearse & run', 'workerDesk', 'rigLab', 'sync', 'setlist', 'signals', 'followSpot', 'coverage', 'audience', 'routes', 'outputs'],
+    ['Save & share', 'showFiles', 'packages', 'compareMvr', 'reviseMvr', 'changes', 'rehearsalRoom', 'independent', 'files', 'legacy'],
+  ],
+  draft: [
+    ['Build the space', 'venue', 'buildSet', 'exchange', 'compareMvr', 'tour', 'media'],
+    ['Add lights', 'addFixture', 'profiles', 'patchStudio', 'rigModes', 'equipment', 'circuits', 'routes'],
+    ['Check the plot', 'preflight', 'coverage', 'motorAudit', 'rigLab', 'audience'],
+  ],
+  program: [
+    ['Score the music', 'source', 'conduct', 'arc', 'lyrics', 'reference', 'equipment'],
+    ['Edit cues', 'programmer', 'tracking', 'programSources:cue', 'palettes', 'timing', 'stackEdit'],
+    ['Design the look', 'motion', 'balance', 'paths', 'marks', 'fx', 'projection', 'media'],
+    ['Work with AI', 'refine', 'assist', 'models'],
+  ],
+  prep: [
+    ['Check the rig', 'preflight', 'rigLab', 'motorAudit', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
+    ['Rehearse', 'workerDesk', 'signals', 'stackEdit', 'timing', 'followSpot', 'marks', 'sync', 'setlist'],
+    ['Hand off & run', 'independent', 'rehearsalRoom', 'changes', 'exchange', 'files', 'packages', 'outputs'],
+  ],
+  exchange: [
+    ['Work with other apps', 'exchange', 'exchange:native', 'compareMvr', 'reviseMvr', 'profiles', 'legacy'],
+    ['Save & collaborate', 'showFiles', 'packages', 'files', 'changes', 'rehearsalRoom', 'independent'],
+  ],
+};
+const pinKey = 'open-ambilight-tool-pins-v1';
+const pinnable = (id: string) => registry.has(id) && id !== 'legacy';
+function readPins(): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(pinKey) || '[]');
+    return Array.isArray(list) ? [...new Set(list.filter(pinnable))] : [];
+  } catch {
+    return [];
+  }
 }
-function phaseGroups(key: Phase) {
-  if (key === 'all') return groups;
-  const sets: Record<Exclude<Phase, 'all'>, string[][]> = {
-    draft: [
-      ['01 · Layout', 'showFiles', 'venue', 'buildSet', 'exchange', 'files', 'legacy'],
-      ['02 · Lighting', 'profiles', 'equipment', 'patchStudio', 'circuits', 'tour'],
-      ['03 · Review', 'preflight', 'rigLab', 'motorAudit', 'changes', 'packages'],
-    ],
-    program: [
-      ['01 · Create', 'models', 'conduct', 'equipment', 'assist', 'arc', 'lyrics', 'reference'],
-      ['02 · Refine', 'programmer', 'palettes', 'motion', 'paths', 'balance', 'fx', 'projection', 'media'],
-      ['03 · Rehearse', 'workerDesk', 'rigLab', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
-    ],
-    prep: [
-      ['01 · Check the rig', 'preflight', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
-      ['02 · Rehearse', 'workerDesk', 'rigLab', 'signals', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
-      ['03 · Handoff', 'independent', 'rehearsalRoom', 'changes', 'exchange', 'files', 'packages'],
-    ],
-  };
-  const commands = new Map(groups.flatMap((g) => g.items.map((cmd) => [cmd[0], cmd] as const)));
-  return sets[key].map(([name, ...items]) => ({ name, items: items.map((id) => commands.get(id)!) }));
+
+function entry([id, glyph, title, detail, key]: Command, pinned: boolean, extra = '') {
+  const label = (pinned ? 'Unpin ' : 'Pin ') + title;
+  return `<div class="sm-row">
+    <button type="button" data-act="${esc(id)}" class="sm-entry" title="${esc(title + ' · ' + detail)}" ${extra}>
+      ${icon(glyph, 17)}<span><b>${esc(title)}</b><small>${esc(detail)}</small></span>${key ? '<kbd>' + esc(key) + '</kbd>' : ''}
+    </button>
+    ${pinnable(id) ? `<button type="button" class="sm-pin" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${pinned}" data-pin="${esc(id)}">${icon('Pin', 14)}</button>` : ''}
+  </div>`;
 }
-export function project(s: Show, saved: boolean, patch: Patch = buildPatch(s.fixtures), switchLabel = '', olderWorkspace = false) {
+
+function overview(s: Show, patch: Patch, phase: Phase) {
+  if (phase === 'draft') {
+    const missing = s.fixtures.filter(f => !f.circuit.trim() || !f.watts).length;
+    return patch.universes.length + ' universes · ' + (missing ? missing + ' missing circuit or load' : 'All loads assigned');
+  }
+  if (phase === 'program') return s.cues.filter(c => c.arc).length + ' of ' + s.cues.length +
+    ' cues scored · ' + s.cues.filter(c => c.arc?.locked).length + ' locked · ' + clock(s.duration);
+  if (phase === 'prep') return s.cues.filter(c => !c.trigger).length + ' GO cues · ' +
+    (s.executors?.length ?? 0) + ' playbacks · ' + (s.take?.length ?? 0) + ' recorded actions';
+  if (phase === 'exchange') return 'Keep a Studio copy and your media before transferring files.';
+  if (phase === 'practice') return 'Opening an example leaves this show. Export your edits first.';
+  return s.fixtures.length + ' fixtures · ' + patch.pixels.toLocaleString() + ' pixels · ' + s.cues.length + ' cues';
+}
+
+function formatResult(text: string): Command | undefined {
+  const term = text.replace(/^(?:open|import|export|save|compare)\s+/i, '').trim();
+  if (term.length < 2 || !/[a-z]/i.test(term)) return;
+  const path = findExchange(term)[0];
+  if (!path) return;
+  if (path.target === 'native' && isNativeProjectQuery(term)) return registry.get('exchange:native');
+  const ext = /(?:^|\.)(mvr|gdtf|xml|csv|json|mid|zip|svg|dxf|tsv)$/i.exec(term)?.[1];
+  const title = ext ? ext.toUpperCase() : path.title;
+  const detail = ext ? 'Review supported apps, formats and import options' : path.via + ' · ' + path.open;
+  return ['exchange:search:' + encodeURIComponent(term.replace(/\p{Surrogate}/gu, '')), 'Repeat2', title + ' · File exchange', detail];
+}
+
+export function project(
+  s: Show, saved: boolean, patch: Patch = buildPatch(s.fixtures), switchLabel = '', olderWorkspace = false,
+  context = { find: false, canInspect: true, director: false, undo: false, redo: false },
+) {
   let phase: Phase = 'all';
-  const entries = (p: Phase) =>
-    phaseGroups(p)
-      .map(
-        (g, i) =>
-          `<div class="sm-group sm-group-${i}"><h3>${esc(g.name)}</h3>${g.items.map(action).join('')}</div>`,
-      )
-      .join('');
+  let pins = readPins();
+  const touring = isNightfallRig(s);
+  const available = (id: string) => id !== 'rigModes' || touring;
   open(
-    'Show file',
+    'Show file & tools',
     `<div class="sm-file">
- <label>${icon('PencilRuler', 15)}${input('name', s.name, 'Project name')}</label>
- ${btn('new', 'Plus', 'New show', 'New show', 'box') + btn('open', 'FolderOpen', 'Open show', 'Open a show, plot, fixture, sequence, timing file or player snapshot', 'box') + btn('save', 'Download', 'Export show', 'Export show', 'primary')}
- </div>
- <div class="sm-search">${icon('Search', 17)}<input type="search" autocomplete="off" aria-label="Find a tool or practice show" placeholder="Find a tool or practice show" spellcheck="false" maxlength="120"><small role="status"></small></div>
- <div class="sm-phase">
-  <div role="group" aria-label="Show tools by workflow">${Object.entries(workflow)
-    .map(
-      ([key, name]) =>
-        `<button type="button" data-phase="${key}" aria-pressed="${key === phase}">${name}</button>`,
-    )
-    .join('')}</div>
-  <small id="sm-overview">${esc(overview(s, patch, phase))}</small>
-  ${!patch.valid ? btn('preflight', 'Triangle', 'Patch issues', 'Review patch issues', 'sm-patch-alert') : ''}
- </div>
- <div class="sm-results">
- ${entries(phase)}
- <p class="sm-empty" hidden>No matches. Try “music”, “patch” or “strip”.</p>
- </div>
- <div class="sm-foot">${olderWorkspace ? btn('switchHome:older', 'History', 'Earlier workspace') : ''}${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}<a class="sm-classic" href="https://eric-rolph.github.io/open-ambilight-classic/" target="_blank" rel="noopener noreferrer" title="Open Ambilight Classic (standalone repo)">${icon('House', 15)}Open Classic</a>${btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
- <small class="${saved ? '' : 'sm-warning'}">${saved ? 'Autosaved locally. Exports exclude audio and device access.' : 'Storage full. Export before closing.'}</small></div>`,
+      <label>${icon('PencilRuler', 15)}${input('name', s.name, 'Project name')}</label>
+      ${btn('new', 'Plus', 'New show', 'New show', 'box') + btn('open', 'FolderOpen', 'Open file', 'Open file · Shows, songs, plots, fixtures, sequences and timing files', 'box') + btn('save', 'Download', 'Export show', 'Export show · Studio JSON', 'primary')}
+    </div>
+    <div class="sm-search">${icon('Search', 18)}<input type="search" autocomplete="off" aria-label="Find a tool, cue, fixture, app or practice show" placeholder="Search tools, cues, fixtures or apps" spellcheck="false" maxlength="120"><small role="status"></small><kbd title="Press / to open Tools">/</kbd></div>
+    <div class="sm-body">
+      <div class="sm-phase" role="group" aria-label="Show tools by workflow">${Object.entries(workflow)
+        .map(([key, [name, glyph]]) => `<button type="button" data-phase="${key}" aria-pressed="${key === phase}">${icon(glyph, 16)}${name}</button>`).join('')}
+        <div class="sm-hints"><strong>Try a search</strong>${['Cue 1', 'Fixture 1', 'DMX 1.001', 'REAPER'].map(example =>
+          `<button type="button" data-query="${example}">${example}${icon('ArrowRight', 13)}</button>`).join('')}</div>
+      </div>
+      <div class="sm-main">
+        <div class="sm-context"><span id="sm-overview"></span>${!patch.valid ? btn('preflight', 'Triangle', 'Patch issues', 'Review patch issues', 'sm-patch-alert') : ''}</div>
+        <div class="sm-results"></div>
+      </div>
+    </div>
+    <div class="sm-foot">${olderWorkspace ? btn('switchHome:older', 'History', 'Earlier workspace') : ''}${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}<a class="sm-classic" href="https://eric-rolph.github.io/open-ambilight-classic/" target="_blank" rel="noopener noreferrer">${icon('House', 15)}Classic</a>${btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
+      <small class="${saved ? '' : 'sm-warning'}">${saved ? 'Local autosave · Keep audio and media separately.' : 'Local save failed. Export before closing.'}</small>
+    </div>`,
   );
   dialog.className = 'show-menu';
   mountOffline(dialog);
   const search = dialog.querySelector<HTMLInputElement>('.sm-search input')!;
   const result = dialog.querySelector<HTMLElement>('.sm-results')!;
   const count = dialog.querySelector<HTMLElement>('.sm-search small')!;
-  const buttons = () => Array.from(result.querySelectorAll<HTMLButtonElement>('.sm-entry'));
+  const info = dialog.querySelector<HTMLElement>('#sm-overview')!;
   const selectors = dialog.querySelectorAll<HTMLButtonElement>('[data-phase]');
-  const updatePhase = (p: Phase) => {
-    phase = p;
-    for (const control of selectors)
-      control.setAttribute('aria-pressed', String(control.dataset.phase === phase));
-    const display = dialog.querySelector('#sm-overview')!;
-    display.textContent = overview(s, patch, p);
-    for (const part of result.querySelectorAll('.sm-group')) part.remove();
-    result.insertAdjacentHTML('afterbegin', entries(p));
-  };
-  for (const control of selectors)
-    control.onclick = () => {
-      search.value = '';
-      updatePhase(control.dataset.phase as Phase);
-      filter();
-    };
-  const empty = result.querySelector<HTMLElement>('.sm-empty')!;
-  function filter() {
-    const text = search.value.trim().toLowerCase(),
-      words = text.split(/\s+/);
-    if (text && !result.style.minHeight)
-      result.style.minHeight = 'min(' + result.clientHeight + 'px,max(90px,93dvh - 261px))';
-    if (!text) result.style.minHeight = '';
-    if (text && phase !== 'all') updatePhase('all');
-    for (const b of buttons())
-      b.hidden = !words.every((w) =>
-        w.length === 2
-          ? b.dataset.terms!.split(/\s+/).some((t) => t.startsWith(w))
-          : b.dataset.terms!.includes(w),
-      );
-    for (const g of result.querySelectorAll<HTMLElement>('.sm-group'))
-      g.hidden = !g.querySelector('button:not([hidden])');
-    const n = buttons().filter((b) => !b.hidden).length;
-    empty.hidden = n !== 0;
-    count.textContent = !text ? '' : n === 1 ? '1 match' : n + ' matches';
-    result.classList.toggle('sm-filter', !!text);
+  const buttons = () => Array.from(result.querySelectorAll<HTMLButtonElement>('.sm-entry:not(:disabled)'));
+
+  function draw() {
+    const raw = search.value.trim();
+    for (const control of selectors) control.setAttribute('aria-pressed', String(!raw && control.dataset.phase === phase));
+    const sections: string[] = [];
+    function section(name: string, items: Command[], extra = '', cls = '') {
+      items = items.filter(([id]) => available(id));
+      if (!items.length) return;
+      sections.push(`<div class="sm-group ${cls}"><h3>${esc(name)}</h3>${items.map(item => entry(item, pins.includes(item[0]), extra)).join('')}</div>`);
+    }
+    result.classList.toggle('sm-filter', !!raw);
+    if (raw) {
+      const direct = directLookup(raw);
+      const exact = exactTool(raw);
+      const targets = exact ? [] : findTargets(s, raw);
+      const toolsFound = direct ? [] : exact ? [...tools, ...fileActions].filter(row => row[0] === exact) : rankTools(tools.filter(([id]) => available(id)), raw);
+      const format = direct || exact ? undefined : formatResult(raw);
+      const demos = direct || exact ? [] : rankTools(practice, raw);
+      const match = format && !toolsFound.some(item => item[0] === format[0]) ? [format] : [];
+      const filesFirst = match.length && (!toolsFound.length || /[.]/.test(raw) ||
+        /^(open|import|export|save)\s/i.test(raw) || format![2].split(' · ')[0].toLowerCase() === raw.toLowerCase());
+      if (filesFirst) section('Files & exchange', match);
+      const targetSection = () => section('In this show', targets.map(t => [
+        (t.kind === 'cue' ? 'inspectCue:' : 'inspectFixture:') + t.index,
+        t.kind === 'cue' ? 'ListVideo' : 'Spotlight', t.title, t.detail,
+      ]), context.canInspect ? '' : 'disabled');
+      const scoped = /^(cue|dmx|fixture|mvr)[\s:@#]/i.test(raw);
+      if (scoped) targetSection();
+      const unavailable = (exact === 'undo' || exact === 'redo') && !context[exact];
+      section('Tools', toolsFound, unavailable ? 'disabled' : '');
+      if (!scoped) targetSection();
+      if (!filesFirst) section('Files & exchange', match);
+      section('Practice shows · opens another show', demos, 'data-practice');
+      const n = targets.length + toolsFound.length + demos.length + match.length;
+      count.textContent = n === 1 ? '1 match' : n + ' matches';
+      info.textContent = unavailable ? 'No ' + exact + ' available right now.' : targets.length
+        ? context.canInspect ? 'Select a cue to pause and edit, or a fixture to inspect.' : 'Return to Design in Preview and stop live inputs to inspect cues or fixtures.'
+        : 'Search across all tools · Use ↑ ↓ to select and Enter to open.';
+      if (!sections.length) sections.push('<p class="sm-empty">' + (direct
+        ? 'No match in this show. Use cue call numbers, fixture rows or DMX start addresses.'
+        : 'No matches. Try a tool name, a cue number or a file extension.') + '</p>');
+    } else {
+      count.textContent = '';
+      info.textContent = context.director ? 'Director preview · Project counts refer to the saved cues.' : overview(s, patch, phase);
+      if (phase === 'practice') section('Practice shows', practice, 'data-practice');
+      else {
+        if (phase === 'all') section('Pinned tools', pins.map(id => registry.get(id)!), '', 'sm-pinned');
+        for (const [name, ...ids] of shelves[phase]) {
+          section(name, ids.filter(id => phase !== 'all' || !pins.includes(id)).map(id => registry.get(id)!));
+        }
+      }
+    }
+    result.innerHTML = sections.join('');
     result.scrollTop = 0;
   }
-  search.oninput = filter;
-  search.onkeydown = (e) => {
+  for (const control of selectors) control.onclick = () => {
+    phase = control.dataset.phase as Phase;
+    search.value = '';
+    draw();
+    control.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  for (const hint of dialog.querySelectorAll<HTMLButtonElement>('[data-query]')) hint.onclick = () => {
+    search.value = hint.dataset.query!;
+    draw();
+    search.focus();
+    search.select();
+  };
+  result.onclick = e => {
+    const pin = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-pin]');
+    if (!pin) return;
+    const id = pin.dataset.pin!;
+    if (!pinnable(id)) return;
+    pins = pins.includes(id) ? pins.filter(x => x !== id) : [...pins, id];
+    draw();
+    try { localStorage.setItem(pinKey, JSON.stringify(pins)); }
+    catch { count.textContent = 'Pins unavailable on this device'; }
+    result.querySelector<HTMLButtonElement>(`[data-pin="${id}"]`)?.focus();
+  };
+  search.oninput = draw;
+  search.onkeydown = e => {
     if (e.isComposing) return;
     if (e.key === 'Escape' && search.value) {
       e.preventDefault();
       search.value = '';
-      filter();
+      draw();
       return;
     }
-    const matches = buttons().filter((b) => !b.hidden);
-    if (e.key === 'Enter' && search.value.trim() && matches.length === 1) {
+    const matches = buttons();
+    if (e.key === 'Enter' && search.value.trim() && !e.repeat) {
       e.preventDefault();
-      matches[0].click();
+      if (matches.length === 1 && !matches[0].hasAttribute('data-practice') &&
+        !['legacy', 'undo', 'redo', 'save'].includes(matches[0].dataset.act!)) matches[0].click();
+      else matches[0]?.focus();
     } else if (e.key === 'ArrowDown' && matches.length) {
       e.preventDefault();
       matches[0].focus();
     }
   };
-  result.onkeydown = (e) => {
+  result.onkeydown = e => {
+    if (e.key === 'Escape' && search.value) {
+      e.preventDefault();
+      search.value = '';
+      draw();
+      search.focus();
+      return;
+    }
     if (!(e.target instanceof HTMLButtonElement) || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    const row = e.target.closest('.sm-row')?.querySelector<HTMLButtonElement>('.sm-entry');
+    if (!row) return;
     e.preventDefault();
-    const matches = buttons().filter((b) => !b.hidden);
-    const i = matches.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
+    const matches = buttons();
+    const i = matches.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1);
     if (i < 0) search.focus();
     else matches[i]?.focus();
   };
-  if (matchMedia('(pointer:fine)').matches) search.focus({ preventScroll: true });
+  draw();
+  if (context.find || matchMedia('(pointer:fine)').matches) search.focus({ preventScroll: true });
 }

@@ -5,11 +5,12 @@ import { beamStyles, framingStyles } from './beamScore';
 import { usesCloud, modelName, session, connectionLabel } from './modelConnection';
 import { arcColors, arcPalettes, arcShapes } from './arcLook';
 import { Director } from './director';
+import type { DirectorHandoff } from './directorHandoff';
 import { directionReview } from './directionReview';
 import { programPreviewReason, reviewProgram } from './programming';
 import { isLauncher } from './audio';
 import { schemes } from './harmony';
-import { byId, icon, btn, esc, field, select, range, clock } from './ui';
+import { byId, icon, btn, esc, field, select, range, clock, open } from './ui';
 import { sceneNames, chapters, styles, grade, colorRoot, hueCount, type Look } from './score';
 import { clamp, groups, effects } from './model';
 import type { AudioAnalysisFrame } from '../types';
@@ -35,9 +36,10 @@ export function board(d: Director) {
   ${preview ? `<p id="director-preview" role="status">${esc(preview)}</p>` : ''}
   <div id="concept"></div>
   <details id="director-review"><summary><span role="status"></span></summary><div></div></details>
-  <div class="take director-actions">${btn('equipment:score','SlidersHorizontal','Production score','Coordinate light, pixels and virtual effects','box')}</div>
   <div class="take director-actions">
-  ${btn('aiTake', 'Layers', 'Keep cues', 'Keep these cues', 'box') + btn('arc', 'ChartSpline', 'Song arc', 'Edit Song arc · A', 'box') + btn('refine', 'Sparkles', 'Refine & keep', 'Refine lighting', 'box')}</div>
+  ${btn('aiTake', 'Layers', 'Keep cues & edit', 'Keep cues & edit in the cue list', 'primary')}
+  ${btn('arc', 'ChartSpline', 'Song arc', 'Edit Song arc · A', 'box') + btn('refine', 'Sparkles', 'Refine', 'Refine lighting and keep cues', 'box')}
+  ${btn('equipment:score','SlidersHorizontal','Production score','Coordinate light, pixels and virtual effects','box')}</div>
   <div id="dir-view"></div>
   <div id="looks"></div>`;
   byId('right').innerHTML =
@@ -178,7 +180,7 @@ export function refreshBoard(d: Director) {
     'concept',
     `<small class="source-label">${icon(d.audio.source === 'spotify' ? 'Radio' : 'Music2', 13)}<span title="${esc(d.track)}">${esc(d.track)}</span></small>
     <h2>${esc(p.title)}</h2><p>${esc(d.arcStory || p.story)}</p>${landmarks(d)}
-    <div class="score-count">${icon('Layers', 13)}${d.count ? `${d.count} cue${d.count === 1 ? '' : 's'}${d.arcStory ? ' · AI arc' : ''} · ${d.live ? 'Live history' : d.scanIssue ? 'Waveform' : Math.round(d.bpm) + ' BPM'}` : d.live ? 'Waiting for music' : 'Analyzing music'}</div>`,
+    <div class="score-count">${icon('Layers', 13)}${d.count ? `Draft · ${d.count} cue${d.count === 1 ? '' : 's'}${d.arcStory ? ' · AI arc' : ''} · ${d.live ? 'Live history' : d.scanIssue ? 'Waveform' : Math.round(d.bpm) + ' BPM'}` : d.live ? 'Waiting for music' : 'Analyzing music'}</div>`,
   );
   const root = colorRoot(d.looks);
   const graded = d.looks.map((look) => grade(look, d.direction, root));
@@ -395,8 +397,45 @@ export function updateMeter(d: Director, a: AudioAnalysisFrame) {
     if (b) b.style.width = clamp(v) * 100 + '%';
   });
 }
+export function offerDirectorHandoff(
+  d: Director, { kind, destination }: DirectorHandoff, connected: boolean,
+  choose: (useDraft: boolean) => void,
+) {
+  const exporting = kind === 'export';
+  const continuing = kind === 'continue';
+  const unavailable = d.pending || !d.ready || (!exporting && connected);
+  const reason = d.pending ? 'Scoring is still in progress. Stay in Director to finish.'
+    : !d.ready ? 'Wait for the first cue to finish recording.'
+    : connected && !exporting ? 'Disconnect output before keeping cues.' : '';
+  const action = exporting ? 'Export draft copy' : continuing ? 'Keep cues & continue' : 'Keep cues & edit';
+  const alternative = exporting ? 'Export current show' :
+    kind === 'input' ? 'Replace draft with new music' : 'Discard draft & continue';
+  const note = exporting
+    ? 'Both copies leave the show unchanged. Audio stays on this device.'
+    : continuing
+      ? 'Keeping the draft replaces the current cues and opens ' + destination + '. You can undo the change.'
+      : 'Keep the draft to edit it in Cues, or discard it to continue to ' + destination + '.';
+  const count = (n: number) => n + (n === 1 ? ' cue' : ' cues');
+  open(exporting ? 'Export show' : 'Keep the Director draft?',
+    `<div id="director-handoff">
+      <h3>${esc(d.track || d.audio.title)}</h3>
+      <p>Draft · ${esc(d.concept.title)} · ${count(d.count)}${d.live ? ' so far' : ''}<br>Current show · ${esc(d.show.name)} · ${count(d.show.cues.length)}</p>
+      <p>${esc(note)}${d.live ? ' Live recording continues while you decide.' : ''}</p>
+      ${reason ? '<p role="status">' + reason + '</p>' : ''}
+      ${btn('draftPrimary', exporting ? 'Download' : 'Layers', action, action, 'primary', unavailable ? 'disabled' : '')}
+      ${btn('draftAlternative', exporting ? 'Download' : 'ArrowRight', alternative, alternative, 'box')}
+      ${btn('close', 'ArrowLeft', 'Stay in Director')}
+    </div>`);
+  const panel = byId('director-handoff');
+  for (const name of ['draftPrimary', 'draftAlternative']) {
+    panel.querySelector<HTMLButtonElement>('[data-act=' + name + ']')!.onclick = (e) => {
+      e.stopPropagation();
+      choose(name === 'draftPrimary');
+    };
+  }
+}
 export function directorInfo() {
-  return `<p>Show Director runs while this workspace is open. Choose Song arc to compare and edit individual cues or Keep cues to take the score into Studio.</p>
+  return `<p>Choose Song arc to compare cues or Refine to review changes. Keep cues &amp; edit replaces your cue list. Select Edit look on a cue to change its layers. Undo restores the previous list. Export show lets you download a draft copy first.</p>
    <h3>Music file</h3><p>Pick a song on this computer. Studio analyzes its rhythm, tone and energy, then generates timed cues. Generate show creates a new variation with the same musical timing. For a four-stem score, select Separate instruments in the local launcher or open a matching .music.json analysis. Audio stays on this device. Concert uses the lookahead setting. Stop scoring discards a pending result while local inference may finish in the background.</p>
    <h3>PC audio</h3><p>In desktop Chrome or Edge, choose a music tab and enable tab audio. For desktop apps on Windows, choose Entire Screen and enable system audio. Studio discards video immediately. Check the meters and adjust Input gain. Each musical change is detected as it happens. Pause ends sharing.</p>
    <h3>Direct the show</h3><p>Choose Hold a look to override the current cue. Follow restores automatic changes. Hit drop fires the accent immediately. For timed audio, use the colored blocks to jump to a section.</p>

@@ -77,12 +77,12 @@ export function rigPanel(show: Show, selected: string, expanded: Set<string>, fi
         ${
           open
             ? list
-                .slice(0, 150)
+                .filter(({ f }, i) => i < 150 || f.id === selected)
                 .map(
                   ({ f, i }) =>
                     `<div class="fixture row ${selected === f.id ? 'chosen' : ''} ${f.enabled ? '' : 'dim'}"><button class="item" data-act="fixture:${i}">${icon(kindIcons[f.kind], 14)}<span>${esc(f.name)}</span></button>${btn('toggleFixture:' + i, f.enabled ? 'Eye' : 'EyeOff', '', 'Toggle ' + f.name)}</div>`,
                 )
-                .join('') + (list.length > 150 ? '<p>Showing 150. Narrow the search or open Patch.</p>' : '')
+                .join('') + (list.length > 150 ? '<p>Showing the first 150 and any selected fixture. Narrow the search or open Patch.</p>' : '')
             : ''
         }`;
         })
@@ -119,7 +119,7 @@ export function layerPanel(
        ${l.point ? btn('clearMark', 'X', 'Clear focus', 'Clear layer focus mark', 'lp-name-tag') : ''}
       </div>
       ${colorInspector(c, l)}
-      <div class="labelrow">${c.arc || l.keepColor ? 'Layer colors' : 'Color palette'} <button class="text" data-act="palette">${palette < 0 ? 'Custom' : esc(palettes[palette].name)} ${icon('ChevronDown', 13)}</button></div>
+      <div class="labelrow">Color palette <button class="text" data-act="palette">${palette < 0 ? 'Custom' : esc(palettes[palette].name)} ${icon('ChevronDown', 13)}</button></div>
       <div class="swatches">${l.colors.map((v, i) => `<input type="color" aria-label="Color ${i + 1}" data-key="color.${i}" value="${v}">`).join('')}${btn('palette', 'Grid2x2', '', 'Choose palette', 'box')}</div>
       ${range('layer.level', l.level, 'Intensity')}
       ${btn('fixtureTime', 'Rows3', 'Time these fixtures', 'Edit incoming cue timing for every fixture in this layer', 'box')}
@@ -252,6 +252,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
         .includes(query.toLowerCase()),
     );
   const pages = Math.max(1, Math.ceil(rows.length / 100));
+  page = Math.min(page, pages - 1);
   const err = p.errors[0];
   return `<div class="sheetheader">
     <div class="row"><h1>Patch</h1>${btn('addFixture', 'Plus', 'Add fixtures', '', 'box')}${btn('patchStudio', 'Grid2x2', 'Patch studio', 'U · Review channels, modes and paperwork', 'box')}${btn('tour', 'ArrowRight', 'Transfer rig', 'Map the show to a different lighting rig', 'box')}${btn('profiles', 'Settings2', 'Profiles', 'GDTF, OFL and custom fixture profiles', 'box')}${btn('auto', 'Cable', 'Auto patch', 'Readdress in order', 'box')}
@@ -264,7 +265,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
     <span class="${err ? 'warn' : 'ok'}">${esc(err || 'No patch conflicts')}</span>
     ${pages > 1 ? btn('prevPage', 'ChevronRight', '', 'Previous fixtures', 'reverse', page ? '' : 'disabled') + `${page + 1} / ${pages}` + btn('nextPage', 'ChevronRight', '', 'Next fixtures', '', page >= pages - 1 ? 'disabled' : '') : ''}</div>
     </div>
-    <div class="table"><table><thead><tr>${['#', 'Fixture', 'Group', 'Profile', 'Pixels', 'Universe', 'Channel', 'End', 'Circuit', 'Watts', 'Cable (m)', 'Focus notes', ''].map((t) => `<th>${t}</th>`).join('')}</tr></thead>
+    <div class="table" tabindex="0" role="region" aria-label="Scrollable fixture patch" data-page="${page}"><table aria-label="Fixture patch"><thead><tr>${['#', 'Fixture', 'Group', 'Profile', 'Pixels', 'Universe', 'Channel', 'End', 'Circuit', 'Watts', 'Cable (m)', 'Focus notes'].map((t) => `<th>${t}</th>`).join('')}</tr></thead>
     <tbody>${rows
       .slice(page * 100, page * 100 + 100)
       .map(({ r, i }) => {
@@ -273,8 +274,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
         const col = (key: keyof Fixture, min = 0, max = 100000, step = 1) =>
           `<td>${input(k + key, f[key] as number | string, f.name + ' ' + key, min, max, step)}</td>`;
         return `<tr class="${r.errors.length ? 'bad' : ''}" title="${esc(r.errors.join(' '))}">
-      <td>${i + 1}</td>${col('name')}<td>${select(k + 'group', groups, f.group, 'Group')}</td><td><div class="row">${f.personality ? '' : select(k + 'profile', profiles, f.profile, 'Profile')}${btn('profiles:' + i, 'Settings2', f.personality ? f.personality.name + ' · ' + f.personality.mode : '', 'Profile for ' + f.name, 'profile-link')}</div></td>${f.personality ? `<td>${f.ledCount} ${btn('toggleFixture:' + i, f.enabled ? 'Eye' : 'EyeOff', '', f.enabled ? 'Mute' : 'Enable')}</td>` : col('ledCount', 1, 250000)}${col('dmxUniverse', 1, 32768)}${col('dmxChannel', 1, 512)}<td>${r.endUniverse}.${r.endChannel}</td>${col('circuit')}${col('watts', 0, 100000, 0.01)}${col('cable', 0, 100000, 0.01)}${col('focus')}
-      <td>${btn('fixture:' + i, 'PencilRuler', '', 'Edit ' + f.name)}</td></tr>`;
+      <td>${btn('fixture:' + i, 'PencilRuler', String(i + 1), 'Edit ' + f.name + ' in Design')}</td>${col('name')}<td>${select(k + 'group', groups, f.group, 'Group')}</td><td><div class="row">${f.personality ? '' : select(k + 'profile', profiles, f.profile, 'Profile')}${btn('profiles:' + i, 'Settings2', f.personality ? f.personality.name + ' · ' + f.personality.mode : '', 'Profile for ' + f.name, 'profile-link')}</div></td>${f.personality ? `<td>${f.ledCount} ${btn('toggleFixture:' + i, f.enabled ? 'Eye' : 'EyeOff', '', f.enabled ? 'Mute' : 'Enable')}</td>` : col('ledCount', 1, 250000)}${col('dmxUniverse', 1, 32768)}${col('dmxChannel', 1, 512)}<td>${r.endUniverse}.${r.endChannel}</td>${col('circuit')}${col('watts', 0, 100000, 0.01)}${col('cable', 0, 100000, 0.01)}${col('focus')}</tr>`;
       })
       .join('')}</tbody></table>${rows.length ? '' : '<p>No matching fixtures.</p>'}</div>`;
 }
@@ -288,7 +288,7 @@ export function cueSheet(s: Show, index: number) {
     ${btn('tracking','Rows3','Tracking','Track level, color, position, beam and individual cells across cues','box',s.fixtures.length?'':'disabled')}
     ${btn('equipment:score','ChartSpline','Production score','Direct lighting, pixels and simulated FX together','box')}
     ${btn('trackingDemo','ListMusic','Practice show','Open a separate Nightfall tracking example','box')}</div></div>
-    <div class="table"><table class="cues"><thead><tr>${['Cue', 'Name', 'Start (s)', 'Fade (s)', 'Live trigger', 'Look', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>
+    <div class="table" tabindex="0" role="region" aria-label="Scrollable cue list"><table class="cues" aria-label="Cue list"><thead><tr>${['Cue', 'Name', 'Look', 'Start (s)', 'Fade (s)', 'Live trigger', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>
     <tbody>${s.cues
       .map(
         (
@@ -296,9 +296,10 @@ export function cueSheet(s: Show, index: number) {
           i,
         ) => `<tr data-cue="${i}" class="${index === i ? 'selected' : ''}"><td>${btn('cue:' + i, 'Play', callLabel(c,i), 'Recall ' + c.name)}</td>
       <td>${input('cue.' + i + '.name', c.name, 'Cue name')}</td>
+      <td><button data-act="editCue:${i}" aria-label="Edit look for cue ${esc(callLabel(c, i))} · ${esc(c.name)}" title="Hold this cue and edit its layers in Design"><i style="background:${cueColor(c)}"></i>Edit look · ${c.layers.length} layer${c.layers.length === 1 ? '' : 's'} ${icon('SquarePen', 13)}</button></td>
       <td>${i ? input('cue.' + i + '.time', c.time, 'Start time', 0, s.duration, 0.001) : '0.00'}</td>
       <td><div class="tm-cue-field">${input('cue.' + i + '.fade', c.fade, 'Fade', 0, 120, 0.001)}${btn('timing:' + i, 'Rows3', '', c.transition ? 'Edit split timing · I' : 'Cue timing · I', c.transition ? 'tm-split' : '')}</div></td>
-      <td>${btn('stackEdit:' + i, null, i ? triggerLabel(c.trigger) : 'GO', 'Edit Live trigger', 'box')}</td><td><button data-act="editCue:${i}"><i style="background:${cueColor(c)}"></i>${c.layers.length} layers ${icon('SquarePen', 13)}</button></td>
+      <td>${btn('stackEdit:' + i, null, i ? triggerLabel(c.trigger) : 'GO', 'Edit Live trigger', 'box')}</td>
       <td>${Object.keys(c.focus).length} stored${heads ? btn('marks:' + i, 'Spotlight', c.marks ? Object.keys(c.marks).length + ' marks' : '', 'Move in black · ' + c.name, 'box') : ''}
       ${c.tracking ? btn('tracking:'+i,'Rows3',Object.keys(c.tracking).length+' tracked','Review tracking · '+c.name,'box'):''}</td>
       <td><textarea rows="2" data-key="cue.${i}.notes" aria-label="Operator notes" maxlength="4000">${esc(c.notes)}</textarea></td>

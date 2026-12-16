@@ -1087,6 +1087,43 @@ input[type='range']::-webkit-slider-thumb {
   overflow: auto;
   flex: 1;
 }
+#sheet .table {
+  scroll-padding: 40px 0 0 94px;
+}
+#sheet .table :is(td, th):first-child {
+  position: sticky;
+  left: 0;
+  padding-inline: 10px;
+  background-color: #191b23;
+  border-right: 1px solid #323440;
+}
+#sheet .table th:first-child {
+  background-color: #1e2028;
+  z-index: 2;
+  text-align: center;
+}
+#sheet .table .selected td:first-child {
+  background-color: #29263b;
+}
+#sheet .table .bad td:first-child {
+  background-color: #3b202e;
+}
+#sheet .table td:first-child button {
+  color: var(--violet);
+  font-variant-numeric: tabular-nums;
+}
+#sheet .cues input[data-key$=".time"] {
+  width: 122px;
+}
+@media (max-width: 600px) {
+  #sheet .table :is(td, th):first-child {
+    padding-inline: 3px;
+  }
+  #sheet .table td:nth-child(2) input {
+    min-width: 104px;
+    width: 120px;
+  }
+}
 table {
   border-collapse: separate;
   border-spacing: 0;

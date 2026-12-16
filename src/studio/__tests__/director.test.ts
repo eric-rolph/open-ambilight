@@ -2,6 +2,7 @@ import { describe, it, vi, afterEach, expect } from 'vitest';
 import { StudioAudio } from '../audio';
 import { EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
 import { Director, localRequest } from '../director';
+import { directorHandoff } from '../directorHandoff';
 import { createShow, palettes } from '../presets';
 import { harmony, hue, library } from '../harmony';
 import { ShowEngine } from '../engine';
@@ -27,6 +28,49 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('Hosted show creation', () => {
+  it('separates workspace changes, destructive replacements and exports from review tools', () => {
+    for (const a of ['design', 'cues', 'patch', 'live', 'exchange:native', 'exchange:search:MVR', 'showFiles', 'programSources:cue', 'addFixture'])
+      expect(directorHandoff(a)?.kind).toBe('continue');
+    for (const a of ['new', 'open', 'concert:nightfall', 'trackingDemo', 'deskExample', 'stackDemo:strip'])
+      expect(directorHandoff(a)?.kind).toBe('replace');
+    for (const a of ['loadAudio', 'source:mic', 'source:system'])
+      expect(directorHandoff(a)?.kind).toBe('input');
+    expect(directorHandoff('save')?.kind).toBe('export');
+    for (const a of ['project', 'project:find', 'conduct', 'close', 'stackDemo', 'source', 'aiTake',
+      'assist', 'refine', 'arc', 'aiWrite', 'black', 'disconnect', 'play', 'constructor'])
+      expect(directorHandoff(a)).toBeUndefined();
+  });
+  it('protects a variation, control change or marked hit while keeping demo auditions frictionless', async () => {
+    vi.stubGlobal('location', { origin: 'https://example.github.io' });
+    const audio = new StudioAudio();
+    const fresh = () => new Director(audio, createShow('four'), () => {});
+    const d = fresh();
+    d.seek(1);
+    d.toggleHold();
+    expect(d.hasDraft).toBe(false);
+    // The bundled demo obtains a File when decoding finishes, too.
+    vi.spyOn(audio, 'pickedFile', 'get').mockReturnValue({ name: 'demo.mp3' } as File);
+    const bundled = vi.spyOn(audio, 'recordingHash', 'get').mockReturnValue('built-in');
+    expect(d.hasDraft).toBe(false);
+    bundled.mockReturnValue(undefined);
+    expect(d.hasDraft).toBe(true);
+    vi.restoreAllMocks();
+    const contrast = d.direction.contrast;
+    d.direction.contrast = 0.23;
+    d.rebuild();
+    expect(d.hasDraft).toBe(true);
+    d.direction.contrast = contrast;
+    d.rebuild();
+    expect(d.hasDraft).toBe(false);
+    await d.design(true);
+    expect(d.hasDraft).toBe(true);
+    d.dispose();
+    const marked = fresh();
+    marked.trigger('drop', false);
+    expect(marked.hasDraft).toBe(true);
+    marked.dispose();
+    audio.dispose();
+  });
   it('keeps the outgoing score unavailable until input selection finishes', () => {
     vi.stubGlobal('location', { origin: 'https://example.github.io' });
     const audio = new StudioAudio();
@@ -80,6 +124,7 @@ describe('Hosted show creation', () => {
     });
     expect(d.direction.quality).toBe('offline');
     expect(d.ready).toBe(false);
+    expect(d.hasDraft).toBe(false);
     for (let i = 0; i < 22 * 50; i++) {
       const t = i / 50,
         bass = 0.19 + 0.75 * Math.exp(-6 * (t % 0.5));
@@ -98,6 +143,7 @@ describe('Hosted show creation', () => {
     }
     expect(d.bpm).toBe(120);
     expect(d.ready).toBe(true);
+    expect(d.hasDraft).toBe(true);
     const snap = d.snapshot;
     expect(snap.cues.length).toBeGreaterThan(2);
     expect(validateShow({ ...show, ...snap })).toBeTruthy();
@@ -144,6 +190,7 @@ describe('Hosted show creation', () => {
       expect.objectContaining({ method: 'POST' }),
     );
     expect(d.concept.model).toBe('mock-model');
+    expect(d.hasDraft).toBe(true);
     d.dispose();
   });
 });

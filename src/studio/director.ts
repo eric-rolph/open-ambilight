@@ -112,6 +112,8 @@ export class Director {
   private recorded = new WeakMap<Moment, Cue>();
   private liveArc?: LiveArc;
   private version = 0;
+  private readonly startingDirection: string;
+  private authored = false;
   private readings?: { rows: Moment[]; data: ArcEvidence[]; bpm: number };
   private decisions?: Map<Moment, ArcLook>;
   arcStory = '';
@@ -277,6 +279,15 @@ export class Director {
   get ready() {
     return !this.audio.loading && this.hasFixtures && (this.mapped || (this.live && this.heard));
   }
+  // Opening Director on a demo, seeking and auditioning a look are reversible.
+  // A take, custom score or marked hit cannot be reconstructed by reopening it.
+  get hasDraft() {
+    if (!this.hasFixtures) return false;
+    if (this.live) return this.heard;
+    return this.authored || this.canStop || (!!this.audio.pickedFile && !this.audio.recordingHash) ||
+      !!this.analysisFile || !!this.concept.model ||
+      !!this.arcStory || JSON.stringify(this.direction) !== this.startingDirection;
+  }
   get hasFixtures() {
     return !!this.available.length;
   }
@@ -330,6 +341,7 @@ export class Director {
     this.rig = inventory(show.fixtures);
     this.duration = show.duration;
     this.setEngine();
+    this.startingDirection = JSON.stringify(this.direction);
     this.track = audio.title;
     this.concept = builtIn(this.direction.style, this.variation);
     this.cue = orchestrate(this.active, this.concept, this.direction, this.available);
@@ -510,6 +522,7 @@ export class Director {
       this.redraw();
       return;
     }
+    if (fresh && !develop) this.authored = true;
     this.setEngine();
     if (!this.automatic) {
       if (fresh) {
@@ -717,6 +730,7 @@ export class Director {
       : this.listener.force(scene, this.seconds, 'Marked by the operator.');
     this.switchTo(m, scene === 'drop' || scene === 'finale' ? 0 : 0.34, !pin);
     if (!pin && this.map) {
+      this.authored = true;
       if (this.canStop) this.stopScoring();
       const n = this.map.moments.filter((x) => Math.abs(x.time - m.time) > 0.12 || x.time === 0);
       m.time = clamp(m.time, 0, this.duration - 0.001);

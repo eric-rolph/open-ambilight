@@ -620,9 +620,22 @@ dialog section.harmony-box {
   padding: 0 4px;
   gap: 4px;
 }
-#studio[data-mode='conduct'] .director-actions button:only-child,
-#studio[data-mode='conduct'] .director-actions [data-act='refine'] {
+#studio[data-mode='conduct'] .director-actions [data-act='aiTake'],
+#studio[data-mode='conduct'] .director-actions [data-act='equipment:score'] {
   grid-column: 1/-1;
+}
+#director-handoff {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+#director-handoff button {
+  min-height: 38px;
+  white-space: normal;
+}
+#director-handoff p {
+  line-height: 1.5;
+  margin-bottom: 4px;
 }
 #studio[data-mode='conduct'] .director-actions [data-act='arc'] {
   color: var(--cyan);

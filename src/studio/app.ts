@@ -44,7 +44,8 @@ import { housePanel } from './housePanel';
 import { houseFromQuery, houseLabel, seatAt } from './redBowl';
 import { harmony, type Rule } from './harmony';
 import { Director } from './director';
-import { board, refreshBoard, directorInfo, updateMeter } from './directorPanel';
+import { board, refreshBoard, directorInfo, updateMeter, offerDirectorHandoff } from './directorPanel';
+import { directorHandoff, type DirectorHandoff } from './directorHandoff';
 import { maxStudyBytes } from './stemStudy';
 import { chapters, activeRoles, demoMap, initialDirection, musicScore, stageMap } from './score';
 import storm from './storm.show.json?raw';
@@ -573,6 +574,9 @@ let previous: Cue | undefined,
 let query = '',
   page = 0,
   rigQuery = '';
+// Patch and Cues share a DOM container. Keep their view positions separate.
+const sheetPositions = new Map<'patch' | 'cues', [number, number]>();
+let displayedSheet: 'patch' | 'cues' | undefined;
 let lastPlay = true,
   dirty = true;
 const opened = new Set<string>();
@@ -779,6 +783,8 @@ function resetScene() {
   page = 0;
   query = '';
   rigQuery = '';
+  sheetPositions.clear();
+  displayedSheet = undefined;
   opened.clear();
 }
 function refreshPatch(keepDrives = false) {
@@ -889,10 +895,11 @@ function header() {
     ['live', 'Radio', 'Live'],
   ];
   byId('top').innerHTML =
-    `<div class="identity"><button data-act="project" class="logo" title="Show menu"><img src="./studio.svg" alt=""><strong>Open Ambilight</strong></button>
-    <button class="project" data-act="project" title="Show file"><span>${esc(s.name)}</span>${icon('ChevronDown', 14)}</button>
+    `<div class="identity"><button data-act="project" class="logo" aria-label="Open Ambilight · Show file and tools" title="Show file and tools"><img src="./studio.svg" alt=""><strong>Open Ambilight</strong></button>
+    <button class="project" data-act="project" title="Show file · ${esc(s.name)}" aria-haspopup="dialog"><span>${esc(s.name)}</span>${icon('ChevronDown', 14)}</button>
+    <button class="find-tools" data-act="project:find" title="Find tools, cues, fixtures and files (/)" aria-label="Find tools" aria-haspopup="dialog" aria-keyshortcuts="/">${icon('Search', 15)}<span>Tools</span><kbd>/</kbd></button>
     <div class="row history">${btn('setlist', 'ListMusic', '', 'Set list (L)', 'sl-open-list')}${btn('undo', 'Undo2', '', 'Undo (Ctrl+Z)', '', 'id="undo"')}${btn('redo', 'Redo2', '', 'Redo (Ctrl+Y)', '', 'id="redo"')}</div></div>
-    <nav>${tabs.map(([act, i, label]) => btn(act, i, label, label, mode === act ? 'selected' : '')).join('')}</nav>
+    <nav aria-label="Studio workspaces">${tabs.map(([act, i, label]) => btn(act, i, label, label, mode === act ? 'selected' : '', mode === act ? 'aria-current="page"' : '')).join('')}</nav>
     <div class="righttools">${btn('assist', 'SquarePen', 'Assistant', 'Show assistant (Ctrl / ⌘ + K)', 'sa-trigger')}${btn('new', 'Plus', 'New show', 'Create a show', 'box quick-new')}${btn('help', 'CircleHelp', '', 'Quick guide (?)', 'help')}
     <button class="output ${connection ? 'armed' : ''}" data-act="outputs" title="Output routing"><i></i>${connection ? 'Live output' : connecting ? 'Connecting' : 'Preview'}${icon('ChevronDown', 14)}</button>
     ${btn('black', 'Power', blackout ? 'Restore' : 'Blackout', 'Blackout / restore (B)', 'black ' + (blackout ? 'on' : ''))}</div>`;
@@ -983,18 +990,27 @@ function liveText() {
       [run?.item.notes, cue().notes].filter(Boolean).join('\n') || 'No operator notes.';
   }
 }
-function sheet() {
-  const el = byId('sheet'),
-    table = el.querySelector('.table'),
-    x = table?.scrollLeft ?? 0,
-    y = table?.scrollTop ?? 0;
+function rememberSheet() {
+  const table = byId('sheet').querySelector('.table');
+  if (displayedSheet && table) sheetPositions.set(displayedSheet, [table.scrollLeft, table.scrollTop]);
+}
+function sheet(resetPosition = false) {
+  const el = byId('sheet');
+  displayedSheet = mode === 'patch' || mode === 'cues' ? mode : undefined;
+  if (displayedSheet && resetPosition) sheetPositions.delete(displayedSheet);
   el.innerHTML =
     mode === 'patch'
       ? panel.patchSheet(s, patch, query, page)
       : mode === 'cues'
         ? panel.cueSheet(s, current)
         : '';
-  el.querySelector('.table')?.scroll(x, y);
+  const next = el.querySelector<HTMLElement>('.table');
+  if (next && displayedSheet) {
+    if (displayedSheet === 'patch') page = Number(next.dataset.page);
+    const position = sheetPositions.get(displayedSheet);
+    if (position) next.scroll(...position);
+    else if (displayedSheet === 'cues') next.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
+  }
   lockRig();
 }
 function transport() {
@@ -1034,11 +1050,13 @@ function status() {
   byId('status').innerHTML =
     `<div class="row">${btn('patch', 'Box', s.fixtures.length + (s.fixtures.length === 1 ? ' fixture' : ' fixtures'), 'Open patch')}<span>${patch.pixels.toLocaleString()} ${patch.pixels === 1 ? 'pixel' : 'pixels'}</span>
     <span>${patch.universes.length} ${patch.universes.length === 1 ? 'universe' : 'universes'}</span>${!patch.valid ? btn('patch', 'CircleHelp', 'Check patch', patch.errors[0], 'warn') : ''}</div>
-    <div class="row">${media.active ? btn('media', 'Clapperboard', 'Media', 'Pixel mapping', 'active') : ''}<span id="sync"></span><span id="saving">${run ? 'Temporary set controls' : history.saved ? (example ? 'Example autosave' : 'Local autosave') : 'Save failed'}</span>${btn('files', 'FileText', 'Paperwork', 'Import, export and print')}</div>`;
+    <div class="row">${media.active ? btn('media', 'Clapperboard', 'Media', 'Pixel mapping', 'active') : ''}<span id="sync"></span><span id="saving">${run ? 'Temporary set controls' : !history.saved ? 'Save failed' : director ? 'Director draft · unsaved' : example ? 'Example autosave' : 'Local autosave'}</span>${btn('files', 'FileText', 'Paperwork', 'Import, export and print')}</div>`;
 }
 function render() {
   if (signals && mode !== 'live') leaveSignals();
   layerIndex = clamp(layerIndex, 0, cue().layers.length - 1);
+  // Switching to Design hides the sheet. A hidden table reports both offsets as zero.
+  rememberSheet();
   root.dataset.mode = mode;
   root.classList.toggle('expanded', expanded);
   header();
@@ -1083,7 +1101,6 @@ function switchMode(next: typeof mode) {
     solo = undefined;
     cancelLaunch();
   }
-  if (next === 'design' || next === 'live') page = 0;
   mode = next;
   expanded = false;
   delete root.dataset.drawer;
@@ -1407,12 +1424,16 @@ function load(type: string, accept: string, supplied?: File): void {
     safe(async () => {
       if (!f) return;
       if (type === 'auto') {
+        if (/\.(wav|mp3|flac|m4a|ogg|opus|aac|aiff?)$/i.test(f.name)) return load('audio', '', f);
         if (/\.oap$/i.test(f.name)) return load('show', '', f);
         if (/\.json$/i.test(f.name) && f.size <= 16 * 1024 * 1024) {
           const data = JSON.parse(await f.text());
           if (data?.format === 'open-ambilight/6' || (data?.version === 2 && data.settings))
             return load('show', '', f);
         }
+        // Cancelling Open file must leave the draft intact. Only leave Director
+        // after the user chose a companion file for the stored production.
+        if (director) switchMode('design');
         return exchangeFiles(f);
       }
       if (type === 'stemStudy') {
@@ -1476,6 +1497,7 @@ function load(type: string, accept: string, supplied?: File): void {
       }
       if (type === 'csv') replaceRig(importCsv(await f.text()));
       if (type === 'mvr') {
+        if (director) switchMode('design');
         const start = JSON.stringify(s);
         const { openMvrImport } = await import('./mvrImportPanel');
         function unchanged() {
@@ -1537,7 +1559,7 @@ function exchangeMusic(show: Show, live=false): import('./outputPanel').TraceMus
   };
 }
 
-async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native') {
+async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native' | { search: string }) {
   const check = () => {
     notLive();
     if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
@@ -1956,7 +1978,7 @@ function update(el: HTMLInputElement, final: boolean) {
       page = 0;
       query = value;
       const pos = el.selectionStart;
-      sheet();
+      sheet(true);
       const next = document.querySelector<HTMLInputElement>('[data-key="search"]')!;
       next.focus();
       next.setSelectionRange(pos, pos);
@@ -2338,6 +2360,62 @@ function checkDirectorDraft(cues: Cue[], duration: number) {
   if (history.changedElsewhere) throw Error('Another tab changed the saved show. Reopen it before keeping this score.');
   const original = director?.freshWheels ? releaseSampleWheels(s) ?? s.cues : s.cues;
   assertProgramKept(original, cues, s.duration, duration);
+}
+// Export and Keep must use the same snapshot, timing and ownership checks.
+// Only Keep adopts the new clock, exits Director and writes to history.
+function directorShow(source: Director) {
+  if (source !== director || source.pending || !source.ready)
+    throw Error('Wait for the score to finish and review the draft again.');
+  const { cues, duration } = source.snapshot;
+  checkDirectorDraft(cues, duration);
+  return validateShow({
+    ...s,
+    cues,
+    duration,
+    ...savedTiming(audio, source.map?.offset),
+    bpm: clamp(source.bpm, 40, 240),
+    ...(s.timecode ? { timecode: scaleClock(s.timecode, duration / s.duration, duration) } : {}),
+    lyrics: scaleLyrics(s.lyrics, duration / s.duration),
+    effects: scaleEffects(s.effects, duration / s.duration),
+    take: scaleTake(s.take, duration / s.duration, duration),
+  });
+}
+function keepDirector(source: Director) {
+  notLive();
+  const next = directorShow(source);
+  const position = source.seconds;
+  if (source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
+  endDirection();
+  s = history.show = next;
+  audio.setLiveDuration(next.duration, position);
+  follow = true;
+  current = cueAt(s.cues, trackTime());
+  previous = undefined;
+  layerIndex = 0;
+  switchMode('cues');
+  commit(true, false, 'saved');
+  if (history.saved) toast(next.cues.length + ' editable cues saved. Choose Edit look to change one. Undo restores the previous score.');
+}
+function reviewDirectorExit(source: Director, action: string, route: DirectorHandoff) {
+  const track = source.track;
+  const cues = source.cues;
+  offerDirectorHandoff(source, route, locked(), (useDraft) => safe(() => {
+    if (director !== source || track !== source.track || (!source.live && source.cues !== cues))
+      throw Error('The score changed. Stay in Director and review the new draft first.');
+    if (route.kind === 'export') {
+      const copy = useDraft ? directorShow(source) : s;
+      download(copy.name + (useDraft ? ' · Director draft' : '') + '.show.json', serializeTourShow(copy));
+      dialog.close();
+      return;
+    }
+    if (useDraft) {
+      keepDirector(source);
+      dialog.close();
+      // Replacing a show immediately after keeping it could erase the only saved copy.
+      if (route.kind !== 'continue' || !history.saved) return;
+    } else dialog.close();
+    return act(action, source);
+  }));
 }
 function reviewAudience() {
   const offline = () => {
@@ -3243,7 +3321,12 @@ const runActions = new Set(
     ' ',
   ),
 );
-async function act(action: string) {
+// Search is a design aid. Never move the playhead or change workspaces on a running desk.
+function canInspectShow() {
+  return !(locked() || stack || run || director || mode === 'live' || chase || msc || signals ||
+    calls.recording || playbacks.running || auditionPlan || audio.loading || !audio.seekable || queued || midiDevices.size);
+}
+async function act(action: string, reviewed?: Director) {
   if (workerDeskOpen) return;
   const [a, v] = action.split(':'),
     i = Number(v);
@@ -3376,6 +3459,9 @@ async function act(action: string) {
       'assist',
       'palettes',
       'programmer',
+      'tracking',
+      'programSources',
+      'refine',
     ].includes(a) &&
     dialog.open
   ) {
@@ -3418,6 +3504,21 @@ async function act(action: string) {
     ].includes(a)
   )
     dialog.close();
+  if (director) {
+    const route = directorHandoff(action);
+    if (route) {
+      if ((a === 'undo' && !history.undoable) || (a === 'redo' && !history.redoable)) return;
+      if (audio.loading && route.kind !== 'export')
+        throw Error('Wait for the new audio input to finish opening or cancel the input request.');
+      const tab = ['design', 'patch', 'cues', 'live'].includes(a);
+      if (!tab && route.kind !== 'export' && route.kind !== 'input') notLive();
+      if (reviewed !== director && (director.hasDraft || (route.kind === 'export' && director.ready)))
+        return reviewDirectorExit(director, action, route);
+      // File tools, programming and playback operate on the stored show.
+      // Keep the Director alive while choosing a replacement song or template.
+      if (!tab && route.kind === 'continue') switchMode('design');
+    }
+  }
   switch (a) {
     case 'stackStart':
       return startStack();
@@ -3737,7 +3838,36 @@ async function act(action: string) {
       audio.pause();
       return location.assign(v === 'older' && home.olderWorkspace ? './?show=workspace' : home.destination);
     case 'project':
-      return menus.project(s, history.saved, patch, home?.switchLabel, home?.olderWorkspace);
+      return menus.project(s, history.saved, patch, home?.switchLabel, home?.olderWorkspace, {
+        find: v === 'find',
+        canInspect: canInspectShow(),
+        director: !!director,
+        undo: history.undoable && !locked(),
+        redo: history.redoable && !locked(),
+      });
+    case 'inspectCue':
+    case 'inspectFixture': {
+      if (!canInspectShow()) throw Error('Return to Design in Preview and stop live inputs to inspect this show.');
+      if (a === 'inspectCue') {
+        if (!s.cues[i]) throw Error('Find the cue again in this show.');
+        if (audio.seekable) audio.pause();
+        layerIndex = 0;
+        fire(i);
+        hold();
+        selected = '';
+        switchMode('design');
+        sheetPositions.delete('cues');
+      } else {
+        if (!s.fixtures[i]) throw Error('Find the fixture again in this show.');
+        rigQuery = '';
+        if (expanded) { expanded = false; render(); }
+        selectFixture(s.fixtures[i]);
+      }
+      byId('right').scrollTop = 0;
+      if (innerWidth <= 860) root.dataset.drawer = 'right';
+      else byId('left').querySelector('.chosen')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     case 'help':
       return menus.guide();
     case 'new':
@@ -3796,7 +3926,7 @@ async function act(action: string) {
     }
     case 'open':
       notLive();
-      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.wire,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.table,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio,.show,.vwx,.toe,.esf');
+      return load('auto', '.wav,.mp3,.flac,.m4a,.ogg,.opus,.aac,.aif,.aiff,.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.wire,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.table,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio,.show,.vwx,.toe,.esf');
     case 'compareMvr': {
       notLive();
       const {openMvrCompare}=await import('./mvrComparePanel');
@@ -3827,6 +3957,8 @@ async function act(action: string) {
       return rehearsalRoom.open();
     }
     case 'exchange':
+      if (v === 'native') return exchangeFiles('native');
+      if (v === 'search') return exchangeFiles({ search: decodeURIComponent(action.slice('exchange:search:'.length)) });
       return exchangeFiles();
     case 'save':
       download(s.name + '.show.json', serializeTourShow(mode === 'live' ? playbacks.materialize() : s));
@@ -4108,6 +4240,8 @@ async function act(action: string) {
       hold();
       selected = '';
       switchMode('design');
+      byId('right').scrollTop = 0;
+      if (innerWidth <= 860) root.dataset.drawer = 'right';
       return;
     case 'back':
     case 'next': {
@@ -4236,35 +4370,7 @@ async function act(action: string) {
     case 'refine':
       return refine();
     case 'aiTake': {
-      if (!director) return;
-      notLive();
-      if (director.pending) throw Error('Wait for the score to finish before keeping cues.');
-      const { cues, duration } = director.snapshot;
-      checkDirectorDraft(cues, duration);
-      const bpm = clamp(director.bpm, 40, 240);
-      const next = validateShow({
-        ...s,
-        cues,
-        duration,
-        ...savedTiming(audio, director.map?.offset),
-        bpm,
-        ...(s.timecode ? { timecode: scaleClock(s.timecode, duration / s.duration, duration) } : {}),
-        lyrics: scaleLyrics(s.lyrics, duration / s.duration),
-        effects: scaleEffects(s.effects, duration / s.duration),
-        take: scaleTake(s.take, duration / s.duration, duration),
-      });
-      const position = director.seconds;
-      if (director.map && !director.scanIssue) audio.adoptGrid(bpm, director.map.offset);
-      endDirection();
-      s = history.show = next;
-      audio.setLiveDuration(duration, position);
-      follow = true;
-      current = cueAt(s.cues, trackTime());
-      previous = undefined;
-      layerIndex = 0;
-      switchMode('cues');
-      commit(true, false, 'saved');
-      toast(cues.length + ' editable cues saved. Undo restores the previous score.');
+      if (director) keepDirector(director);
       return;
     }
     case 'director':
@@ -4406,6 +4512,12 @@ async function act(action: string) {
       commit();
       return;
     case 'fixture':
+      if (mode === 'patch') {
+        selectFixture(s.fixtures[i]);
+        byId('right').scrollTop = 0;
+        if (innerWidth <= 860) root.dataset.drawer = 'right';
+        return;
+      }
       return selectFixture(s.fixtures[i]);
     case 'clearFixture':
       selected = '';
@@ -4572,11 +4684,11 @@ async function act(action: string) {
       return menus.venue(s);
     case 'prevPage':
       page = Math.max(page - 1, 0);
-      sheet();
+      sheet(true);
       return;
     case 'nextPage':
       page++;
-      sheet();
+      sheet(true);
       return;
     case 'layer':
       layerIndex = i;
@@ -4756,6 +4868,7 @@ document.addEventListener('focusin', (e) => {
   if (/^(layer\.|color\.|aim\.|fixture\.)/.test(key)) hold();
 });
 document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.isComposing) return;
   if (!dialog.open && seats.active && e.key === 'Escape' && !playbacks.rehearsing && !stack) {
     seats.hide();
     stageViews();
@@ -4822,6 +4935,11 @@ document.addEventListener('keydown', (e) => {
 
   if (workerDeskOpen) return;
   if (dialog.open && (e.key.toLowerCase() !== 'b' || dialog.classList.contains('concert-preview'))) return;
+  if (e.target instanceof HTMLElement && e.target.matches('#sheet .table') &&
+    (e.key.startsWith('Arrow') || e.key === ' ')) return;
+  // Space activates a keyboard-focused control. Pointer users retain the transport shortcut.
+  if (e.key === ' ' && e.target instanceof HTMLElement &&
+    e.target.closest('button,summary,[role=button]')?.matches(':focus-visible')) return;
   if (playbacks.key(e)) {
     e.preventDefault();
     return;
@@ -4859,6 +4977,7 @@ document.addEventListener('keydown', (e) => {
             y: 'sync',
             v: 'lyrics',
             e: 'fx',
+            '/': 'project:find',
             '?': 'help',
           } as Record<string, string>
         )[e.key.toLowerCase()];
