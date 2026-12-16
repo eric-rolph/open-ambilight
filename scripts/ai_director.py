@@ -498,6 +498,12 @@ def direct(data, *, complete=None, override=None):
         else:
             from pixel_plan import suggest_feeds
         return suggest_feeds(data, quick_model, complete, ModelError)
+    if isinstance(data, dict) and data.get("task") == "wheel":
+        if __package__:
+            from .optic_direction import suggest_wheel
+        else:
+            from optic_direction import suggest_wheel
+        return suggest_wheel(data, quick_model, complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "balance":
         if __package__:
             from .balance_plan import suggest_balance
