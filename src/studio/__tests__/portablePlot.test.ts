@@ -285,11 +285,20 @@ describe('Portable plot planning profiles', () => {
   });
   it('restores Studio programming independently of the embedded plot', async () => {
     const s = productionNightfall(false, 'redrocks');
+    const original = JSON.parse(JSON.stringify(s));
     const bytes = productionZip(s);
-    const plot = unzipSync(unzipSync(bytes)['lighting/rig.mvr']);
+    const rig = 'lighting/rig.mvr';
+    const entries = unzipSync(bytes, { filter: ({ name }) => name === rig || name === 'production.json' });
+    const plot = unzipSync(entries[rig]);
     expect(Object.keys(plot).filter((n) => n.endsWith('.gdtf'))).toHaveLength(7);
     expect(Object.keys(plot).filter((n) => n.endsWith('.glb'))).toHaveLength(21);
     const recovered = importBundle(createShow('blank'), await readBundle(new Blob([bytes])));
-    expect(JSON.parse(JSON.stringify(recovered))).toEqual(JSON.parse(JSON.stringify(s)));
-  });
+    expect(JSON.parse(JSON.stringify(recovered))).toEqual(original);
+
+    // A damaged CAD exchange copy must never prevent recovery of the Studio master.
+    entries[rig] = strToU8('invalid MVR');
+    const damaged = new Blob([new Uint8Array(zipSync(entries, { level: 0 }))]);
+    const rescued = importBundle(createShow('blank'), await readBundle(damaged));
+    expect(JSON.parse(JSON.stringify(rescued))).toEqual(original);
+  }, 20000);
 });
