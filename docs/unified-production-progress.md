@@ -4,7 +4,7 @@
 
 ## Next rehearsal
 
-Test a nested scenic parent that changes without moving its lights. Check dynamic groups, pixel surfaces and live overrides beyond stored references. Exercise an incompatible substitution and resolve each lost instruction. Return the changed rig through Spotlight and repeat with an AI rescore on both sides of the edit. Observe first-time users and experienced programmers completing the same tasks without coaching. Continue the outstanding device, native application and artistic evaluations.
+Repeat the support transfer in a native CAD editor. Test full parent trees, scenery changes, pixel surfaces and live overrides together. Exercise an incompatible substitution and resolve each lost instruction. Return the changed rig through Spotlight and repeat with an AI rescore on both sides of the edit. Observe first-time users and experienced programmers completing the same tasks without coaching. Continue the outstanding device, native application and artistic evaluations.
 
 ### Independent-host redundancy
 
@@ -13,6 +13,13 @@ Test a nested scenic parent that changes without moving its lights. Check dynami
 The [single-host simulation](https://github.com/eric-rolph/open-ambilight/actions/runs/49745287299) recorded maximum sync gaps of 263.385 ms on primary loss and 266.745 ms on failback. It enforced no gap limit.
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
+
+## Cycle 8 · Following a design through a venue change
+
+- **Navigation.** [Seven task guides](studio-navigation.md) include AI direction and project exchange. The Tools menu offers relevant routes by category and finds common phrases. Chrome checked keyboard and pointer navigation at 320, 390, 768 and 1440 pixels. Separate launch checks opened all 39 steps on both Nightfall and the 120-pixel strip. These are scripted checks. First-time and expert usability sessions remain open.
+- **CAD.** [The nested support rehearsal](../scripts/smoke_cad_supports.py) moved a head between two existing trusses without changing its pose. Read-only and editable reviews agreed. Approval, undo and redo preserved all 400 fixtures and 32 cues. The synthetic return exercises one support relationship. Arbitrary scene-tree editing, third-party preservation of private delivery data and a new native Spotlight reload are unverified.
+- **Programming.** [Rig changes](mvr-comparison.md#find-a-change-during-rehearsal) connects membership, sampling, movement and staggered fades to the paired rehearsal. In [the partial return](../scripts/smoke_cad_pairing.py), 93 surviving heads changed order or spacing. 29 of 32 cues had dynamic dependencies. The check included 65 added and 65 released slots, simulated muted equipment, 25 ms stepping and exact undo and redo. The dependency list describes possible impact before live overrides or final mixing.
+- **Qualification.** The saved Spotlight return matched 400 mounts and a separate practice file moved 400 mounts by 25 mm. All 18 saved-file expectations passed including known losses. At `f20360f` the [Director protocol](director-qualification.md) evaluated four baseline and four local Qwen 2.5 3B Instruct shows. Chrome verified eight reloads and 40 stage stills. All 4,146 sampled frames passed the mechanical checks. The operator approval test also paired a real suggestion with a manual style edit and a 32-cue rescore. No independent artistic votes, fresh vendor sessions, physical output or independent-host measurements were collected.
 
 ## Cycle 7 · Finding tools and keeping a show through plot changes
 
