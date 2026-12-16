@@ -185,6 +185,8 @@ describe('Paused comparison', () => {
     };
     const recall = sampleCadCue(a, row, 0.25);
     expect(recall.outputAim.has('head')).toBe(false);
+    expect(recall.frame.fxTime).toBe(-1);
+    expect(sampleCadCue(a, { ...row, slot: undefined }, 0.25).frame.fxTime).toBeGreaterThan(0);
     const patch = buildPatch(a.fixtures);
     const raw = encodeDmx(patch, recall.frame.rgb, false, recall.outputAim);
     const frame = {

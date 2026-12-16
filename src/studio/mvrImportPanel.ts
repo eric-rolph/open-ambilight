@@ -6,6 +6,7 @@ import { maxCadReviewBytes, readCadReview, saveCadReview } from './cadReviewFile
 import { productionControls, productionPanel, scoreChoice, productionRows } from './cadProductionPanel';
 import type { SongMap } from './songScan';
 import type { CadCue } from './mvrCadChoreography';
+import { cadStageControls } from './cadStagePanel';
 import { cadAudition } from './cadAudition';
 import { cadImpactPanel } from './cadImpactPanel';
 import { cadDynamicImpact } from './cadDynamicImpact';
@@ -202,15 +203,16 @@ export function openMvrImport(
         <div id="mi-transport" hidden>
           <button type="button" id="mi-start" class="box">Cue start</button>
           <button type="button" id="mi-play" aria-pressed="false">Play cue</button>
-          <button type="button" id="mi-step" title="Advance both plots 25 ms" class="box">+25 ms</button>
+          <button type="button" id="mi-step" title="Advance both views 25 ms" class="box">+25 ms</button>
         </div>
         <div id="mi-loop" hidden></div>
         <span id="mi-signal"></span>
       </div>
-      <label id="mi-simulate" hidden><input type="checkbox" id="mi-virtual"> Rehearse replacement fixtures virtually. Plots and DMX differences reflect the simulation. Apply keeps replacements muted.</label>
-      <label id="mi-simulate-add" hidden><input id="mi-virtual-add" type="checkbox"> Include new units in the virtual plot and DMX comparison. Apply keeps them muted.</label>
+      <label id="mi-simulate" hidden><input type="checkbox" id="mi-virtual"> Rehearse replacement fixtures virtually. Previews and DMX differences reflect the simulation. Apply keeps replacements muted.</label>
+      <label id="mi-simulate-add" hidden><input id="mi-virtual-add" type="checkbox"> Include new units in the virtual preview and DMX comparison. Apply keeps them muted.</label>
       <p id="mi-highlight" role="status"></p>
-      <div class="mi-pair">
+      ${cadStageControls}
+      <div id="mi-plots" class="mi-pair">
         <figure><figcaption>Studio</figcaption><canvas id="mi-before" aria-label="Current cue"></canvas></figure>
         <figure><figcaption id="mi-proposed-label">Proposed</figcaption><canvas id="mi-after" aria-label="Revised cue"></canvas></figure>
       </div>
@@ -220,7 +222,7 @@ export function openMvrImport(
       ${scoreChoice}
       <p id="mi-reference"></p>
       <small id="mi-caption"></small>
-      <small>Plots show the brightest cell and beam axis inside the venue. Verify focus and obstructions on site.</small>
+      <small id="mi-plot-note">Plots show the brightest cell and beam axis inside the venue. Verify focus and obstructions on site.</small>
     </details>
     ${
       models.length
@@ -346,7 +348,9 @@ export function openMvrImport(
       for (const id of production.review?.modes ?? []) changed.add(id);
       for (const id of draft.update.membership) changed.add(id);
       el('highlight').textContent = '';
-      const highlight = dependencies.highlight();
+      const highlight = dependencies.highlight() ??
+        (draft.update.hangEdits.length && !draft.update.impact.rows.length && !production.review
+          ? show.fixtures[supportRow]?.id : undefined);
       if (highlight) {
         changed.clear();
         changed.add(highlight);
@@ -358,6 +362,7 @@ export function openMvrImport(
       preview.show({
         after: next,
         row,
+        highlight,
         draw(before, after, owners) {
           const marks = (id?: string) => owners ? new Set(id ? [id] : []) : changed;
           el('highlight').hidden = !!owners;
@@ -672,7 +677,10 @@ export function openMvrImport(
             draft.next = production.proposed;
             target.textContent = 'Apply production';
           }
-          rows = production.pending ? [] : production.review
+          // A parent transfer can be checked without claiming it changes cues.
+          // Keep the review hidden for empty or unresolved returns.
+          const supportOnly = resolved && hangEdits.length > 0 && !impact.rows.length && !production.review;
+          rows = production.pending ? [] : production.review || supportOnly
             ? productionRows(draft.next, impact.rows)
             : impact.rows;
           const routing = production.review
@@ -681,8 +689,9 @@ export function openMvrImport(
           dependencies.prepare(routing, draft.next, rows);
           if (rows.length) {
             audition.hidden = false;
-            el('impact').textContent =
-              'Preview impact · ' +
+            el('impact').textContent = supportOnly
+              ? 'Check support transfer · No affected cues detected · Compare any cue'
+              : 'Preview impact · ' +
               (production.review ? show.cues.length : impact.cues) +
               ' cues · ' +
               (production.review ? rows.length - show.cues.length : impact.steps) +

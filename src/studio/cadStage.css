@@ -1,0 +1,140 @@
+dialog.mi-panel {
+  & #mi-view-tools, & #mi-view-settings, & #mi-house, & #mi-wipe-field, & #mi-view-tools label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px 12px;
+  }
+  & #mi-view-tools {
+    margin: 10px 0;
+    font-size: 12px;
+    color: var(--hint);
+  }
+  & .mi-view-switch {
+    display: inline-flex;
+    padding: 3px;
+    border: 1px solid var(--border);
+    background: #11131b;
+    border-radius: 8px;
+  }
+  & .mi-view-switch button[aria-pressed] {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 5px 12px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  & #mi-view-tools label { gap: 6px; }
+  & #mi-view-settings { flex: 1 1 auto; justify-content: flex-end; }
+  & #mi-view-tools :is(select, input[type=number]) {
+    min-height: 32px;
+    background: #161821;
+    color: #f1effa;
+    border-radius: 6px;
+    border: 1px solid #404457;
+    font-size: 12px;
+    padding: 3px 6px;
+  }
+  & #mi-house { flex: 1 0 100%; border-top: 1px solid var(--border); padding-top: 8px; }
+  & #mi-sightline { color: var(--aqua); }
+  & #mi-house input[type=number] { width: 58px; }
+  & #mi-view-tools input[type=checkbox] { accent-color: var(--aqua); margin: 0; }
+  & #mi-stage-pair { --split: 50%; margin-bottom: 8px; }
+  & .mi-stage-images, & .mi-stage-labels {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    position: relative;
+  }
+  & .mi-stage-labels {
+    margin: 0 0 5px;
+    color: #d8def3;
+    font-size: 12px;
+  }
+  & .mi-stage-labels b:last-child { color: var(--aqua); }
+  & .mi-stage-surface {
+    position: relative;
+    overflow: hidden;
+    border-radius: 7px;
+    background: #0b0b13;
+    aspect-ratio: 16 / 10;
+    width: 100%;
+    min-width: 0;
+  }
+  & .mi-stage-surface canvas { width: 100%; height: 100%; display: block; }
+  & .mi-stage-surface i {
+    position: absolute;
+    pointer-events: none;
+    border: 2px solid #ffdc6a;
+    border-radius: 100%;
+    width: 15px;
+    height: 15px;
+    box-shadow: 0 0 0 2px #131215bd, inset 0 0 0 1px #13121599;
+    transform: translate(-50%,-50%);
+  }
+  & .mi-stage-surface:nth-child(2) i { border-color: var(--aqua); }
+  & .mi-wait .mi-stage-surface > * { visibility: hidden; }
+  & #mi-stage-pair.mi-split .mi-stage-images {
+    grid-template-columns: minmax(0,1fr);
+    width: min(100%, 78vh);
+    margin: auto;
+  }
+  & .mi-split .mi-stage-labels { max-width: 78vh; margin-inline: auto; }
+  & .mi-split .mi-stage-labels b:last-child { text-align: right; }
+  & .mi-split .mi-stage-images { cursor: ew-resize; touch-action: pan-y; }
+  & .mi-split .mi-stage-surface { grid-area: 1 / 1; }
+  & .mi-split .mi-stage-surface:nth-child(2) { clip-path: inset(0 0 0 var(--split)); }
+  & #mi-divider {
+    position: absolute;
+    inset-block: 0;
+    left: var(--split);
+    border-left: 1px solid #fff;
+    box-shadow: 0 0 3px black;
+    pointer-events: none;
+  }
+  & #mi-wipe-field { margin: 6px auto; flex-wrap: nowrap; max-width: 78vh; color: #dedcee; font-size: 12px; }
+  & #mi-wipe {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    height: 6px;
+    border-radius: 8px;
+    background: linear-gradient(to right, #9e80df var(--split), #4e898a var(--split));
+    accent-color: var(--aqua);
+    cursor: ew-resize;
+  }
+  & #mi-divider::before {
+    content: '‹ ›';
+    line-height: 24px;
+    font-size: 16px;
+    color: #fff;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    top: 50%;
+    left: 0;
+    transform: translate(-50%, -50%);
+    position: absolute;
+    text-align: center;
+    border: 1px solid #fff9;
+    background: #141526c9;
+  }
+  & #mi-locator { color: #ffdb98; font-size: 12px; }
+  & #mi-view-status:not(:empty) { color: #ffcb91; margin-bottom: 6px; }
+  @media (max-width: 760px) {
+    & #mi-view-settings { justify-content: flex-start; }
+    & #mi-stage-pair:not(.mi-split) {
+      display: grid;
+      grid-template-columns: minmax(0,1fr);
+      gap: 5px;
+    }
+    & #mi-stage-pair:not(.mi-split) :is(.mi-stage-images, .mi-stage-labels) { display: contents; }
+    & .mi-stage-labels b:first-child { order: -4; }
+    & .mi-stage-surface:first-child { order: -3; }
+    & .mi-stage-labels b:nth-child(2) { order: -2; }
+    & .mi-stage-surface:nth-child(2) { order: -1; }
+  }
+}

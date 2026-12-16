@@ -1,0 +1,219 @@
+import { demoTrack } from '../walls/demo';
+import type { Frame } from './engine';
+import type { Show } from './model';
+import type { ChannelOwners } from './cadChannelPanel';
+import { endSeat, houseLabel, housePoint, seatAt, type HouseView } from './redBowl';
+import { changeSeat, comparisonPose, houseAngles, locateMount, pairedAngles } from './cadCamera';
+import { CadStageRenderer } from './cadStageRenderer';
+import { icon, opts } from './ui';
+import './cadStage.css';
+
+export const cadStageControls = `
+  <div id="mi-view-tools">
+    <div class="mi-view-switch" role="group" aria-label="Rehearsal view">
+      <button type="button" id="mi-view-plot" aria-pressed="true">${icon('Grid2x2', 14)} Plot</button>
+      <button type="button" id="mi-view-stage" aria-pressed="false">${icon('Box', 14)} 3D stage</button>
+    </div>
+    <div id="mi-view-settings" hidden>
+      <label>Camera <select id="mi-camera"></select></label>
+      <label>Compare <select id="mi-compare-mode"><option value="pair">Side by side</option><option value="wipe">Split view</option></select></label>
+      <label><input id="mi-haze" type="checkbox" checked>Haze</label>
+      <label id="mi-wall-field" hidden title="Use the built-in screen when both panel layouts match. Programmed matrix pixels take priority."><input id="mi-wall" type="checkbox">Demo wall</label>
+    </div>
+    <div id="mi-house" hidden>
+      <label id="mi-row-field">Row <input type="number" id="mi-row" min="1" max="70" step="1"></label>
+      <label id="mi-seat-field">Seat <input type="number" id="mi-seat" min="1" step="1"></label>
+      <label id="mi-standing-field"><input type="checkbox" id="mi-standing">Standing eye</label>
+      <label id="mi-fit-field"><input type="checkbox" id="mi-fit">Frame stage</label>
+      <label>Crowd <select id="mi-crowd"><option value="empty">Empty</option><option value="seated">Seated</option><option value="standing">Standing</option></select></label>
+      <span id="mi-sightline"></span>
+    </div>
+  </div>
+  <p id="mi-view-status" role="status"></p>
+  <div id="mi-stage-pair" hidden>
+    <div class="mi-stage-labels"><b>Studio</b><b id="mi-stage-proposed">Proposed</b></div>
+    <div class="mi-stage-images">
+      <div class="mi-stage-surface"><canvas id="mi-stage-before" aria-label="Studio, 3D stage"></canvas><i hidden></i></div>
+      <div class="mi-stage-surface"><canvas id="mi-stage-after" aria-label="Proposed, 3D stage"></canvas><i hidden></i></div>
+      <div id="mi-divider" hidden></div>
+    </div>
+    <label id="mi-wipe-field" hidden>Studio
+      <input type="range" id="mi-wipe" min="0" max="100" value="50" aria-label="Split position, percentage of Studio view">
+      Proposed
+    </label>
+    <p id="mi-locator"></p>
+    <small>Shared camera · <span id="mi-wall-source"></span> · External video and live inputs excluded. Sightlines and shadows are approximate.</small>
+  </div>`;
+
+type Snapshot = {
+  after: Show; a: Frame; b: Frame; at: number; isolated: boolean;
+  owners?: ChannelOwners;
+};
+
+export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () => void) {
+  const get = <T extends HTMLElement = HTMLElement>(key: string) => host.querySelector<T>('#mi-' + key)!;
+  const input = (key: string) => get<HTMLInputElement>(key);
+  const plot = get('view-plot'), stage = get('view-stage'), plots = get('plots');
+  const settings = get('view-settings'), room = get('house'), pair = get('stage-pair');
+  const status = get('view-status'), proposed = get('stage-proposed');
+  const camera = get<HTMLSelectElement>('camera');
+  const mode = get<HTMLSelectElement>('compare-mode');
+  const row = input('row'), seat = input('seat'), wipe = input('wipe');
+  const crowd = get<HTMLSelectElement>('crowd');
+  const haze = input('haze'), fit = input('fit'), standing = input('standing');
+  const wall = input('wall');
+  const showWall = before.fixtures.length === 400 && !!demoTrack(before);
+  const showHouse = before.venue.backdrop === 'rock';
+  const canvases = () => ['stage-before', 'stage-after'].map(k => get<HTMLCanvasElement>(k));
+  camera.innerHTML = opts(showHouse ? { ...pairedAngles, ...houseAngles } : pairedAngles, 'front');
+  let house: HouseView = seatAt(32);
+  let renderer: CadStageRenderer | undefined;
+  let active = false;
+  let snapshot: Snapshot | undefined;
+  let painted: Frame | undefined;
+  let generation = 0;
+
+  function layout() {
+    const split = mode.value === 'wipe';
+    get('wipe-field').hidden = get('divider').hidden = !split;
+    pair.classList.toggle('mi-split', split);
+    pair.style.setProperty('--split', wipe.value + '%');
+    wipe.setAttribute('aria-valuetext', wipe.value + '% Studio, ' + (100 - wipe.valueAsNumber) + '% proposed');
+  }
+  function changeCamera() {
+    const id = camera.value;
+    house = { ...house, fit: fit.checked, standing: standing.checked, crowd: crowd.value as HouseView['crowd'] };
+    room.hidden = !active || !Object.hasOwn(houseAngles, id);
+    get('row-field').hidden = get('seat-field').hidden = id !== 'seat';
+    get('standing-field').hidden = get('fit-field').hidden = id === 'bowl';
+    row.value = String(house.row);
+    seat.value = String(house.seat);
+    seat.max = String(endSeat(house.row));
+    const place = comparisonPose(id, house).house;
+    get('sightline').textContent = !place ? '' : houseLabel(place) + ' · Approx. eye ' +
+      housePoint(place).rise.toFixed(1) + ' m relative to stage';
+    painted = undefined;
+    render();
+  }
+  function clear() {
+    snapshot = painted = undefined;
+    pair.classList.add('mi-wait');
+    get('locator').textContent = '';
+    for (const canvas of canvases()) delete canvas.dataset.seconds;
+  }
+  function release() {
+    generation++;
+    if (renderer) {
+      renderer.destroy();
+      renderer = undefined;
+    }
+    // Retired WebGL contexts cannot be acquired a second time.
+    for (const c of canvases()) c.replaceWith(c.cloneNode(false));
+    painted = undefined;
+  }
+  function switchTo(useStage: boolean) {
+    active = useStage;
+    plot.setAttribute('aria-pressed', String(!active));
+    stage.setAttribute('aria-pressed', String(active));
+    plots.hidden = active;
+    get('plot-note').hidden = active;
+    settings.hidden = pair.hidden = !active;
+    room.hidden = true;
+    status.textContent = '';
+    if (active) {
+      layout();
+      changeCamera();
+    } else {
+      redrawPlot();
+    }
+  }
+  function fallback(reason: string) {
+    release();
+    switchTo(false);
+    status.textContent = reason + ' · Showing both plots. Choose 3D stage to retry.';
+  }
+  function render() {
+    if (!active || !snapshot) return;
+    const { after, a, b, at, isolated, owners } = snapshot;
+    const pose = comparisonPose(camera.value, house);
+    const [left, right] = canvases();
+    try {
+      if (!renderer) {
+        const version = ++generation;
+        renderer = new CadStageRenderer(left, right, reason => {
+          if (version === generation) fallback(reason);
+        });
+      }
+      if (painted !== a) {
+        get('wall-field').hidden = !showWall || isolated;
+        const useWall = showWall && !isolated && wall.checked;
+        const source = renderer.draw(before, after, a, b, pose, at, haze.checked, !isolated, useWall);
+        const description = source === 'demo wall' ? 'Demo wall · preview only' :
+          source === 'matrix program' ? 'Programmed matrix' :
+          useWall ? 'Fixture pixels · no shared demo wall at this time' : 'Fixture pixels';
+        const badge = get('wall-source');
+        if (badge.textContent !== description) badge.textContent = description;
+        painted = a;
+        left.dataset.seconds = right.dataset.seconds = String(at);
+        pair.classList.remove('mi-wait');
+      }
+      const label = get('proposed-label').textContent || 'Proposed';
+      if (proposed.textContent !== label) proposed.textContent = label;
+      const locate = (canvas: HTMLCanvasElement, show: Show, id?: string) => {
+        const marker = canvas.nextElementSibling as HTMLElement;
+        const f = id && show.fixtures.find(x => x.id === id);
+        const point = f && locateMount(show.venue, pose, f);
+        marker.hidden = !point;
+        if (point) {
+          marker.style.left = 100 * point.x + '%';
+          marker.style.top = 100 * point.y + '%';
+        }
+        return f ? f.name + (point ? '' : ' (outside view)') : 'Unassigned';
+      };
+      const name = locate(left, before, owners?.before);
+      const target = locate(right, after, owners?.after);
+      const description = owners ? 'Mount position · ' + name + ' → ' + target : '';
+      const locator = get('locator');
+      if (locator.textContent !== description) locator.textContent = description;
+    } catch (e) {
+      fallback(e instanceof Error ? e.message : '3D preview unavailable');
+    }
+  }
+  for (const el of [camera, crowd, haze, fit, standing, wall]) el.onchange = changeCamera;
+  for (const key of ['row', 'seat'] as const) input(key).onchange = () => {
+    const field = input(key);
+    house = changeSeat(house, key, field.valueAsNumber);
+    changeCamera();
+  };
+  const images = pair.querySelector<HTMLElement>('.mi-stage-images')!;
+  const splitAt = (event: PointerEvent) => {
+    if (mode.value !== 'wipe' || !event.isPrimary) return;
+    const bounds = images.getBoundingClientRect();
+    wipe.value = String(Math.round((event.clientX - bounds.left) * 100 / bounds.width));
+    layout();
+  };
+  images.onpointerdown = event => {
+    if (mode.value !== 'wipe' || event.button !== 0 || !event.isPrimary) return;
+    images.setPointerCapture(event.pointerId);
+    splitAt(event);
+  };
+  images.onpointermove = event => {
+    if (images.hasPointerCapture(event.pointerId)) splitAt(event);
+  };
+  mode.onchange = wipe.oninput = layout;
+  plot.onclick = () => switchTo(false);
+  stage.onclick = () => { if (!active) switchTo(true); };
+  clear();
+  return {
+    draw(frame: Snapshot) {
+      snapshot = frame;
+      render();
+      return active;
+    },
+    clear,
+    close() {
+      clear();
+      if (renderer) release();
+    },
+  };
+}

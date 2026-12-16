@@ -21,6 +21,7 @@ export function sampleCadCue(show: Show, row: CadCue, fraction: number) {
     mix: 1,
     time: start + age,
     cueAge: age,
+    fxTime: executor ? -1 : start + age,
     blackout: false,
     suppressMarks: true,
     executors: executor ? [isolatedExecutor(executor, show.bpm, age, row.index + 1)] : undefined,

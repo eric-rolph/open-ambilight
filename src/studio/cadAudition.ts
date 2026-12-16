@@ -9,6 +9,7 @@ import { sampleCadCue } from './mvrCadPreview';
 import { PLAYER_RATE } from './playerPackage';
 import { signalLabels, channelName, slotAddress } from './outputReview';
 import { clock } from './ui';
+import { cadStagePanel } from './cadStagePanel';
 import { cadLoop } from './cadLoop';
 import { channelPanel, type ChannelOwners } from './cadChannelPanel';
 import { packCadChannels, type CadChannels } from './cadChannels';
@@ -16,7 +17,7 @@ import { buildPatch, encodeDmx } from './patch';
 
 type Plot = (before: Frame, after: Frame, owners?: ChannelOwners) => void;
 type Recall = ReturnType<typeof sampleCadCue>;
-type View = { after: Show; row: CadCue; draw: Plot };
+type View = { after: Show; row: CadCue; highlight?: string; draw: Plot };
 export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, signal: AbortSignal) {
   const find = <T extends HTMLElement = HTMLElement>(name: string) => host.querySelector<T>('#mi-' + name)!;
   const play = find<HTMLButtonElement>('play');
@@ -45,10 +46,25 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   let pair: { a: Recall; b: Recall } | undefined;
   let serial = 0;
   let selection: ChannelOwners | undefined;
+  function plot() {
+    if (sample) view?.draw(sample.before, sample.after, selection);
+    else if (pair) view?.draw(pair.a.frame, pair.b.frame, selection);
+  }
+  const stage = cadStagePanel(host, before, plot);
   function draw(owners?: ChannelOwners) {
     selection = owners;
-    if (sample) view?.draw(sample.before, sample.after, owners);
-    else if (pair) view?.draw(pair.a.frame, pair.b.frame, owners);
+    if (!view) return;
+    const a = sample?.before ?? pair?.a.frame;
+    const b = sample?.after ?? pair?.b.frame;
+    if (!a || !b) return;
+    const id = view.highlight;
+    find('highlight').hidden = !!owners;
+    const visible = stage.draw({
+      after: view.after, a, b, at: sample?.at ?? pair!.a.age,
+      isolated: view.row.slot !== undefined,
+      owners: owners ?? (id ? { before: id, after: id } : undefined),
+    });
+    if (!visible) plot();
   }
   const channels = channelPanel(find<HTMLDetailsElement>('channels'), pause, draw);
   function receive(packet: CadChannels, request: number) {
@@ -110,6 +126,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     pending = false;
     sample = undefined;
     pair = undefined;
+    stage.clear();
     serial++;
     channels.clear();
     loop.pending();
@@ -131,12 +148,12 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   }
   function paint() {
     if (!view || !sample) return;
-    const { after, draw } = view;
+    const { after } = view;
     const { at, age: offset, fraction, mix, delta: d } = sample;
     position = fraction;
     age.value = String(Math.round(fraction * 1000));
     timing.textContent = '+' + offset.toFixed(3) + ' s';
-    draw(sample.before, sample.after, selection);
+    draw(selection);
     const peak = d.peak;
     const change = peak
       ? [
@@ -243,7 +260,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   function seek() {
     discard();
     if (!view) return;
-    const { row, draw, after } = view;
+    const { row, after } = view;
     const independent = row.slot !== undefined;
     controls.hidden = independent;
     info.textContent = independent
@@ -264,7 +281,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       timing.textContent = '+' + a.age.toFixed(3) + ' s';
       message('Playback ' + row.slot + ' · isolated');
       pair = { a, b };
-      draw(a.frame, b.frame);
+      draw(selection);
       inspect();
     }
   }
@@ -304,6 +321,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   function close() {
     discard();
     view = undefined;
+    stage.close();
     channels.reset();
     loop.clear();
   }

@@ -1,5 +1,7 @@
 """Rehearse a support-only MVR return in a muted, isolated Nightfall browser."""
 import argparse
+from io import BytesIO
+from PIL import Image
 from copy import deepcopy
 import json
 import os
@@ -164,7 +166,35 @@ def run(page, base):
     expect(q('#mi-fixtures')).to_contain_text(old['name'])
     expect(q('#mi-fixtures')).to_contain_text(new['name'])
     expect(q('#mi-summary')).to_contain_text('400 verified fixtures · 1 to update')
-    expect(q('#mi-audition')).to_be_hidden()
+    expect(q('#mi-impact')).to_contain_text('No affected cues detected')
+    q('#mi-impact').click()
+    expect(q('#mi-cue option')).to_have_count(32)
+    q('#mi-cue').select_option('main/6')
+    q('#mi-start').click()
+    expect(q('#mi-delta')).to_have_text('0 of 40,440 shared DMX slots changed', timeout=25000)
+    q('#mi-view-stage').click()
+    expect(q('#mi-stage-before')).to_be_visible()
+    expect(q('#mi-locator')).to_contain_text('Mount position')
+    q('#mi-stage-pair').evaluate("el=>el.scrollIntoView({block:'center'})")
+    def surface(which):
+        # Exclude the two locator rings, which identify each side by color.
+        image = q('#mi-stage-' + which).screenshot(style='.mi-stage-surface i {visibility:hidden !important}')
+        return Image.open(BytesIO(image)).convert('RGB')
+    a, b = surface('before'), surface('after')
+    if dest := os.environ.get('STUDIO_SAMPLE_DIR'):
+        Path(dest).mkdir(parents=True, exist_ok=True)
+        a.save(Path(dest)/"a.png")
+        b.save(Path(dest)/"b.png")
+    # Compare all stage pixels except the CSS rounded corners, which blend
+    # subpixels with different page coordinates at each edge of the grid.
+    assert a.size == b.size and a.width > 200 and a.height > 150
+    bounds = (8, 8, a.width - 8, a.height - 8)
+    assert a.crop(bounds).tobytes() == b.crop(bounds).tobytes(), 'Unchanged world pose rendered differently'
+    q('#mi-step').click()
+    expect(q('#mi-seconds')).to_have_text('+0.025 s')
+    expect(q('#mi-delta')).to_have_text('0 of 40,440 shared DMX slots changed')
+    q('#mi-impact').click()
+    print('PASS support-only review offered all 32 cue checks, matching WebGL views and zero byte differences.')
     q('#mi-compare').click()
     comparison()
     q('#mc-back').click()
