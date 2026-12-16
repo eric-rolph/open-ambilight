@@ -2,7 +2,7 @@ import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { validateShow, type Show, type VideoCall } from './model';
 import { hue } from './harmony';
 
-type Span = { start: number; end: number };
+type Span = { start: number; end: number; insert?: boolean };
 export type VideoColumn = {
   id: string;
   number: number;
@@ -60,7 +60,7 @@ const xmlLabel = (s: string) =>
 
 /** Data only. A composition is kept as a UTF-8 template. XML locators restrict
  * writes to specific quoted Name attributes. No assets or effects are opened. */
-export function readResolume(bytes: Uint8Array): Composition {
+export function readResolume(bytes: Uint8Array, inspect?: (root: Element) => void): Composition {
   if (!bytes.length || bytes.byteLength > limit) throw Error('Choose an AVC up to 32 MiB.');
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   const bom = Number(text.startsWith('\ufeff'));
@@ -108,6 +108,19 @@ export function readResolume(bytes: Uint8Array): Composition {
     if (end < 0 || end - offset > 2048) throw Error('Cannot isolate a column label.');
     return { start: offset + 1, end };
   }
+  // Arena 7.29 writes unnamed columns as empty elements. Only expand an
+  // unambiguous self-closing column and keep its exact ID and other attributes.
+  function emptyColumn(el: Element): Span | undefined {
+    const start = lines[(el.lineNumber ?? 0) - 1] + (el.columnNumber ?? 0) - 1;
+    if (!Number.isSafeInteger(start) || el.hasChildNodes() || el.hasAttribute('name')) return;
+    const tag = text.slice(start, start + 2048).match(/^<Column\b(?:[^"'<>]|"[^"]*"|'[^']*')*?\/>/);
+    if (!tag) return;
+    const end = start + tag[0].length;
+    return { start: end - 2, end, insert: true };
+  }
+  const sparse =
+    !raw.some((d) => children(d, 'Column').length) &&
+    (major === '6' || raw.some((d) => children(d, 'ColumnAttributes').length));
   const live = new Map<number, Element>();
   for (const c of children(root, 'Column')) {
     const n = index(c, 'columnIndex');
@@ -140,6 +153,13 @@ export function readResolume(bytes: Uint8Array): Composition {
         key = legacy ? 'name' : 'value';
       const value = param ? attr(param, key) : '';
       const fields = param?.hasAttribute(key) ? [span(param, key)] : [];
+      if (!legacy && fields.length && c.hasAttribute('name')) {
+        if (attr(c, 'name') === value) fields.push(span(c, 'name'));
+        else fields.length = 0;
+      } else if (!legacy && !param && major === '7' && !live.size) {
+        const insert = emptyColumn(c);
+        if (insert) fields.push(insert);
+      }
       if (i === active && live.size) {
         const alias = live.get(n);
         const linked = alias && nameField(alias);
@@ -149,6 +169,16 @@ export function readResolume(bytes: Uint8Array): Composition {
       if (value && !validLabel(value)) throw Error('Use single-line column names up to 256 characters.');
       byNumber.set(n, { id: uid, number: n + 1, name: value, clips: [], fields });
     }
+    // Legacy decks can omit empty labels entirely. Keep positional IDs
+    // for planning and prevent accidental writes through a fabricated span.
+    if (
+      sparse &&
+      (!old.length || children(d, 'Clip').some((c) => !byNumber.has(index(c, 'columnIndex', width))))
+    )
+      for (let n = 0; n < width; n++) {
+        if (!byNumber.has(n))
+          byNumber.set(n, { id: String(n + 1), number: n + 1, name: '', clips: [], fields: [] });
+      }
     for (const c of children(d, 'Clip')) {
       if (++cells > 32768) throw Error('Choose fewer than 32,769 clips.');
       const column = byNumber.get(index(c, 'columnIndex', width));
@@ -165,6 +195,7 @@ export function readResolume(bytes: Uint8Array): Composition {
     return { id, name, columns: [...byNumber.values()].sort((a, b) => a.number - b.number) };
   });
   if (!decks.some((d) => d.columns.length)) throw Error('Save at least one named column in Resolume.');
+  inspect?.(root);
   function save(labels: ReadonlyMap<string, string>) {
     const edits: { span: Span; value: string }[] = [];
     let found = 0;
@@ -176,7 +207,14 @@ export function readResolume(bytes: Uint8Array): Composition {
         if (value === c.name) continue;
         if (!validLabel(value) || !c.fields.length)
           throw Error('Check the label on ' + deck.name + ' column ' + c.number + '.');
-        for (const s of c.fields) edits.push({ span: s, value: xmlLabel(value) });
+        const escaped = xmlLabel(value);
+        for (const s of c.fields)
+          edits.push({
+            span: s,
+            value: s.insert
+              ? ` name="${escaped}"><Params name="Params"><Param name="Name" T="STRING" value="${escaped}"/></Params></Column>`
+              : escaped,
+          });
       }
     if (found !== labels.size) throw Error('A video column changed. Reopen the original composition.');
     if (!edits.length) return bytes.slice();

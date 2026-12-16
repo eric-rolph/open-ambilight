@@ -208,21 +208,37 @@ export function wireInventory(bytes: Uint8Array) {
     guards: Row[] = [];
   const { patch: _patch, ...envelope } = root;
   const { nodes: _nodes, connections: _links, ...settings } = patch;
+  // Wire recenters the editor when reopening a patch. Keep this separate
+  // from the graph bounds, camera nodes, zoom and any other patch settings.
+  let pan: string | undefined;
+  const ui = settings.ui as Dict | undefined;
+  const camera = ui?.camera as Dict | undefined;
+  let precision = exact;
+  if (camera && !Array.isArray(camera) && scalar(camera.x) && scalar(camera.y)) {
+    const { x, y, ...rest } = camera;
+    const keys = new Set(['x', 'y'].map((k) => spanKey(['patch', 'ui', 'camera', k])));
+    pan = JSON.stringify([x, y, exact.filter(([key]) => keys.has(key))]);
+    precision = exact.filter(([key]) => !keys.has(key));
+    settings.ui = { ...ui, camera: rest };
+  }
   guards.push(
     ['Settings / Wire document', ordered(envelope)],
     ['Settings / Wire patch', ordered(settings)],
     ['Settings / Wire connections', ordered(connections)],
   );
-  if (exact.length)
+  if (precision.length)
     guards.push([
       'Settings / Wire numeric precision',
-      exact.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      precision.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     ]);
   for (const { id, x, y } of positions) {
-    const { bounds, ...data } = dict(nodes[id]);
+    const { bounds, class: kind, attributes, hidden, ...data } = dict(nodes[id]);
     const { width, height, x: _x, y: _y, ...extra } = dict(bounds);
     rows.push(['Node ' + id, { x, y, width, height }]);
-    guards.push(['Settings / Node ' + id, ordered([data, extra])]);
+    const key = 'Settings / Node ' + id;
+    guards.push([key, ordered([data, extra])], [key + ' / class', ordered(kind)]);
+    if (attributes !== undefined) guards.push([key + ' / attributes', ordered(attributes)]);
+    if (hidden !== undefined) guards.push([key + ' / hidden fields', ordered(hidden)]);
   }
   const notes = [
     positions.length +
@@ -233,7 +249,13 @@ export function wireInventory(bytes: Uint8Array) {
       ' unconnected scalar inputs.',
     'Connection endpoints match node IDs. Port behavior, plugins, media and native rendering require Wire.',
   ];
-  return { scope: 'Wire nodes, layout, connections, controls and project settings', rows, guards, notes };
+  return {
+    scope: 'Wire nodes, layout, connections, controls and project settings',
+    rows,
+    guards,
+    notes,
+    pan,
+  };
 }
 export function wireControls(bytes: Uint8Array): Control[] {
   return read(bytes).controls;

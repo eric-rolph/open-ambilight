@@ -1,6 +1,8 @@
 import { zipSync, unzipSync, strToU8 } from 'fflate';
 import { inspectExchange, extension, type Review } from './fileExchange';
 import { checkReturn, type ReturnTypeKey } from './nativeReturn';
+import { wireInventory, wireControls, writeWireConstant, writeWireLayout } from './wireProject';
+import { readResolume } from './resolume';
 import { reviseMvr } from './mvrRevision';
 import { exportPortablePlot } from './portablePlot';
 import { exportTable } from './touchTable';
@@ -11,6 +13,16 @@ import { packPair } from './maPairReview';
 import type { Show } from './model';
 
 export const platforms = {
+  wire: {
+    title: 'Resolume Wire',
+    accepts: ['wire'],
+    how: 'Reposition the graph or edit a disconnected numeric input. Save a new patch and review it in Wire. Keep all referenced resources with your copy.',
+  },
+  avc: {
+    title: 'Resolume Arena / Avenue',
+    accepts: ['avc'],
+    how: 'Edit column labels or prepare a deck from Studio cues. Keep a copy beside the original media. Save As in Resolume, reopen and compare the saved AVC.',
+  },
   show: {
     title: 'grandMA3',
     accepts: ['xml', 'mvr', 'zip'],
@@ -50,6 +62,8 @@ export const isProject = (f: File) => Object.hasOwn(platforms, extension(f.name)
 export const isBundle = (f: File) => /\.native\.zip$/i.test(f.name);
 const MiB = 1024 * 1024;
 const limits: Record<ReturnTypeKey, number> = {
+  wire: 16,
+  avc: 32,
   xml: 16,
   zip: 34,
   csv: 16,
@@ -80,10 +94,16 @@ async function stamp(file: File, data: Uint8Array) {
 export async function inspectProject(file: File) {
   if (!isProject(file)) throw Error('Choose a native project.');
   const kind = extension(file.name) as Kind;
-  bound(file, kind === 'rpp' ? 16 : kind === 'esf3d' ? 64 : 256);
+  bound(file, kind === 'rpp' || kind === 'wire' ? 16 : kind === 'esf3d' ? 64 : kind === 'avc' ? 32 : 256);
   const data = new Uint8Array(await file.arrayBuffer());
   const text = new TextDecoder().decode(data.subarray(0, 32));
   let identification = 'Extension only · contents opaque';
+  if (kind === 'wire') {
+    identification = wireInventory(data).rows.length + ' nodes · Wire patch';
+  }
+  if (kind === 'avc') {
+    identification = readResolume(data).software + ' · supported deck layout';
+  }
   if (kind === 'show') {
     if (data.length < 16 || !text.startsWith('GMA3\0')) throw Error('Expected a grandMA3 backup header.');
     identification = 'GMA3 header · contents opaque';
@@ -137,7 +157,12 @@ export async function compareFiles(show: Show, sent: File, returned: File, proje
     b = new Uint8Array(await returned.arrayBuffer());
   // Compare the cells across representations but fingerprint the actual files.
   const result = crossTable
-    ? checkReturn(show, 'tsv', kind === 'table' ? decodeTouchDat(a) : a, other === 'table' ? decodeTouchDat(b) : b)
+    ? checkReturn(
+        show,
+        'tsv',
+        kind === 'table' ? decodeTouchDat(a) : a,
+        other === 'table' ? decodeTouchDat(b) : b,
+      )
     : checkReturn(show, kind, a, b);
   const expectedFile = await stamp(sent, a),
     returnedFile = await stamp(returned, b);
@@ -157,15 +182,59 @@ export async function compareFiles(show: Show, sent: File, returned: File, proje
 
 export type ProjectAction = {
   label: string;
-  prepare: () => { data: Uint8Array; summary: string; notes: string[] };
+  controls?: { id: string; key: string; type: 'integer' | 'float'; value: number }[];
+  prepare: (control?: number, value?: number) => { data: Uint8Array; summary: string; notes: string[] };
 };
 export type Handoff = { original: File; actions: ProjectAction[]; info: string; warnings: string[] };
 export async function handoff(show: Show, p: Project, companion?: File): Promise<Handoff> {
-  const own = p.kind === 'esf3d' || p.kind === 'rpp';
+  const own = p.kind === 'esf3d' || p.kind === 'rpp' || p.kind === 'avc' || p.kind === 'wire';
   const file = companion ?? (own ? p.file : undefined);
   if (!file || !p.platform.accepts.includes(key(file)) || (isProject(file) && file !== p.file))
     throw Error('Choose an export from the same project.');
   const kind = checkType(file);
+  if (kind === 'wire') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const controls = wireControls(bytes);
+    const { rows, notes } = wireInventory(bytes);
+    const actions: ProjectAction[] = [
+      {
+        label: 'Move graph origin to a 64 px margin',
+        prepare: () => ({ data: writeWireLayout(bytes), summary: 'Updated node layout', notes }),
+      },
+    ];
+    if (controls.length)
+      for (const move of [false, true])
+        actions.push({
+          label: move ? 'Edit a numeric input and move the graph to 64 px' : 'Edit a numeric input',
+          controls,
+          prepare: (i, value) => {
+            if (i === undefined || !controls[i] || value === undefined || !Number.isFinite(value))
+              throw Error('Choose an input and enter a number.');
+            const c = controls[i];
+            const edited = writeWireConstant(bytes, c.id, c.key, value);
+            return {
+              data: move ? writeWireLayout(edited) : edited,
+              summary:
+                'Node ' +
+                c.id +
+                ' · ' +
+                c.key +
+                ' · ' +
+                c.value +
+                ' → ' +
+                value +
+                (move ? ' · Updated layout' : ''),
+              notes,
+            };
+          },
+        });
+    return {
+      original: file,
+      actions,
+      warnings: notes,
+      info: rows.length + ' nodes · ' + controls.length + ' editable inputs',
+    };
+  }
   if (kind === 'mvr') {
     const data = new Uint8Array(await file.arrayBuffer());
     const { compareMvr } = await import('./mvrCompare');
@@ -207,6 +276,48 @@ export async function handoff(show: Show, p: Project, companion?: File): Promise
   )
     throw Error('Use a supported ' + p.platform.title + ' export.');
   const actions: ProjectAction[] = [];
+  if (kind === 'avc' && review.video) {
+    const video = review.video;
+    const warnings = [
+      'Only labels are written. Clip routing, effects, media references and automation stay in the composition. A name change can affect external controls.',
+    ];
+    const all = new Map<string, string>();
+    for (const [i, deck] of video.decks.entries()) {
+      const labels = new Map<string, string>();
+      for (const column of deck.columns) {
+        const cue = show.cues[column.number - 1];
+        if (cue && column.fields.length) labels.set(deck.id + '/' + column.id, cue.name);
+        const next = show.cues[all.size];
+        if (next && column.fields.length && column.clips.length)
+          all.set(deck.id + '/' + column.id, next.name);
+      }
+      if (labels.size)
+        actions.push({
+          label: i + 1 + ' · ' + deck.name + ' · Name ' + labels.size + ' columns by cue number',
+          prepare: () => ({
+            data: video.save(labels),
+            summary: deck.name + ' · ' + labels.size + ' linked labels',
+            notes: warnings,
+          }),
+        });
+    }
+    if (all.size && video.decks.length > 1)
+      actions.unshift({
+        label: 'Across decks · Name ' + all.size + ' columns with clip records in cue order',
+        prepare: () => ({
+          data: video.save(all),
+          summary: all.size + ' labels across decks',
+          notes: warnings,
+        }),
+      });
+    return {
+      original: file,
+      actions,
+      warnings,
+      info:
+        video.decks.length + ' decks · ' + video.decks.reduce((n, d) => n + d.columns.length, 0) + ' columns',
+    };
+  }
   const add = (r: Review) => {
     if (!r.copy || (r.tracks && !r.tracks.length)) return;
     for (const track of r.tracks?.map((t) => t.name) ?? [undefined]) {
@@ -322,7 +433,8 @@ export function unpackProject(bytes: Uint8Array) {
       }
       verifyText(readme, instructions(project));
       if (key(sent) === 'tsv') verifyText(bridge, strToU8(touchBridge(files['studio.tsv'])));
-      if (key(sent) === 'table') verifyText(bridge, strToU8(touchBridge(decodeTouchDat(files['studio.table']))));
+      if (key(sent) === 'table')
+        verifyText(bridge, strToU8(touchBridge(decodeTouchDat(files['studio.table']))));
       return { project, sent };
     },
   );
