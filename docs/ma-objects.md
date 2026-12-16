@@ -59,6 +59,10 @@ Pairing supports a narrower layout than opening files separately.
 
 ### Timecode
 
+The native return check compares the selected event clocks and names once, then checks the full exported structure separately. That second pass covers slot and playback flags, group settings, numeric destinations, command options, markers, skipped tracks, unknown fields and file-level dependencies. A Goto can retain its display name while its numeric address changes. A paired return checks those addresses even if every command was redirected consistently. Inspect differences on the desk before trusting the return.
+
+Known local GUID references follow their original owners when the desk regenerates IDs. A dangling reference or a changed target is a difference. Repeated local IDs with ambiguous references stop comparison. This check is limited to the supplied XML. It cannot verify external objects that the desk omitted from an export.
+
 Choose **absolute** to use the file's event seconds. If the first command occurs after zero, an additional **first event = 0 s** choice subtracts that first command time for rehearsal and adds it back on save. For example, a track beginning at 1h00m00.000 reaches 1h04m00.033 at 240.033 rehearsal seconds. The first command can be a skipped event. Studio cue 1 stays at zero.
 
 - Studio matches unique, case-sensitive cue names on explicit Goto key presses with an active status and a named destination. It does not resolve proprietary destination IDs. Check them on the desk. [Event tokens](https://help.malighting.com/grandMA3/2.5/HTML/timecode_events.html) matter. Go+ can advance a running sequence without uniquely identifying the intended cue. Go+, releases and unmatched commands stay unchanged.

@@ -39,6 +39,105 @@ const timing =
 const numeric =
   /^(?:Absolute|AbsolutePhys|Relative|RelativePhys|Trans|Width|Accel|Decel|Speed|Phase|Measure)$/;
 const isOn = (text: string) => /^(?:yes|true|1)$/i.test(text.trim());
+const guidLink =
+  /^(?:Target|Source|Parent|Reference|Ref|Part|Cue|Sequence|Timecode|Track|Range|Event)Guid$/i;
+
+function resolveGuid(guids: Map<string, string | null>, value: string) {
+  const key = value.trim().toUpperCase();
+  if (!guids.has(key)) return value;
+  const linked = guids.get(key);
+  if (!linked) throw Error('Ambiguous reference to a repeated grandMA3 GUID.');
+  return { link: linked };
+}
+
+// Keep the editable Goto count separate from a structural check of the entire
+// timecode export. An unchanged destination name cannot establish which cue a
+// RealtimeCmd addresses, which clock advances it or what other tracks execute.
+type TimecodeTrack = {
+  origin: number;
+  events: readonly { field: Element; destination?: string }[];
+};
+
+export function maTimecodeGuards(timeline: Element, tracks: readonly TimecodeTrack[]): Row[] {
+  const wrapper = timeline.parentNode as Element;
+  if (!is(timeline, 'Timecode') || !wrapper || !is(wrapper, 'GMA3'))
+    throw Error('Expected a grandMA3 timecode export.');
+  const guards: Row[] = [];
+  // The public inventory reports clocks and resolved Goto names in sorted
+  // playback order. Bind that ordinal back to its XML position, so changing
+  // the order cannot silently reassign the associated command payload.
+  const playback = new Map<Element, { index: number; named: boolean }>();
+  for (const track of tracks)
+    if (!track.origin)
+      track.events.forEach((e, index) =>
+        playback.set(e.field, { index, named: e.destination !== undefined }),
+      );
+  const known = new Map<Element, string>();
+  const guids = new Map<string, string | null>();
+  const chain = new Map<string, string[]>([
+    ['Timecode', ['TrackGroup']],
+    ['TrackGroup', ['MarkerTrack', 'Track']],
+    ['Track', ['TimeRange']],
+    ['TimeRange', ['CmdSubTrack']],
+    ['CmdSubTrack', ['CmdEvent']],
+  ]);
+  function bind(el: Element, path: string) {
+    known.set(el, path);
+    const guid = attr(el, 'Guid').trim().toUpperCase();
+    if (guid) guids.set(guid, guids.has(guid) ? null : path);
+    const tags = chain.get(el.nodeName);
+    if (!tags) return;
+    const positions = new Map<string, number>();
+    for (const child of children(el)) {
+      if (child.namespaceURI || !tags.includes(child.nodeName)) continue;
+      const n = (positions.get(child.nodeName) ?? 0) + 1;
+      positions.set(child.nodeName, n);
+      bind(child, path + ' / ' + child.nodeName + ' ' + n);
+    }
+  }
+  bind(timeline, 'Timecode');
+  function visit(el: Element, depth = 0): unknown {
+    if (depth > 64) throw Error('Review a shallower grandMA3 timecode export (up to 64 levels).');
+    const path = known.get(el);
+    const event = playback.get(el);
+    const properties: [string, unknown][] = [];
+    for (const a of Array.from(el.attributes)) {
+      let value: unknown = a.value;
+      if (!a.namespaceURI) {
+        if ((path && a.name === 'Guid') || (el === wrapper && a.name === 'DataVersion')) continue;
+        if (event && (a.name === 'Time' || (event.named && a.name === 'CueDestination'))) continue;
+        if (!el.namespaceURI && guidLink.test(a.name)) value = resolveGuid(guids, a.value);
+        if (
+          path &&
+          ((is(el, 'CmdEvent') && a.name === 'Time') ||
+            ((el === timeline || is(el, 'TimeRange')) && a.name === 'Duration'))
+        )
+          value = time(a.value);
+      }
+      properties.push([a.name, value]);
+    }
+    properties.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const contents: unknown[] = [];
+    let text = '';
+    const flush = () => {
+      if (text.trim() || (text && !el.firstChild?.nextSibling)) contents.push(text);
+      text = '';
+    };
+    for (let node: Node | null = el.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType === 3 || node.nodeType === 4) text += node.nodeValue ?? '';
+      if (node.nodeType !== 1) continue;
+      flush();
+      contents.push(visit(node as Element, depth + 1));
+    }
+    flush();
+    const record = [el.nodeName, Object.fromEntries(properties), contents, event?.index];
+    if (!path) return record;
+    guards.push([path, record]);
+    return { owner: path };
+  }
+  guards.push(['Timecode file dependencies and extra records', visit(wrapper)]);
+  return guards;
+}
 
 /** Reconcile an already parsed grandMA3 Sequence. The public count stays at
  * positive integer slots. Out-of-band records go into the comparison guards.
@@ -102,15 +201,10 @@ export function maProgramming(sequence: Element, inherited: string[] = []): Inve
         if (timing.test(key)) value = time(a.value);
         if ((is(el, 'Step') || is(el, 'Phaser')) && numeric.test(key)) value = decimal(a.value);
         if (key === 'Command' && a.value) commands++;
-        if (/^(?:Target|Source|Parent|Reference|Ref|Part|Cue|Sequence)Guid$/i.test(key)) {
-          const k = a.value.trim().toUpperCase();
-          if (guids.has(k)) {
-            const linked = guids.get(k);
-            if (!linked) throw Error('Ambiguous reference to a repeated grandMA3 GUID.');
-            value = { link: linked };
-          }
-        }
       }
+      // Dependencies may also live beside Sequence at the file root. A
+      // formerly local reference left dangling after renumbering is a change.
+      if (!a.namespaceURI && !el.namespaceURI && guidLink.test(key)) value = resolveGuid(guids, a.value);
       entries.push([key, value]);
     }
     entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));

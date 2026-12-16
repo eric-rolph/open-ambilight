@@ -9,6 +9,14 @@ function fail(message: string): never {
 const attrs = (el: Element, key: string) => el.getAttribute(key) ?? '';
 const canonical = (name: string) => name.trim().normalize().toLowerCase();
 const unique = (names: string[]) => new Set(names.map(canonical)).size === names.length;
+// Secondary commands can use a numeric object address or the full pool
+// path. Compare components, including zero-padded numeric aliases, without
+// mistaking the neighboring sequence 440 for sequence 44.
+function address(value: string) {
+  const raw = canonical(value);
+  if (!/^\d+(?:\.\d+)*$/.test(raw)) return raw;
+  return raw.split('.').map((part) => part.replace(/^0+(?=\d)/, '')).join('.');
+}
 
 // A paired edit changes both the key used by the single-object timecode
 // reader and the value it resolves to. Bind both files before any editing.
@@ -39,7 +47,7 @@ function pair(seq: Uint8Array, tc: Uint8Array) {
     const match = /^ShowData\.DataPools\.([^.]+)\.Sequences\.(.+)$/.exec(attrs(el, 'Target'));
     // A numeric target might refer to the same sequence. Avoid a copy with
     // stale addresses in a second unresolved track.
-    if (!match || /^\d+$/.test(match[2])) fail('Unresolved track target. Export a named sequence track.');
+    if (!match || /^\d+$/.test(match[2].trim())) fail('Unresolved track target. Export a named sequence track.');
     return canonical(match[2]) === canonical(name);
   });
   if (sameTarget.length !== 1 || !attrs(sameTarget[0], 'Target').endsWith('.Sequences.' + name))
@@ -78,15 +86,14 @@ function pair(seq: Uint8Array, tc: Uint8Array) {
     prefix = ref[1];
   }
   const owned = new Set(events.map((e) => e.field.getElementsByTagName('RealtimeCmd')[0]));
-  const target = attrs(track, 'Target');
+  const paths = [prefix, attrs(track, 'Target')].map(address);
   for (const cmd of Array.from(timeline.object.getElementsByTagName('RealtimeCmd'))) {
-    if (
-      !owned.has(cmd) &&
-      [prefix, target].some(
-        (path) => attrs(cmd, 'ValCueDestination').startsWith(path + '.') || attrs(cmd, 'Object') === path,
-      )
-    )
-      fail('Another command references this sequence. Export a single dedicated track.');
+    if (owned.has(cmd)) continue;
+    for (const key of ['ValCueDestination', 'Object']) {
+      const ref = address(attrs(cmd, key));
+      if (paths.some((path) => ref === path || ref.startsWith(path + '.')))
+        fail('Another command references this sequence. Export a single dedicated track.');
+    }
   }
   return { source, timeline, labels, tracks };
 }
