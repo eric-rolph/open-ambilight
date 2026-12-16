@@ -194,7 +194,7 @@ import * as panel from './panels';
 import { arrangeToMusic } from './phrases';
 import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
-import { nightfallShowcase } from './nightfallShowcase';
+import { nightfallShowcase, showcaseMoments } from './nightfallShowcase';
 import { productionNightfall, releaseSampleWheels } from './nightfallRig';
 import { counterpoint, threeVoices } from './counterpoint';
 import { hasMatrix, isPixelBank, physicalBank } from './pixelLook';
@@ -532,7 +532,7 @@ function attachNightfall(playing: boolean) {
     if (audio !== deck || audio.recordingHash !== recordingHash) return;
     dirty = true;
     if (!ready) transport();
-    else if (festivalDemo() && audio.muted) stageViews();
+    else if (festivalDemo()) stageViews();
   });
 }
 if (s.fixtures.length === 1 && s.fixtures[0].kind === 'strip' && s.fixtures[0].ledCount === 120)
@@ -913,12 +913,17 @@ function header() {
   historyButtons();
   lockRig();
 }
-function offerFullSong() {
+function canPreviewSong() {
   return festivalDemo() && cameraAvailable() && scene.view === 'stage' &&
-    audio.muted && audio.fileBuffer && !run && !stack && !chase && !msc &&
+    !!audio.fileBuffer && !run && !stack && !chase && !msc &&
     !locked() && !playbacks.running && !blackout && !selected;
 }
+function offerFullSong() {
+  return audio.muted && canPreviewSong();
+}
 function stageViews() {
+  const highlights = canPreviewSong() && !!showcaseMoments(s).length;
+  const olderHome = !highlights && canPreviewSong() && home && !home.saved && loadedProject;
   const hasSeats = s.venue.backdrop === 'rock' && scene.view === 'stage' && !deskInput.active;
   if (!hasSeats || mode==='patch' || mode==='cues') seats.hide();
   if (s.venue.backdrop !== 'rock' && scene.house) scene.reset();
@@ -938,7 +943,11 @@ function stageViews() {
     `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', cameraName, 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}
     ${hasSeats ? btn('seats','Eye','Seats','Red Rocks audience views',seats.active?'active':'',`aria-expanded="${seats.active}" aria-controls="house-view"`) : ''}</div>
     ${audio.streaming ? '<button type="button" popovertarget="concert-player">SoundCloud</button>' : ''}
-    ${offerFullSong() ? btn('fullSong', 'Volume2', 'Play from start', 'Play Nightfall from the beginning with sound', 'full-song') : ''}
+    ${offerFullSong() || highlights || olderHome ? `<div class="show-transport">
+      ${offerFullSong() ? btn('fullSong', 'Volume2', 'Play from start', 'Play Nightfall from the beginning with sound', 'full-song') : ''}
+      ${highlights ? btn('highlights', 'ListVideo', 'Highlights', 'Nightfall · Showcase highlights', '', 'aria-haspopup="dialog"') : ''}
+      ${olderHome ? btn('concert:showcase', 'Disc3', 'Showcase', 'Open Nightfall · Showcase separately', 'show-link') : ''}
+    </div>` : ''}
     ${home?.switchLabel && mode === 'design' && !expanded && !run && !deskInput.active
       ? btn('switchHome', 'History', home.switchLabel, home.switchLabel, 'home-switch') : ''}
     ${scene.view === 'stage' && !deskInput.active ? graphics.button() : '<span id="fps"></span>'}`;
@@ -3554,6 +3563,7 @@ async function act(action: string, reviewed?: Director) {
     dialog.open &&
     ![
       'aiTake',
+      'hearMoment',
       'applyProfile',
       'resizeSlots',
       'readProfile',
@@ -4259,17 +4269,45 @@ async function act(action: string, reviewed?: Director) {
       transport();
       dirty = true;
       return;
-    case 'fullSong':
-      if (!offerFullSong()) return;
-      cancelLaunch();
-      if (await audio.playRecordingFromStart()) {
-        follow = true;
-        previous = undefined;
-        updateCurrent(0);
-        stageViews();
-        transport();
-      }
+    case 'highlights': {
+      if (!canPreviewSong()) return;
+      const moments = showcaseMoments(s);
+      if (!moments.length) return;
+      open('Nightfall · Showcase', `<p>Choose a scene to hear the lead-in, or inspect its first beat paused. Includes flashing lights.</p>
+        <div class="show-highlights">${moments.map(m => `<div style="--start:${m.from};--end:${m.to}">
+          <button type="button" data-act="hearMoment:${m.number}" aria-label="Play ${esc(m.cue.name)} with sound">
+            ${icon('Play',14)}<span>${esc(m.cue.name)}<small>${m.description}</small></span>
+            <time>${clock(m.cue.time)}</time>
+          </button>
+          ${btn('inspectMoment:'+m.number,null,'Inspect','Inspect '+m.cue.name+' paused','box')}
+        </div>`).join('')}</div>
+        ${btn('hearMoment:0','Volume2','Play full song','Play the full song from the start','primary')}`);
       return;
+    }
+    case 'fullSong':
+    case 'hearMoment':
+    case 'inspectMoment': {
+      if (!canPreviewSong() || (a === 'fullSong' && !offerFullSong())) return;
+      const start = a === 'fullSong' || (a === 'hearMoment' && i === 0);
+      const moment = start ? undefined : showcaseMoments(s).find(m => m.number === i);
+      if (!start && !moment) return;
+      cancelLaunch();
+      const project = s;
+      const time = a === 'inspectMoment' ? moment!.inspect : moment?.lead ?? 0;
+      if (a === 'inspectMoment') {
+        audio.pause();
+        playAt(time);
+      } else if (!await audio.playRecordingAt(time / s.duration * audio.duration,
+        () => project === s && canPreviewSong() && (a === 'fullSong' ? !dialog.open :
+          (dialog.open && !!dialog.querySelector('.show-highlights'))))) return;
+      if (dialog.open) dialog.close();
+      follow = true;
+      previous = undefined;
+      updateCurrent(cueAt(s.cues, time));
+      stageViews();
+      transport();
+      return;
+    }
     case 'muteAudio':
       audio.setMuted(!audio.muted);
       if (home || festivalMix) stageViews();
@@ -5511,7 +5549,7 @@ function tick(now: number) {
               ? 'Eric Rolph · SoundCloud'
               : audio.silentClock
                 ? audio.title + ' · Silent'
-                : audio.title + ' · ' + (audio.recordingHash ? 'Extended demo' : audio.source === 'demo' ? 'Demo' : audio.source);
+                : audio.title + ' · ' + (audio.recordingHash ? (showcaseMoments(s).length ? 'Showcase' : 'Extended demo') : audio.source === 'demo' ? 'Demo' : audio.source);
   }
 }
 if (concertExample) {

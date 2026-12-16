@@ -69,6 +69,33 @@ def capture(browser, site, folder):
     print("Homepage", summary["name"], summary["venue"], summary["status"], flush=True)
     # Keep the original stage dimensions and remove only the toolbar overlay.
     page.screenshot(path=folder / "homepage.png")
+    highlights = q('[data-act="highlights"]')
+    expect(highlights).to_be_visible()
+    for width in [320, 390, 820, 1520]:
+        page.set_viewport_size({"width": width, "height": 940})
+        highlights.click()
+        expect(q(".show-highlights > div")).to_have_count(6)
+        assert q("#dialog").evaluate("el=>el.scrollWidth<=el.clientWidth+1"), width
+        page.screenshot(path=folder / f"highlights-{width}.png")
+        page.keyboard.press("Escape")
+        expect(q("#dialog")).to_be_hidden()
+        for locator in [highlights, camera, q('[data-act="fullSong"]')]:
+            assert locator.evaluate("""b=>{
+              const r=b.getBoundingClientRect();
+              return r.x >= 0 && r.right <= innerWidth && [0.15,0.5,0.85].every(x =>
+                b.contains(document.elementFromPoint(r.x+r.width*x,r.y+r.height/2)))
+            }"""), (width, locator)
+    for number in [1, 7, 12, 17, 23, 28]:
+        highlights.click()
+        q(f'[data-act="inspectMoment:{number}"]').click()
+        expect(q("#dialog")).to_be_hidden()
+        expect(q("#cue-now")).to_contain_text(cues[number-1]["name"])
+        expect(q("#play")).to_have_attribute("title", "Play (Space)")
+        expect(camera).to_contain_text("Front view")
+    with page.expect_download() as download:
+        page.keyboard.press("Control+s")
+    assert project == json.loads(download.value.path().read_bytes())
+    print("Six highlights, four widths and identical show export passed.", flush=True)
     style = page.add_style_tag(content="#stage > :not(#stage-gpu) {visibility:hidden !important}")
     lanes, ruler = q("#lanes").bounding_box(), q("#ruler").bounding_box()
     frames = []

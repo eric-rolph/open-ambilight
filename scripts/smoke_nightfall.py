@@ -50,11 +50,26 @@ with sync_playwright() as pw:
     page.wait_for_function("document.querySelector('#time').textContent > '00:00.25'")
     assert page.evaluate("window.starts.length") == 0
     assert attach(page)["offset"] > 0
+    expect(page.locator("#sync")).to_contain_text("Nightfall · Showcase")
+    highlights = page.locator('[data-act="highlights"]')
+    highlights.click()
+    expect(page.locator('.show-highlights > div')).to_have_count(6)
+    page.click('[data-act="inspectMoment:7"]')
+    expect(page.locator('#cue-now')).to_contain_text('Open water')
+    expect(page.locator('#play')).to_have_attribute('title', 'Play (Space)')
+    expect(page.locator('#time')).to_have_text("00:30.50")
+    assert page.evaluate("window.starts.length") == 1
+    highlights.click()
+    page.click('[data-act="hearMoment:7"]')
+    page.wait_for_function("window.starts.length === 2")
+    start = page.evaluate("window.starts.at(-1)")
+    assert abs(start["offset"] - (30.205045 - 8*60/128.01570325959983)) < .005, start
+    expect(page.locator('#play')).to_have_attribute('title','Pause (Space)')
     page.click('[data-act="muteAudio"]')
     camera = page.locator('[data-act="camera"]')
     expect(camera).to_contain_text("Front view")
     page.click('[data-act="fullSong"]')
-    page.wait_for_function("window.starts.length >= 2")
+    page.wait_for_function("window.starts.length >= 3")
     assert page.evaluate("window.starts.at(-1).offset") == 0
     expect(camera).to_contain_text("Front view")
     camera.click()
@@ -84,6 +99,7 @@ with sync_playwright() as pw:
     # A returning editor can start the showcase without replacing the homepage project.
     page.goto(base + "?show=nightfall&mix=touring&at=42", wait_until="domcontentloaded")
     expect(page.locator("#time")).to_have_text("00:42.00")
+    expect(highlights).to_have_count(0)
     set_level(page, 0.63)
     page.click("#transport .audio")
     page.click('[data-act="concert:showcase"]')
@@ -99,6 +115,26 @@ with sync_playwright() as pw:
     page.goto(base, wait_until="domcontentloaded")
     expect(page.locator(master)).to_have_value("0.62")
     print("Showcase starts at zero and preserves Touring and workspace edits.")
+
+    # A returning festival user may have edited the previous score on the homepage.
+    old = browser.new_page(reduced_motion="reduce", service_workers="block")
+    old.on("pageerror", lambda e: errors.append(e.stack))
+    old.goto(base+"?show=nightfall&mix=touring", wait_until="domcontentloaded")
+    set_level(old, 0.39)
+    previous = old.evaluate("""key => {
+      localStorage[key+'-home-festival'] = localStorage[key+'-nightfall-extended-touring']
+      return localStorage[key+'-home-festival']
+    }""", key)
+    old.goto(base, wait_until="domcontentloaded")
+    expect(old.locator(master)).to_have_value("0.39")
+    expect(old.locator('#camera [data-act="highlights"]')).to_have_count(0)
+    old.click('#camera [data-act="concert:showcase"]')
+    old.wait_for_url(base + "?show=nightfall&mix=showcase&at=0.000")
+    expect(old.locator('#camera [data-act="highlights"]')).to_be_visible()
+    expect(old.locator('#time')).to_have_text("00:00.00")
+    assert old.evaluate("key => localStorage[key+'-home-festival']", key) == previous
+    old.close()
+    print("Returning festival project preserved with direct access to Showcase.")
     page.goto(base + "?show=nightfall-original", wait_until="domcontentloaded")
     expect(page.locator("#wave")).to_have_attribute("data-duration", "120")
     set_level(page, 0.71)

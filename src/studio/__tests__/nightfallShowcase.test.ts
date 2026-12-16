@@ -3,7 +3,7 @@ import { type Show, validateShow } from '../model';
 import { serializeAutosave, serializeNative } from '../fixtureStorage';
 import { productionNightfall, releaseSampleWheels } from '../nightfallRig';
 import { recordingAnalysis, recordingHash } from '../nightfallRecording';
-import { nightfallShowcase } from '../nightfallShowcase';
+import { nightfallShowcase, showcaseMoments } from '../nightfallShowcase';
 import { buildPatch } from '../patch';
 import { inventory, layerLimits } from '../equipment';
 import { hasMatrix, pixelOn } from '../pixelLook';
@@ -14,6 +14,23 @@ describe('Nightfall · Showcase', () => {
   const show = nightfallShowcase();
   const touring = productionNightfall();
   const cue = (n: number) => show.cues[n - 1];
+
+  it('finds highlights by cue identity even after a retime or removal and excludes other versions', () => {
+    expect(showcaseMoments(touring)).toEqual([]);
+    const moments = showcaseMoments(show);
+    expect(moments.map(m => m.number)).toEqual([1, 7, 12, 17, 23, 28]);
+    expect(moments[0].lead).toBe(0);
+    const edited = structuredClone(show);
+    edited.cues[6].time += .15;
+    edited.cues.splice(1, 1);
+    edited.cues.splice(10, 1);
+    const revised = showcaseMoments(edited);
+    expect(revised.map(m => m.number)).toEqual([1, 7, 17, 23, 28]);
+    expect(revised[1].index).toBe(5);
+    expect(revised[1].lead).toBeCloseTo(moments[1].lead + .15);
+    expect(revised[1].inspect).toBeGreaterThan(edited.cues[5].time);
+    expect(revised[1].inspect).toBeLessThan(edited.cues[6].time);
+  });
 
   it('keeps the full recording, rig, wheel tracking and editable score through save and reopen', () => {
     expect(show.duration).toBe(182.72);

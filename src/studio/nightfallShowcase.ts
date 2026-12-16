@@ -4,6 +4,30 @@ import { inventory, layerUnits } from './equipment';
 import { banks, bankFixtures, productionNightfall } from './nightfallRig';
 import { setPixelTrack, type PixelLook } from './pixelLook';
 
+// Look up real cue identities, since an edit can move, retime or remove a cue.
+// The touring and other Nightfall mixes share cue IDs but do not have these layers.
+const featured = [
+  [1, 'Mirrored paths', '#f9b881', '#899bff'],
+  [7, 'Canopy from the center', '#7effdc', '#229bff'],
+  [12, 'Crossing banks', '#fd65bc', '#a264ff'],
+  [17, 'Piano and narrow beams', '#ffeacc', '#91b6ff'],
+  [23, 'Outside in', '#ff4e60', '#ffbf4d'],
+  [28, 'Spectrum wave', '#53ffce', '#ff58d9'],
+] as const;
+
+export function showcaseMoments(show: Show) {
+  return featured.flatMap(([number, description, from, to]) => {
+    const id = 'night-q' + number;
+    const index = show.cues.findIndex(c => c.id === id);
+    const cue = show.cues[index];
+    if (!cue?.layers.some(l => l.id.startsWith(id + '-feature-'))) return [];
+    const lead = Math.max(0, cue.time - 8 * 60 / show.bpm);
+    const end = show.cues[index+1]?.time ?? show.duration;
+    const inspect = cue.time + Math.min(.65 * 60 / show.bpm, (end - cue.time) / 2);
+    return [{ number, index, cue, description, from, to, lead, inspect }];
+  }).sort((a,b) => a.index - b.index);
+}
+
 type Shape = NonNullable<Layer['movement']>;
 type Note = [beat: number, level: number, zoom?: number];
 

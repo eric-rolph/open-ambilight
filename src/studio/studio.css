@@ -741,19 +741,69 @@ input[type='range']::-webkit-slider-thumb {
   white-space: nowrap;
 }
 #camera button.full-song:hover { background: #4a3c6d }
-@container (max-width: 400px) {
-  #camera button.full-song {
+#camera .show-transport {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#camera button[data-act=highlights] {
+  border-color: #9386cc6b;
+  background: #171727ea;
+  color: #dddaff;
+}
+#camera button[data-act=highlights]:hover { background: #39324f }
+#camera button[data-act=highlights]::after, #camera button.show-link::after { display: none }
+#camera button.show-link { color: var(--cyan) }
+@container (max-width: 548px) {
+  #camera .show-transport {
     position: absolute;
     bottom: 38px;
     left: 50%;
     transform: translateX(-50%);
   }
 }
-#camera:has(.home-switch) .full-song {
+#camera:has(.home-switch) .show-transport {
   position: absolute;
   bottom: 38px;
   left: 50%;
   transform: translateX(-50%);
+}
+.show-highlights { display: grid; gap: 6px }
+.show-highlights > div {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  border-radius: 6px;
+  background: #14151e;
+  padding-right: 8px;
+}
+.show-highlights button:first-child {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  height: auto;
+  padding: 10px;
+  white-space: normal;
+}
+.show-highlights button:first-child::before {
+  content: '';
+  flex: 0 0 3px;
+  height: 31px;
+  background: linear-gradient(var(--start),var(--end));
+  border-radius: 2px;
+}
+.show-highlights button:first-child svg { color: var(--start); flex: none }
+.show-highlights span { color: #f4f2ff; overflow-wrap: anywhere; line-height: 1.4 }
+.show-highlights small { display: block; color: #b7bbd0; font-size: 11px; font-weight: 400 }
+.show-highlights time { margin-left: auto; color: #bfc3da; font-size: 12px; font-variant-numeric: tabular-nums }
+.show-highlights .box { font-size: 12px; padding: 6px 9px; color: #dddaff }
+@media (max-width: 405px) {
+  .show-highlights button:first-child { gap: 5px; padding: 8px }
+  .show-highlights button:first-child svg { width: 11px }
 }
 #camera button:not(.home-switch, .full-song):after,
 .audio:after {
