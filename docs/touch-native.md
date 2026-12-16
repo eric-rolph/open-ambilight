@@ -38,6 +38,25 @@ The comparison matches operators by case-sensitive path. A rename appears as a r
 
 The parser covers observed `.n`, `.parm` and `.cparm` records. It bounds detailed inventory output to about 8 MiB, checks at most 500,000 decoded parameter and link records, and compares individual graph members above 8 MiB by hash. Comparison uses the full expanded data even if inventory display is truncated. Matching hashes cannot verify a live operator cook, dynamically created links, external dependencies, media decoding or appearance on screen.
 
+## Revise a saved visual parameter
+
+In the inventory, look for an operator with `editableLiterals`. Choose one of those parameter names. To guard against stale edits, pass that field's `sha256` from the operator's `parameters` array with `--expect-record`. This hashes one parameter record, independently of the project fingerprint.
+
+For example, if the project contains an eligible Displace TOP at `/project1/displace1`, run the following commands from the checkout.
+
+```powershell
+$inventory = Get-Content -Raw -LiteralPath Network.json | ConvertFrom-Json
+$node = $inventory.operators | Where-Object path -CEQ /project1/displace1
+$parameter = $node.parameters | Where-Object name -CEQ displaceweight1
+python scripts/touch_project.py --trusted Design.toe --set-literal /project1/displace1 displaceweight1 0.5 --expect-record $parameter.sha256 --out RevisedVisual.toe --report ChangedVisual.json
+```
+
+Open the original in Studio. Under **Compare TouchDesigner networks**, choose the new TOE and comparison JSON together. The command returns 0 after verifying exactly one changed parameter. The report retains the two file fingerprints without copying parameter values. A separate `--compare` of the same files should return 1 for that intended difference.
+
+The helper supports existing plain decimals from 0 through 1 for RGB and alpha on Constant TOPs, text and background color on Text TOPs, and diffuse or specular RGB on Phong MATs. Displace TOP weights can range from −1 to 1. These are conservative editing limits. Only a single unquoted value with the observed zero flag is eligible. The helper excludes custom parameters, exports on that operator, expression or binding records, menus, code, pulses and device settings. See Derivative's [parameter modes](https://derivative.ca/UserGuide/Parameter_Mode) for how the editor treats a constant, expression, export or binding. Operator scripts and external inputs can still alter behavior at runtime.
+
+The helper works in a temporary copy. Before saving it compares member order, all file hashes, the exact revised parameter bytes, warnings, graph counts and the one changed parameter after rebuilding and expanding again. Eleven revisions passed these checks across seven bundled projects. Five independent changes in one example covered both displacement weights and three diffuse color components. Separate comparisons reproduced each one-field difference. To include an installed-tool test in the Python suite, set `OA_TRUSTED_TOUCH_VISUAL_TOE` to a trusted project containing an eligible field.
+
 ## Update an existing Studio cue table
 
 Use `--update` to keep the same node and replace only its table in a new copy. Use the project previously built by the local helper and the revised Studio binary table.

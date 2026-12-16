@@ -8,6 +8,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
+from decimal import Decimal
 from hashlib import sha256
 
 
@@ -21,7 +22,35 @@ class Graph:
     incomplete_wires: bool
 
 
-def parameters(lines, custom, warn):
+# Restrict writes to observed plain scalar fields on built-in visual operators.
+# Never infer that e.g. a numeric menu item, device address or DAT is editable.
+VISUAL_FIELDS = {
+    "TOP:constant": {"colorr", "colorg", "colorb", "alpha"},
+    "TOP:text": {
+        "fontcolorr",
+        "fontcolorg",
+        "fontcolorb",
+        "bgcolorr",
+        "bgcolorg",
+        "bgcolorb",
+        "bgalpha",
+    },
+    "TOP:displace": {"displaceweight1", "displaceweight2"},
+    "MAT:phong": {"diffr", "diffg", "diffb", "specr", "specg", "specb"},
+}
+DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]?)(?:\.[0-9]{1,12})?")
+
+
+def literal_allowed(node, key, value):
+    if key not in VISUAL_FIELDS.get(node["type"], ()) or node["exports"]:
+        return False
+    if not DECIMAL.fullmatch(value):
+        return False
+    low = -1 if node["type"] == "TOP:displace" else 0
+    return low <= Decimal(value) <= 1
+
+
+def parameters(lines, custom, warn, literals=None):
     # Retain flag words exactly as serialized. Multiline quoted values can
     # contain lines resembling new parameters, so split only outside quotes.
     if len(lines) < 2 or lines[0] != "?" or lines[-1] != "?":
@@ -35,7 +64,7 @@ def parameters(lines, custom, warn):
     result = {}
     pending = []
     quoted = False
-    for line in lines[1:-1]:
+    for index, line in enumerate(lines[1:-1], start=1):
         pending.append(line)
         if '"' in line:
             escaped = False
@@ -58,9 +87,50 @@ def parameters(lines, custom, warn):
             warn("repeated or oversized parameter name")
             continue
         result[name] = (int(flags), sha256(record.encode()).hexdigest())
+        if literals is not None and not custom and flags == "0":
+            scalar = re.fullmatch(r"\w+[ \t]+0[ \t]+([^ \t\r\n]+)[ \t]*", record)
+            if scalar and DECIMAL.fullmatch(scalar[1]):
+                literals[name] = (index, scalar.start(1), scalar.end(1), scalar[1])
     if pending:
         warn("unterminated parameter value")
     return result
+
+
+def revise_literal(graph, folder, listing, path, key, value, expected=None):
+    """Return the one verified member and revised bytes. Paths come only from the verified manifest."""
+    node = graph.nodes.get(path)
+    if not node or graph.incomplete_wires or key not in node["literals"]:
+        raise ValueError(
+            "Choose a supported literal on an unambiguous visual operator."
+        )
+    index, start, end, prior = node["literals"][key]
+    if not literal_allowed(node, key, prior) or not literal_allowed(node, key, value):
+        raise ValueError("Choose a visual literal within its supported decimal range.")
+    if Decimal(prior) == Decimal(value):
+        raise ValueError("Choose a different value.")
+    flags, digest = node["parameters"][key]
+    if flags or (expected is not None and expected != digest):
+        raise ValueError("The selected field has changed. Review a fresh inventory.")
+    logical = path[1:] + ".parm"
+    matches = [
+        name
+        for name in listing
+        if name.partition(" ")[0].casefold() == logical.casefold()
+    ]
+    if matches != [logical]:
+        raise ValueError("Cannot revise a case-ambiguous parameter file.")
+    raw = (folder / logical).read_bytes()
+    if sha256(raw).hexdigest() != node["hashes"]["parm"]:
+        raise ValueError("Source member changed.")
+    lines = raw.split(b"\n")
+    row = lines[index]
+    if (
+        row[start:end] != prior.encode("ascii")
+        or sha256(row.removesuffix(b"\r")).hexdigest() != digest
+    ):
+        raise ValueError("Source parameter changed.")
+    lines[index] = row[:start] + value.encode("ascii") + row[end:]
+    return logical, b"\n".join(lines)
 
 
 def source_path(path, ref):
@@ -194,6 +264,7 @@ def graph_snapshot(folder, listing, files):
                 "exports": {},
                 "tile": None,
                 "parameters": {},
+                "literals": {},
                 "customParameters": {},
                 "hashes": {},
             }
@@ -228,7 +299,7 @@ def graph_snapshot(folder, listing, files):
             )
         else:
             field = "parameters" if ext == "parm" else "customParameters"
-            node[field] = parameters(lines, ext == "cparm", warn)
+            node[field] = parameters(lines, ext == "cparm", warn, node["literals"])
             total += len(node[field])
         if total > 500000:
             raise ValueError(
@@ -287,6 +358,14 @@ def graph_report(graph, digest):
             "tile": node["tile"],
             "exports": list(node["exports"].values()),
         }
+        if not graph.incomplete_wires:
+            names = [
+                name
+                for name, (_, _, _, value) in node["literals"].items()
+                if literal_allowed(node, name, value)
+            ]
+            if names:
+                row["editableLiterals"] = names
         for field in ("inputs", "extraInputs"):
             row[field] = [
                 {"index": i, "source": src} for i, src in sorted(node[field].items())

@@ -1,6 +1,6 @@
-"""Inspect trusted TouchDesigner graphs or edit a disconnected Studio Table DAT.
+"""Inspect trusted TouchDesigner graphs, revise one visual literal or edit a Studio Table DAT.
 
-Windows only. Requires installed toeexpand/toecollapse and Studio's npm dependencies.
+Windows only. Requires installed toeexpand/toecollapse. Table operations also need npm dependencies.
 Never opens TouchDesigner, evaluates a project or writes to an existing output.
 Native expansion precedes member inspection. Only use projects you already trust.
 """
@@ -17,9 +17,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 if __package__:
-    from .touch_graph import compare_graphs, graph_report, graph_snapshot
+    from .touch_graph import (
+        compare_graphs,
+        graph_report,
+        graph_snapshot,
+        revise_literal,
+    )
 else:
-    from touch_graph import compare_graphs, graph_report, graph_snapshot
+    from touch_graph import compare_graphs, graph_report, graph_snapshot, revise_literal
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = Path(r"C:\Program Files\Derivative\TouchDesigner\bin")
@@ -288,6 +293,15 @@ def extract_table(folder, members, parent="project1"):
     return read(folder / (dat + ".table"), MAX_TABLE)
 
 
+def check_work(work):
+    for base in ("rebuilt.toe", "verify.toe"):
+        for suffix in ("", ".dir", ".toc"):
+            check(
+                not os.path.lexists(work / (base + suffix)),
+                "Unexpected side files in temporary project directory.",
+            )
+
+
 def insert(work, folder, listing, files, data, parent="project1", *, update=False):
     dat = parent_name(parent) + "/oa_cues"
     key = dat.casefold()
@@ -331,18 +345,7 @@ def insert(work, folder, listing, files, data, parent="project1", *, update=Fals
     else:
         check(not existing, f"A node already uses /{dat}. Choose a clean input copy.")
     check(not (folder / dat).exists(), "Node path already exists.")
-    for name in (
-        "rebuilt.toe",
-        "rebuilt.toe.dir",
-        "rebuilt.toe.toc",
-        "verify.toe",
-        "verify.toe.toc",
-        "verify.toe.dir",
-    ):
-        check(
-            not os.path.lexists(work / name),
-            "Unexpected side files in temporary project directory.",
-        )
+    check_work(work)
     additions = (
         {dat + ".table": data} if update else {dat + ".n": NODE, dat + ".table": data}
     )
@@ -381,12 +384,63 @@ def inspect_project(project, tools):
         return graph_snapshot(*inspect_tree(work, "input.toe", None))
 
 
+def rebuild(work, tools, listing, expected, codes, parent):
+    codes.append(run_tool(local(tools / "toecollapse.exe"), work, "rebuilt.toe"))
+    rebuilt = read(work / "rebuilt.toe", 128 * MIB)
+    for name in ("verify.toe", "verify.toe.toc", "verify.toe.dir"):
+        check(not os.path.lexists(work / name), "Unexpected verification path.")
+    create(work / "verify.toe", rebuilt)
+    codes.append(run_tool(local(tools / "toeexpand.exe"), work, "verify.toe"))
+    checked, order, hashes = inspect_tree(work, "verify.toe", parent)
+    check(
+        listing == order and expected == hashes,
+        "Re-expanded project members differ. No output written.",
+    )
+    return rebuilt, checked, hashes
+
+
+def edit_visual(project, tools, field, expected_record=None):
+    check(os.name == "nt", "Use installed Windows TouchDesigner tools.")
+    expand = local(tools / "toeexpand.exe")
+    with TemporaryDirectory(prefix="oa-visual-") as temp:
+        work = Path(temp)
+        create(local(work / "input.toe", new=True), project)
+        codes = [run_tool(expand, work, "input.toe")]
+        folder, listing, files = inspect_tree(work, "input.toe", None)
+        check_work(work)
+        before = graph_snapshot(folder, listing, files)
+        name, data = revise_literal(before, folder, listing, *field, expected_record)
+        (folder / name).write_bytes(data)
+        expected = {**files, name: sha256(data).hexdigest()}
+        folder.rename(work / "rebuilt.toe.dir")
+        (work / "input.toe.toc").rename(work / "rebuilt.toe.toc")
+        result, checked, hashes = rebuild(work, tools, listing, expected, codes, None)
+        after = graph_snapshot(checked, listing, hashes)
+        report = compare_graphs(
+            before, after, sha256(project).hexdigest(), sha256(result).hexdigest()
+        )
+        path, key, value = field
+        check(
+            report["counts"] == {"parameters": 1}
+            and before.summary == after.summary
+            and before.warnings == after.warnings
+            and after.nodes[path]["literals"].get(key, (None,))[-1] == value,
+            "Rebuilt graph did not retain the intended single literal change.",
+        )
+        report.update(
+            operation="set-literal",
+            toolExitCodes=codes,
+            otherMembersPreserved=True,
+            orderVerified=True,
+        )
+        return report, result
+
+
 def process(project, table, tools, parent="project1", *, update=False):
     check(not update or table is not None, "Supply a replacement table for --update.")
     dat = parent_name(parent) + "/oa_cues"
     check(os.name == "nt", "Use installed Windows TouchDesigner tools.")
     expand = local(tools / "toeexpand.exe")
-    collapse = local(tools / "toecollapse.exe") if table is not None else None
     info = table_info(table) if table is not None else None
     with TemporaryDirectory(prefix="oa-toe-") as temp:
         work = Path(temp)
@@ -409,16 +463,8 @@ def process(project, table, tools, parent="project1", *, update=False):
         revised, expected = insert(
             work, folder, listing, files, table, parent, update=update
         )
-        codes.append(run_tool(collapse, work, "rebuilt.toe"))
-        rebuilt = read(work / "rebuilt.toe", 128 * MIB)
-        for name in ("verify.toe", "verify.toe.toc", "verify.toe.dir"):
-            check(not os.path.lexists(work / name), "Unexpected verification path.")
-        create(work / "verify.toe", rebuilt)
-        codes.append(run_tool(expand, work, "verify.toe"))
-        checked, order, hashes = inspect_tree(work, "verify.toe", parent)
-        check(
-            revised == order and expected == hashes,
-            "Re-expanded project members differ. No output written.",
+        rebuilt, checked, hashes = rebuild(
+            work, tools, revised, expected, codes, parent
         )
         data = extract_table(checked, hashes, parent)
         check(data == table, "Re-expanded Table DAT differs. No output written.")
@@ -453,6 +499,15 @@ def main(argv=None):
     )
     cli.add_argument("--out", type=Path, help="New rebuilt .toe")
     cli.add_argument(
+        "--set-literal",
+        nargs=3,
+        metavar=("OPERATOR", "FIELD", "VALUE"),
+        help="Revise one supported saved visual decimal in a new copy",
+    )
+    cli.add_argument(
+        "--expect-record", help="Require a specific parameter record SHA-256"
+    )
+    cli.add_argument(
         "--update",
         action="store_true",
         help="Replace only the existing Studio DAT in a new copy",
@@ -480,7 +535,24 @@ def main(argv=None):
     args = cli.parse_args(argv)
     try:
         graph = args.inventory or args.compare is not None
-        if graph:
+        check(
+            args.set_literal or args.expect_record is None,
+            "--expect-record requires --set-literal.",
+        )
+        if args.set_literal:
+            check(
+                args.out
+                and not graph
+                and not any((args.table, args.update, args.extract))
+                and args.parent == "project1",
+                "Use --set-literal with --out and no table operations.",
+            )
+            check(
+                args.expect_record is None
+                or re.fullmatch("[0-9a-f]{64}", args.expect_record),
+                "Use a SHA-256 from the inventory.",
+            )
+        elif graph:
             check(
                 not (args.inventory and args.compare)
                 and not any((args.table, args.out, args.extract, args.update)),
@@ -507,7 +579,11 @@ def main(argv=None):
             check(args.table.suffix.lower() == ".table", "Choose a Studio .table.")
             table = read(local(args.table), MAX_TABLE)
         project = read(local(args.project), 128 * MIB)
-        if graph:
+        if args.set_literal:
+            report, output = edit_visual(
+                project, args.bin, args.set_literal, args.expect_record
+            )
+        elif graph:
             if args.compare:
                 check(
                     args.compare.suffix.lower() == ".toe",

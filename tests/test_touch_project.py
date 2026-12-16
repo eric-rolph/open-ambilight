@@ -250,11 +250,176 @@ class ProjectTests(unittest.TestCase):
             (self.work / "rebuilt.toe.dir" / (path + ".table")).read_bytes(), revised
         )
 
+    def test_visual_revision_preserves_parameter_bytes_and_requires_unchanged_record(
+        self,
+    ):
+        (self.tree / "project1/other.n").write_bytes(b"TOP:displace\nend\n")
+        pathname = "project1/other.parm"
+        op = "/project1/other"
+        key = "displaceweight1"
+        raw = b'?\r\nsource 49 "a\\"b\r\ndisplaceweight1 0 99"\r\ndisplaceweight1\t0  0.125  \r\n?\r\n'
+        self.toc.write_text(self.toc.read_text() + pathname + "\n")
+        (self.tree / pathname).write_bytes(raw)
+        members = toe.inspect_tree(self.work, "input.toe")
+        graph = toe.graph_snapshot(*members)
+        inventory = toe.graph_report(graph, "a" * 64)
+        row = next(n for n in inventory["operators"] if n["path"] == op)
+        digest = next(
+            item["sha256"] for item in row["parameters"] if item["name"] == key
+        )
+        self.assertEqual(row["editableLiterals"], [key])
+        self.assertNotIn("0.125", json.dumps(inventory))
+        path, data = toe.revise_literal(graph, *members[:2], op, key, "-0.75", digest)
+        self.assertEqual(path, pathname)
+        self.assertEqual(data, raw.replace(b"0.125", b"-0.75"))
+        self.assertEqual((self.tree / pathname).read_bytes(), raw)
+        for candidate in (
+            "NaN",
+            "Infinity",
+            "1e-3",
+            "0\nother 0 1",
+            "0.1250",
+            "1.1",
+            " 0.2",
+        ):
+            with self.subTest(candidate=candidate), self.assertRaises(ValueError):
+                toe.revise_literal(graph, *members[:2], op, key, candidate)
+        with self.assertRaisesRegex(ValueError, "record|changed"):
+            toe.revise_literal(graph, *members[:2], op, key, "0.3", "a" * 64)
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            toe.revise_literal(
+                graph,
+                self.tree,
+                [*members[1], "project1/Other.parm 2"],
+                op,
+                key,
+                "0.75",
+            )
+        (self.tree / pathname).write_bytes(raw + b" ")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            toe.revise_literal(graph, *members[:2], op, key, "0.3")
+
+    def test_literal_edits_exclude_exports_expressions_bindings_custom_fields_and_code(
+        self,
+    ):
+        node = b"TOP:constant\nend\n"
+        self.toc.write_text(self.toc.read_text() + "project1/other.parm\n")
+        for descriptor, record in (
+            (b"DAT:text\nend\n", b"colorr 0 0.25"),
+            (node, b'colorr 0 "0.25"'),
+            (node, b'colorr 0 0.25 "op(1)"'),
+            (node, b'colorr 49 0.25 "op(1)"'),
+            (node, b"colorr 17 0.25"),
+            (node, b"colorr 32 0.25"),
+            (node, b"colorr 0 0.1\ncolorr 0 0.25"),
+            (node, b"colorr 0 0.25 99"),
+            (node, b"custom 0 0.25"),
+            (b"TOP:constant\nexports\n{\ncontrol\n}\nend\n", b"colorr 0 0.25"),
+        ):
+            (self.tree / "project1/other.n").write_bytes(descriptor)
+            (self.tree / "project1/other.parm").write_bytes(b"?\n" + record + b"\n?\n")
+            members = toe.inspect_tree(self.work, "input.toe")
+            graph = toe.graph_snapshot(*members)
+            self.assertNotIn(
+                "editableLiterals", json.dumps(toe.graph_report(graph, "a" * 64))
+            )
+            with self.subTest(record=record), self.assertRaises(ValueError):
+                toe.revise_literal(
+                    graph,
+                    *members[:2],
+                    "/project1/other",
+                    record.split()[0].decode(),
+                    "0.5",
+                )
+
+    def test_rebuild_rejects_unexpected_member_changes(self):
+        def fake_run(_exe, work, name):
+            if name == "rebuilt.toe":
+                (work / name).write_bytes(b"synthetic")
+            else:
+                shutil.copytree(self.tree, work / "verify.toe.dir")
+                shutil.copyfile(self.toc, work / "verify.toe.toc")
+                (work / "verify.toe.dir/project1/other.text").write_bytes(b"tampered")
+            return 0
+
+        _, order, hashes = toe.inspect_tree(self.work, "input.toe")
+        with (
+            patch.object(toe, "run_tool", side_effect=fake_run),
+            patch.object(toe, "local", side_effect=lambda p: p),
+            self.assertRaisesRegex(ValueError, "members differ"),
+        ):
+            toe.rebuild(self.work, toe.BIN, order, hashes, [], None)
+
+    @unittest.skipUnless(
+        os.name == "nt" and os.environ.get("OA_TRUSTED_TOUCH_VISUAL_TOE"),
+        "Set OA_TRUSTED_TOUCH_VISUAL_TOE to a trusted project with a visual literal",
+    )
+    def test_installed_visual_rebuild_matches_independent_graph_comparison(self):
+        project = Path(os.environ["OA_TRUSTED_TOUCH_VISUAL_TOE"])
+        original = project.read_bytes()
+        revised = self.work / "revised.toe"
+        report = self.work / "revision.json"
+        compare = self.work / "comparison.json"
+        graph = toe.inspect_project(original, toe.BIN)
+        inventory = toe.graph_report(graph, "a" * 64)
+        node = next(op for op in inventory["operators"] if op.get("editableLiterals"))
+        key = node["editableLiterals"][0]
+        digest = next(p["sha256"] for p in node["parameters"] if p["name"] == key)
+        args = [
+            "--trusted",
+            str(project),
+            "--out",
+            str(revised),
+            "--report",
+            str(report),
+            "--set-literal",
+            node["path"],
+            key,
+            "0.4242",
+            "--expect-record",
+        ]
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(toe.main([*args, "0" * 64]), 2)
+            self.assertFalse(revised.exists() or report.exists())
+        self.assertEqual(toe.main([*args, digest]), 0)
+        self.assertEqual(
+            toe.main(
+                [
+                    "--trusted",
+                    str(project),
+                    "--compare",
+                    str(revised),
+                    "--report",
+                    str(compare),
+                ]
+            ),
+            1,
+        )
+        result = json.loads(report.read_bytes())
+        self.assertEqual(result["counts"], {"parameters": 1})
+        self.assertEqual(result["summary"], result["returnedSummary"])
+        self.assertTrue(result["orderVerified"] and result["otherMembersPreserved"])
+        self.assertNotIn("0.4242", report.read_text())
+        for name, value in json.loads(compare.read_bytes()).items():
+            self.assertEqual(result[name], value)
+        self.assertEqual(project.read_bytes(), original)
+
     def test_invalid_graph_actions_fail_before_any_native_tool_is_started(self):
         project = self.work / "example.toe"
         project.write_bytes(b"placeholder")
         with patch.object(toe, "run_tool") as native, redirect_stderr(io.StringIO()):
             for args in (
+                ["--set-literal", "/project1/a", "colorr", "0.5"],
+                [
+                    "--set-literal",
+                    "/project1/a",
+                    "colorr",
+                    "0.5",
+                    "--inventory",
+                    "--out",
+                    "result.toe",
+                ],
+                ["--inventory", "--expect-record", "a" * 64],
                 ["--inventory", "--update"],
                 ["--compare", str(project), "--inventory"],
                 ["--update", "--extract", str(self.work / "returned.table")],
