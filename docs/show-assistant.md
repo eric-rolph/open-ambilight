@@ -217,6 +217,19 @@ fixtures 1-8 name Downstage
 fixtures 1-8 zoom 12
 ```
 
+## Balance cues
+
+Open **Assistant → Direct the lights → Balance cues**. Start with one cue or choose **Song moments** on [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase) to compare the first drop, the break and the return. Use **Add cue**, change a cue number or remove a row to pick a different passage. The desk holds up to four cues. **Selection** resets it to the first four from the Assistant selection.
+
+1. Choose a camera. Optionally **Cross-check** the same adjustment from a second angle. **Fixture pixels** shows rows of LED values. **Row 69** approximates an upper seat in the Red Rocks scene.
+2. Set **Change (pt)** and the palette for each cue. If the current screen average is 32, a change of −5 targets 27. Set 0 to try a different palette at similar brightness. The resulting percentage controls the Song arc level. The wall, layers and other lights can limit the available change.
+3. Choose **Measure targets**, or use **Suggest with AI** in the local launcher. A sample brief is “Keep the first drop six points under its existing brightness, hold the breakdown steady. Save gold for the return.” The selected model receives the brief, rig counts, cue settings, musical features and numeric readings. Images stay local. Music features can include estimates. Use **AI settings** in the Assistant to restrict color or disable light changes. Protected levels and locked cues stay intact.
+4. Check **On target** or **Closest fit** against the camera readings. Studio tries up to six looks using the start, middle and end thirds of each cue. A match requires every camera mean to be within half a point, with tighter limits for small nonzero changes. **Closest fit** is an edit with a remaining error. **Out of reach** leaves the control alone. Another cue can still affect its incoming fade.
+5. Click a camera or timestamp to see an individual frame. Click a pair for [Compare frames](#compare-frames). Change a target or remove a row and measure again to revise the proposal.
+6. **Add to draft** brings the editable steps into the Assistant. Review the transitions and **Output check** before using **Apply changes**. This makes a single undoable edit. Closing the desk or stopping a run leaves the working draft intact.
+
+These are screen estimates. They cannot measure physical lighting or verify audience safety. For an external assistant, the [MCP rehearsal guide](studio-mcp.md#balance-a-passage-by-its-appearance) describes per-camera errors, individual samples and draft handoff.
+
 ## Compare frames
 
 Preview a set of steps or open a saved version. Choose **Compare frames** beside the camera. On narrow screens look for the split rectangle. The editor pauses. Choose **Original** or a saved look for A. B is the current proposal. Both follow the same song time, even when a cue boundary moves.

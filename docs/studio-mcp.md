@@ -8,11 +8,50 @@ In Studio, press **Ctrl+K** or **Cmd+K**, choose the **Open** folder in Show ass
 
 ## See the stage before revising
 
-Add `"--render"` to the server arguments to enable **render_comparison**. This requires an installed Google Chrome and WebGL 2 for venue views. The server starts a fresh headless browser for each request, runs the Studio renderer offline and closes the browser. Use a trusted client. The returned pictures and show details can become part of its conversation with a model provider. Omit the flag to keep visual rendering unavailable.
+Add `"--render"` to the server arguments to enable **render_comparison** and **propose_look**. This requires an installed Google Chrome and WebGL 2 for venue views. The server starts a fresh headless browser for each request, runs the Studio renderer offline and closes the browser. Use a trusted client. The returned pictures and show details can become part of its conversation with a model provider. Omit the flag to keep visual rendering unavailable.
 
 > Show me the first drop from the upper row. Compare the original with my cooler version before and after the accent. Keep the video wall. Check that the cool look gives the finale room to grow. Tell me which measurements support the change and leave the decision to me.
 
 Pass `times` in seconds, up to three per call. The left image is the source or `against`. The right is the source or `id`. Omit both to check the source against itself. Images are lossless 640 × 360 PNG pairs in request order. The JSON reports the cue on each side, camera, actual wall source, analysis input, palette, coverage, mean and peak screen luma, clipping and changes. Choose `front`, `wide`, `side`, `audience`, `rear` (approximate Red Rocks row 69), or `pixels`. The last uses aligned fixture rows and samples large rigs to fit. Use `compare_output` for channel detail. The default `wall` is `show`. Use `patch` to inspect the matrix behind the graphics. Read the [operator guide](show-assistant.md#compare-frames) for limits.
+
+## Balance a passage by its appearance
+
+> Leave room for the second drop. Try a cooler first drop and a quieter breakdown. Keep my motion keys and the show wall. Measure the changes from the front and stage left. Show me any missed targets, then check the return from the back row.
+
+Use `inspect_show` for the revision and `inspect_cue` for cue numbers, musical evidence and protected values. Replace the placeholder with that revision and call `propose_look` with these Nightfall arguments.
+
+```json
+{
+  "revision": "<source revision>",
+  "name": "Space for the return",
+  "goals": [
+    { "cue": 7, "delta": -8, "palette": "glacier" },
+    { "cue": 17, "delta": -1 }
+  ],
+  "cameras": ["front", "side"],
+  "wall": "show"
+}
+```
+
+Each `delta` is a change in **mean screen luma** from −30 to +30 percentage points. A starting value of 35% with a goal of −8 targets 27%. Studio searches for the Song arc level that produces this change. Omit `palette` to keep the existing colors. Use a zero delta with a new palette to target the original luma. A level of 70% in the editable command describes the arc control, while the measured picture includes the wall, effects and scenery.
+
+Choose one to four distinct cues and one to three distinct cameras. The product of those counts must be at most four. Defaults are `["front"]` and `"show"`. Add a draft ID as `parent` to measure against that version and append edits to a new copy. Studio works in timeline order so the previous look can influence a fade. Both visual tools share one renderer at a time per server. Reduce the number of cues or views if rendering reaches the 45-second timeout.
+
+For each editable goal, Studio tests up to six looks at one sixth, one half and five sixths of the cue. In `solutions`, check `views` for each camera's mean change and error, then `samples` for individual times and readings. Positive error means brighter than requested. A match requires every sampled view's mean to be within 0.5 points, or half the size of a nonzero request smaller than one point.
+
+| Status | What to review |
+| --- | --- |
+| `met` | The sampled means met the target. Inspect the accent and transition separately. |
+| `partial` | An improved level is included. Check the remaining error in each camera. |
+| `locked` | A protected cue, level or requested palette blocked the edit. |
+| `unreachable` | No usable fit was found in the search. Try a smaller change or inspect the wall and view. |
+| `unchanged` | No new command was needed. |
+
+Read `warnings` before continuing. In one run of this example, cue 7 averaged −8.09 points across both views. One view missed by 1.31 points, so the result was `partial`. Cue 17 met its target. The readings can vary with the renderer.
+
+A mixed result can include a draft for just the usable edits. If no command qualifies, there is no `draft`. For another attempt at the **same** goal, keep the same starting version and use a new name. Using the new draft as parent makes the next delta relative to its revised appearance.
+
+Pass `draft.id` as `id` to `review_changes`, `render_comparison` and `compare_output`. For comparisons against an earlier draft, pass its ID as `against`. Check a different camera and times outside the sampled instants. Then use `export_review` to return the versions to Studio. The editable steps carry the chosen settings. Keep the tool report separately for the targets, readings and errors. These measurements describe rendered pixels only.
 
 ## Connect a client
 
@@ -67,6 +106,7 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `review_changes` | See editable commands, checks, confirmation requirements and pages of changed values. Studio retains the full review. |
 | `compare_output` | Sample source versus a draft, or two drafts using `against`. See rig-wide differences and selected channel details at up to eight instants. |
 | `render_comparison` | With `--render`, compare paired timeline images and screen measurements. |
+| `propose_look` | With `--render`, target a measured luma change per cue, optionally change the palette and review the resulting draft. |
 | `export_review` | With `--out`, export selected draft IDs as one Studio review file. |
 | `discard_draft` | Free an in-memory slot. Saved files remain intact. |
 
@@ -87,7 +127,11 @@ The same planner enforces protected fields, tracking and patch validation. Creat
 
 ## What the tests establish
 
-`npm run test:mcp:render` exercises the optional Chrome path using a real local MCP client. With Chrome and Python Playwright installed, run `python scripts/smoke_frame_review.py http://127.0.0.1:5264/ path/to/review.versions.json` with the two Nightfall test looks or the visual rehearsal packet.
+`npm run test:mcp:render` exercises both visual tools with a real local MCP client and Chrome. It compares the proposed settings with fresh renders of the actual draft, checks adjacent cue fades and tests locked fields, cancellation and stale sources. With Chrome and Python Playwright installed, run `python scripts/smoke_frame_review.py http://127.0.0.1:5264/ path/to/review.versions.json` with the two Nightfall test looks or the visual rehearsal packet.
+
+For an optional [three-cue rehearsal](../scripts/mcp/rehearse_looks.mjs), start a local OpenAI-compatible chat model with JSON schema support on loopback. Run `node scripts/mcp/rehearse_looks.mjs --model MODEL --port 1234 --out DIRECTORY` with an existing private directory. Set `OA_MODEL_KEY` if required. The model receives music analysis and measured screen readings. It chooses a palette, target, musical feature and intent for the first drop, breakdown and return. The client runs the tools and can request two corrections using measured errors.
+
+The rehearsal checks front-view targets, contrast at another instant and channel changes inside and before each passage. A failed front-view qualification prevents export. The script also tests stage left and the upper row. If the visible contrast fails to transfer, exit code 2 flags the extra views for review even when the front-view draft was exported.
 
 To test a local vision model with image and JSON schema support, run `node scripts/mcp/rehearse_vision.mjs --model MODEL --port 1234 --out DIRECTORY`. The script supplies unlabeled images in both orders and as duplicates. It checks a model revision against real rendered measurements at three instants. Failed color controls or an invalid revision prevent export. A separate blind brightness ranking failure returns exit code 2 with an editable review file when the measured tests pass. Trust the screen measurements for that comparison. Model judgments can be inconsistent even with the same two pictures. The client orchestrates these calls. The model makes the creative choices within the test brief.
 
