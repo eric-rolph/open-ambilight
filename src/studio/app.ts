@@ -3444,6 +3444,7 @@ async function act(action: string, reviewed?: Director) {
       'workerDesk',
       'showFiles',
       'reviseMvr',
+      'cadPractice',
       'compareMvr',
       'rehearsalRoom',
       'exchange',
@@ -3949,6 +3950,13 @@ async function act(action: string, reviewed?: Director) {
     case 'open':
       notLive();
       return load('auto', '.wav,.mp3,.flac,.m4a,.ogg,.opus,.aac,.aif,.aiff,.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.wire,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.table,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio,.show,.vwx,.toe,.esf');
+    case 'cadPractice': {
+      notLive();
+      const { openCadPractice } = await import('./cadPracticePanel');
+      notLive();
+      if (!dialog.open) return openCadPractice();
+      return;
+    }
     case 'compareMvr': {
       notLive();
       const {openMvrCompare}=await import('./mvrComparePanel');
@@ -5455,7 +5463,7 @@ if (concertExample) {
   // Never run Nightfall or begin the concert behind the opt-in screen.
   void audio.standby('clock', s.duration, s.bpm, s.beatOffset ?? 0);
 } else if (s.beatSha256 === recordingHash) {
-  attachNightfall(!reducedMotion.matches && !trackingExample && !productionExample && options.get('panel') !== 'workerDesk');
+  attachNightfall(!reducedMotion.matches && !trackingExample && !productionExample && !['workerDesk', 'cadPractice'].includes(options.get('panel') ?? ''));
 } else {
   if (reducedMotion.matches) audio.pause();
   audio.setBpm(s.bpm);
@@ -5485,7 +5493,7 @@ if (example || audio.recordingHash) {
           );
   }
 }
-if (['showFiles', 'workerDesk'].includes(options.get('panel') ?? '') && !autoBenchmark) {
+if (['showFiles', 'workerDesk', 'cadPractice'].includes(options.get('panel') ?? '') && !autoBenchmark) {
   audio.pause();
   render();
   safe(() => act(options.get('panel')!));

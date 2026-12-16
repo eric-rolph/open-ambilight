@@ -278,7 +278,7 @@ def run(page, base, gpu):
         expect(wipe).to_have_value('25')
         wipe.fill('42')
         expect(wipe).to_have_value('42')
-        expect(wipe).to_have_attribute('aria-valuetext', '42% Studio, 58% proposed')
+        expect(wipe).to_have_attribute('aria-valuetext', '42% Studio, 58% Proposed')
         split = picture(left)
         for edge, bounds in [(current, (0, 0, 60, 100)), (proposed, (75, 0, 160, 100))]:
             assert difference(edge.crop(bounds), split.crop(bounds)) < .1, 'Published split does not match the slider'

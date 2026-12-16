@@ -42,7 +42,7 @@ export const cadStageControls = `
     </div>
     <label id="mi-wipe-field" hidden>Studio
       <input type="range" id="mi-wipe" min="0" max="100" value="50" aria-label="Split position, percentage of Studio view">
-      Proposed
+      <span id="mi-wipe-label">Proposed</span>
     </label>
     <p id="mi-locator"></p>
     <details id="mi-mounts" hidden>
@@ -93,11 +93,11 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
     }
     if (!mounts.open || mounts.hidden) return owners;
     const reference = owners?.before === owners?.after ? owners?.before : undefined;
-    const following = !!reference && changes.rows.has(reference);
     selector.disabled = !!owners;
     if (owners) {
-      if (following) selector.value = reference!;
-      else selector.selectedIndex = -1;
+      if (reference && changes.rows.has(reference)) {
+        if (selector.value !== reference) selector.value = reference;
+      } else selector.selectedIndex = -1;
     } else if (selector.selectedIndex < 0) selector.selectedIndex = 0;
     const row = changes.rows.get(selector.value);
     const hint = owners?.channel ? 'Clear the channel selection to inspect other mounts.' :
@@ -108,7 +108,7 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
     };
     update('hint', owners && !row ? 'No matching mount change for this selection. ' + hint : hint);
     update('before', row ? 'Studio · ' + mountDescription(row.before) : '');
-    update('after', row ? 'Proposed · ' + mountDescription(row.after) : '');
+    update('after', row ? (get('proposed-label').textContent || 'Proposed') + ' · ' + mountDescription(row.after) : '');
     return owners ?? (row && { before: row.id, after: row.id });
   }
   mounts.ontoggle = selector.onchange = () => render();
@@ -130,7 +130,7 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
     get('wipe-field').hidden = get('divider').hidden = !split;
     pair.classList.toggle('mi-split', split);
     pair.style.setProperty('--split', wipe.value + '%');
-    wipe.setAttribute('aria-valuetext', wipe.value + '% Studio, ' + (100 - wipe.valueAsNumber) + '% proposed');
+    wipe.setAttribute('aria-valuetext', wipe.value + '% Studio, ' + (100 - wipe.valueAsNumber) + '% ' + (proposed.textContent ?? 'Proposed'));
   }
   function changeCamera() {
     const id = camera.value;
@@ -216,7 +216,11 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
         pair.classList.remove('mi-wait');
       }
       const label = get('proposed-label').textContent || 'Proposed';
-      if (proposed.textContent !== label) proposed.textContent = label;
+      if (proposed.textContent !== label) {
+        proposed.textContent = label;
+        get('wipe-label').textContent = label;
+        layout();
+      }
       const locate = (canvas: HTMLCanvasElement, show: Show, id?: string) => {
         const marker = canvas.nextElementSibling as HTMLElement;
         const f = id && show.fixtures.find(x => x.id === id);

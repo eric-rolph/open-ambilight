@@ -105,6 +105,7 @@ dialog.mi-panel {
     pointer-events: none;
   }
   & #mi-wipe-field { margin: 6px auto; flex-wrap: nowrap; max-width: 78vh; color: #dedcee; font-size: 12px; }
+  & #mi-wipe-label { max-width: 35%; overflow-wrap: anywhere; }
   & #mi-wipe {
     flex: 1;
     min-width: 0;

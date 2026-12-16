@@ -434,6 +434,20 @@ dialog.mi-panel {
   & #mi-body > p:only-child {
     padding-bottom: 18px;
   }
+  & #mi-exercise {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+    background: #242534;
+    border-radius: 8px;
+  }
+  & #mi-exercise p { color: #c5c7db; margin-top: 3px; }
+  & #mi-exercise label { color: var(--aqua); padding-block: 6px; }
+  & #mi-kit { display: inline-flex; align-items: center; gap: 5px; }
+  & #mi-body:has(#mi-exercise) footer { flex-wrap: wrap; }
   & #mi-supports {
     padding: 8px 12px;
     border-left: 2px solid #beacff;

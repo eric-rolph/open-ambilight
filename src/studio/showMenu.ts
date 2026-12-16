@@ -248,6 +248,7 @@ const groups: { name: string; items: Command[] }[] = [
       ['monitor', 'Monitor', 'Cue monitor', 'Send cue notes and timing to a second window', '', 'second screen operator dual display projector next standby countdown'],
       ['compareMvr', 'Grid3x3', 'Compare a returned MVR', 'Read-only checks and a difference report', '', 'mvr cad drawing exchange return mounts profiles addresses'],
       ['importMvr:cad', 'Box', 'CAD revision', 'Compare a returned MVR in 3D and keep your cues', '', 'match fixtures resume review reconcile drawing changes merge plot patch spare substitution stages sightlines split view before after mount offsets supports'],
+      ['cadPractice', 'Box', 'Stage comparison practice', 'Try a 400-light CAD revision without changing your show', '', 'try example drawing rehearsal learn sample split mvr tour nightfall'],
       ['reviseMvr', 'FileText', 'Update an MVR plot', 'Return a revised copy with original assets', '', 'mvr cad drawing exchange revision'],
       ['rigModes', 'SlidersHorizontal', 'Touring fixture modes', 'Review manufacturers and channel counts', '', 'personality rivale extended compact generic rig dmx'],
       ['outputs', 'Radio', 'Output settings', 'Review connections and devices', '', 'preview connect network controllers usb wled dmx adalight serial hardware'],
@@ -357,7 +358,7 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
     ['Stage & rig', 'addFixture', 'venue', 'profiles', 'rigModes', 'tour', 'circuits', 'motorAudit'],
     ['Workspace', 'workspace', 'monitor'],
     ['Rehearse & run', 'workerDesk', 'rigLab', 'sync', 'setlist', 'signals', 'followSpot', 'coverage', 'audience', 'routes', 'outputs'],
-    ['Save & share', 'showFiles', 'packages', 'compareMvr', 'importMvr:cad', 'reviseMvr', 'changes', 'rehearsalRoom', 'independent', 'files', 'legacy'],
+    ['Save & share', 'showFiles', 'packages', 'compareMvr', 'importMvr:cad', 'cadPractice', 'reviseMvr', 'changes', 'rehearsalRoom', 'independent', 'files', 'legacy'],
   ],
   draft: [
     ['Build the space', 'workspace', 'venue', 'buildSet', 'exchange', 'compareMvr', 'importMvr:cad', 'tour', 'media'],
@@ -377,7 +378,7 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
   ],
   exchange: [
     ['Work with other apps', 'exchange', 'exchange:native', 'profiles', 'legacy'],
-    ['Revise a drawing', 'compareMvr', 'importMvr:cad', 'reviseMvr'],
+    ['Revise a drawing', 'compareMvr', 'importMvr:cad', 'reviseMvr', 'cadPractice'],
     ['Save & collaborate', 'showFiles', 'packages', 'files', 'changes', 'rehearsalRoom', 'independent'],
   ],
 };
@@ -562,6 +563,7 @@ export function project(
       sections.push(`<div class="sm-guide"><div><h3>${esc(guide.name)}</h3>
         <button type="button" data-end-guide>${icon('X', 15)} All tools</button></div>
         <p>${esc(guide.note)}</p>
+        ${guide.id === 'return' ? '<button type="button" class="box" data-act="cadPractice">Try a 3D comparison with sample files</button>' : ''}
         <div class="sm-progress">
           <progress aria-label="Steps marked done"></progress><output aria-live="polite"></output>
           <button type="button" data-resume>First unchecked ${icon('ArrowDown',14)}</button>
