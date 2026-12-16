@@ -140,6 +140,7 @@ test('wheel rehearsal separates preview patterns from encoded slots and follows 
   assert.equal(indexed.selector, 32);
   assert.equal(indexed.drive, 2);
   assert.equal(indexed.stepped, false);
+  assert.equal(indexed.slots.find(s => s.slot === '7').pattern, 'Nested rings');
   assert.deepEqual(indexed.slots.find(s => s.slot === '0').motions, ['rest']);
   assert.deepEqual(indexed.slots.find(s => s.slot === '3').motions, ['rest','index','forward','reverse']);
   assert.deepEqual(chart.wheels.find(w => w.key === 'fixedGobo').slots[1].motions, ['rest']);
@@ -267,6 +268,10 @@ test('structured optics proposals validate the whole interval before returning a
     [{ fixture: 96, through: 97 }, /same verified mode/i],
     [{ through: 257 }, /tracking scope/i],
     [{ wheels: [spin, spin] }, /once/i],
+    [{ wheels: [{ key: 'indexedGobo' }] }, /pattern or slot/i],
+    [{ wheels: [{ ...spin, pattern: 'Nested rings' }] }, /matching position/i],
+    [{ wheels: [{ key: 'fixedGobo', pattern: 'Nested rings' }] }, /matching position/i],
+    [{ wheels: [{ key: 'indexedGobo', pattern: 'rings' }] }, /matching position/i],
     [{ wheels: [{ ...spin, slot: '0' }] }, /motion/i],
     [{ wheels: [{ ...texture, amount: 30 }] }, /at rest/i],
     [{ wheels: [{ ...texture, direction: 'reverse', amount: 12 }] }, /motion/i],
@@ -277,6 +282,13 @@ test('structured optics proposals validate the whole interval before returning a
     [{ revision: '0'.repeat(64) }, /revision/i],
   ]) await call('propose_optics', { ...args, name: 'Invalid', ...opts }, pattern);
   assert.equal((await call('inspect_show')).drafts.length, 4);
+  const rings = await call('propose_optics', { ...args, name:'Halo',
+    wheels:[{ key:'indexedGobo', pattern:'nested rings', direction:'reverse', amount:23 }] });
+  assert.deepEqual(rings.inserts, [{ key:'indexedGobo', slot:'7', pattern:'Nested rings' }]);
+  assert.deepEqual(rings.draft.lines, ['cue 7 fixture 1-4 indexedgobo 7@reverse23 only']);
+  const triangle = await call('propose_optics', { ...args, name:'Triangle',
+    wheels:[{...spin, pattern:'3 · Nested triangle'}] });
+  assert.deepEqual(triangle.inserts, [{ key:'indexedGobo', slot:'3', pattern:'Nested triangle' }]);
 });
 
 test('studio source, custom rig, locked fields, stale file rejection and writable boundary', async t => {

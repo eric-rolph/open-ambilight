@@ -131,10 +131,11 @@ tool('propose_optics', 'Rehearse one cue on up to 256 consecutive fixtures of on
     scope: z.enum(['only', 'track']).default('only').describe('Only restores on the next cue. Track carries until another instruction.'),
     wheels: z.array(z.strictObject({
       key: z.enum(['fixedGobo', 'indexedGobo', 'secondGobo', 'prism1', 'prism2']),
-      slot: z.string().regex(/^(0|[1-9][0-9]?)$/).describe('Number from the menu. 0 clears the wheel.'),
+      pattern: z.string().trim().min(1).max(128).optional().describe('Exact insert name on this wheel from inspect_optics. Prefer this for artistic requests.'),
+      slot: z.string().regex(/^(0|[1-9][0-9]?)$/).optional().describe('Menu slot as a string. 0 clears the wheel. Supply pattern or slot. If both are given they must agree.'),
       direction: z.enum(['rest', 'index', 'forward', 'reverse', 'stepforward', 'stepreverse']).default('rest'),
       amount: z.int().min(0).max(100).default(0).describe('Percent. Rest requires 0. Rotation requires 1 to 100.'),
-    })).min(1).max(5).describe('Array, even for one wheel. Use the slot string and one of its motions. Example shape: [{"key":"indexedGobo","slot":"2","direction":"reverse","amount":25}].'),
+    })).min(1).max(5).describe('Array, even for one wheel. Use the slot string and one of its motions. Example shape: [{"key":"indexedGobo","pattern":"Star field","direction":"reverse","amount":25}].'),
   }, 'proposeOptics', false);
 tool('review_changes', 'Page through original vs proposed fields. Includes proposed steps, confirmation requirement and preflight counts. Shared operator commands stay hidden.',
   { id, ...paging }, 'changes');

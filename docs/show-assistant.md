@@ -2,7 +2,7 @@
 
 Use **Ctrl+K** or **Cmd+K** in Studio, or choose **Show file > Show assistant**. Disconnect output, stop timecode chase and let any pending Director score finish first.
 
-For an external assistant, use the [local MCP server](studio-mcp.md). The **Open** folder accepts a saved steps file or a matching `.versions.json` review bundle. Choose a version to preview it before applying.
+For an external assistant, use the [local MCP server](studio-mcp.md). With [Studio link](studio-mcp.md#link-an-open-studio-tab), choose **MCP → Share snapshot** to include your current preview and musical sections. Compare incoming alternatives on stage, save the batch or preview one to edit it. **Share latest** sends your revisions for another pass. The **Open** folder accepts a saved steps file or a matching `.versions.json` review bundle. Choose a version to preview it before applying.
 
 ## Direct the lights
 

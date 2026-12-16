@@ -4,7 +4,51 @@ Start with [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/?sho
 
 > Inspect the first drop and the motion keys on layer 2. Make a cool version and a warm version. Change key 3 to 35% in one and 60% in the other. Check the accent, the lead-in and the next cue. Tell me what the fixtures can actually do. Save both versions together for me to review.
 
-In Studio, press **Ctrl+K** or **Cmd+K**, choose the **Open** folder in Show assistant, and select the returned `.versions.json`. Click the first name. Pause the preview, then use the selector under the stage to hear or see the other look at the same position. Check **Original**, **Proposed**, **Output check** and the warnings. Edit any step or adjust the motion key. **Apply changes** makes one undoable edit. **Cancel** leaves the show alone.
+For a [linked tab](#link-an-open-studio-tab), ask the assistant to send the versions directly. For a review file, press **Ctrl+K** or **Cmd+K**, choose the **Open** folder in Show assistant, and select the returned `.versions.json`. Click the first name. Pause the preview, then use the selector under the stage to hear or see the other look at the same position. Check **Original**, **Proposed**, **Output check** and the warnings. Edit any step or adjust the motion key. **Apply changes** makes one undoable edit. **Cancel** leaves the show alone.
+
+## Link an open Studio tab
+
+Use this when the next cue depends on the current selection, unpublished work or the Director's analysis. You choose which snapshot to share and which proposals to keep. Playback and device output stay under operator control.
+
+### Set up once
+
+Use Node 22, run `npm ci` in your Open Ambilight checkout, then register the following local server with your MCP client. Change the path to match the checkout. Use the [Antigravity MCP guide](https://antigravity.google/docs/mcp/) for client setup. Omit `--render` to skip Chrome-based picture tools. You can still compare proposals inside Studio.
+
+```json
+{
+  "mcpServers": {
+    "ambilight-studio": {
+      "command": "node",
+      "args": [
+        "C:/projects/open-ambilight/scripts/mcp/server.mjs",
+        "--studio", "--render"
+      ]
+    }
+  }
+}
+```
+
+### Share a cue
+
+1. Open [Studio](https://eric-rolph.github.io/open-ambilight/) or the local Studio launcher at `http://127.0.0.1:5191/` on the same computer. Select the passage, then press **Ctrl+K** or **Cmd+K**. Preview any unfinished steps.
+2. Ask your assistant, “Call `studio_link` and give me the one-time code. Wait for me to share.” Open **MCP** in Show assistant, paste the code and choose **Share snapshot**. If the browser prompts for local network access, check the site and the running server before allowing it. Each invitation lasts five minutes. Only use a code from a client you trust.
+3. Ask for an edit. Try this with Nightfall Showcase.
+
+   > Inspect cue 7 and the actual wheel choices on fixtures 1 through 4. Preserve my draft and cue 8. Make two named versions with a slowly turning star field and nested rings, cue 7 only. Check the inserts and simulated channel differences at 30, 31 and 39 seconds. Send both to Studio for comparison.
+
+4. Open the steps under each proposal. Use the split view button to compare the working look with the alternative at the same instant. **Save versions** keeps the batch on this device without changing the draft. **Dismiss all** clears the inbox. **Preview** loads one option into the ordinary editor and clears the other offers from the inbox.
+5. Change any step, check **Original**, **Proposed** and **Output check**, then use **Apply changes** to keep one undoable edit. Draft Undo returns to your previous preview. If you want another pass, choose **Share latest** before applying. Closing Show assistant disconnects.
+
+**What is shared.** The browser sends the source show, current selection, previewed steps and any available Director sections and musical profile to the local server. A complete show can contain names, patch addresses, geometry, timing and recorded analysis. The separate Director map excludes audio, hit lists and stem arrays. The client can forward tool results or images to its provider. Disconnecting cannot retract results a client already received. Keep confidential projects on trusted local systems.
+
+**Session limits.** One tab per server. The server listens only on IPv4 loopback in this mode. The site never launches it. The code goes in a masked field, never in a URL. A tab that stops checking in for 75 seconds loses the link. Use **Disconnect** or `disconnect_studio` to revoke it sooner. Request a new code after disconnect. Use [file exchange](#connect-a-client) if your browser blocks local connections. Do not combine `--studio` with `--show`, `--versions` or `--out`.
+
+### Client behavior
+
+- Call `inspect_show` after each share. `selection` is the playhead and target at sharing time. If `sharedDraft` exists, use that ID to inspect the preview, as `parent` to extend it, and as `against` for comparisons. Omitting the parent starts from the source. Studio marks those alternatives as replacements. Shared step text stays hidden from the model, though resulting changes are inspectable.
+- Review each draft, then call `send_to_studio` with the current `revision` and an array of new draft IDs in `ids`. One batch can be outstanding. Read `lastDelivery` through `studio_link`. A preview records no approval. Studio validates every proposal against the source before offering any of them.
+- Editing locally makes incoming work stale. **Share latest** replaces the entire remote session, including pending drafts, and rotates its revision even for identical shows. Keep wanted versions first. A shared draft takes one of the twelve in-memory slots. Limits are 16 MiB per show, 1 MiB of separate section analysis and 2 MiB per transfer of steps.
+- Applying a change, running a live show, releasing locks, replacing the project and operating physical effects are outside this link. For a new production, start with a Studio template or import your rig and share it.
 
 ## Inspect a wheel through a cue change
 
@@ -45,7 +89,7 @@ For each version, pass its returned `id` to `inspect_optics` with fixture 1 at 3
 
 ## Propose a wheel edit
 
-Use `propose_optics` with the revision from `inspect_show`. Choose keys and numbered slots from `inspect_optics`. This uses the same range, tracking, recipe and ownership checks as a generated suggestion in [Fixture optics](show-assistant.md#fixture-optics).
+Use `propose_optics` with the revision from `inspect_show`. Choose keys and positions from `inspect_optics`. For a named look, copy the exact `pattern` from the intended wheel in place of `slot`. Choose a direction from that position’s `motions`. If both name and number are supplied, they must agree. Check the returned `inserts` against the brief, especially when two wheels share a slot number. This uses the same range, tracking, recipe and ownership checks as a generated suggestion in [Fixture optics](show-assistant.md#fixture-optics).
 
 ```json
 {
@@ -115,7 +159,7 @@ Pass `draft.id` as `id` to `review_changes`, `render_comparison` and `compare_ou
 
 ## Connect a client
 
-Use a checkout of this repository with Node 22 and run `npm ci` once. The host launches one local process per session using [MCP standard input and output](https://modelcontextprotocol.io/specification/latest/basic/transports). No HTTP listener, browser extension, hardware bridge or additional model account is required by the server. The public website can open the review file. It does not start or connect to the process.
+Use a checkout of this repository with Node 22 and run `npm ci` once. The host launches one local process per session using [MCP standard input and output](https://modelcontextprotocol.io/specification/latest/basic/transports). In file mode the server opens no HTTP listener. The public website can open the review file. Only [linked mode](#link-an-open-studio-tab) adds the local tab connection.
 
 Create an empty private review folder outside the repository. In a client that supports local JSON server definitions, replace both example paths with absolute paths on your computer. Use forward slashes in Windows JSON. For host setup see the [Antigravity MCP guide](https://antigravity.google/docs/mcp/).
 
@@ -171,6 +215,9 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `propose_look` | With `--render`, target a measured luma change per cue, optionally change the palette and review the resulting draft. |
 | `export_review` | With `--out`, export selected draft IDs as one Studio review file. |
 | `discard_draft` | Free an in-memory slot. Saved files remain intact. |
+| `studio_link` | With `--studio`, request a one-time code or check the current link and delivery status. |
+| `send_to_studio` | Queue a batch for human review on the paired tab. |
+| `disconnect_studio` | Revoke the invitation or session and release the shared work. |
 
 Cue and fixture numbers start at 1. Times are seconds within both shows. There are 12 in-memory slots, 24 commands per version including the parent, and 240 characters per command. Supply `id` to inspect a draft. The next page starts at `nextStart`. Clients can also request the `rehearse_alternatives` prompt and the `ambilight://studio/commands` resource.
 
@@ -188,6 +235,8 @@ For example, use `propose_edit` with the current revision from `inspect_show` an
 The same planner enforces protected fields, tracking and patch validation. Create new projects and release locks in Studio. Use `direction` for a request like “Make the first drop glacier blue with 70% motion” or `style` for a whole-song draft. Long arrangements may require smaller edits. The client can select commands and reason about results. The server runs no autonomous background edits.
 
 ## What the tests establish
+
+Run `python scripts/smoke_studio_link.py http://127.0.0.1:5264/` against a built preview or pass the public site URL. Requires Chrome, Python 3.11 or later, Playwright and the Python MCP client. It exercises an ephemeral browser and real local server, unsaved work, protected edits, synchronized comparison, saved alternatives, stale proposals, Undo and switching from a touring rig to a home strip. Local previews use the launcher's browser origin. The test grants local-network access only to its isolated browser context.
 
 `npm run test:mcp:render` exercises both visual tools with a real local MCP client and Chrome. It compares the proposed settings with fresh renders of the actual draft, checks adjacent cue fades and tests locked fields, cancellation and stale sources. With Chrome and Python Playwright installed, run `python scripts/smoke_frame_review.py http://127.0.0.1:5264/ path/to/review.versions.json` with the two Nightfall test looks or the visual rehearsal packet.
 

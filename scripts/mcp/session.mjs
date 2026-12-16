@@ -27,6 +27,17 @@ const { templateSources } = studio('programFields');
 const { nightfallShowcase } = studio('nightfallShowcase');
 
 const limit = 12;
+const patternName = ({ label }) => label.replace(/^\d+\s*·\s*/, '').trim();
+function resolveInsert(menus, { key, slot, pattern }) {
+  if (slot === undefined && !pattern) throw Error('Choose a pattern or slot from inspect_optics.');
+  const slots = menus.find(w => w.key === key)?.slots ?? [];
+  const matching = slots.filter(s => !s.macro && (slot === undefined || s.slot === slot) &&
+    (!pattern || [s.label, patternName(s)].some(label => label.toLowerCase() === pattern.toLowerCase())));
+  if (matching.length !== 1)
+    throw Error('Choose one matching position on ' + key + ' from inspect_optics. Check the pattern name and slot together.');
+  const insert = matching[0];
+  return { key, slot: insert.slot, pattern: patternName(insert) };
+}
 const digest = text => createHash('sha256').update(text).digest('hex');
 function read(path, max) {
   const stat = statSync(path);
@@ -104,7 +115,7 @@ function optics(before, after, fixture, fixtureSide, time) {
           try { wheelValue(w, { slot: slot.slot, direction, amount: direction === 'rest' ? 0 : 50 }); return true; }
           catch { return false; }
         });
-        return { ...slot, motions };
+        return { ...slot, pattern: slot.macro ? undefined : patternName(slot), motions };
       });
       return { key, name, selector, role, drive, stepped, slots };
     });
@@ -285,8 +296,11 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       if (new Set(wheels.map(w => w.key)).size !== wheels.length) throw Error('Choose each wheel once.');
       if (wheels.some(w => w.direction === 'rest' && w.amount)) throw Error('Use zero percent at rest.');
       const selection = { cue, fixture, last: through, scope };
-      const edits = Object.fromEntries(wheels.map(({ key, ...edit }) => [key, edit]));
-      const batch = wheelSteps(current, selection, wheelMenu(start), edits, true);
+      const menus = wheelMenu(start);
+      const inserts = wheels.map(w => resolveInsert(menus, w));
+      const edits = Object.fromEntries(wheels.map(({ key, direction, amount }, i) =>
+        [key, { slot: inserts[i].slot, direction, amount }]));
+      const batch = wheelSteps(current, selection, menus, edits, true);
       const ids = current.fixtures.slice(fixture - 1, through).map(f => f.id);
       // Complete readback before allocating a draft. A rejected request cannot
       // consume a version slot or leave partially applied wheel positions.
@@ -310,7 +324,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
         }
       });
       const ends = batch.expected.map(row => row.end);
-      return { draft, selection, firstEndCue: Math.min(...ends), lastEndCue: Math.max(...ends), samples,
+      return { draft, selection, inserts, firstEndCue: Math.min(...ends), lastEndCue: Math.max(...ends), samples,
         note: 'Last affected cues are inclusive. Samples compare these wheels with the parent or source at cue midpoints. Use inspect_optics at other instants. Dark fixtures may still move. No physical readback.' };
     },
     startLook({ revision: expected, name, parent, goals, cameras, wall }) {
