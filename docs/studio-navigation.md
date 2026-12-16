@@ -67,6 +67,12 @@ Use the up and down arrows to move through results. Press Enter to choose a focu
 
 Patch and Cues remember separate scroll positions during the session. Choose a fixture number in Patch to inspect it in Design. Open Patch again to return to that row. Use **Live prep** for show checks, timing, rehearsal and handoff. In Live or while running outputs, cue and fixture search results are read-only.
 
+## Compare two stages without preparing files
+
+Press **/** and search **Stage comparison practice**. Or ask “How do I compare stages?” and choose **Review a venue drawing → Try a 3D comparison with sample files**. The [Nightfall practice window](https://eric-rolph.github.io/open-ambilight/?show=strip&panel=cadPractice) runs beside your project. Toggle **Lower 24 lights**, try **Split view** and choose **Inspect mounts**. **Done** closes the example. **Practice files** downloads a small ZIP for the full exercise.
+
+For your own MVR return, search **CAD revision**, compare the delivered original, resolve conflicts and choose **Preview in 3D**. For a quick visual check, use **Save pair**. For a fixture-level check, trace the channel before approving the change. See [the paired stage guide](mvr-comparison.md#see-the-same-moment-from-both-rigs).
+
 ## Move work between applications
 
 Use **Files & exchange** to find what each format can carry. For example, choose **Compare a returned MVR** to inspect a drawing against the current rig. A vendor project may require a companion export and a reload in the original application. Opening a file by extension alone cannot establish fidelity.

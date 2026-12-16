@@ -14,6 +14,13 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 10 · A paired stage from first practice to channel inspection
+
+- **Learning the workflow.** [Stage comparison practice](https://eric-rolph.github.io/open-ambilight/?show=strip&panel=cadPractice) uses the same drawing reader, cue engine and comparison controls as a returned MVR. [Chrome](../scripts/smoke_cad_practice.py) opened the exercise from the task guide over a 120-pixel strip, restored the fixtures at +25 ms, verified the original strip export byte for byte, then opened the practice ZIP’s show and drawings via the usual Studio tools. The two 640 × 400 stage images matched the practice export pixel for pixel at cue 7. This tests a generated return through Studio. Independent CAD application reloads remain separate.
+- **Rehearsal.** [The paired stage test](../scripts/smoke_cad_stage.py) moved 24 heads down 3 m with the truss unchanged. At 30.205 s, 143 of 40,440 shared slots differed. It checked the camera, an audience seat, the mix platform gap, full bowl, crowd, optional wall, fixed-time seek recovery, 25 ms loop, channel markers, saved PNG, lost GPU context, fallback and Cancel. The split and paired views fit 320, 390, 768 and 1440 pixels.
+- **Support transfer.** [The support test](../scripts/smoke_cad_supports.py) reassigned a head between house trusses without moving the light. Cue 7 retained identical image interiors and zero changed slots. The support name and local Z offset changed. All 32 cues were available for inspection. Undo, redo and the 400 ordered support links survived the checked transfers.
+- **Limits.** [Shared 3D review](mvr-comparison.md#see-the-same-moment-from-both-rigs) models the selected cue or isolated playback step. The rig, seats, optics and occlusion are approximations. Live inputs, external video, arbitrary mixer combinations, structural checks and actual equipment qualification remain outside this evidence. Operator trials, native editor validation, independent-host timing and artistic evaluation remain open.
+
 ## Cycle 9 · Following a channel through a drawing revision
 
 - **Shared navigation.** [Tools](studio-navigation.md) accepts an interior DMX address and shows the fixture, function and local slot. A guide remembers manual marks separately from the last tool opened. [Chrome checks](../scripts/smoke_navigation.py) covered the seven guides at 320, 390, 768 and 1440 pixels, independent progress, Live isolation, the 120-pixel strip, a generated WAV and the 400-fixture rig. The app finder also passed nine guided filename and picker checks. These are scripted interactions. Observed first-time and expert usage remains open.
@@ -115,6 +122,9 @@ npm run preview -- --host 127.0.0.1 --port 5302 --strictPort
 
 ```sh
 python scripts/smoke_mvr_reconcile.py http://127.0.0.1:5302/
+python scripts/smoke_cad_stage.py http://127.0.0.1:5302/
+python scripts/smoke_cad_supports.py http://127.0.0.1:5302/
+python scripts/smoke_cad_practice.py http://127.0.0.1:5302/
 python scripts/smoke_fixture_models.py http://127.0.0.1:5302/
 python scripts/smoke_file_exchange.py http://127.0.0.1:5302/
 python scripts/smoke_mvr_import.py http://127.0.0.1:5302/
