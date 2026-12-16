@@ -82,7 +82,8 @@ export function openMvrImport(
     let baseReading = false,
       baseError = '';
     let cadPage = 0;
-    let mode: MvrMode = rig?.cadMatch ? 'cad' : rig ? (hasSet ? 'both' : 'rig') : 'set';
+    const canMerge = rig?.cadMatch || rig?.cadBase;
+    let mode: MvrMode = canMerge ? 'cad' : rig ? (hasSet ? 'both' : 'rig') : 'set';
     let camera: 'iso' | 'plan' | 'front' = 'iso';
     const geometryFile = hasSet && study.geometryOnly;
     const models = study.equipment?.profiles ?? [];
@@ -99,7 +100,6 @@ export function openMvrImport(
     ];
     const blocked = !rig && !hasSet;
     const muted = rig?.fixtures.filter((f) => !f.enabled).length ?? 0;
-    const canMerge = rig?.cadMatch || rig?.cadBase;
     const unavailable = { cad: !canMerge, both: !rig || !hasSet, rig: !rig, set: !hasSet, xyz: !rig };
     const countSet = show.set?.length ?? 0;
     const layerCount = new Set(groups.map(([, g]) => g.layer)).size;
@@ -439,7 +439,8 @@ export function openMvrImport(
           }
           if (cad.reaim)
             summary.push(
-              impact.adjusted + ' focuses retargeted · ' + impact.skipped + ' protected or unsupported',
+              impact.adjusted + (impact.adjusted === 1 ? ' focus' : ' focuses') +
+                ' retargeted · ' + impact.skipped + ' protected or unsupported',
             );
           if (update.unresolved) {
             summary.push(

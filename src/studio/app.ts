@@ -1493,7 +1493,9 @@ function load(type: string, accept: string, supplied?: File): void {
           mode = action === 'rig' ? 'patch' : 'design';
           scene.reset();
           scene.view = 'stage';
-          commit(true, true);
+          // A CAD retarget maintains an existing focus. Preserve its authorship
+          // and release policy so the next revision can keep the same deck hit.
+          commit(true, true, action === 'cad' ? 'saved' : 'operator');
           if (action === 'both' || action === 'rig' || action === 'cad') mvrSource = f;
           toast(action === 'xyz' ? 'Updated matching fixture positions' : action === 'cad' ? 'Applied CAD revision · original Studio programming retained' : 'Imported MVR selection');
         }, (bind, count) => {
