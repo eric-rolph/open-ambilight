@@ -43,6 +43,9 @@ jobs:
       - name: Check distribution and software notices
         run: node --test scripts/test_distribution.mjs scripts/test_third_party_notices.mjs
 
+      - name: Rehearse editable show versions with a local MCP client
+        run: npm run test:mcp
+
       - name: Run Unit Tests
         run: npm test
 

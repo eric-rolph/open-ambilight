@@ -1,3 +1,4 @@
+import { v5 as uuidV5 } from 'uuid';
 import { motionChanges } from './motionPlanReview';
 import { motionContext } from './motionPlan';
 import { fxCommand } from './fxScore';
@@ -868,8 +869,8 @@ function checkSelection(show: Show, pos: PlanPosition) {
     throw Error('Select an existing cue and layer before planning.');
 }
 export class UnchangedPlan extends Error {}
-export function buildPlan(original: Show, pos: PlanPosition, text: string, map?: SongMap): ShowPlan {
-  return planEdits(original, pos, text, map, false);
+export function buildPlan(original: Show, pos: PlanPosition, text: string, map?: SongMap, revision?: string): ShowPlan {
+  return planEdits(original, pos, text, map, false, revision);
 }
 
 /** Set lists attribute the net edits once after all steps, including reversals. */
@@ -877,7 +878,7 @@ export function planSetStep(original: Show, command: string): ShowPlan {
   return planEdits(original, { cue: 0, layer: 0, fixture: -1 }, command, undefined, true);
 }
 
-function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap | undefined, batch: boolean): ShowPlan {
+function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap | undefined, batch: boolean, revision?: string): ShowPlan {
   checkSelection(original, pos);
   const lines = planSteps(text);
   if (lines.some(recipeLine) && (batch || !lines.every(recipeLine)))
@@ -914,6 +915,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
       const cue = show.cues.findIndex((c) => c.id === anchor.id);
       const j = show.cues[cue]?.layers.findIndex((l) => l.id === ref.id) ?? -1;
       const resolved = resolvePaletteName(show, line);
+      const firstNew = show.fixtures.length;
       const palette = libraryCommand(show, resolved, cue, j);
       const step: Step | undefined =
         palette ??
@@ -928,6 +930,13 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
         applyRigCommand(show, line) ??
         applyCueCommand(show, line, cue, j);
       if (!step) throw Error('Unknown command. Choose a recipe to see the syntax.');
+      // Replaying a common command prefix in a revision-bound comparison
+      // must retain newly patched fixture identity. Assign it immediately,
+      // before a later step can target the new unit by ID.
+      if (revision && show.fixtures.length > firstNew) {
+        const prefix = uuidV5(JSON.stringify([revision, pos.cue, pos.layer, pos.fixture, lines.slice(0, i + 1)]), uuidV5.URL);
+        for (let n = firstNew; n < show.fixtures.length; n++) show.fixtures[n].id = uuidV5(String(n), prefix);
+      }
       const masterEdit =
         palette &&
         /^palette\s+(\d+|last)\s+((?:re)?link\s+executor|move|beam|point|update)\b/i.exec(resolved);

@@ -13,6 +13,29 @@ import { renderScoreSample, scoreLimits } from './scoreSample';
 const recorded = (show: Show) =>
   show.beatSha256 === recordingHash && show.duration === recordingLength;
 
+// Give each enabled fixture equal weight so a long strip cannot dominate
+// the comparison. Max RGB is a signal level, not measured photometry.
+function previewSignal(show: Show, rgb: Map<string, Uint8Array>) {
+  let count = 0, sum = 0, lit = 0;
+  const channels = [0, 0, 0];
+  for (const f of show.fixtures) {
+    if (!f.enabled) continue;
+    const pixels = rgb.get(f.id);
+    if (!pixels?.length) continue;
+    const cells = pixels.length / 3;
+    let level = 0;
+    for (let i = 0; i < pixels.length; i += 3) {
+      level += Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
+      for (let k = 0; k < 3; k++) channels[k] += pixels[i + k] / cells;
+    }
+    count++;
+    sum += level / cells;
+    if (level) lit++;
+  }
+  const mean = (value: number) => count ? Math.round(value / count * 10) / 10 : null;
+  return { fixtures: count, lit, meanPeakRGB: mean(sum), meanRGB: channels.map(mean) };
+}
+
 function side(show: Show) {
   const { fixtures } = show;
   const allocation = buildPatch(fixtures);
@@ -38,6 +61,7 @@ function side(show: Show) {
       const issues = limits(index);
       const summary = (affected: Set<string>) => ({
         cue: index + 1, callNumber: callNumber(cue, index), age,
+        preview: previewSignal(show, frame.rgb),
         affectedCount: affected.size, affectedFixtures: ranges([...affected]),
         limitCount: issues.length,
         limits: issues.slice(0, 4).map(({ layer, label, fixtures: units }) => ({
@@ -136,7 +160,8 @@ export function agentImpact(before: Show, after: Show, times: number[], fixture?
   return {
     scope: 'Offline encoded cue targets at sampled seconds only. No live inputs, motor history, executors, ' +
       'stage-only visuals or equipment output. Rig totals include all fixtures. Changed bytes can overlap ' +
-      'assignment changes. Layer limits precede tracking and fades. Detail prioritizes differences.',
+      'assignment changes. Layer limits precede tracking and fades. Detail prioritizes differences. ' +
+      'Preview = per-fixture mean RGB and max-component levels (0–255), not photometry.',
     audio: measured ? 'measured' : 'neutral',
     signal: measured ? 'Nightfall analysis at unit sensitivity' : 'No shared verified Nightfall recording. Neutral input on both sides.',
     ...(target ? { fixture: { before: fixture, after: next === -1 ? null : next + 1 } } : {}),

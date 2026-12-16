@@ -39,6 +39,8 @@ describe('Agent impact on the encoded score', () => {
       before: { cue: 1, callNumber: 1, age: 5, affectedCount: 2, affectedFixtures: '1-2' },
       after: { cue: 2, callNumber: 2.1, age: 1, limits: [{ layer: 1, fixtures: '1-2' }] },
     });
+    expect(middle.before.preview).toEqual({ fixtures: 2, lit: 2, meanPeakRGB: 255, meanRGB: [255, 0, 0] });
+    expect(middle.after.preview.meanPeakRGB).toBe(128);
     expect(middle.channels[0]).toMatchObject({
       universe: 1, channel: 4, before: { fixture: 2, role: 'red', value: 255 },
       after: { fixture: 1, role: 'red', value: 128 },

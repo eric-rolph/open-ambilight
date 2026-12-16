@@ -14,6 +14,7 @@ import { cueDuration } from './transition';
 
 // Read a validated, expanded Studio show. Never spread the project, operator notes,
 // media references, network endpoints, raw profile declarations or unknown extension fields.
+export { label as agentLabel };
 function label(text: string, limit = 64) {
   if (/[\\/@]|\b(?:data|file|blob):|%2f|%5c|\b(?:\d{1,3}\.){3}\d{1,3}\b|\.(?:wav|mp[34]|m4[av]|flac|mov|jpg|png|json|show|gdtf|mvr)\b/i.test(text))
     return '[hidden]';
