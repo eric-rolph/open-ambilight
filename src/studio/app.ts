@@ -155,6 +155,7 @@ const media = new MediaDeck(
 const profileDesk = new ProfileDesk();
 let editNumber = 0;
 let mvrSource: File | undefined;
+let workerDeskOpen = false;
 let pendingLayout = '', pendingUsbLayout = '';
 import { ConsoleInput } from './consoleInput';
 import { DmxOutput } from './dmx';
@@ -578,7 +579,7 @@ const opened = new Set<string>();
 const cue = () => s.cues[current]!;
 const active = () => cue().layers[layerIndex]!;
 const selectedFixture = () => s.fixtures.find((f) => f.id === selected);
-const locked = () => Boolean(connection || connecting || deskInput.active);
+const locked = () => Boolean(workerDeskOpen || connection || connecting || deskInput.active);
 let stack: CueStack | undefined;
 let run: SetRun | undefined;
 const calls = new StackCapture();
@@ -3235,6 +3236,7 @@ const runActions = new Set(
   ),
 );
 async function act(action: string) {
+  if (workerDeskOpen) return;
   const [a, v] = action.split(':'),
     i = Number(v);
   if (run && a === 'runExit') {
@@ -3330,6 +3332,7 @@ async function act(action: string) {
     [
       'tour',
       'independent',
+      'workerDesk',
       'showFiles',
       'reviseMvr',
       'compareMvr',
@@ -4143,6 +4146,46 @@ async function act(action: string) {
       return;
     case 'aiWrite':
       return director?.design(true);
+    case 'workerDesk': {
+      const check = () => {
+        notLive();
+        if (run || stack || chase || msc || director || playbacks.running || auditionPlan || calls.recording ||
+            queued || rehearsalRoom?.active || signals || manualDesk.values || followSpot || media.active ||
+            midiDevices.size || audio.loading || !audio.seekable || audio.streaming)
+          throw Error('Release live inputs, programmer values and other playback before opening the monitor.');
+      };
+      check();
+      const { openWorkerDesk } = await import('./workerDesk');
+      check();
+      if (dialog.open) return;
+      const { view, plan } = scene;
+      const snapshot = structuredClone(mode === 'live' ? playbacks.materialize() : s);
+      audio.pause();
+      workerDeskOpen = true;
+      scene.view = 'stage';
+      scene.plan = false;
+      const finish = () => {
+        workerDeskOpen = false;
+        Object.assign(scene, { view, plan });
+        dirty = true;
+        render();
+      };
+      try {
+        openWorkerDesk(snapshot, audio, outputOptions.bridgeUrl, reviewedRoutes, (frame, status, now) => {
+          if (!status.blackout && status.mode === 'timeline' && graphics.wall !== 'off' && graphics.hasWall())
+            demoWall.attach(snapshot, status.time, graphics.wall === 'full', graphics.wallEdit, frame);
+          try {
+            scene.render(demoWall.renderShow(snapshot), frame, '', status.blackout, now);
+          } finally {
+            demoWall.detach();
+          }
+        }, finish);
+      } catch (error) {
+        finish();
+        throw error;
+      }
+      return;
+    }
     case 'showFiles': {
       notLive();
       const { openShowFiles } = await import('./showFilesPanel');
@@ -4769,6 +4812,7 @@ document.addEventListener('keydown', (e) => {
   )
     return;
 
+  if (workerDeskOpen) return;
   if (dialog.open && (e.key.toLowerCase() !== 'b' || dialog.classList.contains('concert-preview'))) return;
   if (playbacks.key(e)) {
     e.preventDefault();
@@ -4983,6 +5027,7 @@ function rendered(now: number) {
 }
 function tick(now: number) {
   requestAnimationFrame(tick);
+  if (workerDeskOpen) return;
   if (
     (!audio.playing &&
       !chase &&
@@ -5240,7 +5285,7 @@ if (concertExample) {
   // Never run Nightfall or begin the concert behind the opt-in screen.
   void audio.standby('clock', s.duration, s.bpm, s.beatOffset ?? 0);
 } else if (s.beatSha256 === recordingHash) {
-  attachNightfall(!reducedMotion.matches && !trackingExample && !productionExample);
+  attachNightfall(!reducedMotion.matches && !trackingExample && !productionExample && options.get('panel') !== 'workerDesk');
 } else {
   if (reducedMotion.matches) audio.pause();
   audio.setBpm(s.bpm);
@@ -5270,10 +5315,10 @@ if (example || audio.recordingHash) {
           );
   }
 }
-if (options.get('panel') === 'showFiles' && !autoBenchmark) {
+if (['showFiles', 'workerDesk'].includes(options.get('panel') ?? '') && !autoBenchmark) {
   audio.pause();
   render();
-  safe(() => act('showFiles'));
+  safe(() => act(options.get('panel')!));
 } else if (options.get('panel') === 'programmer' && !autoBenchmark) {
   render();
   safe(()=>act('programmer'));

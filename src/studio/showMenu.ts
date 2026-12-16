@@ -151,6 +151,7 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Run & exchange',
     items: [
+      ['workerDesk', 'Activity', 'Playback monitor', 'Rehearse on an independent clock and inspect DMX', '', 'tester grid 512 channels 44hz worker bridge clock'],
       ['showFiles', 'Save', 'Show files & recovery', 'Save to disk or restore a local revision', '', 'disk local snapshot backup indexeddb open save as recover autosave'],
       [
         'independent',
@@ -363,11 +364,11 @@ function phaseGroups(key: Phase) {
     program: [
       ['01 · Create', 'models', 'conduct', 'equipment', 'assist', 'arc', 'lyrics', 'reference'],
       ['02 · Refine', 'programmer', 'palettes', 'motion', 'paths', 'balance', 'fx', 'projection', 'media'],
-      ['03 · Rehearse', 'rigLab', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
+      ['03 · Rehearse', 'workerDesk', 'rigLab', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [
       ['01 · Check the rig', 'preflight', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
-      ['02 · Rehearse', 'rigLab', 'signals', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
+      ['02 · Rehearse', 'workerDesk', 'rigLab', 'signals', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
       ['03 · Handoff', 'independent', 'rehearsalRoom', 'changes', 'exchange', 'files', 'packages'],
     ],
   };
