@@ -536,11 +536,11 @@ def direct(data, *, complete=None, override=None):
         },
         "reasoning_effort": "none", "temperature": 0.72, "max_tokens": budget if deep else 1800, "stream": False,
     }
-    best, penalty = None, float("inf")
+    best, rank = None, (float("inf"), float("inf"))
     for attempt in range(2):
         if attempt:
             payload["temperature"] = 0.86
-            payload["messages"][1]["content"] = json.dumps(_revision(prompt, best), separators=(",", ":"), ensure_ascii=False)
+            revision = _revision(prompt, best)
             schema = score_schema(roles, revise=True)
             if best:
                 drop = best["looks"][4]
@@ -559,12 +559,11 @@ def direct(data, *, complete=None, override=None):
                 if _needs_hues(best["looks"], prompt["brief"]):
                     # Keep the first and third swatches free. The provider
                     # chooses the lead from the same options it sees in text.
-                    revision = _revision(prompt, best)
                     revision["middleSwatchOptions"] = _hue_options(best["looks"], prompt)
                     for scene, options in revision["middleSwatchOptions"].items():
                         props[scene]["pattern"] = props[scene]["pattern"].replace(
                             f"({_COLOR}) ({_COLOR}) ", f"({_COLOR}) ({'|'.join(options)}) ", 1)
-                    payload["messages"][1]["content"] = json.dumps(revision, separators=(",", ":"), ensure_ascii=False)
+            payload["messages"][1]["content"] = json.dumps(revision, separators=(",", ":"), ensure_ascii=False)
             payload["response_format"]["json_schema"]["schema"] = schema
         try:
             candidate = complete(payload)
@@ -575,9 +574,16 @@ def direct(data, *, complete=None, override=None):
         try:
             score = parse_score(candidate, roles, model)
             cost = _penalty(score, prompt["brief"], roles)
-            if cost < penalty:
-                best, penalty = score, cost
-            if penalty < 2:
+            # A clearer handoff on stage beats more varied names when total
+            # penalties tie. Keep the earlier draft on a true tie.
+            looks = score["looks"]
+            a, b = looks[4], looks[6]
+            repeat = (int(a["effect"] == b["effect"]) + int(a["colors"] == b["colors"])
+                      + int(len(roles) > 2 and a["lead"] == b["lead"])
+                      + int(_needs_hues(looks, prompt["brief"])))
+            if (cost, repeat) < rank:
+                best, rank = score, (cost, repeat)
+            if rank[0] < 2:
                 return best
         except ModelError:
             if attempt and best is None:

@@ -4,7 +4,7 @@ Open an Eos 3.x [ESF3D show file](https://support.etcconnect.com/ETC/Consoles/Au
 
 Studio fits a deck around the original XY origin in metres. The transform uses X for lateral placement, Y for depth and Z for elevation, with a stored datum for negative elevations. Confirm the orientation and the channel numbers against the original plot. Light Lab has a position 30.48 m below zero, which makes its fitted volume particularly tall.
 
-**Save a separate experimental copy** using the same source template. The exact fixture UUID and channel set must match. Edited world coordinates are transferred to the matching fixture, with the same delta applied to its local coordinates. Non-position JSON tokens and all unrelated archive payloads are preserved. The console database remains opaque. Keep the original. Verify all changes in a compatible offline Eos installation before relying on them. Eos may ignore or supersede these coordinates. Native reloading remains unverified.
+**Save a separate experimental copy** using the same source template. The exact fixture UUID and channel set must match. Edited world coordinates are transferred to the matching fixture, with the same delta applied to its local coordinates. Non-position JSON tokens and all unrelated archive payloads are preserved. The console database remains opaque. Keep the original. Verify all changes in a compatible offline Eos installation before relying on them. Eos may ignore or supersede these coordinates. The [Concert reload in ETCnomad](native-projects.md) retained one 25 mm X edit and a cue programmed in Eos. A separate save without the cue also changed the database. Recheck cue recall in the editor and inspect placement in Augment3d.
 
 ## Scope and checks
 

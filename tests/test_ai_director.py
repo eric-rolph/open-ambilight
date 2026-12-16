@@ -61,6 +61,19 @@ class ScoreTests(unittest.TestCase):
         score = ai.direct(dict(REQUEST, roles=["wings","center","truss"]), complete=generate)
         self.assertEqual(score["looks"][6]["lead"], "center")
 
+    def test_tie_prefers_a_real_change_on_stage_over_unique_names(self):
+        first = sample_score()
+        second = dict(first, finale=first["finale"].replace("wings", "truss"))
+        for scene in ("intro", "build", "outro"):
+            words = second[scene].split()
+            words[0:2] = ["Fierce", "Tide"] if scene != "outro" else ["Last", "Echo"]
+            second[scene] = " ".join(words)
+        roles = ["center", "wings", "truss"]
+        self.assertEqual(ai._penalty(ai.parse_score(first, roles), "", roles),
+                         ai._penalty(ai.parse_score(second, roles), "", roles))
+        score = ai.direct(dict(REQUEST, roles=roles), complete=MagicMock(side_effect=[first, second]))
+        self.assertEqual(score["looks"][6]["lead"], "truss")
+
     def test_retry_cannot_change_both_releases_to_the_same_new_effect(self):
         import re
         for roles in (["center"], ["wings", "center", "truss"]):
