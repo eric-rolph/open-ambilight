@@ -17,6 +17,21 @@ For a blank sequence exported by onPC, Studio retains its own names on import. A
 
 Saving a Sequence alone updates the cue name and direct parts carrying exactly the same old name. Independent part labels, notes, timing, tracking, recipes, command strings, identifiers and fixture data stay in the file. This single-file operation does **not** update a separate timecode export. Use paired exchange when both files need to follow the same edits.
 
+### Check programming after a native reload
+
+In the native project review, compare the XML sent to the desk with an export from the saved and reopened show. A linked Sequence and Timecode pair uses the same Sequence check. The row total counts positive integer cue slots. The checker also compares the following records without inflating the cue count. One cue can produce several differences.
+
+| Record | Comparison |
+| --- | --- |
+| Sequence and special cues | Playback and tracking properties, OffCue, cue zero, fractional inserts and unnumbered cues. The pool name is reported separately because importing into another slot can rename it. |
+| Cue and part | Labels, trigger and release settings, assert, timings, command text and other exported properties. Numbered parts match by number. Parts without numbers retain their source order. |
+| Stored fixture values | For direct Phaser records and those in an immediate PresetData block, compare the identity, settings, ordered steps, absolute and relative values, individual timing and shape fields. Step order and owning block remain significant. |
+| Dependencies and extensions | Compare recipe data, external references, additional document records, unassigned elements, unknown attributes and significant text structurally. Unresolved or duplicate fixture keys retain their XML order. A structural change warrants desk review even when its playback effect is unknown. |
+
+The desk can regenerate sequence, cue and part GUIDs. The comparison matches those owners by their roles and numbers, resolves known local reference fields against them, and rejects ambiguous local links. It preserves unknown GUIDs. XML indentation, attribute order and equivalent decimal spelling in recognized timing and value fields do not affect the result. Comments and the export version are outside the comparison.
+
+With explicit tracking enabled, the report estimates how far a stored value can carry in a single forward pass. It keys direct moves by ID type, ID, attribute, selection and subfixture, then stops before the next matching move or cue release. A changed value includes the projected end cue in the detail. Fractional inserts participate. This estimate excludes wraparound, recipe evaluation, other playbacks, command execution and fixture personality interpretation. Review [sequence settings](https://help.malighting.com/grandMA3/2.5/HTML/cue_sequence_settings.html), [cue timing](https://help.malighting.com/grandMA3/2.3/HTML/cue_timing.html) and [stored cue parts](https://help.malighting.com/grandMA3/2.0/HTML/cue_store.html) on the desk.
+
 ### Paired sequence and timecode
 
 Start with two trusted exports from the same production, data pool and console version. Use the Sequence and Timecode together to review each cue’s label and seconds in one row. Choose the first-event clock if the console has a lead-in before cue 1. A cue with both fields revised counts once. Studio cues outside the pair remain in place.
@@ -44,6 +59,8 @@ Choose **absolute** to use the file's event seconds. If the first command occurs
 - Studio compares against the nearest millisecond to avoid repeatedly nudging sub-millisecond cue times. The desk's display frame rate and external synchronization still need operator verification.
 
 ## Evidence and limits
+
+Run `npm test -- src/studio/__tests__/maProgramming.test.ts` for the programming comparison. The three-cue and 32-cue onPC reload examples matched 12 and 70 additional records respectively, including sequence settings, special cues and part attributes. The 32-cue import changed the pool label while preserving the cue and part programming. These native files had an empty patch. Populated value records, tracking spans, opaque extensions and deliberate changes are covered by synthetic tests. A comparison cannot establish that a console produced the files or that the show played correctly.
 
 The parser accepts the tested layouts of 1.x and 2.x object exports up to 16 MiB. Limits include 8,192 named integer cues or 512 tracks with 16,384 command events in supported tracks. For the patch, use MVR. Native `.show` restore, synthesizing a console show, emulating playback and physical output qualification are outside this workflow.
 
