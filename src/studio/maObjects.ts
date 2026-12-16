@@ -26,7 +26,7 @@ type Parsed = { raw: string; object: Element; warnings: string[] } & (
 function sequence(obj: Element, raw: string, warnings: string[]): Parsed {
   const labels: Label[] = [];
   const seen = new Set<number>();
-  let skipped = 0;
+  let skipped = 0, blank = 0;
   for (const cue of elements(obj, 'Cue')) {
     const no = cue.getAttribute('No')?.trim();
     if (!no || /^0+(?:\.0+)?$/.test(no)) continue; // OffCue and CueZero
@@ -38,21 +38,24 @@ function sequence(obj: Element, raw: string, warnings: string[]): Parsed {
     const number = Number(no);
     if (seen.has(number)) fail('Duplicate cue number ' + number + '.');
     seen.add(number);
-    if (!validName(value)) {
+    if (value && !validName(value)) {
       skipped++;
       continue;
     }
-    // Only keep synchronized names synchronized. Parts with their own
-    // distinct labels, or no explicit Name at all, remain untouched.
-    const mirrors = elements(cue, 'Part').filter((p) => p.getAttribute('Name') === value);
+    // onPC omits Name on empty cues and their default part. Independent
+    // parts stay untouched, even on an otherwise empty template.
+    const parts = elements(cue, 'Part');
+    if (!value) blank++;
+    const mirrors = parts.filter((p) => value ? p.getAttribute('Name') === value : parts.length === 1 && !p.getAttribute('Name'));
     labels.push({ number, value, fields: [cue, ...mirrors] });
   }
-  if (!labels.length || labels.length > 8192) fail('Choose 1–8,192 named, positive integer cues.');
+  if (!labels.length || labels.length > 8192) fail('Choose 1–8,192 positive integer cues.');
+  if (blank) warnings.push(blank + ' blank cue labels keep Studio names on import. A copy fills them by cue number.');
   warnings.push(
     'Labels only. Cue No. 1 maps to Studio cue 1. A copy updates matching part labels too. Check external name references separately.',
   );
   if (skipped)
-    warnings.push('Preserved without matching · ' + skipped + ' fractional, unlabelled or unsupported cues.');
+    warnings.push('Preserved without matching · ' + skipped + ' fractional or unsupported cues.');
   return {
     kind: 'sequence',
     object: obj,
@@ -269,7 +272,8 @@ export function reviewMaObjects(show: Show, bytes: Uint8Array, track?: string): 
   if (data.kind === 'sequence') {
     for (const { number, value } of data.records) {
       const c = cues[number - 1];
-      preview.push({ number, name: 'Cue ' + number, before: c.name, after: value });
+      preview.push({ number, name: 'Cue ' + number, before: c.name, after: value || c.name });
+      if (!value) continue;
       if (c.name === value) continue;
       cues[number - 1] = { ...c, name: value };
       changed++;
@@ -310,7 +314,7 @@ function escaped(name: string) {
     .replaceAll("'", '&apos;');
 }
 
-/** @internal Limited to existing attribute values from parseMaObjectXml. */
+/** @internal Only edit parsed attributes and add omitted default labels. */
 export function maXmlCopy(raw: string) {
   // xmldom reports the opening quote. Translate normalized line numbers
   // back to the source, retaining its BOM, line endings and entity spelling.
@@ -322,7 +326,19 @@ export function maXmlCopy(raw: string) {
   const edits: { start: number; end: number; text: string }[] = [];
   let projected = raw.length;
   function replace(el: Element, key: string, text: string) {
-    const attr = el.getAttributeNode(key)!;
+    const attr = el.getAttributeNode(key);
+    if (!attr) {
+      if (key !== 'Name' || !['Cue', 'Part'].includes(el.nodeName)) fail('Missing XML attribute.');
+      const at = lines[(el.lineNumber ?? 0) - 1] + (el.columnNumber ?? 0) - 1;
+      const start = at + el.nodeName.length + 1;
+      if (!Number.isInteger(at) || raw.slice(at, start) !== '<' + el.nodeName || !/[\s/>]/.test(raw[start]))
+        fail('Cannot verify the original label position.');
+      const insert = ' Name="' + text + '"';
+      projected += insert.length;
+      if (projected > limit) fail('The edited XML exceeds the size limit.');
+      edits.push({start, end:start, text:insert});
+      return;
+    }
     const start = lines[(attr.lineNumber ?? 0) - 1] + (attr.columnNumber ?? 0);
     const quote = raw[start - 1];
     const end = raw.indexOf(quote, start);

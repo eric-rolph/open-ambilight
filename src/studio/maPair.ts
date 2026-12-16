@@ -26,6 +26,7 @@ function pair(seq: Uint8Array, tc: Uint8Array) {
   if (!name.trim() || name !== name.trim() || name.includes('.Sequences.') || name.length > 256)
     fail('Use an unambiguous named sequence.');
   const labels = [...source.labels].sort((a, b) => a.number - b.number);
+  if (labels.some((l) => !l.value)) fail('Pairing needs named whole-number cues. Fill blank labels first.');
   if (!unique(labels.map((l) => l.value))) fail('Give each numbered cue a unique label.');
   const numbered = new Set(labels.map((l) => l.fields[0]));
   for (const el of Array.from(source.object.getElementsByTagName('Cue'))) {

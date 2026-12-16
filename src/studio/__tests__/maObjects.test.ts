@@ -12,6 +12,28 @@ const xml = (body: string) =>
   '\r\n</GMA3>\r\n';
 const sequence = (body: string) =>
   enc(xml('<Sequence Name="Nightfall" Guid="20 30">' + body + '</Sequence>'));
+it('fills empty onPC templates without importing blanks over Studio or naming independent parts', () => {
+  const source = sequence(
+    '<!-- <Cue No="1"/> --><Cue No="  1" AllowDuplicates=""><Part Guid="AB"/></Cue>\r\n' +
+    '<Cue No="2" Name=""><Part Name="Independent"/></Cue><Cue No="3"><Part/><Part Name="Rear"/></Cue>' +
+    '<Cue No="4.5"/><Cue No="100"/>',
+  );
+  expect(scan(source)?.count).toBe(4);
+  expect(review(show,source)).toMatchObject({changed:0, rows:3});
+  const result=save(show,source);
+  expect(dec(result)).toBe(dec(source)
+    .replace('<Cue No="  1"', '<Cue Name="First light" No="  1"')
+    .replace('<Part Guid=', '<Part Name="First light" Guid=')
+    .replace('Name=""','Name="Glass strings"')
+    .replace('<Cue No="3"', '<Cue Name="The pulse" No="3"'));
+  expect(save(show,result)).toEqual(result);
+});
+it('opens 32 blank Nightfall slots and verifies a complete named copy', () => {
+  const source=sequence(show.cues.map((_,i)=>'<Cue No="'+(i+1)+'"><Part/></Cue>').join(''));
+  const result=save(show,source);
+  expect(review(show,result)).toMatchObject({changed:0, rows:32});
+  expect((dec(result).match(/<Part Name=/g)??[])).toHaveLength(32);
+});
 const event = (name: string, at: string, cmd = 'Goto', status = 'On') =>
   '<CmdEvent Name="' +
   cmd +

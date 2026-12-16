@@ -10,6 +10,7 @@ import { readFileSync, readdirSync, realpathSync, writeFileSync, lstatSync } fro
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { createShow } from '../src/studio/presets';
+import { productionNightfall } from '../src/studio/nightfallRig';
 import { saveMaObjects } from '../src/studio/maObjects';
 import { readMvrDocument } from '../src/studio/mvr';
 import { scanReaper } from '../src/studio/reaperExchange';
@@ -75,18 +76,18 @@ function compare(
   };
 }
 
-audit('grandMA3', () => {
-  const file = (label: string) => readFileSync(join(root, 'grandma3', 'OA_Round_' + label));
+function maReload(prefix:string, count:number, rig:typeof show) {
+  const file = (label: string) => readFileSync(join(root, 'grandma3', prefix + label));
   const source = file('In.xml'),
     revision = file('Revision.xml'),
     before = file('Before.xml'),
     returned = file('Returned.xml');
   const backup = file('Reviewed.show');
   assert(backup.length > 0);
-  const generated = saveMaObjects(show, source);
-  const sent = compare('xml', generated, revision, 3);
+  const generated = saveMaObjects(rig, source);
+  const sent = compare('xml', generated, revision, count);
   assert(sent.byteIdentical, 'Studio writer did not reproduce the revision');
-  const reopened = compare('xml', before, returned, 3);
+  const reopened = compare('xml', before, returned, count);
   assert(reopened.byteIdentical, 'Before and after the native reload differ');
   return {
     method:
@@ -98,12 +99,14 @@ audit('grandMA3', () => {
       backup: sha(backup),
       returned: sha(returned),
     },
-    deliberateEdit: compare('xml', source, revision, 3, 3),
+    deliberateEdit: compare('xml', source, revision, count, count),
     reproducedRevision: sent,
-    consoleImport: compare('xml', revision, before, 3),
+    consoleImport: compare('xml', revision, before, count),
     reopened,
   };
-});
+}
+audit('grandMA3', () => maReload('OA_Round_', 3, show));
+audit('grandMA3Nightfall', () => maReload('OA_Full_', 32, productionNightfall(false,'redrocks')));
 
 audit('Vectorworks', () => {
   const plot = (name: string) => readFileSync(join(outputs, name + '.mvr'));
