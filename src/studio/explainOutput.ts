@@ -67,7 +67,13 @@ export function explainOutput(show:Show,query:ExplainQuery,music?:TraceMusicData
   const lane=cellLane(f,attr,cell);
   const trace=sourceStack(show,cue-1,f,lane,age);
   const fade=laneTiming(attr,probe,mix);
-  const part=partFor(entry.transition,f.id,fade.lane);
+  // Explicit recipe clocks replace matching part clocks, even when the
+  // fixture was added after that part's original mask. A cell clock wins
+  // over the fixture clock independently of the source of its target.
+  const clock=trace.recipes.find(r=>r.cell && r.timing) ?? trace.recipes.find(r=>r.timing);
+  const part=clock ? clock.timing?.source==='part' && entry.transition?.parts?.find(p=>p.number===clock.part)
+    : partFor(entry.transition,f.id,fade.lane);
+  const individual=clock?.cell ? undefined : individualWindow(entry.transition,f.id,fade.lane);
   // Bus poses and the visualizer operate in world coordinates. Only the
   // motor goal and encoded output have already converted a rolled batten.
   const local=(pose?:Aim)=>readPose(pose && motorPose(f,pose),attr);
@@ -90,8 +96,8 @@ export function explainOutput(show:Show,query:ExplainQuery,music?:TraceMusicData
     previous:previous&&mix<1?sourceStack(show,cue-2,f,lane,Math.max(0,time-previous.time)):undefined,
     transition:{...fade,duration:cueDuration(entry),base:entry.fade,
       order:entry.transition?.order,stagger:entry.transition?.stagger,
-      window:individualWindow(entry.transition,f.id,fade.lane),
-      part:part&&{number:part.number,delay:part.delay,duration:part.duration,ease:part.ease}},
+      window:individual && {start:individual.start,end:individual.end,ease:individual.ease},
+      part:part?{number:part.number,delay:part.delay,duration:part.duration,ease:part.ease}:undefined},
     main:probe.main,mainPose:local(probe.mainPose),layers,claims,marked:local(probe.marked),
     claimed:probe.claimed,afterGain:probe.gain,lyrics:probe.lyrics,programmer:probe.programmer,pickup:probe.pickup,
     goal:readPose(probe.goal,attr),preview,physical,

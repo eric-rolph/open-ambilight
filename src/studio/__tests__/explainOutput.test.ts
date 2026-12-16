@@ -9,6 +9,8 @@ import { buildPatch } from '../patch';
 import { applyPersonality } from '../personalities';
 import { PLAYER_RATE } from '../playerPackage';
 import { createShow, fixture, makeLayer } from '../presets';
+import { emptyDesk, stepValue } from '../recipeDesk';
+import { defaultSpread, selectGrid } from '../selectionGrid';
 import { buildPlan } from '../showPlan';
 import { touringModes } from '../touring';
 
@@ -159,6 +161,28 @@ it('resolves the recorded take and shows the claim before group and main masters
     claims: [{status: 'winner', slot: 4, sourceAttr: 'cell:5:color', priority: 50, owner: 'operator', protected: true}],
   });
   expect(explainOutput(after, {fixture: 1, cell: 5, time: 1, attr: 'color'}).claims).toEqual([]);
+});
+
+it('reports the cell recipe clock instead of the fixture timing that it supersedes', () => {
+  const s = rig();
+  const desk = s.desk = emptyDesk();
+  desk.groups = [{name: 'First two', n: 1, points: selectGrid(s.fixtures, '1.1 thru 1.2')}];
+  desk.presets = [{n: 1, name: 'Dark', attr: 'level', steps: [stepValue(0)], scope: 'universal', bpm: 90, master: 0}];
+  s.cues[1].transition = {parts: [
+    {number: 1, name: 'Down', fixtures: ['a'], lanes: ['down'], delay: 0, duration: .1, ease: 'linear'},
+  ]};
+  s.cues[1].recipes = [{group: 1, preset: 1, part: 1, timed: true,
+    spread: {...defaultSpread, delay: [0, .2], fade: [.4, .4]}}];
+  validateShow(s);
+  const query = {fixture: 1, attr: 'level' as const, cell: 2, time: s.cues[1].time + .3};
+  const r = explainOutput(s, query);
+  expect(r.previous?.cue).toBe(1);
+  expect(r.source.recipe?.timing).toMatchObject({source: 'spread', delay: .2, duration: .4});
+  expect(r.transition.part).toBeUndefined();
+  expect(r.transition.lane).toBe('down');
+  expect(r.transition.fraction).toBeCloseTo(.25);
+  expect(r.rgb[0]).toBe(191);
+  expect(explainOutput(s, {...query, cell: 3}).transition.part?.number).toBe(1);
 });
 
 it('rejects invalid sample requests without reading outside the selected fixture or show', () => {

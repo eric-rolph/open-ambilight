@@ -104,6 +104,7 @@ export function outputSlots(row:PatchRow,bytes:Uint8Array,attr:Lane,cell:number,
 }
 
 export function correction(showIndex:number,fixture:number,f:Fixture,cell:number,attr:Lane,value:string) {
+  if (![showIndex,fixture,cell].every(n=>Number.isSafeInteger(n)&&n>=1) || cell>f.ledCount) return;
   if (attr==='iris'||attr==='frost'||attr==='focusDistance') return;
   const lane=cellLane(f,attr,cell);
   if (!validAttribute(lane)||trackingIssue(f,lane)) return;

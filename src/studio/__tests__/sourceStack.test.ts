@@ -132,9 +132,14 @@ it('shows the linked palette, implicit preservation, grading, arc and pixel feed
   setPixelTrack(cue, 'strip', {...pixelDefaults, target: 'strip', level: 80});
   setPixelTrack(cue, 'strip-rim', {...pixelDefaults, target: 'strip-rim', level: 35});
   const pixel = trace('cell:2:color');
-  expect(pixel.pixels).toMatchObject({target: 'strip-rim', level: 35, kept: true});
+  expect(pixel.pixels).toMatchObject({target: 'strip-rim', level: 35, kept: true, arc: true});
   expect(pixel.suppressedByFeed).toBe(2);
   expect(pixel.layers).toMatchObject([{number: 1, overlay: true}]);
+  cue.arc.palette = 'source';
+  const borrowed = trace('cell:2:color').pixels!;
+  expect(borrowed.borrowed).toMatchObject({number: 2, name: 'Copper', kept: true});
+  expect(borrowed.colors).toEqual(linked.colors);
+  expect(borrowed.colors).not.toBe(linked.colors);
 });
 
 it('follows the winning beam and motion layers, with shutter optics on the musical beat', () => {
@@ -158,6 +163,26 @@ it('follows the winning beam and motion layers, with shutter optics on the music
   desk.presets = [preset(1, 'iris', 0.2)];
   cue.recipes = [line(1)];
   expect(trace('iris').recipe).toMatchObject({value: 0.2, preset: 1});
+});
+
+it('shows the targeted mark and falls back to fixture aim when the path is unreachable', () => {
+  const {cue, trace} = rig(head());
+  cue.layers = [makeLayer({target: 'all', focusPath: {active: true, keys: [
+    {time: 0, curve: 'linear', x: 0.3, depth: 0.1, y: 0.9},
+    {time: 1, curve: 'linear', x: 0.5, depth: 0.1, y: 0.9},
+    {time: 2, curve: 'linear', x: 0.7, depth: 0.1, y: 0.1},
+  ]}})];
+  expect(trace('pan', .5).layers[0]).toMatchObject({
+    field: 'focusPath', kept: true, anchor: {mark: 1, x: .4, reachable: true},
+  });
+  cue.fade = 1;
+  cue.transition = {landPosition: true, parts: [
+    {number: 3, name: 'Position', fixtures: ['head'], lanes: ['position'], delay: 0, duration: 1, ease: 'linear'},
+  ]};
+  expect(trace('pan', .5).layers[0].anchor).toMatchObject({mark: 2, x: .5, age: 1, landing: true});
+  expect(trace('pan', 2)).toMatchObject({
+    title: 'Fixture aim', layers: [{anchor: {mark: 3, age: 2, landing: false, reachable: false}}],
+  });
 });
 
 it('bounds rows in UTF-8, omits private data and sanitizes layer and recipe names', () => {

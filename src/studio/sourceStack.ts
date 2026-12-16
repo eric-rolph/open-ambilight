@@ -8,9 +8,9 @@ import { beamControls, beamDefault } from './beamControl';
 import { callNumber } from './callNumbers';
 import { resolveChoreography } from './choreography';
 import { battenSign } from './fixtureAxis';
-import { pathMover } from './focusPath';
+import { focusPathAim, pathMover, sampleFocusPath } from './focusPath';
 import { goboSlots, isWheel, wheelSelector, catalogGobo } from './goboSlots';
-import { lens, movementPriority } from './heads';
+import { lens, movementPriority, pointAim } from './heads';
 import type { LibraryKind } from './library';
 import { blends, effects, groups, moves, patterns, type Cue, type Fixture, type Layer, type Show } from './model';
 import { isNative } from './nativeFrame';
@@ -27,7 +27,7 @@ type Row = { title: string; detail: string };
 const round = (x: number) => +x.toFixed(4);
 const pct = (x: number) => round(100 * x) + '%';
 const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
-const label = (text: string) => agentLabel(text.replace(/[\p{Cc}\p{Cf}<>]/gu, ' ')).trim();
+const label = (text: string) => agentLabel(text.replace(/[\p{Cc}\p{Cf}<>]/gu, ' ')).trim().replace(/[\uD800-\uDBFF]…$/, '…');
 function display(lane: Lane, value: Value) {
   if (isWheel(lane)) return catalogGobo(lane, value)?.label ?? 'Unknown slot';
   if (lane === 'gobo') return patterns[value as NonNullable<Fixture['gobo']>];
@@ -91,13 +91,16 @@ function home(f: Fixture, lane: Lane) {
   if (lane === 'pan' || lane === 'tilt') return { title: 'Fixture aim', detail: display(lane, f[lane]) };
   const mode = f.personality;
   const control = mode?.catalog && beamControls(mode).find(m => m.key === lane);
-  const value = lane === 'zoom' ? lens(f) : f[lane] ?? (control ? beamDefault(mode!, control) : undefined) ?? (lane === 'iris' ? 1 : lane === 'gobo' ? 'open' : lane === 'focusDistance' && (!mode || mode.catalog) ? 0.5 : 0);
+  const patched = control && mode!.channels[control.slot].value ? beamDefault(mode!, control) : undefined;
+  const value = lane === 'zoom' ? lens(f) : f[lane] ?? patched ??
+    (lane === 'iris' ? 1 : lane === 'gobo' ? 'open' : lane === 'focusDistance' && (!mode || mode.catalog) ? 0.5 : 0);
   return { title: 'Fixture default', detail: display(lane, value) };
 }
 
-function layerInputs(show: Show, index: number, fixture: Fixture, lane: Lane, beat: number,
+function layerInputs(show: Show, index: number, fixture: Fixture, lane: Lane, age: number,
   feed: boolean, kept: Set<string>) {
   const cue = show.cues[index];
+  const beat = age * show.bpm / 60;
   const light = lane === 'color' || lane === 'level';
   const motion = lane === 'pan' || lane === 'tilt';
   const pace = (cue.arc?.motion ?? 100) / 100;
@@ -134,6 +137,17 @@ function layerInputs(show: Show, index: number, fixture: Fixture, lane: Lane, be
     const house = motion && isHousePath(l.movement);
     const path = motion && !house && l.focusPath?.active && pathMover(fixture);
     const point = motion && !house && l.point;
+    const land = path && index > 0 && cue.transition?.landPosition && age < cue.fade &&
+      cue.transition.parts?.some(p => p.lanes.includes('position') && p.fixtures.includes(fixture.id));
+    const pathAge = land ? cue.fade : age;
+    const target = path ? sampleFocusPath(l.focusPath!, pathAge) : point;
+    const aim = path ? focusPathAim(fixture, show.venue, l.focusPath!, pathAge)
+      : point ? pointAim(fixture, show.venue, point) : undefined;
+    const anchor = target ? {
+      x: target.x, y: target.y, depth: target.depth, pan: aim?.pan, tilt: aim?.tilt,
+      reachable: !!aim, age: path ? pathAge : undefined, landing: !!land,
+      mark: path ? l.focusPath!.keys.findLastIndex(k => k.time <= pathAge) + 1 : undefined,
+    } : undefined;
     const field = motion ? (path ? 'focusPath' : point ? 'point' : l.movement && l.movement !== 'auto' ? 'movement' : 'effect')
       : lane === 'color' ? 'colors' : lane;
     const kind: LibraryKind = motion ? (point && !path ? 'point' : 'move') : light ? lane : 'beam';
@@ -149,7 +163,7 @@ function layerInputs(show: Show, index: number, fixture: Fixture, lane: Lane, be
     return {
       number, name: label(l.name), target: l.mask ? l.mask.length + ' selected' :
         l.target === 'all' ? 'All fixtures' : groups[l.target], value,
-      ...policy(l, field, keep), stackKept: kept.has('layers'), keys, arc,
+      ...policy(l, field, keep), stackKept: kept.has('layers'), keys, arc, anchor,
       linked: linked(kind), group: linked('group'), keepColor: !!l.keepColor,
       blend: l.blend, effect: l.effect, signal: l.signal, amount: l.amount,
       overlay: !!l.liveOverlay, previewOnly: house,
@@ -181,13 +195,20 @@ export function sourceStack(show: Show, index: number, fixture: Fixture, attr: S
   const value = recipe?.value ?? tracking?.effective?.value ?? undefined;
   const bank = light && pixelInput(fixture);
   const feed = bank && (pixelOn(cue, bank) ?? pixelOn(cue, pixelKind(bank)));
+  // A surface suppresses the layers' pixel images, but its palette may still
+  // borrow a bed's swatches. Resolve that link before detaching the colors.
+  const swatches = feed ? pixelColors(cue, feed) : undefined;
+  const borrowed = swatches && cue.layers.find(l => l.colors === swatches);
   const pixels = feed ? {
     ...policy(cue, feed === cue.pixels ? 'pixels' : 'pixelTracks', keep),
     target: feed.target, pattern: feed.pattern, level: feed.level, palette: feed.palette,
-    colors: pixelColors(cue, feed),
+    speed: feed.speed, response: feed.response, detail: feed.detail, colors: [...swatches!],
+    arc: feed.palette === 'source' && !!cue.arc && cue.arc.palette !== 'source',
+    borrowed: borrowed ? {number: cue.layers.indexOf(borrowed) + 1, name: label(borrowed.name),
+      ...policy(borrowed, 'colors', layerPreserves(borrowed))} : undefined,
   } : undefined;
   const beat = age * show.bpm / 60;
-  const inputs = layerInputs(show, index, fixture, lane, beat, !!feed, keep);
+  const inputs = layerInputs(show, index, fixture, lane, age, !!feed, keep);
   const axis = lane === 'tilt' && battenSign(fixture) ? 'pan' : lane;
   const focus = motion && fixture.optic !== 'hybrid' && Object.hasOwn(cue.focus, fixture.id)
     ? { axis, value: cue.focus[fixture.id][axis as 'pan' | 'tilt'], ...policy(cue, 'focus', keep) } : undefined;
@@ -203,7 +224,7 @@ export function sourceStack(show: Show, index: number, fixture: Fixture, attr: S
     return g && inZone(fixture, zone) ? [{zone, gain: g.gain, hue: g.hue, saturation: g.saturation}] : [];
   }) : [];
   const balance = grades.length ? { ...policy(cue, 'balance', keep), grades } : undefined;
-  const base = pixels ? 'Pixel feed' : focus ? 'Cue focus' :
+  const base = pixels ? 'Pixel feed' : focus ? 'Cue focus' : inputs.layers[0]?.anchor?.reachable === false ? 'Fixture aim' :
     inputs.layers.length ? (motion ? 'Movement layer' : light ? 'Layer mix' : 'Beam layer') : home(fixture, axis).title;
   const title = recipe ? (cell && !recipe.cell ? 'Fixture recipe' : 'Recipe') :
     tracking?.effective ? tracking.parent ? 'Fixture tracking' : 'Tracked target' : base;
@@ -250,7 +271,10 @@ export function sourceStack(show: Show, index: number, fixture: Fixture, attr: S
   if (axis !== lane) row('Mounted batten', 'Tilt drives world pan');
   if (pixels) row(pixelTitle(pixels.target), join(pixelPatterns[pixels.pattern], arcPalettes[pixels.palette],
     pixels.level + '%', lane === 'color' && pixels.colors.join(' '), byline(pixels),
-    inputs.suppressedByFeed > 0 && 'Replaces ' + inputs.suppressedByFeed + ' layers'));
+    inputs.suppressedByFeed > 0 && 'Replaces ' + inputs.suppressedByFeed +
+      (inputs.suppressedByFeed === 1 ? ' layer' : ' layers')));
+  if (pixels?.borrowed && lane === 'color') row('Pixel colors', join('Layer ' + pixels.borrowed.number,
+    pixels.borrowed.name, byline(pixels.borrowed)));
   if (!focus && !pixels && (!inputs.layers.length || motion)) {
     const fallback = home(fixture, axis);
     row(fallback.title, fallback.detail);
@@ -260,7 +284,7 @@ export function sourceStack(show: Show, index: number, fixture: Fixture, attr: S
     row('Song arc', join(light ? arcShapes[arc.shape] + ' · Gain ' + pct(arc.gain)
         : motion ? 'Motion ' + arc.motion + '%' : 'Width ' + arc.width + '%',
       byline(p), arc.locked && 'Arc locked'));
-    if (inputs.layers.some(l => l.arc)) row('Arc palette', join(arcPalettes[arc.palette],
+    if (pixels?.arc || inputs.layers.some(l => l.arc)) row('Arc palette', join(arcPalettes[arc.palette],
       byline(arc.fields.find(p => p.field === 'arc.palette')!)));
   }
   if (balance) for (const g of balance.grades) row('Balance · ' + balanceZones[g.zone],
@@ -272,7 +296,10 @@ export function sourceStack(show: Show, index: number, fixture: Fixture, attr: S
       l.arc && 'Arc palette', lane === 'color' && l.keepColor && 'Keep color',
       l.linked && (l.arc ? 'Replaces ' : 'Linked to ') + l.linked.name, byline(l),
       l.stackKept && 'Stack kept', l.overlay && 'Live overlay', l.previewOnly && 'Preview only',
-      l.overriddenByFocus && 'Cue focus takes priority',
+      l.overriddenByFocus ? 'Cue focus takes priority' : l.anchor && join(
+        !!l.anchor.mark && 'Mark ' + l.anchor.mark, l.anchor.landing && 'Arrival phase',
+        l.anchor.reachable ? 'Anchor at ' + round(l.anchor.pan!) + '° pan, ' + round(l.anchor.tilt!) + '° tilt'
+          : 'Out of reach · Uses fixture aim'),
       k && 'Key ' + k.key + ' · Beat ' + round(k.beat) + ' of ' + k.beats +
         (lane === 'level' ? ' · Gain ' + pct(k.gain) : '') + ' · ' + byline(k)));
   }
