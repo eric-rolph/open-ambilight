@@ -108,7 +108,8 @@ export function music(a: StudioAudio) {
     ${item('lyrics', 'ListMusic', 'Lyrics', 'Time the words and score color accents · V')}
     <h3>Demo shows</h3>
     <div class="concert-choices">
-    ${item('concert:touring', 'Disc3', 'Nightfall · Touring', '400 profiled units · 3:02')}
+    ${item('concert:showcase', 'Disc3', 'Nightfall · Showcase', 'Full festival show · Play from start · 3:02')}
+    ${item('concert:touring', 'Disc3', 'Nightfall · Touring', 'Original festival lighting · 400 profiled units')}
     ${item('concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix and saved edits · 3:02')}
     ${item('concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27')}
     </div>
@@ -122,7 +123,7 @@ export function music(a: StudioAudio) {
     ${item('concert:concert', 'AudioLines', 'Encore', 'Trading beams and bass accents')}
     ${item('concert:base', 'Layers', 'Previous lighting', 'Same recording and 400-light rig')}
     </div>
-    <p>Switch at the current song time. Each version saves edits separately.</p>` : ''}
+    <p>Showcase starts at the beginning. Compare other mixes at the current song time. Edits save separately.</p>` : ''}
     <h3>Demo audio on this rig</h3>
     ${item('source:nightfall', 'Music2', 'Use Nightfall on this rig', 'Fit existing cues to the extended mix · 3:02')}
     ${item('source:demo', 'Music2', 'Use the original synth', 'Fit existing cues to the two-minute study')}

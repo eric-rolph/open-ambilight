@@ -1,0 +1,210 @@
+import { type Cue, type Layer, type Show, validateShow } from './model';
+import { makeLayer } from './presets';
+import { inventory, layerUnits } from './equipment';
+import { banks, bankFixtures, productionNightfall } from './nightfallRig';
+import { setPixelTrack, type PixelLook } from './pixelLook';
+
+type Shape = NonNullable<Layer['movement']>;
+type Note = [beat: number, level: number, zoom?: number];
+
+// Build ordinary editable cue data once. Keep the touring study, its wheel
+// tracking and the recorded music grid independent of the featured arrangement.
+export function nightfallShowcase(): Show {
+  const show = productionNightfall();
+  const rig = inventory(show.fixtures);
+  const [overhead, towers, , deck] = banks.map(bank => bankFixtures(show, bank));
+  const lenses = [...overhead, ...towers, ...deck].map(f => f.id);
+  const cue = (number: number) => show.cues[number - 1];
+  const add = (c: Cue, name: string, mask: string[], ink: string, props: Partial<Layer>) => {
+    c.layers.unshift(makeLayer({
+      id: c.id + '-feature-' + c.layers.length, mask, name, colors: [ink, ink, ink],
+      effect: 'solid', blend: 'screen', signal: 'off', level: 1, inheritMotion: true, ...props,
+    }));
+  };
+
+  // Leave the common RGB beds intact. Lens controls belong to the movers,
+  // not to every matrix tile and fixed strip receiving the same colors.
+  for (const c of show.cues) {
+    const base = c.layers.find(l => l.focusDistance !== undefined);
+    if (base) {
+      add(c, 'Rack focus · profiles', lenses, '#000000',
+        { focusDistance: base.focusDistance, ...(base.iris === undefined ? {} : { iris: base.iris }) });
+    }
+    for (const l of c.layers) {
+      const targets = layerUnits(rig, l);
+      const ranges = targets.map(f => f.range);
+      const low = Math.max(...ranges.map(r => r?.[0] ?? Infinity));
+      const high = Math.min(...ranges.map(r => r?.[1] ?? -Infinity));
+      const values = [l, ...l.choreography?.keys ?? []];
+      for (const v of values) {
+        if (v.zoom !== undefined) {
+          if (low > high) delete v.zoom;
+          else v.zoom = Math.min(high, Math.max(low, v.zoom));
+        }
+        if (!targets.every(f => f.controls.iris)) delete v.iris;
+        if (!targets.every(f => f.controls.frost)) delete v.frost;
+      }
+      if (!targets.every(f => f.controls.focus)) delete l.focusDistance;
+      // Wheel slots in the touring patch supply the actual gobo shapes.
+      delete l.gobo;
+      if (targets.some(f => !f.controls.pan && !f.controls.tilt)) l.inheritMotion = true;
+    }
+  }
+
+  // Each half of the back pipe traces one side of the melody on the deck.
+  // The two beams of color trade places, then return to the opening focus.
+  function strings(n: number, width: number, level: number, warm: string, cool: string) {
+    const c = cue(n), duration = cue(n + 1).time - c.time;
+    for (const side of [-1, 1]) {
+      const bank = overhead.filter((f, i) => i >= 72 && (f.x - .5) * side > 0 && i % 2 === (side > 0 ? 0 : 1));
+      const color = (n === 2 || n === 18) === (side > 0) ? warm : cool;
+      add(c, 'Strings · ' + (side < 0 ? 'left' : 'right'), bank.map(f => f.id), color, {
+        level, signal: 'mid', amount: .23, zoom: 5, iris: .95, frost: .025,
+        focusPath: { active: true, keys: [0.04, .24, -.09, .18, .04].map((x, i) => ({
+          time: i * duration / 4, x: .5 + side * x * width, y: .985,
+          depth: i % 2 ? .36 : .18, curve: 'smooth',
+        })) },
+        choreography: envelope([[0, .86, 4.2], [1, 1, 6.3], [3, .56, 4], [4, .86, 4.2]], true),
+      });
+    }
+  }
+  strings(1, 1, .94, '#ff9745', '#548aff');
+  strings(2, 1.26, 1, '#ffb660', '#a05aff');
+  strings(17, .46, .52, '#ffe1c2', '#669cff');
+  strings(18, .74, .66, '#ffbf8a', '#986cff');
+  strings(30, 1, .92, '#ffaf52', '#7550ff');
+  strings(31, .64, .75, '#ffc583', '#548aff');
+
+  // The opening silhouette frames the wall. Repeat it in miniature in
+  // the piano section and let the last downbeat dissolve back into it.
+  for (const n of [1, 2, 3, 4, 5, 17, 18, 19, 20, 21, 30, 31]) {
+    const c = cue(n);
+    const piano = n === 17 || n === 18;
+    const rise = [3, 4, 5, 19, 20, 21].includes(n);
+    const outside = deck.filter((f, i) => Math.abs(f.x - .5) > .22 && (rise || i % 3 !== 1));
+    add(c, 'Footlights · mirror', outside.map(f => f.id), rise ? '#ff752b' : '#483bff', {
+      movement: 'fan', speed: .44, spread: .83, travel: .72, zoom: 6, iris: 1, frost: .02,
+      signal: rise ? 'buildTension' : 'mid', amount: .28, level: piano ? .28 : rise ? .81 : .72,
+    });
+  }
+
+  // Give each build a continuous crescendo across cue boundaries. Restarting
+  // a rise at every change of color used to extinguish the whole rig.
+  for (const start of [3, 19]) {
+    for (const [i, level] of [64, 80, 94].entries()) {
+      Object.assign(cue(start + i).arc!, { shape: 'steady', level });
+    }
+  }
+  for (const n of [11, 13, 14, 15, 16, 24, 26, 29]) cue(n).arc!.shape = 'breathe';
+  cue(30).arc!.shape = 'steady';
+
+  // Mirror two rear towers across the apron. Alternate the leading side
+  // every two beats while the actual aim makes one long, smooth pass.
+  function wings(n: number, color: string, level: number, pinch = false) {
+    const c = cue(n), duration = cue(n + 1).time - c.time;
+    for (const side of [-1, 1]) {
+      const ids = towers.filter((f, i) => (f.x - .5) * side > 0 && i % 24 >= 16 && (!pinch || i % 4 === 0));
+      const lead = side === (n % 2 ? 1 : -1);
+      const high = lead ? 1 : .48, low = lead ? .48 : 1;
+      const positions = pinch ? [.28, .12, 0] : [n % 2 ? .22 : -.16, .03, n % 2 ? -.16 : .22];
+      add(c, 'Sweep · ' + (side < 0 ? 'left' : 'right'), ids.map(f => f.id), color, {
+        level, signal: 'snareOnset', amount: .25, zoom: 5.5, iris: .94, frost: .025,
+        focusPath: { active: true, keys: positions.map((x, i) => ({
+          time: duration * i / 2, x: .5 + x * side, y: i === 1 ? .86 : .985,
+          depth: i === 1 ? .12 : .28, curve: 'smooth',
+        })) },
+        choreography: pinch ? undefined : envelope([[0, high], [2, low], [4, high]], true),
+      });
+    }
+  }
+  for (const n of [3, 4, 5]) wings(n, '#63caff', .86);
+  for (const n of [19, 20, 21]) wings(n, '#ffa84b', .93);
+
+  // Stagger mirror pairs in three banks on the four large arrivals.
+  // The first opens from center, the second crosses, the third contracts.
+  // Bank colors form a continuous spectrum only on the final reprise.
+  const arrivals: [number, Shape, string[], number[]][] = [
+    [7, 'canopy', ['#aefff6', '#00e3ff', '#345cff'], [0, 1, 2]],
+    [12, 'lattice', ['#ff429e', '#8e48ff', '#45d6ff'], [1, 2, 0]],
+    [23, 'flyout', ['#ff3556', '#ff7020', '#ffe581'], [2, 1, 0]],
+    [28, 'wavefront', ['#34ffb5', '#2da6ff', '#ff358c'], [0, 2, 1]],
+  ];
+  for (const [n, path, colors, order] of arrivals) {
+    const c = cue(n);
+    c.arc!.motion = 100;
+    for (const [i, step] of order.entries()) {
+      const ids = overhead.filter((f, j) => j < 48 && Math.floor(Math.abs(j % 24 - 11.5) / 4) === i);
+      const offset = step * .5;
+      const notes: Note[] = [[0, step ? .08 : 1, step ? 4 : 8]];
+      if (step) notes.push([offset - .14, .08, 4], [offset, 1, 8]);
+      notes.push([offset + .7, .6, 5], [2, .28, 4], [3.75, .24, 4], [4, step ? .08 : 1, step ? 4 : 8]);
+      // Four bars of accents, one rotation. Repeating a four-beat motion
+      // here whips the heads through a complete revolution on every bar.
+      const phrase = Array.from({ length: 4 }, (_, bar) =>
+        notes.slice(bar ? 1 : 0).map(([at, v, z]): Note => [at + bar * 4, v, z])).flat();
+      add(c, 'Release · ' + ['center', 'middle', 'outer'][i], ids.map(f => f.id), colors[i], {
+        movement: path, travel: .95, spread: 1, phase: .85, speed: .65, iris: .98, frost: .025,
+        level: .74, choreography: envelope(phrase, true),
+      });
+    }
+  }
+
+  // Keep the intervening phrases alive between audio transients.
+  const answers: [number, Shape, string, string][] = [
+    [8, 'cross', '#50ebff', '#315dff'], [9, 'wave', '#15ffc1', '#7dfaff'],
+    [10, 'diamond', '#b451ff', '#5895ff'], [11, 'cross', '#fa7fff', '#9758ff'],
+    [13, 'figure8', '#ff52c7', '#643aff'], [14, 'sweep', '#ff6b35', '#ff255b'],
+    [15, 'fan', '#ffb939', '#ff4343'], [16, 'cross', '#84aaff', '#5f4aff'],
+    [24, 'diamond', '#ff8551', '#de2761'], [25, 'cross', '#49ffce', '#fe6253'],
+    [26, 'corkscrew', '#0bdfff', '#7d4cff'], [27, 'cross', '#ffa756', '#3b66ff'],
+    [29, 'fan', '#ffb848', '#f94691'],
+  ];
+  for (const [n, path, ink, echo] of answers) {
+    const c = cue(n);
+    wings(n, ink, .92, n === 27);
+    if (n === 27) Object.assign(c.arc!, { shape: 'steady', level: 68 });
+    for (const bank of [0, 1]) {
+      const ids = overhead.filter((_, i) => i >= 48 && (i % 4 === bank || i % 4 === 3 - bank));
+      const lift = bank ? .42 : 1;
+      const tail = n === 27 ? .08 : lift;
+      add(c, 'Relay · ' + (bank ? 'reply' : 'call'), ids.map(f => f.id), bank ? echo : ink, {
+        movement: path, level: .78, signal: 'bass', amount: .27,
+        travel: .84, speed: .66, phase: .42 + bank * .38, spread: .92, frost: .03, iris: .94,
+        choreography: envelope([[0, lift, 4.5], [2, 1.42 - lift, 7], [4, lift, 4.5],
+          [6, 1.42 - lift, 7], [8, tail, 4.5]], n !== 27),
+      });
+    }
+  }
+
+  // Pixel feeds are scoped to strips so the wall keeps its full resolution
+  // stem-driven shader score, including any wall edits made by the operator.
+  function apron(start: number, end: number, pattern: PixelLook['pattern'], palette: PixelLook['palette'],
+    level: number, speed: number, detail: number) {
+    for (let n = start; n <= end; n++) {
+      setPixelTrack(cue(n), 'strip-ambient', {
+        target: 'strip-ambient', pattern, palette, level, speed, detail, response: 68,
+      });
+    }
+  }
+  apron(1, 2, 'silk', 'moon', 28, 50, 2);
+  apron(3, 5, 'chevrons', 'gold', 58, 100, 3);
+  apron(7, 10, 'ripple', 'lagoon', 79, 100, 4);
+  apron(11, 11, 'facets', 'ultraviolet', 48, 150, 6);
+  apron(12, 16, 'orbit', 'orchid', 74, -100, 4);
+  apron(17, 18, 'silk', 'moon', 16, -25, 2);
+  apron(19, 21, 'chevrons', 'ember', 66, -150, 5);
+  apron(23, 24, 'blades', 'ember', 88, 100, 6);
+  apron(25, 26, 'ripple', 'glacier', 76, -100, 4);
+  apron(27, 27, 'silk', 'gold', 34, 25, 1);
+  apron(28, 28, 'orbit', 'rainbow', 93, 100, 3);
+  apron(29, 30, 'facets', 'gold', 68, 50, 3);
+  apron(31, 31, 'silk', 'moon', 21, 25, 2);
+  return validateShow(show);
+}
+
+function envelope(notes: Note[], loop: boolean): Layer['choreography'] {
+  return {
+    beats: notes.at(-1)![0], loop,
+    keys: notes.map(([at, level, zoom]) => ({ at, level, ease: 'smooth', ...(zoom === undefined ? {} : { zoom }) })),
+  };
+}

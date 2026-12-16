@@ -18,6 +18,8 @@
 
 Press **Shift+W** on desktop to save a layout for an editing view. Search for **second screen** to open the read-only cue monitor, or type a project filename such as `festival.vwx` to see the files needed for a return from another application.
 
+The homepage opens [Nightfall · Showcase](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase) on a fresh visit. Use **Demo songs → Nightfall · Showcase** from a saved project. Play the full 3:02 recording from the front or switch to **Concert camera**. The four releases at 0:30, 1:00, 2:00 and 2:30 have different beam arrangements. Edit the paths, release keyframes and apron pixels in the cues. [Touring](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=touring) retains the previous arrangement.
+
 Try [Nightfall](https://eric-rolph.github.io/open-ambilight/) with **Assistant** (Ctrl/Cmd+K). Type “Make the first drop glacier blue with 70% motion” and choose **Preview**. Follow up with “Make it 20% dimmer”. Compare the result with **Original** and edit each step. The local launcher also lets you [choose which controls AI can change](docs/show-assistant.md#direct-the-lights).
 
 [Perform a gesture on Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=signals&at=42). In **Signals**, arm **Record**, press **Play** and drag on the pad. Use **Keys** to overdub, punch in or compare an **AI refine** edit. **AI design** lets you lock existing routes and audition changes with simulated sensors. [Rehearse a design, morph between looks or wire a node graph](docs/signals.md). [Receive or publish local graphics](docs/gpu-sharing.md) in Wall Studio.

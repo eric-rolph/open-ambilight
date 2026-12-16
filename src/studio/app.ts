@@ -193,6 +193,7 @@ import * as panel from './panels';
 import { arrangeToMusic } from './phrases';
 import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
+import { nightfallShowcase } from './nightfallShowcase';
 import { productionNightfall, releaseSampleWheels } from './nightfallRig';
 import { counterpoint, threeVoices } from './counterpoint';
 import { hasMatrix, isPixelBank, physicalBank } from './pixelLook';
@@ -302,10 +303,10 @@ const example = isStudy(exampleType) || isVenueStudy(exampleType) || festival ||
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
-const nightfallMixes = ['concert', 'base', 'stems', 'counterpoint', 'voices','redrocks','touring','generic'];
+const nightfallMixes = ['showcase', 'concert', 'base', 'stems', 'counterpoint', 'voices','redrocks','touring','generic'];
 const mix = nightfallExample && nightfallMixes.includes(options.get('mix') ?? '')
   ? options.get('mix') : undefined;
-const festivalMix = mix === 'counterpoint' || mix === 'voices' || mix === 'redrocks' || mix === 'touring' || (nightfallExample && !mix);
+const festivalMix = mix === 'showcase' || mix === 'counterpoint' || mix === 'voices' || mix === 'redrocks' || mix === 'touring' || (nightfallExample && !mix);
 const transferStudy = festivalMix && options.get('panel') === 'transfer';
 const outputStudy = mix === 'voices' && options.get('panel') === 'output';
 // Keep rigs applied in the guided transfer separate from the song editor.
@@ -354,7 +355,8 @@ function boot(study = false) {
   if (mix === 'voices') return threeVoices();
   if (mix === 'redrocks') return productionNightfall(false, 'redrocks');
   if (mix === 'generic') return nightfallAtRedRocks();
-  if (mix === 'touring' || (nightfallExample && !mix)) return productionNightfall();
+  if (mix === 'touring') return productionNightfall();
+  if (mix === 'showcase' || (nightfallExample && !mix)) return nightfallShowcase();
   if (nightfallExample) return nightfallRecordingShow(
     'amphitheatre', mix === 'base' ? 'off' : 'concert', !mix || mix === 'stems',
   );
@@ -475,7 +477,7 @@ function boot(study = false) {
     }
     return validateShow(rig);
   }
-  return example ? validateShow(JSON.parse(storm)) : productionNightfall();
+  return example ? validateShow(JSON.parse(storm)) : nightfallShowcase();
 }
 const initialShow = boot();
 if (!loadedProject) templateSources(initialShow);
@@ -4219,7 +4221,7 @@ async function act(action: string, reviewed?: Director) {
       if (!history.saved && !confirm('Changes could not be saved locally. Open a demo and leave this show?'))
         return;
       if (v && nightfallMixes.includes(v)) {
-        const at = audio.recordingHash === recordingHash ? audio.time : 0;
+        const at = v !== 'showcase' && audio.recordingHash === recordingHash ? audio.time : 0;
         audio.pause();
         const audience = v==='redrocks' ? '&row=36&seat=94&eye=standing&crowd=seated' : '';
         return location.assign('./?show=nightfall&mix=' + v + '&at=' + at.toFixed(3) + audience);
