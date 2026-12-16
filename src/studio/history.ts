@@ -1,5 +1,6 @@
 import { validateShow, type Show } from './model';
 import { expandDeclarations, serializeAutosave } from './fixtureStorage';
+import { saveWorkspace } from './workspaceStorage';
 import { recordEdits, type Author } from './programFields';
 
 export const storeKey = 'open-ambilight-studio-6';
@@ -81,8 +82,7 @@ export class History {
   private save(next: string, action: SnapshotAction) {
     this.current = next;
     try {
-      localStorage.setItem(this.key, next);
-      this.lastAutosave = next;
+      this.lastAutosave = saveWorkspace(this.key, next, storeKey);
       this.saved = true;
     } catch {
       this.saved = false;

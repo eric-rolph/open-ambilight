@@ -1,6 +1,7 @@
 """Rehearse the packaged Nightfall recording in an isolated Chrome profile.
 Run against a production build served on localhost or GitHub Pages.
 """
+import json
 import sys
 from playwright.sync_api import expect, sync_playwright
 
@@ -80,6 +81,24 @@ with sync_playwright() as pw:
     print("Front view, optional concert camera, full-song audio and root autosave passed.")
 
     page.emulate_media(reduced_motion="reduce")
+    # A returning editor can start the showcase without replacing the homepage project.
+    page.goto(base + "?show=nightfall&mix=touring&at=42", wait_until="domcontentloaded")
+    expect(page.locator("#time")).to_have_text("00:42.00")
+    set_level(page, 0.63)
+    page.click("#transport .audio")
+    page.click('[data-act="concert:showcase"]')
+    page.wait_for_url(base + "?show=nightfall&mix=showcase&at=0.000")
+    expect(page.locator("#time")).to_have_text("00:00.00")
+    expect(camera).to_contain_text("Front view")
+    set_level(page, 0.64)
+    with page.expect_download() as download:
+        page.keyboard.press("Control+s")
+    featured = json.loads(download.value.path().read_bytes())["cues"]
+    assert len(featured) == 32 and featured[0]["pixels"]["target"] == "strip-ambient"
+    assert page.evaluate("key => JSON.parse(localStorage[key]).master", key + "-nightfall-extended-touring") == 0.63
+    page.goto(base, wait_until="domcontentloaded")
+    expect(page.locator(master)).to_have_value("0.62")
+    print("Showcase starts at zero and preserves Touring and workspace edits.")
     page.goto(base + "?show=nightfall-original", wait_until="domcontentloaded")
     expect(page.locator("#wave")).to_have_attribute("data-duration", "120")
     set_level(page, 0.71)
@@ -95,8 +114,16 @@ with sync_playwright() as pw:
     expect(page.locator("#cue-now")).to_contain_text("Firebreak")
     page.click("#play")
     set_level(page, 0.65)
-    assert page.evaluate("key => JSON.parse(localStorage[key]).master", key + "-nightfall-extended") == 0.65
+    page.reload(wait_until="domcontentloaded")
+    expect(page.locator(master)).to_have_value("0.65")
     assert page.evaluate("key => localStorage[key]", key + "-nightfall") == before
+    extended = page.evaluate("key => localStorage[key]", key + "-nightfall-extended")
+    with page.expect_download() as download:
+        page.keyboard.press("Control+s")
+    assert json.loads(download.value.path().read_bytes())["cues"] == featured
+    page.click("#play")
+    expect(page.locator("#cue-now")).to_contain_text("Firebreak")
+    page.click("#play")
     page.click('[data-act="conduct"]')
     expect(page.locator("#score-clips .clip")).to_have_count(32)
     accents = page.locator('[data-key="ai.accents"]')
@@ -111,24 +138,28 @@ with sync_playwright() as pw:
         page.wait_for_url(base + "?show=nightfall&mix=" + mix + "&at=*")
         expect(page.locator("#cue-now")).to_contain_text("Firebreak")
         set_level(page, level)
-        layers = page.evaluate("k => JSON.parse(localStorage[k]).cues.flatMap(c=>c.layers.map(l=>l.name))",
-                               key + "-nightfall-extended-" + mix)
+        # The ninth edited arrangement may now use a compressed local snapshot.
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator(master)).to_have_value(str(level))
+        with page.expect_download() as download:
+            page.keyboard.press("Control+s")
+        saved_cues = json.loads(download.value.path().read_bytes())["cues"]
+        layers = [l["name"] for c in saved_cues for l in c["layers"]]
         if mix == "voices":
-            tracks = page.evaluate("k => JSON.parse(localStorage[k]).cues.map(c=>c.pixelTracks)",
-                                   key + "-nightfall-extended-voices")
+            tracks = [c["pixelTracks"] for c in saved_cues]
             assert len(tracks) == 32 and all(len(row) == 2 for row in tracks)
             assert tracks[6][0]["speed"] == -50 and tracks[6][0]["pattern"] == "orbit"
-            assert page.evaluate("k => JSON.parse(localStorage[k]).master", key + "-nightfall-extended-counterpoint") == 0.68
+            assert page.evaluate("k => localStorage[k]", key + "-nightfall-extended-counterpoint") == counterpoint
         elif mix == "counterpoint":
-            looks = page.evaluate("k => JSON.parse(localStorage[k]).cues.map(c=>c.pixels)",
-                                  key + "-nightfall-extended-counterpoint")
+            counterpoint = page.evaluate("k => localStorage[k]", key + "-nightfall-extended-counterpoint")
+            looks = [c["pixels"] for c in saved_cues]
             assert len(looks) == 32 and len({look["pattern"] for look in looks}) == 6
             assert looks[21]["level"] == 6 and looks[22]["level"] == 84
             assert all(look["target"] == "matrix" for look in looks)
             expect(page.locator("#status")).to_contain_text("400 fixtures")
         else:
             assert ("Bass · downstage" in layers) == (mix == "concert")
-        assert page.evaluate("k => JSON.parse(localStorage[k]).master", key + "-nightfall-extended") == 0.65
+        assert page.evaluate("k => localStorage[k]", key + "-nightfall-extended") == extended
     page.click("#transport .audio")
     page.click('[data-act="concert:nightfall-original"]')
     page.wait_for_url(base + "?show=nightfall-original")

@@ -71,6 +71,7 @@ import {
 } from './model';
 import { createShow, migrateClassic, fixture, makeLayer, palettes, fromSheet } from './presets';
 import { History, homeProject, storeKey } from './history';
+import { workspaceJSON } from './workspaceStorage';
 import { ShowFileStore } from './showFiles';
 import { installOffline } from './offlineStudio';
 import { usbProSupported } from './usbPro';
@@ -335,7 +336,7 @@ function boot(study = false) {
   try {
     const saved = localStorage.getItem(projectKey);
     if (saved && !study) {
-      const loaded = validateShow(JSON.parse(saved));
+      const loaded = validateShow(JSON.parse(workspaceJSON(saved)));
       // Preserve edits in older copies of this demo. An explicit empty
       // script records a user's choice to clear all of its landmarks.
       if (concertExample && !loaded.lyrics && loaded.duration === 207.16 &&
