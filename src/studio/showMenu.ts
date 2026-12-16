@@ -557,7 +557,7 @@ export function project(
       else {
         if (phase === 'all') section('Pinned tools', pins.map(id => registry.get(id)!), '', 'sm-pinned');
         if (context.guided) {
-          const tasks = { all: [], draft: ['rig', 'return'], exchange: ['handoff', 'return'],
+          const tasks: Record<Phase, string[]> = { all: [], practice: [], draft: ['rig', 'return'], exchange: ['handoff', 'return'],
             prep: ['check', 'theatre'], program: ['direct', 'theatre', 'song'] };
           const quick = phase === 'all' ? guides.slice(0, 3) : guides.filter(g => tasks[phase].includes(g.id));
           if (quick.length) sections.push(`<div class="sm-starts" role="group" aria-label="Task guides">
