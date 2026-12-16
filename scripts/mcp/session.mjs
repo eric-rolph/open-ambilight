@@ -11,6 +11,7 @@ const { agentLabel, agentOverview, agentCue, agentFixtures } = studio('agentInsp
 const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('agentDraft');
 const { agentImpact } = studio('agentImpact');
 const { transferSource, exportVersions, importVersions, packetLimit } = studio('assistantVersions');
+const { serializeTourShow } = studio('tourShow');
 const { validateShow } = studio('model');
 const { preflight } = studio('preflight');
 const { buildPatch } = studio('patch');
@@ -124,6 +125,15 @@ export async function openSession({ show, out, versions }) {
     compare({ id, against, times, fixture }) {
       if (id === against) throw Error('Compare two different drafts or omit against to compare to source.');
       return agentImpact(against ? find(against).plan.show : base, find(id).plan.show, times, fixture);
+    },
+    renderInput({ id, against, times, camera, wall }) {
+      requireCurrent();
+      const left = against ? find(against).plan.show : base;
+      const right = id ? find(id).plan.show : base;
+      if (times.some(t => !Number.isFinite(t) || t < 0 || t >= Math.min(left.duration, right.duration)))
+        throw Error('Choose a time inside both scores.');
+      const serialized = serializeTourShow(left);
+      return { left: serialized, right: right === left ? serialized : serializeTourShow(right), times, camera, wall };
     },
     discard({ id }) {
       const { name } = find(id);

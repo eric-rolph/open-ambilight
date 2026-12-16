@@ -1,0 +1,55 @@
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { build } from 'vite';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+let bundle;
+async function compile() {
+  const result = await build({
+    root, configFile: false, publicDir: false, envFile: false, logLevel: 'silent',
+    build: {
+      write: false, target: 'es2023', minify: false, copyPublicDir: false,
+      lib: { entry: 'scripts/mcp/renderEntry.ts', name: 'StudioFrames', formats: ['iife'] },
+    },
+  });
+  const chunks = [result].flat().flatMap(x => x.output.filter(y => y.type === 'chunk'));
+  if (chunks.length !== 1 || chunks[0].imports.length || chunks[0].dynamicImports.length)
+    throw Error('The isolated renderer must be self-contained.');
+  return chunks[0].code;
+}
+
+let busy = false;
+export async function renderReview(request, signal) {
+  if (busy) throw Error('Another preview is rendering. Wait for it to finish.');
+  busy = true;
+  let browser;
+  const close = () => browser?.close().catch(() => {});
+  const timeout = setTimeout(close, 45000);
+  signal.addEventListener('abort', close, { once: true });
+  try {
+    signal.throwIfAborted();
+    bundle ??= await compile();
+    signal.throwIfAborted();
+    try {
+      browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true,
+        args: ['--mute-audio', '--disable-background-networking'], timeout: 15000 });
+    } catch {
+      throw Error('Headless Chrome unavailable. Install Google Chrome on this computer to render or use compare_output.');
+    }
+    signal.throwIfAborted();
+    const page = await browser.newPage({ serviceWorkers: 'block', offline: true, acceptDownloads: false });
+    await page.route('**/*', route => route.abort());
+    await page.setContent('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; img-src data: blob:">');
+    await page.addScriptTag({ content: bundle });
+    // Pass only validated serialized show data as arguments. Never interpolate
+    // a name, a command or a show into JavaScript, a path or the document.
+    const result = await page.evaluate(args => window.StudioFrames.render(args), request);
+    if (result.images.some(image => image.length > 1500000)) throw Error('Preview image exceeds the allowed size.');
+    return result;
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', close);
+    await close();
+    busy = false;
+  }
+}
