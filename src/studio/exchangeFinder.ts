@@ -11,15 +11,16 @@ type Path = {
   also?: string;
   source?: string;
 };
+const projectFormats = ['SHOW', 'VWX', 'ESF', 'ESF3D', 'TOE', 'RPP', 'AVC', 'WIRE', 'MAXPAT'];
 const paths: Path[] = [
   {
     title: 'Native projects',
-    via: 'Handoff ZIP · SHOW · VWX · ESF · ESF3D · TOE · RPP · AVC · WIRE',
-    open: 'Keep a native project with a supported export. Compare the returned fields after a reload.',
-    save: 'Private ZIP with the unmodified project and a revision, or a comparison report.',
+    via: projectFormats.join(' · ') + ' · .native.zip',
+    open: 'Choose the original project and its companion export together, or reopen a handoff ZIP.',
+    save: 'Keep a revision with the original in a private ZIP. Compare the returned file after a reload.',
     tab: 0,
     target: 'native',
-    also: 'round trip return comparison backup hash',
+    also: 'round trip return comparison compare revision handoff backup hash grandMA3 Vectorworks Spotlight ETC Eos Augment3d TouchDesigner REAPER Resolume Arena Avenue Wire Max',
   },
   {
     title: 'Studio production',
@@ -255,18 +256,25 @@ const paths: Path[] = [
 ];
 
 const clean = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+export function isNativeProjectQuery(value: string) {
+  const term = value.trim().toLowerCase();
+  return /(?:^|\.)native\.zip$/.test(term) || projectFormats.includes(term.split('.').at(-1)!.toUpperCase());
+}
 export function findExchange(value: string) {
   const term = value.trim().toLowerCase();
   const q = clean(term);
   if (!q) return [];
   const ext = /\.([a-z0-9]+)$/i.exec(term)?.[1];
   const search = ext ?? q;
+  const native = isNativeProjectQuery(term);
   const words = (ext ?? term).split(/\s+/).map(clean).filter(Boolean);
   return paths
     .map((item) => {
       const { title, via, also, source } = item;
       const tags = [clean(title), clean(via), clean(also ?? ''), source ?? ''];
       const formats = via.toLowerCase().split(/[^a-z0-9]+/);
+      // A project file is different from the app's exchange format. Keep both paths visible.
+      if (native && item.target === 'native') return { item, rank: 7 };
       const rank =
         source === search || tags[0] === search
           ? 6
@@ -294,7 +302,7 @@ export function findExchange(value: string) {
 export const finderMarkup = `<div class="ef" id="fe-finder" hidden>
 <label>${icon('Search', 15)}<input type="search" id="ef-query" placeholder="Find an app or format" aria-label="Find an app or format" maxlength="120" autocomplete="off" spellcheck="false"></label>
 </div>`;
-export function exchangeFinder(root: HTMLElement, render: (tab: number) => void) {
+export function exchangeFinder(root: HTMLElement, render: (tab: number) => void, showNative: () => void) {
   const input = root.querySelector<HTMLInputElement>('#ef-query')!;
   const finder = root.querySelector<HTMLElement>('#fe-finder')!;
   const shelf = document.createElement('div');
@@ -311,7 +319,8 @@ export function exchangeFinder(root: HTMLElement, render: (tab: number) => void)
   }
   function choose(path: Path) {
     clear();
-    render(path.tab);
+    if (path.target === 'native') showNative();
+    else render(path.tab);
     const el = path.target.includes('[')
       ? root.querySelector<HTMLElement>(path.target)
       : root.querySelector<HTMLElement>('#fe-' + path.target);
@@ -350,7 +359,7 @@ export function exchangeFinder(root: HTMLElement, render: (tab: number) => void)
   }
   input.oninput = search;
   input.onkeydown = (e) => {
-    if (!input.value) return;
+    if (!input.value || e.isComposing) return;
     if (e.key === 'Escape' || e.key === 'Enter' || e.key === 'ArrowDown') {
       e.preventDefault();
       e.stopPropagation();
@@ -360,8 +369,29 @@ export function exchangeFinder(root: HTMLElement, render: (tab: number) => void)
       else first?.focus();
     }
   };
-  return (show: boolean) => {
+  shelf.onkeydown = (event) => {
+    if (event.isComposing) return;
+    const row = event.target;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      clear();
+      input.focus();
+    } else if (row instanceof HTMLButtonElement && row.classList.contains('ef-hit') &&
+        (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      const next = event.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+      if (next instanceof HTMLButtonElement) next.focus();
+      else if (event.key === 'ArrowUp') input.focus();
+    }
+  };
+  return (show: boolean, term = '') => {
     clear();
     finder.hidden = !show;
+    if (show && term) {
+      input.value = term.slice(0, input.maxLength);
+      search();
+      input.focus();
+    }
   };
 }

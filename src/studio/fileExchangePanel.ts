@@ -55,7 +55,7 @@ export function openFileExchange(
   s: Show,
   apply: (next: Show, whole?: 'reference' | 'stack', holdCue?: number) => void,
   next: OpenNext,
-  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native',
+  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native' | { search: string },
   desk?: Omit<PoseDesk, 'show'> & {
     unlink: () => void;
     music?: import('./outputPanel').TraceMusic;
@@ -70,9 +70,10 @@ export function openFileExchange(
   <div class="fe-summary"><div><strong>${esc(s.name)}</strong><small>${s.fixtures.length} fixtures · ${patch.universes.length} universes · ${s.set?.length ?? 0} set pieces · ${s.cues.length} cues</small></div>
   ${finderMarkup}${choice('pick', 'FolderOpen', 'Open file', true)}<input type="file" id="fe-file" multiple accept="${fileTypes}" hidden>
   </div>
-  <div class="fe-tabs" role="group" aria-label="Exchange formats">${targets.map(([t, i], n) => `<button type="button" data-fe-tab="${n}">${icon(i, 15)}${t}</button>`).join('')}</div>
+  <div class="fe-tabs" role="group" aria-label="Exchange formats">${targets.map(([t, i], n) => `<button type="button" data-fe-tab="${n}">${icon(i, 15)}${t}</button>`).join('')}
+  <button type="button" id="fe-native">${icon('Repeat2', 15)}Native projects</button></div>
   <div id="fe-body"></div><div id="fe-note" role="status" hidden></div>
-  <div class="fe-foot"><span>${icon('LockKeyhole', 13)} Local files · originals stay intact</span>${guide('file-exchange', 'Formats & limits')}${choice('native', 'Repeat2', 'Native projects')}${choice('zip', 'Download', 'Production ZIP')}</div>
+  <div class="fe-foot"><span>${icon('LockKeyhole', 13)} Local files · originals stay intact</span>${guide('file-exchange', 'Formats & limits')}${choice('zip', 'Download', 'Production ZIP')}</div>
  </div>`,
     true,
   );
@@ -83,8 +84,12 @@ export function openFileExchange(
     file = get<HTMLInputElement>('file'),
     status = get('note');
   const active = () => root.isConnected && dialog.open;
-  const find = exchangeFinder(root, render);
+  const find = exchangeFinder(root, render, () => void openProjects([]));
   let generation = 0;
+  // Keep the native project private to this dialog while browsing the other formats.
+  let native: ReturnType<typeof import('./nativePanel').nativePanel> | undefined;
+  let nativeGeneration = -1;
+  let lastFormat = 0;
   let closeFrames: (() => void) | undefined;
   function advance() {
     find(false);
@@ -92,7 +97,10 @@ export function openFileExchange(
     closeFrames = undefined;
     return ++generation;
   }
-  dialog.addEventListener('close', advance, { once: true });
+  dialog.addEventListener('close', () => {
+    advance();
+    native = undefined;
+  }, { once: true });
   async function openFrames(input?: File) {
     const id = advance();
     selectTab(3);
@@ -147,12 +155,14 @@ export function openFileExchange(
   const selectTab = (tab: number) => {
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-fe-tab]'))
       b.setAttribute('aria-pressed', String(Number(b.dataset.feTab) === tab));
+    get('native').setAttribute('aria-pressed', String(tab === targets.length));
   };
   const saveMvr = () => {
     const scenery = get<HTMLInputElement>('scenery')?.checked ? s.set : [];
     save(s.name + ' · Plot.mvr', exportPortablePlot(s.fixtures, s.venue, scenery), 'application/zip');
   };
   function render(tab: number) {
+    lastFormat = tab;
     advance();
     find(true);
     notify();
@@ -753,21 +763,31 @@ export function openFileExchange(
   }
   async function openProjects(files: File[]) {
     const number = advance();
+    find(true);
+    nativeGeneration = number;
     const current = () => active() && number === generation;
-    selectTab(-1);
+    selectTab(targets.length);
     notify();
+    if (native) return native(files);
     body.textContent = 'Opening native projects…';
     try {
-      const {nativePanel} = await import('./nativePanel');
-      if (current()) nativePanel(body, s, files, {
-        active: current,
-        back: () => render(0),
+      const { nativePanel } = await import('./nativePanel');
+      if (!current()) return;
+      native = nativePanel(body, s, files, {
+        active: () => active() && nativeGeneration === generation,
+        back: () => {
+          render(lastFormat);
+          get('native').focus();
+        },
         review: (file, resume) => {
           if (extension(file.name) === 'mvr') return void read(file);
-          body.textContent='Reviewing export…';
-          void inspectExchange(s,file).then(r=>{
-            if(!current()) return;
-            if(typeof r==='string') throw Error('Select a supported export.');
+          const reviewGeneration = generation;
+          const reviewing = () => active() && reviewGeneration === generation;
+          find(false);
+          body.textContent = 'Reviewing export…';
+          void inspectExchange(s, file).then(r => {
+            if (!reviewing()) return;
+            if (typeof r === 'string') throw Error('Select a supported export.');
             let lastCopy: File | undefined;
             const capture: typeof save = (name, data, mime) => {
               save(name, data, mime);
@@ -776,15 +796,24 @@ export function openFileExchange(
                 lastCopy = new File([data], name, { type: mime });
             };
             present(r, file, false, 0, () => {
-              selectTab(-1);
+              find(true);
+              selectTab(targets.length);
               notify();
               resume(lastCopy);
             }, capture);
-          }).catch(e=>{if(current()){resume();notify(message(e),true)}});
+          }).catch(e => {
+            if (!reviewing()) return;
+            find(true);
+            resume();
+            notify(message(e), true);
+          });
         },
       });
-    } catch(e) {
-      if(current()) { render(0); notify(message(e), true); }
+    } catch (e) {
+      if (current()) {
+        render(lastFormat);
+        notify(message(e), true);
+      }
     }
   }
   function acceptFiles(files: File[], plot = false) {
@@ -861,7 +890,10 @@ export function openFileExchange(
     acceptFiles(Array.from(e.dataTransfer?.files ?? []));
   };
   if (initial === 'native') void openProjects([]);
-  else if (initial === 'design') render(2);
+  else if (initial && typeof initial === 'object' && 'search' in initial) {
+    render(0);
+    find(true, initial.search);
+  } else if (initial === 'design') render(2);
   else if (initial === 'bodies') {
     render(0);
     get('inspect').click();

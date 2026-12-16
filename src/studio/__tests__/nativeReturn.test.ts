@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { checkReturn, returnTypes, type ReturnTypeKey } from '../nativeReturn';
+import { checkReturn, previewFields, returnTypes, type ReturnTypeKey } from '../nativeReturn';
 import { productionNightfall } from '../nightfallRig';
 import { exportPortablePlot } from '../portablePlot';
 import { saveMaObjects } from '../maObjects';
@@ -27,6 +27,33 @@ const timecode = `<GMA3 DataVersion="2.5.1.1"><Timecode Duration="25.000"><Track
 </CmdSubTrack></TimeRange></Track></TrackGroup></Timecode></GMA3>`;
 
 describe('Comparison of exports after a native save and reload', () => {
+  it('names only the changed label and parts without adding fields to the exported JSON', () => {
+    const raw = sequence(['Look → left']);
+    const edited = b(strFromU8(raw).replace('Look → left', 'Right').replace('Back', ''));
+    const report = compare('xml', raw, edited);
+    expect(report[previewFields]?.get(0)).toEqual([
+      { label: 'Cue 1 · Name', before: 'Look → left', after: 'Right' },
+      { label: 'Cue 1 · Part #2', before: 'Back', after: '' },
+    ]);
+    expect(report.issues).toEqual(['Cue 1 · ["Look → left",[[null,"Front"],[null,"Back"]]] → ["Right",[[null,"Front"],[null,""]]]']);
+    expect(JSON.parse(JSON.stringify(report))).toEqual({
+      scope: report.scope, expected: 1, returned: 1, notes: [], issues: report.issues,
+    });
+    const structural = compare('xml', raw, b(strFromU8(raw).replace('<Part Name="Back"/>', '')));
+    expect(structural[previewFields]).toBeUndefined();
+    expect(structural.issues[0]).toContain('Back');
+  });
+  it('retains marker precision plus independent name, time and flag comparisons', () => {
+    const original = b('<REAPER_PROJECT 0.1 "7" 0\n  MARKER 3 1.25 "First" 0\n>\n');
+    const changed = b('<REAPER_PROJECT 0.1 "7" 0\n  MARKER 3 1.250000001 "Next" 2\n>\n');
+    const report = compare('rpp', original, changed);
+    expect(report[previewFields]?.get(0)).toEqual([
+      { label: 'Marker 3 · Name', before: 'First', after: 'Next' },
+      { label: 'Marker 3 · Time', before: '1.25 s', after: '1.250000001 s' },
+      { label: 'Marker 3 · Flags', before: '0', after: '2' },
+    ]);
+    expect(report.issues).toEqual(['Marker 3 · ["First",1.25,0] → ["Next",1.250000001,2]']);
+  });
   it('accepts regenerated sequence GUIDs while detecting changed parts, removed and unexpected cues', () => {
     const sent = saveMaObjects(show, sequence(show.cues.map((_, i) => 'Placeholder ' + i)));
     const text = strFromU8(sent);

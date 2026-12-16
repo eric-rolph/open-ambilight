@@ -57,7 +57,7 @@ dialog.file-exchange {
   }
   & .fe-tabs {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     border-bottom: 1px solid #414353;
   }
   & .fe-tabs button {
@@ -66,6 +66,8 @@ dialog.file-exchange {
     gap: 7px;
     white-space: normal;
     border-bottom: 2px solid transparent;
+    line-height: 1.35;
+    font-size: 12px;
   }
   & .fe-tabs button[aria-pressed='true'] {
     color: var(--text);
@@ -243,6 +245,9 @@ dialog.file-exchange {
     & .fe-tabs button {
       justify-content: flex-start;
       padding: 8px 4px;
+    }
+    & #fe-native {
+      grid-column: 1/-1;
     }
     & .fe-plot {
       padding: 10px;

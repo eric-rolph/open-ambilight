@@ -18,7 +18,7 @@ import {
   unpackProject,
   type Handoff,
 } from './nativeProject';
-import { returnTypes } from './nativeReturn';
+import { returnTypes, previewFields } from './nativeReturn';
 import { touchBridge } from './touchNative';
 import { decodeTouchDat, encodeTouchDat } from './touchDat';
 import { visualInventory, visualPlan, planFingerprint } from './touchLiteral';
@@ -35,6 +35,22 @@ const types = Object.keys(returnTypes)
   .join(',');
 const notes = (lines: string[]) => lines.map((text) => `<p>${esc(text)}</p>`).join('');
 const differenceCount = (n: number) => n + (n === 1 ? ' difference' : ' differences');
+type Comparison = Pick<ReturnSet['report'], 'issues' | typeof previewFields>;
+function comparisonLabel(report: Comparison) {
+  const n = report.issues.length;
+  return report[previewFields] ? n + (n === 1 ? ' changed record' : ' changed records') : differenceCount(n);
+}
+function differences(report: Comparison, returned = false) {
+  const columns = returned ? ['Sent', 'Returned'] : ['Original', 'Revision'];
+  const value = (s: string) => s ? esc(s) : '<em>Empty</em>';
+  return report.issues.slice(0, returned ? 50 : 100).map((issue, i) => {
+    const fields = report[previewFields]?.get(i);
+    if (!fields) return `<p>${esc(issue)}</p>`;
+    return fields.map(f => `<div class="np-change"><strong>${esc(f.label)}</strong>
+      <span><small>${columns[0]} </small>${value(f.before)}</span>
+      <span><small>${columns[1]} </small>${value(f.after)}</span></div>`).join('');
+  }).join('');
+}
 function comparisonNotes(lines: string[]) {
   const unique = new Set(lines);
   const parts: string[] = [];
@@ -130,7 +146,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     action = 0,
     busy = '';
   let transferNotes: string[] = [];
-  let changes: string[] = [];
+  let changes: Comparison = { issues: [] };
   let ticket = 0;
   let graph: Graph | undefined;
   let inventory: Inventory | undefined,
@@ -141,6 +157,22 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
   let scalar: string | undefined;
   let plan: LabelPlan | undefined;
   let slot = '';
+  // File reads can fail after clearing several dependent fields. Keep one immutable
+  // set of references so the operator can explicitly recover the previous review.
+  function checkpoint() {
+    const name = proof?.returned.name ?? sent?.name ?? project?.file.name;
+    if (!name) return;
+    const saved = { project, input, pending, sent, proof, summary, transferNotes, changes, action, control,
+      scalar, graph, inventory, visualIndex, decimal, digest, plan, slot };
+    return {
+      name,
+      restore() {
+        ({ project, input, pending, sent, proof, summary, transferNotes, changes, action, control,
+           scalar, graph, inventory, visualIndex, decimal, digest, plan, slot } = saved);
+      },
+    };
+  }
+  let recovery: ReturnType<typeof checkpoint>;
   const get = <T extends HTMLElement = HTMLElement>(id: string) => body.querySelector<T>('#np-' + id)!;
   const on = (id: string, fn: () => void) => {
     const b = get(id);
@@ -160,6 +192,9 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
   function run(message: string, work: () => Promise<void>) {
     if (busy || !options.active()) return;
     const current = ++ticket;
+    const previousSent = sent;
+    const previousProof = proof;
+    const trigger = body.contains(document.activeElement) ? document.activeElement?.id : '';
     error = '';
     busy = message;
     draw();
@@ -168,11 +203,34 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         error = e instanceof Error ? e.message : 'Check your files.';
       })
       .finally(() => {
-        if (options.active() && ticket === current) {
+        if (ticket === current) {
           busy = '';
-          draw();
+          if (options.active()) {
+            draw();
+            // A new result can be below a long fixture or transfer summary. Reveal it
+            // without stealing the keyboard from someone browsing another format.
+            if (body.hidden || document.activeElement?.closest('.fe-tabs, #fe-finder')) return;
+            const target = error ? get('restore') ?? get('status')
+              : previousProof !== proof && proof ? get('comparison')
+              : previousSent !== sent && sent ? get('revision') ?? get('returned')
+              : trigger ? body.querySelector<HTMLElement>('#' + CSS.escape(trigger)) : null;
+            target?.focus({ preventScroll: true });
+            target?.scrollIntoView({ block: 'nearest' });
+          }
         }
       });
+  }
+  function replace(message: string, work: () => Promise<void>) {
+    const previous = recovery ?? checkpoint();
+    run(message, async () => {
+      try {
+        await work();
+        recovery = undefined;
+      } catch (e) {
+        recovery = previous;
+        throw e;
+      }
+    });
   }
   function pick(id: string, accept: string, fn: (files: File[]) => void, multiple = false) {
     on(id, () => {
@@ -194,7 +252,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     proof = undefined;
     summary = '';
     transferNotes = [];
-    changes = [];
+    changes = { issues: [] };
   }
   async function link(f?: File) {
     control = 0;
@@ -207,7 +265,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       input = await handoff(show, project, f);
   }
   function start(files: File[]) {
-    run('Reading local project…', async () => {
+    replace('Reading local project…', async () => {
       project = undefined;
       graph = undefined;
       inventory = digest = undefined;
@@ -215,6 +273,8 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       decimal = '';
       input = undefined;
       pending = undefined;
+      control = 0;
+      scalar = undefined;
       action = 0;
       resetRevision();
       if (files.length === 1 && isBundle(files[0])) {
@@ -290,10 +350,10 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
        }
        ${
          sent
-           ? `<div class="np-ready"><div class="np-file">${row(sent)}</div><small>${esc(summary)}</small>
+           ? `<div class="np-ready" id="np-revision" tabindex="-1" role="group" aria-label="Revision"><div class="np-file">${row(sent)}</div><small>${esc(summary)}</small>
          ${notes(transferNotes)}
          ${plan ? labelPanel(plan, slot) : ''}
-         ${changes.length ? `<details><summary>Review ${differenceCount(changes.length)}</summary><div class="np-issues">${notes(changes.slice(0, 100))}</div>${changes.length > 100 ? button('diff', 'Download all differences') : ''}</details>` : ''}
+         ${changes.issues.length ? `<details><summary>Review ${comparisonLabel(changes)}</summary><div class="np-issues">${differences(changes)}</div>${changes.issues.length > 100 ? button('diff', 'Download all differences') : ''}</details>` : ''}
          <div class="fe-actions">${button('save', 'Save revision')}${button('zip', 'Save handoff ZIP', true)}${patch ? '' : button('inspect', 'Inspect revision')}</div>
          <p>The ZIP contains your original project and the revision. Keep the ZIP private. Review scripts and console commands offline.</p>
          ${
@@ -308,19 +368,21 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       : '';
     const reviewPlot = report?.scene;
     const result = report
-      ? `<div class="np-result ${report.differences || reviewPlot?.requiresReview ? 'np-mismatch' : ''}" role="status">
-        <strong>${report.differences ? differenceCount(report.differences) : reviewPlot?.requiresReview ? 'Review CAD changes' : 'Compared fields match'} · ${report.expected} sent / ${report.returned} returned</strong>
+      ? `<div class="np-result ${report.differences || reviewPlot?.requiresReview ? 'np-mismatch' : ''}" id="np-comparison" tabindex="-1" role="status">
+        <strong>${report.differences ? comparisonLabel(report) : reviewPlot?.requiresReview ? 'Review CAD changes' : 'Compared fields match'} · ${report.expected} sent / ${report.returned} returned</strong>
         ${reviewPlot ? `<small>Scene objects · ${reviewPlot.expected} sent / ${reviewPlot.returned} returned${reviewPlot.requiresReview ? ' · Check metadata, commands and model changes below.' : ''}</small>` : ''}
         <small>${esc(report.returnedFile.name)} · ${esc(report.scope)}</small>
         ${notes(comparisonNotes(report.notes).slice(0, 20))}${report.notes.length > 20 ? '<small>See the full report for additional notes.</small>' : ''}${report.identical ? '<p>Identical bytes. This could be the same file. A reload cannot be inferred.</p>' : ''}
-        ${report.issues.length ? `<div class="np-issues">${notes(report.issues.slice(0, 50))}</div>${report.issues.length > 50 ? '<small>Showing the first 50 differences. Save the full report to review every changed record.</small>' : ''}` : ''}
+        ${report.issues.length ? `<div class="np-issues">${differences(report, true)}</div>${report.issues.length > 50 ? '<small>Showing the first 50 differences. Save the full report to review every changed record.</small>' : ''}` : ''}
         ${report.savedProject ? `<details open><summary>Saved project · ${esc(report.savedProject.name)}</summary><code>${esc(report.savedProject.sha256)}</code><p>${report.sameProjectBytes ? 'Identical to the original project.' : 'Project bytes changed.'} Check that the export came from this copy. The comparison covers the export only.</p></details>` : ''}
         <div class="fe-actions">${button('report', 'Save full report')}${p ? button('archive', 'Save review ZIP') : ''}</div>
         ${p ? '<small>Keep this ZIP private. It contains the original, revision, returned file and any paired project. Reopen it here to repeat the comparison.</small>' : ''}</div>`
       : '';
     body.innerHTML = `<div class="fe-review np">
       <div class="fe-heading"><button id="np-back" type="button">${icon('ArrowLeft', 14)} All formats</button>
-      <strong>Native projects</strong><small>Local only</small></div>
+      <strong>Native projects</strong><small>Local files only</small></div>
+      ${sent ? '<small>Switch tabs here to browse other formats. Before closing File exchange, save your ' +
+        (p ? (proof ? 'review ZIP' : 'handoff ZIP') + ' to reopen it later.' : 'report or keep the files for another comparison.') + '</small>' : ''}
       <input id="np-picker" type="file" hidden>
       <article><div class="fe-heading"><h4>01 <span>${p ? esc(p.platform.title) : 'Original project'}</span></h4>
         ${button('open', p ? 'Change project' : 'Choose project', !p)}</div>${intro}</article>
@@ -330,13 +392,21 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         ${backup ? `<p id="np-backup-tip">Select the saved .${backup} alongside the fresh export to keep both in your review.</p>` : ''}
         ${sent ? `<div class="np-file" id="np-sent-row"><span>Sent · ${esc(sent.name)}</span><small>${sizes(sent)}</small></div>` : ''}
         <div class="fe-actions">${button('sent', sent ? 'Change sent file' : 'Choose sent file')}${sent ? button('returned', 'Compare return', true) : ''}</div>
-        ${result}</article><div id="np-status" role="status" class="${error ? 'fe-error' : 'fe-status'}">${esc(error || busy)}</div>
+        ${result}</article><div id="np-status" tabindex="-1" role="status" class="${error ? 'fe-error' : 'fe-status'}">${esc(error || busy)}</div>
+      ${recovery && !busy ? `<div class="np-recover"><span>Previous work available · ${esc(recovery.name)}</span>
+        ${button('restore', 'Restore previous review')}</div>` : ''}
       </div>`;
     on('back', options.back);
-    if (error) get('status').scrollIntoView({ block: 'nearest' });
+    on('restore', () => {
+      recovery?.restore();
+      recovery = undefined;
+      error = '';
+      draw();
+      (get('report') ?? get('save') ?? get('returned') ?? get('open')).focus();
+    });
     if (busy) {
-      for (const node of body.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-        '.np button:not(#np-back),.np select,#np-value,#np-slot',
+      for (const node of body.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(
+        '.np button:not(#np-back),.np select,.np input',
       ))
         node.disabled = true;
       return;
@@ -345,7 +415,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     if (p) {
       if (p.kind === 'toe') {
         pick('inventory', '.json', ([file]) =>
-          run('Checking network inventory…', async () => {
+          replace('Checking network inventory…', async () => {
             inventory = undefined;
             digest = graph = undefined;
             visualIndex = 0;
@@ -382,7 +452,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         'graph',
         '.toe,.json',
         (files) =>
-          run('Checking both project fingerprints…', async () => {
+          replace('Checking both project fingerprints…', async () => {
             graph = undefined;
             graph = await graphReview(p.source.sha256, files);
           }),
@@ -395,7 +465,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
           .map((k) => '.' + k)
           .join(','),
         (fs) =>
-          run('Reading export…', async () => {
+          replace('Reading export…', async () => {
             resetRevision();
             input = undefined;
             pending = undefined;
@@ -403,12 +473,12 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
           }),
         p.kind === 'show',
       );
-      on('embedded', () => run('Reading scene…', () => link()));
+      on('embedded', () => replace('Reading scene…', () => link()));
       const editCopy = (file: File) =>
         options.review(file, (copy) => {
           if (!copy) return draw();
-          resetRevision();
-          run('Checking the saved revision…', async () => {
+          replace('Checking the saved revision…', async () => {
+            resetRevision();
             const base = input?.original ?? (extension(copy.name) === p.kind ? p.file : file);
             const comparison = await compareFiles(show, base, copy, p);
             if (p.kind === 'show' && extension(copy.name) === 'xml' && input?.original)
@@ -417,11 +487,11 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
                 new Uint8Array(await copy.arrayBuffer()),
               );
             sent = copy;
-            changes = comparison.issues;
+            changes = comparison;
             transferNotes = comparisonNotes(comparison.notes);
             summary =
               'Latest saved copy · ' +
-              differenceCount(changes.length) +
+              differenceCount(changes.issues.length) +
               ' from ' +
               base.name +
               '. Compare a fresh return.';
@@ -429,7 +499,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         });
       on('review', () => editCopy(reviewFile!));
       on('fresh', () =>
-        run('Preparing export…', async () => {
+        replace('Preparing export…', async () => {
           resetRevision();
           sent = fresh(show, p);
           summary = 'New export from the open Studio show.';
@@ -437,6 +507,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       );
       if (actions.length)
         get<HTMLSelectElement>('mode').onchange = (e) => {
+          recovery = undefined;
           action = +(e.target as HTMLSelectElement).value;
           control = 0;
           scalar = undefined;
@@ -446,6 +517,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         };
       if (controls) {
         get<HTMLSelectElement>('control').onchange = (e) => {
+          recovery = undefined;
           control = +(e.target as HTMLSelectElement).value;
           scalar = undefined;
           error = '';
@@ -453,6 +525,8 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
           draw();
         };
         get<HTMLInputElement>('value').oninput = () => {
+          recovery = undefined;
+          body.querySelector('.np-recover')?.remove();
           scalar = get<HTMLInputElement>('value').value;
           error = '';
           get('status').textContent = '';
@@ -466,7 +540,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       }
       on('prepare', () => {
         const value = controls ? get<HTMLInputElement>('value').valueAsNumber : undefined;
-        run('Preparing revision…', async () => {
+        replace('Preparing revision…', async () => {
           resetRevision();
           const draft = actions[action].prepare(control, value);
           const copy = revised(input!.original, draft.data);
@@ -474,7 +548,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
           if (p.kind === 'show' && extension(copy.name) === 'xml')
             plan = maLabelPlan(new Uint8Array(await input!.original.arrayBuffer()), draft.data);
           sent = copy;
-          changes = comparison.issues;
+          changes = comparison;
           transferNotes = comparisonNotes([...draft.notes, ...comparison.notes]);
           summary = draft.summary + ' · ' + differenceCount(comparison.differences) + ' from original.';
         });
@@ -540,8 +614,8 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       'sent',
       p ? p.platform.accepts.map((k) => '.' + k).join(',') : types,
       (fs) => {
-        resetRevision();
-        run('Checking sent file…', async () => {
+        replace('Checking sent file…', async () => {
+          resetRevision();
           const f = await objectFile(fs);
           if (
             !Object.hasOwn(returnTypes, extension(f.name)) ||
@@ -565,8 +639,8 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
             ? '.table,.tsv'
             : '.' + extension(sent.name)) + (backup ? ',.' + backup : ''),
         (fs) => {
-          proof = undefined;
-          run('Comparing files…', async () => {
+          replace('Comparing files…', async () => {
+            proof = undefined;
             proof = await reviewReturn(show, sent!, fs, p);
           });
         },
@@ -581,8 +655,12 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         }),
       );
     on('report', () => download('Studio-return.json', JSON.stringify(report, null, 2), 'application/json'));
-    on('diff', () => download('Studio-revision.json', JSON.stringify(changes, null, 2), 'application/json'));
+    on('diff', () => download('Studio-revision.json', JSON.stringify(changes.issues, null, 2), 'application/json'));
   }
   if (initial.length) start(initial);
   else draw();
+  return (files: File[]) => {
+    if (files.length && !busy) start(files);
+    else draw();
+  };
 }

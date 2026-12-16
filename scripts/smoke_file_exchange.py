@@ -47,12 +47,28 @@ def run(page):
         assert q('#fe-profiles td:nth-child(2)').evaluate_all(
             'cells => cells.every(el => el.scrollWidth <= el.clientWidth + 1)'), width
     search = q('#ef-query')
-    for term, target in [('tour.show','ma3'), ('Eos','eos'), ('venue.vwx','mvr'), ('stage.blend','mounts'),
-                         ('video.toe','td'), ('xLights','xsq'), ('sequence.fseq','frames'), ('.GDTF','gdtf-view')]:
+    for term, target in [('tour.show','native'), ('Eos','eos'), ('venue.vwx','native'), ('stage.blend','mounts'),
+                         ('video.toe','native'), ('xLights','xsq'), ('sequence.fseq','frames'),
+                         ('grandMA3','ma3'), ('Vectorworks','mvr'), ('TouchDesigner','td'),
+                         ('Review.native.zip', 'native'), ('.GDTF','gdtf-view')]:
         search.fill(term)
         search.press('Enter')
         expect(q('#fe-' + target)).to_be_focused()
         expect(q('.ef-match')).to_be_visible()
+        if target == 'native':
+            expect(q('#np-open')).to_be_visible()
+            expect(q('#fe-native')).to_have_attribute('aria-pressed', 'true')
+        else:
+            expect(q('.np')).to_have_count(0)
+    search.fill('tour.show')
+    search.press('ArrowDown')
+    expect(q('.ef-hit').first).to_be_focused()
+    page.keyboard.press('ArrowDown')
+    expect(q('.ef-hit').nth(1)).to_be_focused()
+    page.keyboard.press('ArrowUp')
+    page.keyboard.press('Escape')
+    expect(search).to_be_focused()
+    expect(search).to_have_value('')
     search.fill('unrecognized.unknown')
     expect(q('.ef-list')).to_contain_text('No matching format')
     search.press('Escape')

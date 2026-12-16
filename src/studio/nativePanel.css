@@ -44,6 +44,7 @@ dialog.file-exchange .np {
   & .np-result {
     background: #142629;
     border-color: #28514e;
+    scroll-margin-block: 68px 10px;
   }
   & .np-mismatch {
     background: #2a2020;
@@ -93,8 +94,46 @@ dialog.file-exchange .np {
     max-height: 160px;
     overflow: auto;
   }
+  & .np-change {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));
+    gap: 4px 10px;
+    align-items: baseline;
+    padding: 7px 0;
+    color: var(--text);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  & .np-change + .np-change {
+    border-top: 1px solid #ffffff24;
+  }
+  & .np-change span {
+    white-space: pre-wrap;
+  }
+  & .np-change small {
+    display: inline;
+    margin-right: 6px;
+    color: #bfc3d3;
+  }
+  @media (max-width: 660px) {
+    & .np-change {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   & #np-status:empty {
     display: none;
+  }
+  & .np-recover {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    padding: 10px 12px;
+    border-radius: 7px;
   }
   & #np-back {
     font-size: 12px;

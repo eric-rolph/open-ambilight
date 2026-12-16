@@ -144,6 +144,34 @@ function phaserChanges(a: unknown, b: unknown, totals: Map<string, number>) {
   );
 }
 
+// Keep the file report and its JSON schema unchanged. The live panel can show
+// named fields directly from the records, before the text excerpts are clipped.
+export const previewFields = Symbol('native review fields');
+type Field = { label: string; before: string; after: string };
+function changedFields(scope: string, sequence: boolean, id: string, a: unknown, b: unknown) {
+  if (!Array.isArray(a) || !Array.isArray(b)) return;
+  const fields: Field[] = [];
+  const add = (key: string, from: string, to: string) => {
+    if (from !== to) fields.push({ label: id + ' · ' + key, before: from, after: to });
+  };
+  if (scope === returnTypes.rpp) {
+    add('Name', a[0], b[0]);
+    add('Time', a[1] + ' s', b[1] + ' s');
+    add('Flags', String(a[2]), String(b[2]));
+  } else if (sequence && /^Cue \d+(\.\d+)?$/.test(id)) {
+    const left = a[1], right = b[1];
+    // Reordered or differently numbered parts need the original structural diff.
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return;
+    add('Name', a[0], b[0]);
+    for (let i = 0; i < left.length; i++) {
+      if (left[i][0] !== right[i][0]) return;
+      add('Part ' + (left[i][0] ?? '#' + (i + 1)), left[i][1], right[i][1]);
+      if (fields.length > 8) return;
+    }
+  }
+  if (fields.length && fields.every(f => f.before.length <= 256 && f.after.length <= 256)) return fields;
+}
+
 function diff(a: Inventory, b: Inventory, redact = false) {
   if (!a.rows.length || a.scope !== b.scope) throw Error('Choose matching, non-empty export types.');
   const left = new Map([...a.rows, ...(a.guards ?? [])]),
@@ -154,6 +182,7 @@ function diff(a: Inventory, b: Inventory, redact = false) {
   )
     throw Error('Ambiguous record identities.');
   const issues: string[] = [];
+  const fields = new Map<number, Field[]>();
   const counts = new Map<string, number>();
   const sequence = a.scope === returnTypes.zip || a.scope.startsWith('Sequence cues,');
   for (const [id, value] of left) {
@@ -162,6 +191,10 @@ function diff(a: Inventory, b: Inventory, redact = false) {
       const before = JSON.stringify(value),
         after = JSON.stringify(right.get(id));
       if (before !== after) {
+        if (issues.length < 100) {
+          const preview = changedFields(a.scope, sequence, id, value, right.get(id));
+          if (preview) fields.set(issues.length, preview);
+        }
         const detail =
           sequence && /^Cue [\d.]+ \/ Part [^/]+ \/ Phaser \[/.test(id)
             ? phaserChanges(value, right.get(id), counts)
@@ -187,7 +220,10 @@ function diff(a: Inventory, b: Inventory, redact = false) {
           .join(' · ') +
         '. Check the affected cues on the desk.',
     );
-  return { scope: a.scope, expected: a.rows.length, returned: b.rows.length, issues, notes };
+  return {
+    scope: a.scope, expected: a.rows.length, returned: b.rows.length, issues, notes,
+    ...(fields.size ? { [previewFields]: fields } : {}),
+  };
 }
 
 export function checkReturn(

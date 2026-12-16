@@ -63,6 +63,7 @@ def run(page, base):
     original = show()
     q("#fe-native").click()
     expect(q("#np-open")).to_be_visible()
+    expect(q("#fe-native")).to_have_attribute("aria-pressed", "true")
     responsive()
     source = b"GMA3\0Synthetic browser test only\x01\x02"
     project = upload("Studio test.show", source)
@@ -71,6 +72,7 @@ def run(page, base):
            b'<Cue No="2" Name="Next"/><Cue No="3" Name="Last"/></Sequence></GMA3>')
     load("np-open", project, upload("Wrong.tsv", b"invalid"))
     expect(q("#np-status")).to_contain_text("accepts")
+    expect(q("#np-restore")).to_have_count(0)
     expect(q("#np-save")).to_have_count(0)
     load("np-open", upload("Three cues.xml", xml), project)
     expect(q("#np-prepare")).to_be_enabled()
@@ -79,6 +81,9 @@ def run(page, base):
     responsive()
     q("#np-prepare").click()
     expect(q(".np-ready")).to_contain_text("3 differences")
+    expect(q("#np-revision")).to_be_focused()
+    expect(q("#np-revision .np-change").first).to_contain_text("Original")
+    expect(q("#np-revision .np-change").first).to_contain_text("Revision")
     revised_name, revised = save("np-save")
     assert revised_name.endswith(".xml")
     names = [c["name"] for c in original["cues"][:3]]
@@ -109,6 +114,7 @@ def run(page, base):
     assert save("np-save") == (revised_name, revised)
     load("np-returned", upload("Same.xml", revised))
     expect(q(".np-result")).to_contain_text("Identical bytes")
+    expect(q("#np-comparison")).to_be_focused()
     desk = revised.replace(b'Guid="05"', b'Guid="09"')
     assert desk != revised
     load("np-returned", upload("After insert.xml", desk))
@@ -118,12 +124,15 @@ def run(page, base):
     load("np-returned", upload("Changed.xml", changed))
     expect(q(".np-mismatch")).to_contain_text("3 sent / 3 returned")
     expect(q(".np-issues")).to_contain_text("Cue 1")
+    expect(q("#np-comparison .np-change strong")).to_have_text("Cue 1 · Part #2")
+    expect(q("#np-comparison .np-change span")).to_have_text(["Sent Side", "Returned Back"])
     responsive()
     report = json.loads(save("np-report")[1])
     assert report["source"] == manifest["source"] and report["expectedFile"] == manifest["sent"]
     assert report["returnedFile"] == stamp("Changed.xml", changed)
     assert report["differences"] == len(report["issues"]) == 1 and not report["identical"]
     assert all(part in report["issues"][0] for part in ("Side", "Back"))
+    assert "null" in report["issues"][0] and "null" not in q("#np-comparison .np-issues").inner_text()
     saved = upload("Saved.show", source + b"saved")
     load("np-returned", saved, upload("Changed.xml", changed))
     expect(q(".np-result")).to_contain_text("Project bytes changed")
@@ -135,14 +144,41 @@ def run(page, base):
     load("np-open", upload(review_name, review))
     expect(q(".np-ready")).to_contain_text("Comparison rerun")
     expect(q(".np-mismatch")).to_contain_text("Cue 1")
-    assert json.loads(save("np-report")[1])["savedProject"] == stamp("Saved.show", saved["buffer"])
+    expected_report = json.loads(save("np-report")[1])
+    assert expected_report["savedProject"] == stamp("Saved.show", saved["buffer"])
     responsive()
-    load("np-sent", upload("Not a sequence.tsv", b"not a sequence"))
-    expect(q("#np-status")).to_contain_text("compatible")
+    # Browsing formats and returning must not drop the revision or compare it to a stale return.
+    q('[data-fe-tab="3"]').click()
+    expect(q(".np")).to_have_count(0)
+    q("#fe-native").click()
+    assert json.loads(save("np-report")[1]) == expected_report
+    q("#np-back").click()
+    expect(q('[data-fe-tab="3"]')).to_have_attribute("aria-pressed", "true")
+    q("#fe-native").click()
+    for button, payload, detail in [
+        ("np-sent", upload("Not a sequence.tsv", b"not a sequence"), "compatible"),
+        ("np-open", upload(archive, damaged.getvalue()), "SHA-256"),
+        ("np-returned", upload("Different format.csv", b"not a sequence"), "same format"),
+        ("np-attach", upload("Empty.xml", b""), "non-empty"),
+    ]:
+        load(button, payload)
+        expect(q("#np-status")).to_contain_text(detail)
+        expect(q("#np-report,#np-archive")).to_have_count(0)
+        if button != "np-returned":
+            expect(q("#np-save")).to_have_count(0)
+        expect(q(".np-recover")).to_contain_text("Changed.xml")
+        expect(q("#np-restore")).to_be_focused()
+        q("#np-restore").click()
+        expect(q("#np-report")).to_be_focused()
+        assert json.loads(save("np-report")[1]) == expected_report
+        assert save("np-save") == (revised_name, revised)
+    load("np-sent", upload("Wrong.tsv", b"not a sequence"))
+    expect(q("#np-restore")).to_be_enabled()
     expect(q("#np-report")).to_have_count(0)
     expect(q("#np-save")).to_have_count(0)
     load("np-sent", upload("Different revision.xml", changed))
     expect(q(".np-ready")).to_contain_text("Selected manually")
+    expect(q("#np-restore,#np-archive,#np-report")).to_have_count(0)
     load("np-returned", upload("Final.xml", changed))
     expect(q(".np-result")).to_contain_text("Identical bytes")
     selected = json.loads(save("np-report")[1])
@@ -301,6 +337,13 @@ def run(page, base):
     q("#np-back").click()
     expect(q(".np")).to_have_count(0)
     assert show() == original
+    page.keyboard.press("Escape")
+    expect(q("#dialog")).not_to_be_visible()
+    q("button.project").click()
+    q("#dialog [data-act=exchange]").first.click()
+    q("#fe-native").click()
+    expect(q("#np-open")).to_have_text("Choose project")
+    expect(q("#np-restore,#np-save,#np-report,#np-comparison")).to_have_count(0)
     assert not errors and not posts, (errors, posts)
     print("TouchDesigner plan, 32 cues, Text DAT payload, four widths and unchanged Studio show passed")
 
