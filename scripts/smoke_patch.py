@@ -132,7 +132,7 @@ with sync_playwright() as pw:
     ):
         p.locator(f'tr[data-fi="{index}"] td').nth(2).click(modifiers=modifiers)
         expect(field("count")).to_have_text(f"{count} selected")
-    expect(field("meta")).to_contain_text("126 channels")
+    expect(field("meta")).to_contain_text("78 parameters · 126 channels")
     sheet = list(csv.DictReader(io.StringIO(export("subset", "Patch-selection.csv"))))
     assert [r["ID"] for r in sheet] == [fixtures[i]["id"] for i in (a, b, c)]
     for row in sheet:
@@ -180,7 +180,7 @@ with sync_playwright() as pw:
     tap("compareMode")
     expect(field("newChoices").get_by_role("button")).to_have_count(3)
     tap("swap")
-    expect(field("meta")).to_have_text("195 channels · 3 muted")
+    expect(field("meta")).to_have_text("78 parameters · 195 channels · 3 muted")
     swapped = json.loads(export("json"))
     for i in (a, b, c):
         f = swapped["fixtures"][i]
