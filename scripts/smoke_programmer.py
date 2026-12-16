@@ -159,4 +159,3 @@ with sync_playwright() as pw:
     assert not errors, errors
     browser.close()
     print("Grid, loop, shared group, compare, cells, cue-only, undo, playback holds, handoff, blackout, 400 fixtures and narrow layout passed.")
-

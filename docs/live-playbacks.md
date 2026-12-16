@@ -153,4 +153,6 @@ Open **MIDI input**, select a device and channel, then choose **Use playback con
 
 Editing, recording and replay require disconnected output. Applying a plan or opening a package never starts playback. Manually launched playbacks can affect the normal lighting stream when the operator has already connected an output. Playback slots contain lighting looks only. They cannot fire special effects. Effects clips remain in the visualizer.
 
-The desk supports independent cue snapshots and tracked playbacks. Shared sequence pools, console-native show exchange, synchronized backup desks and automated failover remain outside the tested workflow. Before any venue use, verify fixture personalities, mechanical limits, clocks, transport and network performance on the actual equipment. Keep the established console and a recovery plan available.
+In a layer playback editor, choose **Sequence source** to run another playback's steps with independent faders, buttons and cue clocks. Edit steps on the source or choose **Detach as a local copy**. Remove links before deleting a source. Links cannot be chained or used on tracked playbacks. See [Cue programmer](programmer.md) for editable cue lines and temporary playback overrides.
+
+Native console sessions and synchronized backup hardware remain outside the tested workflow. Before any venue use, verify fixture personalities, mechanical limits, clocks, transport and network performance on the actual equipment. Keep the established console and a recovery plan available.
