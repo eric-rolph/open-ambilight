@@ -1,0 +1,115 @@
+#sf-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 13px;
+  color: #f0f1ff;
+}
+#sf-files :is(strong, span, small) {
+  display: block;
+  overflow-wrap: anywhere;
+}
+#sf-files :is(p, span, small) {
+  color: #b8bdcf;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+#sf-files :is(strong, h3) {
+  font-weight: 600;
+}
+#sf-files :is(.sf-tools, .sf-current, .sf-copy, .sf-bar, h3, label) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+}
+#sf-files .sf-current {
+  align-items: flex-start;
+  gap: 12px;
+}
+#sf-files .sf-current svg {
+  color: var(--violet);
+  flex-shrink: 0;
+}
+#sf-files .sf-current strong {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+#sf-files .sf-tools {
+  flex-wrap: wrap;
+}
+#sf-files button {
+  font-size: 12px;
+  gap: 5px;
+  flex-shrink: 0;
+}
+#sf-files[aria-busy] button {
+  opacity: 0.65;
+  cursor: wait;
+}
+#sf-files [hidden],
+#sf-status:empty {
+  display: none;
+}
+#sf-status {
+  color: #72dfbf;
+  overflow-wrap: anywhere;
+}
+#sf-status.sf-error {
+  color: #ffa9a4;
+}
+#sf-list {
+  max-height: min(36dvh, 360px);
+  background: #15161e;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  border: 1px solid #363744;
+  border-radius: 9px;
+}
+#sf-list p {
+  padding: 12px;
+}
+#sf-review {
+  display: grid;
+  gap: 8px;
+  background: #272336;
+  border: 1px solid #695998;
+  border-radius: 9px;
+  padding: 13px;
+  scroll-margin-top: 64px;
+}
+#sf-files :is(.sf-copy, .sf-bar) {
+  justify-content: space-between;
+}
+#sf-files .sf-bar {
+  flex-wrap: wrap;
+}
+#sf-files .sf-copy {
+  padding: 11px;
+}
+#sf-files .sf-copy + .sf-copy {
+  border-top: 1px solid #313243;
+}
+#sf-files .sf-copy strong {
+  margin-bottom: 3px;
+}
+#sf-files .sf-copy small,
+#sf-linked {
+  font-size: 11px;
+}
+#sf-linked {
+  color: var(--violet);
+}
+@media (max-width: 460px) {
+  #sf-files .sf-tools button {
+    flex: 1;
+    justify-content: center;
+  }
+  #sf-files .sf-copy {
+    align-items: flex-start;
+  }
+  #sf-files .sf-copy button {
+    padding: 4px 8px;
+  }
+}

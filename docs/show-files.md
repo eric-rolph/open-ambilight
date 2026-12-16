@@ -1,0 +1,26 @@
+# Show files and recovery
+
+Open the show menu and select **Show files & recovery**, or [try the Nightfall workspace](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=showFiles). Disconnect output and stop active playback, external chase, rehearsals and show sharing before replacing a design.
+
+## Save an editable show
+
+1. Choose **Save as…** and select a local `.show.json` destination. Studio validates the show, writes it and reads it back. The panel displays the linked filename after verification.
+2. To write later edits, choose **Update file** and confirm the destination. If an external editor has changed the file, Studio stops. Save a separate copy or reopen the changed file to review it. There is no automatic merge.
+3. Choose **Open show** and inspect the title, length, cue count and fixture count. **Open & link** loads that design. Undo returns to the previous workspace if the design changed. Replacing a show, using Undo or Redo, or reloading Studio releases the link. Only an explicit save writes a linked file.
+
+**Download copy** and the usual export shortcut keep working without a link. Browsers without a [native save picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showSaveFilePicker) offer a download and a standard file input. Use the main **Open show** entry for third-party documents such as vendor `.show` files. Renaming a vendor file does not convert it.
+
+A Studio show contains editable programming and the patch. Carry media, external resources and hardware configuration separately. A single show file has a 16 MiB UTF-8 limit. For larger exchanges, see [production packages](production-exchange.md). This disk workflow requests [exclusive writing](https://developer.mozilla.org/en-US/docs/Web/API/FileSystemFileHandle/createWritable) and rechecks the disk contents and timestamp before committing. External programs can still race the final write. Coordinate edits with collaborators and retain an independent backup.
+
+## Recover a version
+
+Expanded Studio history is separate from the ordinary workspace autosave. Every validated change, undo and redo schedules a browser-local IndexedDB copy from the history image. **Checkpoint** creates a copy even when no values changed. A new version and its retention cleanup are in one [IndexedDB transaction](https://developer.mozilla.org/en-US/docs/Web/API/IDBDatabase/transaction). **Refresh** lists completed writes.
+
+- **Review** opens a summary. **Download copy** preserves a version without changing the current design. **Open copy** restores a validated snapshot in the current workspace.
+- **All Studio workspaces** includes other demos and ordinary projects in this browser profile on the same origin. The hosted app and a local launcher use separate browser stores.
+- **Browser fallback** identifies a revision that could not fit in ordinary workspace storage. Check for it after a restart. Studio never silently replaces the loaded design with a fallback.
+- The newest versions share rolling limits of 16 copies per workspace, 64 across Studio and 128 MiB of estimated text. A checkpoint counts toward those limits and can expire. A browser quota, clearing site data, private browsing or a crash during a pending write can remove a version or prevent it from saving. Keep an exported copy before a show.
+
+## Rehearsal checks
+
+Run `python scripts/smoke_show_files.py http://127.0.0.1:5374/` against local Studio. The Chrome exercise substitutes origin-private browser handles for operating-system file dialogs. It writes a 400-fixture show, verifies a linked update and external change refusal, forces a localStorage error, recovers the IndexedDB revision after reload and checks the download and standard file-input paths. It does not test a physical removable drive or OS permission dialogs.

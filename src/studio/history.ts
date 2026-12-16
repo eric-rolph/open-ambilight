@@ -3,6 +3,8 @@ import { expandDeclarations, serializeAutosave } from './fixtureStorage';
 import { recordEdits, type Author } from './programFields';
 
 export const storeKey = 'open-ambilight-studio-6';
+export type SnapshotAction = 'edit' | 'undo' | 'redo' | 'checkpoint';
+export type SnapshotSink = (text: string, show: Show, action: SnapshotAction, local: boolean) => void;
 
 // A returning user can have both a workspace and a separate extended
 // Nightfall project, each with its own set list. Leave both slots intact.
@@ -49,6 +51,7 @@ export class History {
   constructor(
     public show: Show,
     private readonly key = storeKey,
+    private readonly snapshot?: SnapshotSink,
   ) {
     this.current = serializeAutosave(validateShow(show));
     try { this.lastAutosave = localStorage.getItem(this.key); } catch { /* Offline editing still works. */ }
@@ -75,7 +78,7 @@ export class History {
       }
     }
   }
-  private save(next: string) {
+  private save(next: string, action: SnapshotAction) {
     this.current = next;
     try {
       localStorage.setItem(this.key, next);
@@ -84,6 +87,9 @@ export class History {
     } catch {
       this.saved = false;
     }
+    // Pass the immutable validated history image on even if this show no
+    // longer fits in localStorage. A secondary store cannot cancel an edit.
+    try { this.snapshot?.(next, this.show, action, this.saved); } catch { /* The workspace remains editable. */ }
   }
   cancel() {
     this.show = expandDeclarations(JSON.parse(this.current));
@@ -100,13 +106,13 @@ export class History {
     if (value === this.current) return;
     this.append(this.undoStack);
     this.redoStack.length = 0;
-    this.save(value);
+    this.save(value, 'edit');
   }
   move(forward: boolean) {
     const next = (forward ? this.redoStack : this.undoStack).pop();
     if (!next) return;
     this.append(forward ? this.undoStack : this.redoStack);
     this.show = expandDeclarations(JSON.parse(next));
-    this.save(next);
+    this.save(next, forward ? 'redo' : 'undo');
   }
 }
