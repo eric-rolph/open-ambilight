@@ -285,15 +285,21 @@ function arcBalance(
   age: number,
   bpm: number,
   executor: boolean,
-  stepBeats?: number,
+  clock: Clock,
 ): CueBalance | undefined {
   const arc = cue.arc,
     balance = cue.balance;
   if (!arc) return balance;
   let beats = 4;
   if (arc.shape !== 'steady') {
-    if (executor) beats = stepBeats ?? show.executors?.find((x) => x.steps.includes(cue))?.beat ?? 4;
-    else {
+    if (executor) {
+      // A linked handle owns both steps of its sequence. When fading from
+      // a different sequence, retain that outgoing sequence's own clock.
+      const owner = cue !== clock.cue || clock.stepBeats === undefined
+        ? show.executors?.find((x) => x.steps.includes(cue))
+        : undefined;
+      beats = owner && !owner.steps.includes(clock.cue) ? owner.beat : clock.stepBeats ?? owner?.beat ?? 4;
+    } else {
       const i = show.cues.indexOf(cue);
       const next = i >= 0 ? show.cues[i + 1] : show.cues.find((q) => q.time > cue.time);
       beats = (((next?.time ?? show.duration) - cue.time) * bpm) / 60;
@@ -737,7 +743,7 @@ export class ShowEngine {
     }
     return {
       rows, pixels,
-      balance: arcBalance(show, cue, age, bpm, executor, p.stepBeats),
+      balance: arcBalance(show, cue, age, bpm, executor, p),
       aperture: arc && aperture(arc.width),
       ...this.recipes.sample(show,cue,age,bpm,this.speedMasters,executor ? undefined : trackingAt(show.cues, cue)),
     };
