@@ -11,5 +11,7 @@ it('finds task guides by name and by intent without absorbing direct lookups', (
     expect(guideMatch(guides, query)).toBeUndefined();
   expect(guideMatch(guides, 'How can I sync lights to music?')?.id).toBe('song');
   expect(guideMatch(guides, 'Round-trip')?.id).toBe('handoff');
+  for (const query of ['How do I compare stages?', 'Compare sightlines', 'Before-and-after', 'Check mount offsets'])
+    expect(guideMatch(guides, query)?.id).toBe('return');
   expect(guideMatch(taskGuides({ ...show, fixtures: [] }), 'program cues')).toBeUndefined();
 });

@@ -65,7 +65,7 @@ export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
     note: 'Keep the Studio show, the original MVR and the returned MVR together. Start at CAD revision if you already compared them.',
     steps: [
       ['compareMvr', 'Check IDs, addresses and profiles. Continue to CAD revision with the same file.'],
-      ['importMvr:cad', 'Match fixtures and check supports. In Preview impact, loop a cue and inspect DMX channels. Save unfinished reviews.'],
+      ['importMvr:cad', 'Match fixtures. Choose Preview in 3D and use Split view to compare the same cue from one camera. Check mount offsets and DMX channels. Save unfinished reviews.'],
       ['programSources:cue', 'Trace the revised cue and check protected decisions.'],
       ['preflight', 'Review the patch after applying. Added fixtures start muted.'],
       ['exchange', 'Save a fresh MVR under Rig & patch. Keep the original archive for its source assets.'],

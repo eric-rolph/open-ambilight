@@ -146,11 +146,16 @@ def exercise(page, site, folder):
     expect(q('.sm-starts [data-guide="handoff"]')).to_be_visible()
     expect(q('.sm-starts [data-guide="return"]')).to_be_visible()
     q('[data-phase="all"]').click()
+    for term in ("3D stage", "mount off", "split view", "CAD revision"):
+        search.fill(term)
+        expect(results.first).to_have_attribute("data-act", "importMvr:cad")
+    search.fill("")
     q('.sm-starts [data-guide="direct"]').click()
     expect(guide).to_have_value("direct")
     expect(results.first).to_be_focused()
     for question, task in (("How do I sync lights to music?", "song"), ("round trip", "handoff"),
-                           ("changed truss", "return"), ("test without hardware", "check")):
+                           ("changed truss", "return"), ("How do I compare stages?", "return"),
+                           ("test without hardware", "check")):
         search.fill(question)
         search.press("ArrowDown")
         expect(q('[data-guide="' + task + '"]')).to_be_focused()
@@ -160,6 +165,10 @@ def exercise(page, site, folder):
     for task, actions in routes.items():
         guide.select_option(task)
         assert results.evaluate_all("els => els.map(e => e.dataset.act)") == actions
+        if task == "return":
+            step = q('.sm-guide [data-act="importMvr:cad"]')
+            expect(step).to_contain_text("Split view")
+            expect(step).to_contain_text("mount offsets")
         for width in (320, 390, 768, 1440):
             page.set_viewport_size({"width": width, "height": 850})
             for selector in ("#dialog", ".sm-guide", ".sm-results", ".sm-context"):

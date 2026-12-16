@@ -38,6 +38,10 @@ const phrases: Record<string, string[]> = {
     'compare dmx channels',
     'review a repatch',
     'compare rig changes',
+    'compare stages',
+    'compare sightlines',
+    'before and after',
+    'check mount offsets',
   ],
   handoff: [
     'round trip',

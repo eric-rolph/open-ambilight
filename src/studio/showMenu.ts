@@ -247,7 +247,7 @@ const groups: { name: string; items: Command[] }[] = [
       ['workspace', 'LayoutGrid', 'Workspace layout', 'Resize, swap and save panels on this desktop', 'Shift+W', 'workspace arrangement resize sidebar timeline dock panels inspector'],
       ['monitor', 'Monitor', 'Cue monitor', 'Send cue notes and timing to a second window', '', 'second screen operator dual display projector next standby countdown'],
       ['compareMvr', 'Grid3x3', 'Compare a returned MVR', 'Read-only checks and a difference report', '', 'mvr cad drawing exchange return mounts profiles addresses'],
-      ['importMvr:cad', 'Box', 'CAD revision', 'Open a returned MVR and keep your cues', '', 'match fixtures resume review reconcile drawing changes merge plot patch spare substitution'],
+      ['importMvr:cad', 'Box', 'CAD revision', 'Compare a returned MVR in 3D and keep your cues', '', 'match fixtures resume review reconcile drawing changes merge plot patch spare substitution stages sightlines split view before after mount offsets supports'],
       ['reviseMvr', 'FileText', 'Update an MVR plot', 'Return a revised copy with original assets', '', 'mvr cad drawing exchange revision'],
       ['rigModes', 'SlidersHorizontal', 'Touring fixture modes', 'Review manufacturers and channel counts', '', 'personality rivale extended compact generic rig dmx'],
       ['outputs', 'Radio', 'Output settings', 'Review connections and devices', '', 'preview connect network controllers usb wled dmx adalight serial hardware'],
