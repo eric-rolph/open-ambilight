@@ -228,7 +228,7 @@ export function exportCueCsv(show: Show): string {
   const rows = cueDetails(show).map(({ number, start, length, cue, layers, palettes, focus, stackTrigger }) =>
     [
       show.name,
-      number,
+      cue.callNumber ?? number,
       cue.name,
       start,
       cue.time,

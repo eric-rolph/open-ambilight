@@ -49,7 +49,7 @@ export function timeline(s: Show, index: number, audio?: StudioAudio) {
   ).join('');
   const compact = s.cues.length > 24;
   const currentCue = compact
-    ? `<button type="button" data-act="cues" class="cue-now" aria-label="Open cue list" title="Open cue list">${icon('ListVideo')}<span id="cue-now">${pad(index + 1)} · ${esc(s.cues[index].name)}</span></button>`
+    ? `<button type="button" data-act="cues" class="cue-now" aria-label="Open cue list" title="Open cue list">${icon('ListVideo')}<span id="cue-now">${pad(s.cues[index].callNumber ?? index + 1)} · ${esc(s.cues[index].name)}</span></button>`
     : btn('cues', 'ListVideo', 'Cues', 'Open cue list');
   const clips = s.cues
     .map((c, i) => {
@@ -59,7 +59,7 @@ export function timeline(s: Show, index: number, audio?: StudioAudio) {
       const ink = compact ? swatches(c)[1] : inks[i % inks.length];
       const transitionTime = cueDuration(c);
       const timingHint = c.transition?.parts ? ' · ' + c.transition.parts.length + ' timed parts · I' : ' · Split timing · I';
-      return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${ink};${palette ? '--arc-stripe:' + palette + ';' : ''}width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}${c.arc ? ' · ' + arcPalettes[c.arc.palette] : ''}${transitionTime && c.transition ? timingHint : ''}">${transitionTime && c.transition ? `<em class="tm-ribbon" style="width:${Math.min(100, (transitionTime * 100) / (end - c.time))}%"></em>` : ''}${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(i + 1)}</span> ${esc(c.name)}</button>`;
+      return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${ink};${palette ? '--arc-stripe:' + palette + ';' : ''}width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}${c.arc ? ' · ' + arcPalettes[c.arc.palette] : ''}${transitionTime && c.transition ? timingHint : ''}">${transitionTime && c.transition ? `<em class="tm-ribbon" style="width:${Math.min(100, (transitionTime * 100) / (end - c.time))}%"></em>` : ''}${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(c.callNumber ?? i + 1)}</span> ${esc(c.name)}</button>`;
     })
     .join('');
   const fx = s.effects

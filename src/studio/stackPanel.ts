@@ -1,4 +1,5 @@
 import { cueDuration } from './transition';
+import { callIndex, callLabel, callNumber, setCallNumber } from './callNumbers';
 import { triggerLabel, validateShow, validateTrigger, type Cue, type CueTrigger, type Show } from './model';
 import type { CueStack } from './cueStack';
 import { stackRecipes, designStack } from './stackRecipes';
@@ -22,7 +23,7 @@ function rowTitle(c: Cue, editor: boolean, ordinals?: ReadonlyMap<string, number
 }
 function cueRow(c: Cue, i: number, editor = false, ordinals?: ReadonlyMap<string, number>) {
   return `<button type="button" class="cs-row" data-${editor ? 'edit' : 'load'}="${i}" ${editor ? '' : 'data-act="stackLoad:' + i + '"'} style="--ink:${cueColor(c)}" title="${esc(rowTitle(c, editor, ordinals))}">
-    <b>${pad(i + 1)}</b><span>${esc(c.name)}</span><small>${!i ? 'GO' : esc(triggerLabel(c.trigger))}</small></button>`;
+    <b>${callLabel(c,i)}</b><span>${esc(c.name)}</span><small>${!i ? 'GO' : esc(triggerLabel(c.trigger))}</small></button>`;
 }
 export function stackPanel(s: Show, x: CueStack, editable: boolean) {
   return `<div id="cs-live">
@@ -80,10 +81,10 @@ export function syncStack(s: Show, x: CueStack, blocked: boolean, withSong: bool
   const cur = s.cues[x.current],
     up = s.cues[x.next],
     hit = x.automatic && up?.trigger?.kind === 'hit';
-  const name = (i: number) => pad(i + 1) + '  ' + s.cues[i].name;
+  const name = (i: number) => callLabel(s.cues[i],i) + '  ' + s.cues[i].name;
   const countdown = x.remaining === null ? '' : x.remaining.toFixed(1) + ' s';
   const state = x.paused ? 'Paused' : x.started ? 'On stage' : 'Ready';
-  const go = withSong ? 'GO + play' : up ? 'GO  ' + pad(x.next + 1) : 'End';
+  const go = withSong ? 'GO + play' : up ? 'GO  ' + callLabel(up,x.next) : 'End';
   write('cs-state', state);
   write('cs-now', name(x.current));
   const video = (c?: Cue) => c?.videoCall ? 'VJ · ' + c.videoCall.deck + ' / ' + c.videoCall.column + ' · ' + c.videoCall.label : c && s.cues.some(cue => cue.videoCall) ? 'VJ · Hold' : '';
@@ -119,7 +120,7 @@ export function syncStack(s: Show, x: CueStack, blocked: boolean, withSong: bool
   if (+speed.value !== Math.round(x.rate * 100)) speed.value = String(Math.round(x.rate * 100));
   speed.style.setProperty('--pct', ((+speed.value - 25) / 375) * 100 + '%');
   const mini = byId('cs-mini');
-  const info = state + ' · ' + name(x.current) + (up ? ' → ' + pad(x.next + 1) + ' ' + countdown : '');
+  const info = state + ' · ' + name(x.current) + (up ? ' → ' + callLabel(up,x.next) + ' ' + countdown : '');
   if (mini.firstElementChild!.textContent !== info) mini.firstElementChild!.textContent = info;
   for (const b of [button('cs-go'), mini.querySelector<HTMLButtonElement>('[data-act="next"]')!]) {
     b.disabled = blocked || !up;
@@ -194,6 +195,8 @@ export function openStackEditor(
   <div class="ce-meter"><span id="ce-stat"></span><span>Preview only</span></div></div>
   <div class="ce-tools">
   <div class="ce-title"><h2>Timing</h2><span id="ce-stamp"></span></div>
+  <label for="ce-call">Cue number · up to 3 decimals</label><input id="ce-call" type="number" min="0.001" max="99999.999" step="0.001" required>
+  <button class="box" id="ce-lock-calls" title="Keep existing cue numbers when inserting or removing cues"></button>
   <label for="ce-name">Cue name</label><input id="ce-name" maxlength="256">
   <label for="ce-kind">Start this cue</label><select id="ce-kind">${opts(kinds, 'go')}</select>
   <div class="ce-pair">
@@ -204,10 +207,10 @@ export function openStackEditor(
   <details id="ce-transition" hidden><summary>Transition timing and marks</summary><div id="ce-window"></div></details>
   <label for="ce-notes">Operator notes</label><textarea id="ce-notes" rows="3" maxlength="4000"></textarea>
   <div class="ce-title ce-range"><h2>Copy timing</h2></div>
-  <div class="ce-pair"><div><label for="ce-from">From cue</label><input type="number" id="ce-from" min="1" max="${draft.cues.length}"></div>
-  <div><label for="ce-to">Through</label><input type="number" id="ce-to" min="1" max="${draft.cues.length}"></div>
+  <div class="ce-pair"><div><label for="ce-from">From cue</label><input type="number" id="ce-from" min="0.001" step="0.001"></div>
+  <div><label for="ce-to">Through</label><input type="number" id="ce-to" min="0.001" step="0.001"></div>
   <button class="box" id="ce-copy" title="Copy this trigger and fade to the full range">Copy</button></div>
-  <small>Copies the trigger and fade. Cue 1 always waits for GO.</small></div>
+  <small>Copies the trigger and fade in stack order. The first cue always waits for GO.</small></div>
   <div class="ce-plan"><div class="ce-title"><h2>${icon(ai ? 'Sparkles' : 'Rows3')}${ai ? 'AI timing assistant' : 'Batch commands'}</h2>
   <button id="ce-example">Try example</button></div>
   <div><textarea id="ce-lines" rows="2" maxlength="6000" aria-label="Timing commands" spellcheck="false" placeholder="${ai ? 'Ask for a change, or type commands…' : 'cue 2-4 trigger beats 8&#10;cue 5 trigger hit kick 55%'}"></textarea>
@@ -219,7 +222,7 @@ export function openStackEditor(
   let suggestion: string | undefined;
   const now = () => draft.cues[idx];
   const row = (i: number) => q('list').children[i] as HTMLElement;
-  const describe = (c: Cue) => JSON.stringify([c.trigger, c.name, c.fade, c.notes, c.transition, c.marks]);
+  const describe = (c: Cue) => JSON.stringify([c.callNumber, c.trigger, c.name, c.fade, c.notes, c.transition, c.marks]);
   let marks = markReview(draft);
   function timingDetails() {
     const timing = timingSummary(now().transition, ordinals);
@@ -229,6 +232,8 @@ export function openStackEditor(
   }
   const baseline = original.cues.map(describe);
   function summary() {
+    button('lock-calls').textContent = draft.cues.some(c => c.callNumber !== undefined)
+      ? 'Reset numbers to row order' : 'Keep numbers on inserts';
     const manual = draft.cues.filter((c, i) => !i || !c.trigger).length;
     let changed = 0;
     draft.cues.forEach((c, i) => {
@@ -240,13 +245,13 @@ export function openStackEditor(
     q('feedback').textContent = changed ? changed + ' of ' + count + ' cues edited' : 'No changes';
     q('feedback').classList.remove('warn');
     button('reset').disabled = !changed;
-    for (const id of ['apply', 'run', 'review', 'copy', 'design']) button(id).disabled = false;
+    for (const id of ['apply', 'run', 'review', 'copy', 'design', 'lock-calls']) button(id).disabled = false;
   }
   function report(e: unknown, invalid = false) {
     q('feedback').textContent = e instanceof Error ? e.message : String(e);
     q('feedback').classList.add('warn');
     q('result').textContent = 'Check the highlighted message. The draft stays unchanged.';
-    if (invalid) for (const id of ['apply', 'run', 'review', 'copy', 'design']) button(id).disabled = true;
+    if (invalid) for (const id of ['apply', 'run', 'review', 'copy', 'design', 'lock-calls']) button(id).disabled = true;
     button('reset').disabled = false;
   }
   function hint() {
@@ -275,7 +280,7 @@ export function openStackEditor(
           : (t.kind === 'beats' ? 'About ' : '') +
             unit +
             ' after cue ' +
-            pad(idx) +
+            callLabel(prev, idx-1) +
             ' starts' +
             (t.kind === 'beats' ? ' at ' + draft.bpm + ' BPM' : '') +
             '.' +
@@ -310,6 +315,7 @@ export function openStackEditor(
     const c = now();
     if (!running) age = cueDuration(c);
     mark(q('list'), 'data-edit', idx, 'cs-editing', true);
+    field('call').value = String(callNumber(c,i));
     field('name').value = c.name;
     field('fade').value = String(c.fade);
     field('notes').value = c.notes;
@@ -317,11 +323,11 @@ export function openStackEditor(
     field('kind').disabled = !i;
     field('signal').value = c.trigger?.kind === 'hit' ? c.trigger.signal : 'kick';
     field('val').value = String(c.trigger?.value ?? 0);
-    field('from').value = String(i + 1);
-    field('to').value = String(count);
+    field('from').value = String(callNumber(c,i));
+    field('to').value = String(callNumber(draft.cues[count-1],count-1));
     q('stamp').textContent = 'Track · ' + clock(c.time, true);
     timingDetails();
-    q('number').textContent = pad(i + 1);
+    q('number').textContent = callLabel(c,i);
     mode();
     hint();
     summary();
@@ -350,6 +356,13 @@ export function openStackEditor(
     if (!Number.isFinite(fade) || fade < 0 || fade > 120) throw Error('Fade must be 0–120 s.');
     const replan = marks.size > 0 && (c.fade !== fade || JSON.stringify(c.trigger) !== JSON.stringify(t));
     const prior = { ...c };
+    const old = callNumber(c,idx);
+    setCallNumber(draft.cues,idx,field('call').valueAsNumber);
+    if (old !== callNumber(c,idx)) {
+      for (const key of ['from', 'to'])
+        if (field(key).valueAsNumber === old) field(key).value = String(callNumber(c,idx));
+      row(idx).querySelector('b')!.textContent = q('number').textContent = callLabel(c,idx);
+    }
     Object.assign(c, { name, fade, notes: field('notes').value });
     if (t) c.trigger = t;
     else delete c.trigger;
@@ -401,6 +414,18 @@ export function openStackEditor(
       report(e);
     }
   }
+  button('lock-calls').onclick = () => {
+    const reset = draft.cues.some(c => c.callNumber !== undefined);
+    const before = draft.cues;
+    draft.cues = before.map((c,i) => {
+      const next = { ...c };
+      if (reset) delete next.callNumber;
+      else next.callNumber = i + 1;
+      return next;
+    });
+    recordEdits({cues: before}, draft, 'operator');
+    all();
+  };
   button('design').onclick = () =>
     attempt(() => {
       const designed = designStack(draft, field('recipe').value);
@@ -410,12 +435,11 @@ export function openStackEditor(
     });
   button('copy').onclick = () =>
     attempt(() => {
-      const a = field('from').valueAsNumber,
-        b = field('to').valueAsNumber;
-      if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b > count || a > b)
-        throw Error('Choose an ordered cue range from 1 to ' + count + '.');
+      const a = callIndex(draft.cues,field('from').valueAsNumber),
+        b = callIndex(draft.cues,field('to').valueAsNumber);
+      if (a > b) throw Error('Choose an ordered cue range in stack order.');
       const t = now().trigger;
-      for (let j = a - 1; j < b; j++) {
+      for (let j = a; j <= b; j++) {
         const c = draft.cues[j];
         const prior = { ...c };
         c.fade = now().fade;

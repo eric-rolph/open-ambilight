@@ -8,6 +8,7 @@ export function snapshot(cue: Cue, time = 0): Cue {
   const step = structuredClone(cue);
   // Standalone playbacks have no main-stack dark windows or tracking history.
   delete step.marks;
+  delete step.callNumber;
   delete step.tracking;
   step.id = uid();
   step.time = time;

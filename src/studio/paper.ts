@@ -347,7 +347,7 @@ function markSheet(show: Show, calls: MarkPlan[]) {
     const index = from ? (indices.get(from) ?? -1) : p.source;
     const source = show.cues[index];
     const call = source
-      ? 'Cue ' + (index + 1) + ' · ' + esc(source.name)
+      ? 'Cue ' + (source.callNumber ?? index + 1) + ' · ' + esc(source.name)
       : from
         ? 'Missing · ' + esc(from)
         : '—';
@@ -562,14 +562,14 @@ function plan(show: Show): string {
           `<span class="oa-p-palette">${cols.map((c) => `<i style="background:${esc(c)}"></i>`).join('')}</span>`,
       )
       .join('');
-    return `<tr>${tag(number)}${no(start)}<td><strong>${esc(cue.name)}</strong><br/>${swatches}</td>${no(num(length))}${no(seconds(cue.fade))}${multipart ? no(seconds(cueDuration(cue))) : ''}
+    return `<tr>${tag(cue.callNumber ?? number)}${no(start)}<td><strong>${esc(cue.name)}</strong><br/>${swatches}</td>${no(num(length))}${no(seconds(cue.fade))}${multipart ? no(seconds(cueDuration(cue))) : ''}
       <td>${esc(stackTrigger)}</td><td>${layers.map(esc).join('<br/>') || 'No active layers'}</td><td class="oa-p-notes">${esc(cue.notes) || '—'}</td></tr>`;
   });
   const targets = details.flatMap(({ number, cue, focus }) => {
     const lines: string[] = [];
     for (let i = 0; i < focus.length; i += 16) {
       const angles = focus.slice(i, i + 16).map((a) => `<span>${esc(a)}</span>`);
-      lines.push(`<tr>${tag(number)}<td>${esc(cue.name)}</td><td>${angles.join('')}</td></tr>`);
+      lines.push(`<tr>${tag(cue.callNumber ?? number)}<td>${esc(cue.name)}</td><td>${angles.join('')}</td></tr>`);
     }
     return lines;
   });
@@ -620,7 +620,7 @@ function plan(show: Show): string {
   }
   let previousSource = '';
   const parts = Array.from(partRows(show), ({ slot, number, cue, part, fixtures, scale }) => {
-    const source = slot === undefined ? 'Cue ' + number : 'Slot ' + slot + ' · Step ' + number;
+    const source = slot === undefined ? 'Cue ' + (cue.callNumber ?? number) : 'Slot ' + slot + ' · Step ' + number;
     const change = previousSource !== source ? ' class="oa-p-change"' : '';
     previousSource = source;
     const start = seconds(scale * part.delay);

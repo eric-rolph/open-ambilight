@@ -216,7 +216,7 @@
 .cs-row {
   display: grid;
   width: 100%;
-  grid-template-columns: 25px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(25px, max-content) minmax(0, 1fr) auto;
   text-align: left;
   align-items: center;
   gap: 7px;

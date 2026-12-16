@@ -91,7 +91,7 @@ export class CueMonitor {
         run ? pad(run.index + 1) + ' / ' + pad(run.list.items.length) + '  ·  ' + run.item.name : s.name,
       );
       label('clock', clock(stack?.time ?? t, true));
-      label('cue', pad(index + 1) + '  ' + c.name);
+      label('cue', pad(c.callNumber ?? index + 1) + '  ' + c.name);
       label('notes', [run?.item.notes, c.notes].filter(Boolean).join('\n'));
       let progress = 1;
       if (stack) {
@@ -104,7 +104,7 @@ export class CueMonitor {
         label(
           'standby',
           n
-            ? 'Standby · ' + (stack.automatic ? 'Auto' : 'GO') + ' ' + pad(j + 1)
+            ? 'Standby · ' + (stack.automatic ? 'Auto' : 'GO') + ' ' + pad(n.callNumber ?? j + 1)
             : run
               ? 'Standby song'
               : 'Stack complete',
@@ -144,7 +144,7 @@ export class CueMonitor {
       label(
         'next',
         n
-          ? pad(j + 1) + '  ' + n.name
+          ? pad(n.callNumber ?? j + 1) + '  ' + n.name
           : nextSong
             ? pad(run!.standby + 1) + '  ' + nextSong.name
             : run

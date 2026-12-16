@@ -21,6 +21,14 @@ These times are rehearsal marks. Most links count from the previous cue, so a la
 
 Try moving the **Piano** and **Center mic** focus marks in Shared palettes. Every linked special moves with its mark. Edit **Lagoon** or **Sunset** to recolor the opening and the later phrases that reuse that palette. House-facing movement is visualizer choreography. Review the rig and its real focus positions separately.
 
+## Keep cue numbers stable
+
+In the stack editor, choose **Keep numbers on inserts** before adding a pickup between two existing cues. Save the stack. An insert between 1 and 2 now receives 1.5. A second insert between 1 and 1.5 receives 1.25. Deleting a cue leaves the others numbered as before. Editing **Cue number** on a single row also enables this behavior. Choose **Reset numbers to row order** to return to automatic numbering. These changes stay in the draft until saved.
+
+Use unique numbers from 0.001 through 99999.999. If a gap is too small, or numbers run backwards, a new cue gets a free whole number. GO and tracking follow timeline order. In Live, enter the displayed number into **Standby cue number** and press Enter to load it. The cue sheet, cue monitor, timing copy range and rehearsal log use those numbers.
+
+In cue editing commands, use `cue @1.5 fade 2` or `cue @1.5-@3 trigger go` to select by call number. Bare integers such as `cue 3` continue to select the third row. External controller assignments retain their existing numbering.
+
 ## Choose a recipe
 
 Applying a recipe replaces the stack links across the cue list. Cue names, start times, fades, notes, layers, focus marks and playback steps stay in place. The entry cue always waits for GO. Save a copy of any hand-programmed sequence before replacing its links.

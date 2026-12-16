@@ -33,6 +33,7 @@ import { editedColor, keepLayerColor } from './arcColor';
 import { changeArc, setLocks } from './arcPlan';
 import { arcScope, directArc } from './arcWords';
 import { pixelCommand } from './pixelCommands';
+import { callIndex, callNumber, reconcileCalls } from './callNumbers';
 
 type Result = { title: string; detail: string; cueIndex?: number; layerIndex?: number; previewTime?: number };
 type Selection = { value: string; quoted: boolean; rest: string };
@@ -94,6 +95,14 @@ function indices(s: Selection, total: number, active: number, what: string) {
 }
 
 function cueIndices(cues: Cue[], s: Selection, active: number) {
+  if (!s.quoted && (s.value.startsWith('@') || /^\d+\.\d/.test(s.value))) {
+    const range = /^@?(\d+(?:\.\d{1,3})?)(?:-@?(\d+(?:\.\d{1,3})?))?$/.exec(s.value);
+    if (!range) throw Error('Use a call number such as @1.5 or @1.5-@3.');
+    const start = callIndex(cues,+range[1]);
+    const end = range[2] ? callIndex(cues,+range[2]) : start;
+    if (end < start) throw Error('Choose a range in stack order.');
+    return Array.from({length:end-start+1},(_,i) => start+i);
+  }
   const byNumber = indices(s, cues.length, active, 'cue');
   if (byNumber) return byNumber;
   const matching = matchingCues(cues, s);
@@ -177,6 +186,7 @@ function target(name: string): Layer['target'] {
 
 function copyCue(source: Cue, time: number, name: string) {
   const c = structuredClone(source);
+  delete c.callNumber;
   c.time = time;
   c.name = name;
   c.id = uid();
@@ -216,10 +226,10 @@ function insert(show: Show, time: number, source?: Cue, name?: string): Result {
   const i = cueAt(cues, time) + 1;
   cues.splice(i, 0, c);
   checkTimes(cues, show.duration);
-  show.cues = cues;
+  show.cues = reconcileCalls(show.cues,cues);
   return {
     title: source ? 'Duplicate cue' : 'Insert cue',
-    detail: `Cue ${i + 1} · ${c.name} at ${time.toFixed(3)} s`,
+    detail: `Cue ${callNumber(show.cues[i], i)} · ${c.name} at ${time.toFixed(3)} s`,
     cueIndex: i,
     layerIndex: 0,
   };
@@ -246,11 +256,12 @@ function subdivide(show: Show, interval: number): Result {
   cues.sort((a, b) => a.time - b.time);
   checkTimes(cues, show.duration);
   const n = cues.length - show.cues.length;
-  show.cues = cues;
+  const firstIndex = cues.indexOf(first);
+  show.cues = reconcileCalls(show.cues,cues);
   return {
     title: 'Insert cue boundaries',
     detail: `${count(n, 'new cue')} · ${interval.toFixed(3)} s grid`,
-    cueIndex: cues.indexOf(first),
+    cueIndex: firstIndex,
     layerIndex: 0,
   };
 }
@@ -604,7 +615,7 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
   if (/^remove$/i.test(action)) {
     if (i === 0) throw Error('The first cue anchors the show at zero.');
     const deleted = new Set(selected);
-    show.cues = show.cues.filter((_, k) => !deleted.has(k));
+    show.cues = reconcileCalls(show.cues,show.cues.filter((_, k) => !deleted.has(k)));
     return {
       title: 'Remove cues',
       detail: `${n} · ${show.cues.length} remain`,

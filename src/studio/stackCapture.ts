@@ -30,7 +30,7 @@ export class StackCapture {
       '',
       'id="cs-record" ' + (canRecord ? '' : 'disabled'),
     );
-    return `<div class="cs-locate"><input type="number" id="cs-jump" aria-label="Standby cue number" min="1" max="${s.cues.length}" placeholder="Cue #">${btn('stackLocate', null, 'Load', 'Load a standby by number')}</div>
+    return `<div class="cs-locate"><input type="number" id="cs-jump" aria-label="Standby cue number" min="0.001" max="99999.999" step="0.001" placeholder="Cue #">${btn('stackLocate', null, 'Load', 'Load a standby by number')}</div>
     <div class="cs-log">${canEdit ? (canRecord || this.recording ? record : btn('monitor', 'Monitor', 'Monitor', 'Open Cue monitor')) + review : btn('monitor', 'Monitor', 'Cue monitor', 'Open Cue monitor')}</div>`;
   }
   sync() {
@@ -90,7 +90,7 @@ export class StackCapture {
       'Rehearsal · ' + take.rows.length + ' calls',
       `<p>${preview ? 'Move ' + preview.changed + ' cue starts to the times you called them. Cue 1 stays at zero. Fades, stack triggers and FX keep their existing settings.' : esc(issue)}</p>
     <div class="cs-review"><table><thead><tr><th>Call</th><th>Cue</th><th>Planned</th><th>Called</th><th>Offset (s)</th></tr></thead>
-    <tbody>${take.rows.map((r, i) => `<tr><td>${i + 1} · ${esc(r.action.toUpperCase())}</td><td>${pad(r.index + 1)} ${esc(r.name)}</td><td>${clock(r.planned, true)}</td><td>${clock(r.at, true)}</td><td>${diff(r.at - r.planned)}</td></tr>`).join('')}</tbody></table></div>
+    <tbody>${take.rows.map((r, i) => `<tr><td>${i + 1} · ${esc(r.action.toUpperCase())}</td><td>${pad(r.callNumber ?? r.index + 1)} ${esc(r.name)}</td><td>${clock(r.planned, true)}</td><td>${clock(r.at, true)}</td><td>${diff(r.at - r.planned)}</td></tr>`).join('')}</tbody></table></div>
     <p>Keep this take by downloading the CSV. A new take replaces this one. The log clears on reload.</p>
     <div class="row cs-actions"><button id="cs-download" class="box">${icon('Download')}Call log</button>
     ${again ? '<button id="cs-again" class="box">New take from cue 1</button>' : ''}

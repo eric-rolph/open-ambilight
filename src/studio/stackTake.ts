@@ -4,6 +4,7 @@ import { triggerLabel, validateShow, type Show } from './model';
 export type StackAction = 'go' | 'auto' | 'back' | 'midi';
 export type StackCall = Readonly<{
   index: number;
+  callNumber?: number;
   at: number;
   action: StackAction;
   name: string;
@@ -27,11 +28,12 @@ function capturePlan(source: Show) {
     name,
     bpm,
     duration,
-    cues: cues.map(({ id, name, time, fade, transition, trigger, notes }, index) => ({
+    cues: cues.map(({ id, name, time, fade, transition, recipes, trigger, notes, callNumber }, index) => ({
       id,
+      callNumber,
       name,
       time,
-      fade: cueDuration({fade, transition}),
+      fade: cueDuration({fade, transition, recipes}),
       notes,
       trigger: index ? triggerLabel(trigger) : 'GO',
     })),
@@ -71,8 +73,8 @@ export class StackTake {
       this.missed = true;
       return false;
     }
-    const { name, time } = this.plan.cues[index];
-    this.calls.push(Object.freeze({ index, at: trackSeconds, action, name, planned: time }));
+    const { name, time, callNumber } = this.plan.cues[index];
+    this.calls.push(Object.freeze({ index, at: trackSeconds, action, name, planned: time, ...(callNumber === undefined ? {} : {callNumber}) }));
     this.view = undefined;
     return true;
   }
@@ -85,7 +87,7 @@ export class StackTake {
       return [
         this.plan.name,
         i + 1,
-        index + 1,
+        cue.callNumber ?? index + 1,
         name,
         action,
         seconds(planned),
