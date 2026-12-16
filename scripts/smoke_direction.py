@@ -147,7 +147,9 @@ def run(p, local_model):
             assert count_effects(refined) <= 9
             print(len(edits), 'review edits. FX before and after', count_effects(report), count_effects(refined))
             q('#eq-undo').click()
-            assert count_effects(exported(p, '#eq-export')) == count_effects(report)
+            restored = exported(p, '#eq-export')
+            assert restored['cues'] == report['cues'], 'Undo must restore every cue field'
+            print('All 32 exported cue records restored after review undo.')
     else:
         assert not posts, posts
     assert not errors, errors

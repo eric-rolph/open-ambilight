@@ -315,6 +315,10 @@ class TestProviders(unittest.TestCase):
             with self.assertRaises(mp.ProviderError) as failure:
                 mp.complete("openai", "test", PAYLOAD, SECRET)
             self.assertNotIn(SECRET, str(failure.exception))
+        wrapped = b'{"choices":[],' + json.dumps(CHAT).encode()[1:]
+        self.tls.return_value.getresponse.return_value = Reply(wrapped)
+        with self.assertRaisesRegex(mp.ProviderError, "unreadable JSON"):
+            mp.complete("openai", "test", PAYLOAD, SECRET)
         response = Reply(CHAT)
         response.length += 1
         self.tls.return_value.getresponse.return_value = response

@@ -235,7 +235,7 @@ def _request(p, key, deadline, path, body=None):
             if declared is not None and len(raw) != declared:
                 raise ProviderError("The provider response was cut short.")
             _remaining(deadline)
-            return json.loads(raw.decode("utf-8"))
+            return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
     except TimeoutError:
         raise ProviderError(p.name + " timed out.") from None
     except (OSError, HTTPException):

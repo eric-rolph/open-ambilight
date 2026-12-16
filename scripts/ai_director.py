@@ -330,6 +330,10 @@ def parse_score(data, roles, model=MODEL):
 
 def _complete(payload):
     """Use one loopback listener, bypassing proxies and redirects."""
+    if __package__:
+        from .model_providers import _unique_fields
+    else:
+        from model_providers import _unique_fields
     model = payload["model"]
     conn = HTTPConnection(HOST, 1234, timeout=60)
     try:
@@ -337,11 +341,20 @@ def _complete(payload):
         response = conn.getresponse()
         if response.status != 200:
             raise ModelError(f"LM Studio responded with HTTP {response.status}. Check that {model} is loaded.")
-        packet = json.loads(response.read(MAX_BODY + 1))
+        data = response.read(MAX_BODY + 1)
+        if len(data) > MAX_BODY:
+            raise ValueError
+        packet = json.loads(data, object_pairs_hook=_unique_fields)
         choice = packet["choices"][0]
         if choice.get("finish_reason") == "length":
             raise ModelError("The local model ran out of response tokens. Try a shorter brief.")
-        return json.loads(choice["message"]["content"])
+        if choice.get("finish_reason") not in (None, "stop") or choice["message"].get("refusal"):
+            raise ValueError
+        result = json.loads(choice["message"]["content"], object_pairs_hook=_unique_fields)
+        if not isinstance(result, dict):
+            raise ValueError
+        json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return result
     except TimeoutError:
         raise ModelError("The local model timed out. Check its load and try again.") from None
     except (OSError, HTTPException):

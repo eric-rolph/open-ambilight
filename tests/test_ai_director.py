@@ -194,6 +194,18 @@ class ScoreTests(unittest.TestCase):
             ai.direct(REQUEST)
         self.assertNotIn("internal details", str(failure.exception))
 
+    @patch.object(ai, "HTTPConnection")
+    def test_direct_route_rejects_ambiguous_fields_before_decoding_a_score(self, connect):
+        content = json.dumps(sample_score())
+        for text in ('{"drop":"hidden",' + content[1:], '{"extra":{"x":1,"x":2}}',
+                     '{"extra":1e999}', '[]'):
+            raw = json.dumps({"choices": [{"message": {"content": text}}]}).encode()
+            response = io.BytesIO(raw)
+            response.status = 200
+            connect.return_value.getresponse.return_value = response
+            with self.assertRaises(ai.ModelError):
+                ai.direct(REQUEST)
+
     def test_sketch_changes_with_the_music_and_keeps_a_recurrent_hue(self):
         prompt = ai.evidence(REQUEST)
         sketch = ai._sketch(prompt)
