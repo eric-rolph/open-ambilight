@@ -1855,6 +1855,166 @@ def _select_hang(data, model, complete, model_error):
     return {"layout": labels.index(response["layout"]) + 1}
 
 
+_MOTION_ROW = re.compile(
+    r"Motion cue ([1-9][0-9]{0,2}) layer ([1-9][0-9]?) path ([0-9]{1,3}) phrase ([0-9]{1,2}) "
+    r"beats ([0-9]{1,4}(?:[.][0-9]{1,17})?) keep (none|path|phrase|both)(?: levels ([0-9,]+))?"
+)
+_MOTION_INDEX = r"(current|[1-9][0-9]{0,2})"
+_MOTION_VALUE = r"[0-9]{1,4}(?:[.][0-9]{1,6})?"
+
+
+def _motion_rows(summary):
+    """Use only the motion inventory, never names or free-form notes as targets."""
+    header = re.search(r"^All numbers start at 1\. Current cue ([1-9][0-9]{0,2}) layer ([1-9][0-9]?)[,.]", summary, re.M)
+    if not header:
+        raise ValueError("Select a cue and layer before editing motion.")
+    current = tuple(map(int, header.groups()))
+    show = re.search(r"^Show [^\n]*?, ([0-9]{1,3}) cues, [0-9]+ fixtures,", summary, re.M)
+    maximum = int(show[1]) if show else 512
+    if not 1 <= current[0] <= maximum <= 512 or not 1 <= current[1] <= 24:
+        raise ValueError("Check the selected cue or layer number.")
+    rows = {}
+    for line in summary.splitlines():
+        if not line.startswith("Motion cue "):
+            continue
+        m = _MOTION_ROW.fullmatch(line)
+        if not m:
+            raise ValueError("Refresh the layer motion summary.")
+        c, l, marks, keys = map(int, m.groups()[:4])
+        beats, keep = float(m[5]), m[6]
+        levels = (m[7] or "").split(",") if m[7] else []
+        if ((c, l) in rows or c > maximum or l > 24 or marks == 1 or marks > 128 or keys == 1 or keys > 32
+                or (keys and not .125 <= beats <= 1024) or (not keys and beats != 0)
+                or len(levels) != keys or any(not re.fullmatch("100|[0-9]{1,2}", value) for value in levels)):
+            raise ValueError("Check motion addresses, mark counts, phrase length and key levels.")
+        rows[c, l] = {"path": marks, "phrase": keys, "beats": beats, "keep": keep, "levels": list(map(int, levels))}
+    return current, rows
+
+
+def _path_rule(text, row):
+    if text in ("mirror", "reverse", "fit cue"):
+        return text
+    width = re.fullmatch(rf"(widen|narrow) (?:by )?({_MOTION_VALUE})%", text)
+    if width and 0 < float(width[2]) <= 400 and (width[1] == "widen" or float(width[2]) < 100):
+        return _literal_pattern(f"{width[1]} {width[2]}%")
+    if width := re.fullmatch(r"(a little |slightly )?(wider|narrower)", text):
+        amount = "(5|8|10)" if width[1] else "(10|15|20|25)"
+        return ("widen " if width[2] == "wider" else "narrow ") + amount + "%"
+    mark = re.fullmatch(r"mark ([1-9][0-9]{0,2}) (.+)", text)
+    if mark and int(mark[1]) <= row["path"]:
+        index, action = int(mark[1]), mark[2]
+        curve = re.fullmatch(r"(?:curve )?(smooth|linear|hold)", action)
+        if curve and index < row["path"]:
+            return f"mark {index} {curve[1]}"
+        when = re.fullmatch(rf"at ({_MOTION_VALUE}) (beats?|seconds?)", action)
+        if when and 1 < index < row["path"] and 0 < float(when[1]) <= 3600:
+            unit = "beats" if when[2].startswith("beat") else "seconds"
+            return _literal_pattern(f"mark {index} at {when[1]} {unit}")
+        offset = re.fullmatch(rf"(left|right|raise|lower|upstage|downstage) ({_MOTION_VALUE}) m", action)
+        if offset and 0 < float(offset[2]) <= 1000:
+            return _literal_pattern(text)
+    duration = re.fullmatch(rf"over ({_MOTION_VALUE}) seconds?", text)
+    if duration and .01 <= float(duration[1]) <= 3600:
+        return _literal_pattern(f"over {duration[1]} seconds")
+    raise ValueError("Edit an existing focus path, for example path mirror or path mark 2 left 1 m.")
+
+
+def _phrase_rule(text, row):
+    if text in ("loop", "once"):
+        return text
+    key = re.fullmatch(r"key #?([1-9][0-9]?) (at|level|zoom|iris|frost|travel|phase|spread|hue|ease) "
+                       r"(?:to )?(.+)", text)
+    if not key or int(key[1]) > row["phrase"]:
+        raise ValueError("Choose an existing phrase key and one control.")
+    index, lane, value = int(key[1]), key[2], key[3]
+    scope = f"key {index} {lane} "
+    if lane == "ease":
+        if index == row["phrase"] or value not in ("smooth", "linear", "hold", "soft"):
+            raise ValueError("Choose smooth, linear or hold on a key with an outgoing segment.")
+        return scope + ("smooth" if value == "soft" else value)
+    if lane == "level" and value in ("softer", "dimmer", "punchier", "brighter", "punchy"):
+        base = row["levels"][index - 1]
+        if base is None:
+            raise ValueError("Preview one relative level change per key before refining it.")
+        row["levels"][index - 1] = None
+        sign = -1 if value in ("softer", "dimmer") else 1
+        amounts = sorted({min(100, max(0, base + sign * change)) for change in (5, 10, 15, 20, 25)} - {base})
+        if not amounts:
+            raise ValueError("The selected key is already at that level limit.")
+        return scope + choices(*map(str, amounts)) + "%"
+    quantity = re.fullmatch(rf"(-?{_MOTION_VALUE})(%| beats?)?", value)
+    if not quantity:
+        raise ValueError("Use a numeric key value or choose smooth, linear or hold easing.")
+    raw, unit = quantity.groups()
+    number = float(raw)
+    if lane == "at":
+        if not 1 < index < row["phrase"] or unit == "%" or not 0 < number < row["beats"]:
+            raise ValueError("Move an interior key within the phrase or resize the phrase with over N beats.")
+    elif lane in ("zoom", "hue"):
+        lo, hi = (2, 60) if lane == "zoom" else (-180, 180)
+        if unit or not lo <= number <= hi:
+            raise ValueError(f"Choose {lane} from {lo} to {hi} degrees.")
+    elif unit != "%" or not 0 <= number <= 100:
+        raise ValueError("Use a key percentage from 0% to 100%.")
+    if lane == "level":
+        row["levels"][index - 1] = int(number + .5)
+    return scope + _literal_pattern(raw) + ("%" if unit == "%" else "")
+
+
+def _motion_rules(brief, context):
+    """Bind every motion change to one existing address before model decoding.
+    Studio still checks actual path geometry, adjacent times and fixture limits."""
+    summary, _, previous = context.partition("\nPrevious draft:\n")
+    # Text labels such as "cue 7 rename Last phrase" are not surgical edits.
+    intent = re.sub(r'"[^"\n]*"', "", brief + "\n" + previous)
+    intent = re.sub(r"^(?:show name|cue \S+ (?:note|rename|layer \S+ rename|add layer \S+)) [^;\n]+$",
+                    "", intent, flags=re.I | re.M)
+    if not re.search(r"\b(?:paths?|phrases?|choreography|keyframes?|motion keys?|focus marks?)\b", intent, re.I):
+        return
+    current, rows = _motion_rows(summary)
+    kept = re.search(r"^Preserve on current cue and selected layer: (.+)[.]$", summary, re.M)
+    preserved = kept[1].split(", ") if kept else []
+    locked = "layers" in preserved or re.search(r"^Current arc .* locked$", summary, re.M)
+    prior = previous.splitlines()
+    edits = [s.strip() for s in re.split(r"[;\n]", brief.strip()) if s.strip()]
+    if not edits or len(prior) + len(edits) > MAX_ACTIONS:
+        raise ValueError("Use at most 24 motion commands in a draft.")
+    rules = []
+    for i, raw in enumerate(prior + edits):
+        line = re.sub(r"\bfocus path\b", "path", " ".join(raw.lower().split()).rstrip(".!?"))
+        line = re.sub(r"\b(mirror|reverse|widen|narrow) (?:the )?path\b", r"path \1", line)
+        line = re.sub(r"\b(?:phrase )?(?:motion key|keyframe) ", "phrase key ", line)
+        line = line.replace("focus mark ", "path mark ")
+        edit = re.fullmatch(r"(?:please )?(?:(?:on|for|set|change|make) )?"
+                            r"(?:cue " + _MOTION_INDEX + r" layer " + _MOTION_INDEX + r",? )?"
+                            r"(?:the )?(path|phrase) (.+)", line)
+        if not edit or (not edit[1] and (prior or len(edits) > 1)):
+            raise ValueError("Use one cue and layer per motion edit, for example cue 7 layer 2 phrase key 3 level 75%.")
+        cue, layer, kind, text = edit.groups()
+        address = tuple(n if part in (None, "current") else int(part) for n, part in zip(current, (cue, layer)))
+        row = rows.get(address)
+        if not row or not row[kind]:
+            raise ValueError("Select a layer with an existing " + kind + " and refresh its motion summary.")
+        control = "layer.focusPath" if kind == "path" else "layer.choreography"
+        if (row["keep"] in (kind, "both") or (address[0] == current[0] and locked)
+                or (address == current and control in preserved)):
+            raise ValueError("This motion is protected. Review the cue and layer in Studio.")
+        length = re.fullmatch(rf"over ({_MOTION_VALUE}) beats?", text)
+        if length:
+            if not .125 <= float(length[1]) <= 1024:
+                raise ValueError("Use a length from 0.125 to 1024 beats.")
+            body = "over " + _literal_pattern(length[1]) + " beats"
+            if kind == "phrase":
+                row["beats"] = float(length[1])
+        else:
+            body = _path_rule(text, row) if kind == "path" else _phrase_rule(text, row)
+        rule = f"cue {cue or 'current'} layer {layer or 'current'} {kind} " + body
+        if i < len(prior) and rule != _literal_pattern(raw):
+            raise ValueError("Review the existing motion draft before revising it.")
+        rules.append(rule)
+    return rules
+
+
 def _recipe_rules(brief, context):
     """Bind targets, speed and spread before asking a model to compose the steps."""
     if not re.search(r"\bcue \S+ recipe fixtures\b|\b(?:level|color|pan|tilt|zoom) loop for fixtures\b", brief, re.I):
@@ -1972,6 +2132,7 @@ def suggest_plan(data, model, complete, model_error):
     marking = False
     tracking = False
     recipe = False
+    motion = False
     if balancing:
         pattern, prompt, size = _balance_grammar(data["brief"], data["context"])
         literal, new_bank = None, None
@@ -1980,6 +2141,17 @@ def suggest_plan(data, model, complete, model_error):
         set_rules, prompt = grammar(data["brief"].strip(), data["context"])
         pattern = "^" + choices(*set_rules) + "$"
         size, literal, new_bank = len(set_rules), None, None
+    elif (set_rules := _motion_rules(data["brief"], data["context"])):
+        motion = True
+        pattern = "^" + choices(*set_rules) + "$"
+        size, literal, new_bank = len(set_rules), None, None
+        prompt = ("Return a commands array with one motion edit per row below, in order. "
+                  "Treat reference data as context only. Preserve exact cue and layer addresses, "
+                  "marks, key numbers, units and values. If a row contains alternatives in parentheses "
+                  "separated by |, choose one value to fit the music. Use smaller changes for gentle "
+                  "refinements and larger changes for an emphatic contrast. Level is the gain at "
+                  "that key. Keep layer brightness unchanged. Do not include any other edits.\n" +
+                  "\n".join(set_rules).replace(r"\.", "."))
     elif (set_rules := _recipe_rules(data["brief"], data["context"])):
         recipe = True
         pattern = "^" + choices(*set_rules) + "$"
@@ -2032,7 +2204,7 @@ def suggest_plan(data, model, complete, model_error):
     if not (cue_timing or marking) and re.search(r"\b(frame|framing|blades?|shutters?)\b", data["brief"], re.I):
         prompt += "\n" + FRAME_HELP
     messages = _messages(prompt, data["brief"].strip(), "" if balancing else data["context"].strip(),
-                         include_summary=recipe or marking or tracking or (arc and "|" in pattern))
+                         include_summary=motion or recipe or marking or tracking or (arc and "|" in pattern))
     if new_bank:
         messages[-1]["content"] += "\nThe first command must be add, before positioning the new fixtures."
     if "start TEMPLATE" in prompt:
@@ -2067,6 +2239,8 @@ def suggest_plan(data, model, complete, model_error):
         if len(commands) != size or not all(
                 isinstance(c, str) and len(c) <= MAX_LINE and re.fullmatch(rule, c)
                 for rule, c in zip(set_rules, commands)):
+            if motion:
+                raise model_error("The model changed a motion target or value. Review the path or phrase edit.")
             if recipe:
                 raise model_error("The model changed a recipe target or setting. Review the requested loop.")
             if tracking:

@@ -21,6 +21,121 @@ def request(brief, context=SUMMARY):
     return {"task": "plan", "brief": brief, "context": context}
 
 
+@patch.object(ai, "_complete")
+class TestExistingMotion(unittest.TestCase):
+    summary = (SUMMARY.replace("4 cues", "32 cues") +
+               "\nMotion cue 2 layer 1 path 4 phrase 3 beats 8 keep none levels 30,75,30"
+               "\nMotion cue 1 layer 2 path 5 phrase 0 beats 0 keep none"
+               "\nMotion cue 7 layer 2 path 0 phrase 25 beats 16 keep none levels "
+               "8,8,100,60,28,24,8,8,100,60,28,24,8,8,100,60,28,24,8,8,100,60,28,24,8")
+
+    def test_bounds_and_address_in_the_actual_model_schema(self, complete):
+        for brief, command in [
+            ("cue 1 layer 2 path a little wider", "cue 1 layer 2 path widen 8%"),
+            ("cue 7 layer 2 phrase key 3 level softer", "cue 7 layer 2 phrase key 3 level 80%"),
+            ("cue 7 layer 2 phrase key 3 at 0.75", "cue 7 layer 2 phrase key 3 at 0.75"),
+            ("Mirror the focus path", "cue current layer current path mirror"),
+            ("On cue current layer 1, path mark 2 left 0.5 m", "cue current layer 1 path mark 2 left 0.5 m"),
+            ("cue 2 layer current phrase loop", "cue 2 layer current phrase loop"),
+            ("cue 2 layer 1 focus mark 2 curve smooth", "cue 2 layer 1 path mark 2 smooth"),
+            ("cue 2 layer 1 motion key 2 phase 30%", "cue 2 layer 1 phrase key 2 phase 30%"),
+            ("cue 2 layer 1 keyframe 2 hue 4", "cue 2 layer 1 phrase key 2 hue 4"),
+            ("phrase key 1 level punchier", "cue current layer current phrase key 1 level 45%"),
+            ("phrase key 2 ease soft", "cue current layer current phrase key 2 ease smooth"),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": [command]}
+                self.assertEqual(ai.direct(request(brief, self.summary)), complete.return_value)
+                payload = complete.call_args.args[0]
+                system, user = payload["messages"]
+                self.assertNotIn(self.summary, system["content"])
+                self.assertIn(self.summary, user["content"])
+                rules = payload["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual((rules["minItems"], rules["maxItems"]), (1, 1))
+                pattern = rules["items"]["pattern"]
+                self.assertTrue(re.fullmatch(pattern, command))
+                for wrong in ("cue all layer all path mirror", "cue 7 layer 2 phrase key 3 level 100%",
+                              "cue 7 layer 2 phrase key 3 at 0x75", "cue 1 layer 2 path widen 70%",
+                              "cue 7 layer 2 level 80%", "fixtures all zoom 15"):
+                    self.assertFalse(re.fullmatch(pattern, wrong))
+
+    def test_exact_multi_step_and_preserved_draft(self, complete):
+        for action in ("path reverse", "path fit cue", "path over 8 beats", "path mark 3 at 6.5 beats",
+                       "path over 8.1 seconds", "path mark 2 smooth", "path mark 2 at 0.254786 seconds",
+                       "path narrow 20%", "path widen 15%", "path mark 2 upstage 1 m", "phrase over 4 beats",
+                       "phrase loop", "phrase once", "phrase key 2 level 75%", "phrase key 2 zoom 8",
+                       "phrase key 2 hue -35", "phrase key 2 iris 40.5%", "phrase key 2 frost 5%",
+                       "phrase key 2 travel 20%", "phrase key 2 phase 33%", "phrase key 2 spread 85%",
+                       "phrase key 2 at 1.5", "phrase key 2 ease hold", "phrase key 2 ease linear"):
+            command = "cue current layer current " + action
+            complete.return_value = {"commands": [command]}
+            with self.subTest(command=command):
+                self.assertEqual(ai.direct(request(command, self.summary)), complete.return_value)
+        prior = "cue 7 layer 2 phrase key 3 level 40%"
+        extra = "cue 1 layer 2 path reverse\ncue 7 layer 2 phrase key 3 level softer"
+        complete.return_value = {"commands": [prior, "cue 1 layer 2 path reverse", "cue 7 layer 2 phrase key 3 level 35%"]}
+        context = self.summary + "\nPrevious draft:\n" + prior
+        self.assertEqual(ai.direct(request(extra, context)), complete.return_value)
+        complete.return_value["commands"][-1] = "cue 7 layer 2 phrase key 3 level 85%"
+        with self.assertRaises(ai.ModelError):
+            ai.direct(request(extra, context))
+
+    def test_rejects_changed_motion_controls_and_reordered_targets(self, complete):
+        one = "cue 1 layer 2 path mark 2 at 3.5 beats"
+        two = "cue 7 layer 2 phrase key 3 level 75%"
+        for commands in ([one], [one, two, two], [two, one], [one, one], [one, "master 100%"],
+                         [one, two.replace("layer 2", "layer 3")], [one, two.replace("75", "70")],
+                         [one, two.replace("key 3", "key 4")], [one, two.replace("phrase key 3 ", "")],
+                         [one, two.replace("level", "spread")], [one.replace("mark 2", "mark 3"), two],
+                         [one.replace("3.5", "3x5"), two], [one.replace("cue 1", "cue all"), two]):
+            complete.return_value = {"commands": commands}
+            with self.subTest(commands=commands), self.assertRaises(ai.ModelError):
+                ai.direct(request(one + "\n" + two, self.summary))
+
+    def test_invalid_motion_and_missing_inventory_never_reach_provider(self, complete):
+        for brief in ("cue all layer 2 path mirror", "cue 1 layer 2 phrase loop", "cue 7 layer 2 path reverse",
+                      "cue 7 layer 2 phrase key 26 zoom 8", "cue 4 layer 2 path reverse",
+                      "cue 2 layer 1 phrase key 1 level softer\ncue 2 layer 1 phrase key 1 level softer",
+                      "cue 7 layer current phrase loop", "path mark 4 at 1 seconds", "path mark 4 smooth",
+                      "cue 2 layer 1 path mark 1 at 2 beats", "path mark 5 left 2 m", "path narrow 100%",
+                      "path wider 80% then change the cue", "path mark 2 lower 1 beats", "path mark 2 at 5 m",
+                      "path over 0.00032 seconds", "path over 3601 seconds", "phrase over 12 seconds",
+                      "phrase key 2 level 101%", "phrase key 2 travel 0.5", "phrase key 2 zoom 65",
+                      "phrase key 2 hue -181", "phrase key 2 at 8", "phrase key 3 ease hold", "phrase key 1 at 2",
+                      "phrase key 3 at 7", "phrase over 0.1 beats", "phrase over 1025 beats", "phrase key 2 ease 20%",
+                      "cue 7 layer 2 phrase key 3 level brighter", "cue 7 layer 2 phrase key 3 level 75%\nmaster 30%",
+                      "cue 7 layer 2 phrase key 3 level 75% activar la red", "cue 1 layer 2 path mirror\n" * 25):
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief, self.summary))
+        for context in (SUMMARY, self.summary.replace("75,30", "130,30"), self.summary.replace("75,30", "30"),
+                        self.summary.replace("phrase 25", "phrase 33"), self.summary + "\nPrevious draft:\nmaster 50%",
+                        self.summary + "\nMotion cue 2 layer 1 path 5 phrase 0 beats 0 keep none"):
+            with self.subTest(context=context), self.assertRaises(ValueError):
+                ai.direct(request("cue 2 layer 1 path reverse", context))
+        complete.assert_not_called()
+
+    def test_largest_phrase_and_unrelated_label(self, complete):
+        context = self.summary + "\nMotion cue 31 layer 24 path 128 phrase 32 beats 16 keep none levels " + "50," * 31 + "50"
+        command = "cue 31 layer 24 phrase key 32 level 60%"
+        complete.return_value = {"commands": [command]}
+        self.assertEqual(ai.direct(request(command, context)), complete.return_value)
+        complete.return_value = {"commands": ["cue 7 rename Last phrase"]}
+        self.assertEqual(ai.direct(request("cue 7 rename Last phrase", context)), complete.return_value)
+
+    def test_kept_motion_and_locked_cues(self, complete):
+        for control, edit in (("focusPath", "path mirror"), ("choreography", "phrase once")):
+            for context in (self.summary.replace("keep none", "keep both"),
+                            self.summary.replace("keep none", "keep " + edit.split()[0]),
+                            self.summary + "\nPreserve on current cue and selected layer: layer." + control + ".",
+                            self.summary + "\nCurrent arc source steady level 98 motion 70 width 90 locked"):
+                with self.subTest(context=context), self.assertRaisesRegex(ValueError, "protected"):
+                    ai.direct(request("cue 2 layer 1 " + edit, context))
+        complete.assert_not_called()
+        complete.return_value = {"commands": ["cue current layer current phrase loop"]}
+        self.assertEqual(ai.direct(request("phrase loop", self.summary.replace("keep none", "keep path"))),
+                         complete.return_value)
+
+
 class ProductionRescoreTests(unittest.TestCase):
     prefix = "Production rescore v1\n"
     context = (prefix + "Allowed styles prism=Prism · euphoric EDM, nocturne=Nocturne · cinematic, "
