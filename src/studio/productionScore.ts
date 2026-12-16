@@ -3,7 +3,9 @@ import { type ArcLook, arcColors } from './arcLook';
 import { type ArcEvidence } from './arcMusic';
 import { arcOf, sectionOf } from './arcPlan';
 import { type PixelKind, type PixelPattern, pixelKind, pixelLooks, setPixelTrack } from './pixelLook';
-import { type Inventory, inventory, gaps } from './equipment';
+import { type Inventory, inventory } from './equipment';
+import { scoreLimits } from './scoreSample';
+import { callNumber } from './callNumbers';
 import { type EffectClip, makeFx } from './fx';
 import { proposeProjection, projectionReview, type Formation, type Motif } from './projection';
 import { guardProtectedTracking } from './trackingCommands';
@@ -255,7 +257,8 @@ export function compileProduction(
 export function productionReview(p: Compiled, meters: ArcEvidence[], source: string) {
   const s = p.show,
     patch = buildPatch(s.fixtures),
-    rig = inventory(s.fixtures);
+    rig = inventory(s.fixtures),
+    review = scoreLimits(s);
   return {
     purpose: 'Creative handoff for specialist review. No equipment clearance or connection is implied.',
     project: s.name,
@@ -265,6 +268,9 @@ export function productionReview(p: Compiled, meters: ArcEvidence[], source: str
     patch: { valid: patch.valid, errors: patch.errors, groups: rig.byGroup },
     fixtures: s.fixtures.map((f, i) => ({
       number: i + 1,
+      id: f.id,
+      universe: f.dmxUniverse,
+      channel: f.dmxChannel,
       name: f.name,
       group: f.group,
       enabled: f.enabled,
@@ -274,17 +280,22 @@ export function productionReview(p: Compiled, meters: ArcEvidence[], source: str
       bladeFit: f.bladeFit,
       photometry: f.photometry,
     })),
-    cues: s.cues.map((c, i) => ({
-      number: i + 1,
-      time: c.time,
-      name: c.name,
-      reading: meters[i],
-      decision: p.decisions[i],
-      arc: c.arc,
-      videoCall: c.videoCall,
-      pixels: pixelLooks(c),
-      gaps: c.layers.filter((l) => l.enabled).flatMap((l) => gaps(rig, l).map((g) => l.name + ' · ' + g)),
-    })),
+    cues: s.cues.map((c, i) => {
+      const limits = review(i);
+      return {
+        number: i + 1,
+        call: callNumber(c, i),
+        time: c.time,
+        name: c.name,
+        reading: meters[i],
+        decision: p.decisions[i],
+        arc: c.arc,
+        videoCall: c.videoCall,
+        pixels: pixelLooks(c),
+        gaps: limits.map(l => l.name + ' · ' + l.label),
+        limits,
+      };
+    }),
     virtualEffects: s.effects?.map((c) => ({
       kind: c.kind,
       name: c.name,

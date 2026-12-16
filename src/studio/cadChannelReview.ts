@@ -24,6 +24,9 @@ export type ReviewFrame = {
   after: Show;
   packet: CadChannels;
   row: ReviewCue & { name: string };
+  /** A rescored timeline can place the same instant in a different cue. */
+  beforeIndex?: number;
+  sides?: { before: string; after: string; single?: boolean };
   proposal: string;
   age: number;
 };
@@ -196,12 +199,15 @@ export const channelExportLimit = 100000;
 export function channelCsv(frame: ReviewFrame, indices: Uint32Array) {
   if (indices.length > channelExportLimit) throw Error('Narrow the selection to 100,000 channels or fewer.');
   const { row, packet, age, before, after, proposal } = frame;
+  const prior = frame.beforeIndex, original = prior !== undefined && before.cues[prior];
+  const context = prior !== undefined && original
+    ? [callNumber(original, prior), original.name, packet.at - original.time] : [];
   const fields = ['ID', 'fixture', 'mode', 'slot', 'function', 'enabled', 'byte'];
   const side = (f: Fixture | undefined, slot: number, byte: number) =>
     f
       ? [f.id, f.name, modeLabel(f), slot + 1, channelName(f, slot), f.enabled ? 'Yes' : 'No', byte]
       : fields.map(() => '');
-  const cue = row.slot === undefined ? callNumber(before.cues[row.index], row.index) : row.index + 1;
+  const cue = row.slot === undefined ? callNumber(after.cues[row.index], row.index) : row.index + 1;
   const rows: (string | number)[][] = [
     [
       'Review',
@@ -216,6 +222,7 @@ export function channelCsv(frame: ReviewFrame, indices: Uint32Array) {
       'Status',
       ...fields.map((f) => 'Before ' + f),
       ...fields.map((f) => 'After ' + f),
+      ...(context.length ? ['Before cue', 'Before name', 'Before elapsed seconds'] : []),
     ],
   ];
   for (const i of indices) {
@@ -233,6 +240,7 @@ export function channelCsv(frame: ReviewFrame, indices: Uint32Array) {
       channelStatus(frame, r),
       ...side(before.fixtures[r.beforeOwner], r.beforeSlot, r.from),
       ...side(after.fixtures[r.afterOwner], r.afterSlot, r.to),
+      ...context,
     ]);
   }
   return csv(rows);

@@ -3,6 +3,7 @@ import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import type { AudioAnalysisFrame } from '../types';
 import type { ArcEvidence } from './arcMusic';
 import { ShowEngine, type Frame } from './engine';
+import { renderScoreSample } from './scoreSample';
 import { fileProbe } from './fileProbe';
 import { cameraAngles } from './gpu/camera';
 import { defaults } from './gpu/quality';
@@ -160,17 +161,18 @@ export function productionPreview(
       : undefined;
   function sample(t: number): AudioAnalysisFrame {
     if (probe) return probe(t);
+    const reading = evidence[cueAt(original.cues, t)] ?? meter;
     // A summary is not a transient map. Drive continuous features and the
     // saved grid only. No fabricated kick, snare or other detected onset.
     const beat = Math.max(0, ((t - offset) * bpm) / 60);
     return {
       ...EMPTY_AUDIO_ANALYSIS,
-      active: meter.energy > 0,
-      overall: meter.energy / 100,
-      bass: meter.bass / 100,
-      mid: meter.energy / 100,
-      treble: meter.air / 100,
-      bands5: [meter.bass, meter.bass, meter.energy, meter.air, meter.air].map(
+      active: reading.energy > 0,
+      overall: reading.energy / 100,
+      bass: reading.bass / 100,
+      mid: reading.energy / 100,
+      treble: reading.air / 100,
+      bands5: [reading.bass, reading.bass, reading.energy, reading.air, reading.air].map(
         (v) => v / 100,
       ) as AudioAnalysisFrame['bands5'],
       bpmEstimate: bpm,
@@ -258,11 +260,7 @@ export function productionPreview(
     }
     const show = proposed && draft ? draft : original;
     const at = time < start ? cueAt(show.cues, time) : index;
-    const cue = show.cues[at],
-      previous = show.cues[at - 1];
     meter = evidence[at] ?? meter;
-    const age = Math.max(0, time - cue.time),
-      fade = cueDuration(cue);
     scrub.value = String(time);
     readout.textContent = clock(time, true);
     scrub.setAttribute('aria-valuetext', clock(time, true));
@@ -270,18 +268,7 @@ export function productionPreview(
       prepare(show);
       // No motionTime. A scrub is an instantaneous focus inspection and
       // must not depend on how many frames the other version has drawn.
-      const frame = engine.render({
-        show,
-        cue,
-        previous,
-        time,
-        fxTime: time,
-        cueAge: age,
-        previousAge: previous ? time - previous.time : undefined,
-        mix: previous && fade ? clamp(age / fade) : 1,
-        audio: sample(time),
-        blackout: false,
-      });
+      const { frame } = renderScoreSample(engine, show, time, sample(time));
       if (renderer)
         try {
           renderer.draw(
@@ -374,6 +361,9 @@ export function productionPreview(
   );
   return {
     pause,
+    seek,
+    position: () => time,
+    sample,
     update(next: Show | undefined, at: number, m: ArcEvidence, peak: number, meters: ArcEvidence[] = []) {
       if (signal.aborted || !original.cues[at]) return;
       const choose = proposed || !draft;
