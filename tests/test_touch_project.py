@@ -131,6 +131,75 @@ class ProjectTests(unittest.TestCase):
             self.assertIn(text, changes)
         self.assertNotIn("new value", json.dumps(result))
 
+    def test_identical_graph_can_lose_local_media_without_exposing_paths(self):
+        original, returned = self.work / "original", self.work / "return"
+        original.mkdir()
+        returned.mkdir()
+        (original / "private file.mov").write_bytes(b"example")
+        (self.tree / "project1/other.n").write_bytes(b"TOP:moviefilein\nend\n")
+        self.toc.write_text(self.toc.read_text() + "project1/other.parm\n")
+        (self.tree / "project1/other.parm").write_bytes(
+            b'?\nfile 0 "./private file.mov"\nexternaltox 17 "" "op.private()"\nfontfile 0 ../private.ttf\n?\n'
+        )
+
+        def inspect(folder):
+            return toe.graph_snapshot(
+                *toe.inspect_tree(self.work, "input.toe"),
+                asset_check=lambda s: toe.local_dependency(folder, s),
+            )
+
+        a, b = inspect(original), inspect(returned)
+        result = toe.compare_graphs(a, b, "a", "a")
+        self.assertTrue(result["identical"])
+        self.assertEqual(result["differences"], 0)
+        self.assertEqual(
+            a.summary["localDependencies"],
+            {"present": 1, "missing": 0, "unverified": 2},
+        )
+        self.assertEqual(
+            b.summary["localDependencies"],
+            {"present": 0, "missing": 1, "unverified": 2},
+        )
+        self.assertIn(
+            "Return · /project1/other · file · missing local dependency",
+            result["warnings"],
+        )
+        self.assertNotIn("private", json.dumps(result))
+        (self.tree / "project1/other.n").write_bytes(b"CHOP:midiout\nend\n")
+        self.assertEqual(
+            inspect(returned).summary["localDependencies"]["unverified"], 3
+        )
+        with patch.object(Path, "lstat", side_effect=AssertionError("Outside lookup")):
+            for name in (
+                "../bad",
+                "C:/bad",
+                "//host/share",
+                "http://host",
+                "$HOME/asset",
+                "NUL",
+                "a\\b",
+            ):
+                self.assertEqual(toe.local_dependency(original, name), "unverified")
+
+    def test_missing_input_diagnostics_include_clone_context_without_resolving_expressions(
+        self,
+    ):
+        self.toc.write_text(self.toc.read_text() + "project1.parm\n")
+        (self.tree / "project1.parm").write_text('?\nclone 17 "" "op.private()"\n?\n')
+        (self.tree / "project1/other.n").write_text(
+            "DAT:text\ninputs\n{\n0 child/out1\n1 ../missing\n}\nend\n"
+        )
+        graph = toe.graph_snapshot(*toe.inspect_tree(self.work, "input.toe"))
+        self.assertEqual(graph.summary["unresolvedInputs"], 2)
+        warnings = " ".join(graph.warnings)
+        self.assertIn(
+            "1 unresolved input paths under a COMP with a clone parameter", warnings
+        )
+        self.assertIn(
+            "1 unresolved input paths without a clone or externaltox ancestor", warnings
+        )
+        self.assertNotIn("private", warnings)
+
     def test_unrecognized_operator_blocks_and_binary_members_do_not_disappear(self):
         target = self.tree / "project1/other.n"
         target.write_bytes(b"FUTURE:test\nunrecognized private_payload\nend\n")
@@ -350,6 +419,68 @@ class ProjectTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "members differ"),
         ):
             toe.rebuild(self.work, toe.BIN, order, hashes, [], None)
+
+    @unittest.skipUnless(
+        os.name == "nt" and os.environ.get("OA_TRUSTED_TOUCH_VISUAL_TOE"),
+        "Set OA_TRUSTED_TOUCH_VISUAL_TOE to a trusted project with a visual literal",
+    )
+    def test_installed_identical_archives_detect_missing_media_and_relink(self):
+        example = toe.BIN.parent / "Samples/Setup/Example/NewProject.toe"
+        if not example.is_file():
+            self.skipTest("Requires the bundled TouchDesigner example")
+        work = self.work / "media"
+        work.mkdir()
+        (work / "input.toe").write_bytes(example.read_bytes())
+        toe.run_tool(toe.BIN / "toeexpand.exe", work, "input.toe")
+        folder, listing, members = toe.inspect_tree(work, "input.toe")
+        name = "project1/moviefilein1.parm"
+        if name not in listing:
+            self.skipTest("Example does not contain moviefilein1")
+        source = (folder / name).read_bytes()
+        lines = source.splitlines(keepends=True)
+        self.assertEqual(sum(line.startswith(b"file ") for line in lines), 1)
+        revised = b"".join(
+            b'file 0 "review still.jpg"\n' if line.startswith(b"file ") else line
+            for line in lines
+        )
+        (folder / name).write_bytes(revised)
+        folder.rename(work / "rebuilt.toe.dir")
+        (work / "input.toe.toc").rename(work / "rebuilt.toe.toc")
+        payload, _, _ = toe.rebuild(
+            work,
+            toe.BIN,
+            listing,
+            {**members, name: sha256(revised).hexdigest()},
+            [],
+            "project1",
+        )
+        sent, returned = self.work / "sent.toe", work / "returned.toe"
+        for path in sent, returned:
+            path.write_bytes(payload)
+        asset = self.work / "review still.jpg"
+        asset.write_bytes(b"presence only")
+        report = self.work / "missing.json"
+        args = [
+            "--trusted",
+            str(sent),
+            "--compare",
+            str(returned),
+            "--check-files",
+            "--report",
+        ]
+        self.assertEqual(toe.main([*args, str(report)]), 1)
+        result = json.loads(report.read_bytes())
+        self.assertTrue(result["identical"])
+        self.assertEqual(result["differences"], 0)
+        self.assertEqual(result["summary"]["localDependencies"]["present"], 1)
+        self.assertEqual(result["returnedSummary"]["localDependencies"]["missing"], 1)
+        self.assertNotIn(asset.name, json.dumps(result))
+        shutil.copyfile(asset, work / asset.name)
+        restored = self.work / "restored.json"
+        self.assertEqual(toe.main([*args, str(restored)]), 0)
+        self.assertEqual(
+            json.loads(restored.read_bytes())["returnedSummary"], result["summary"]
+        )
 
     @unittest.skipUnless(
         os.name == "nt" and os.environ.get("OA_TRUSTED_TOUCH_VISUAL_TOE"),

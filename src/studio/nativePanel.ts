@@ -94,15 +94,21 @@ function graphView(graph?: Graph, plan?: string, field?: Inventory['fields'][num
     'Opaque files',
     'Total files',
   ];
+  const files = graph?.files;
+  const needsReview = !!(files?.returned[1] || files?.returned[2] || graph?.after[5]);
+  const fileLabels = ['Local references found', 'Missing local references', 'Unverified references'];
   return `<details class="np-graph" ${graph ? 'open' : ''}><summary>Compare TouchDesigner networks</summary>
     <p>Choose the returned TOE and the <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/touch-native.md" target="_blank" rel="noopener noreferrer">local helper’s comparison JSON</a> together. Both project fingerprints are checked here.</p>
     ${button('graph', 'Choose TOE + report')}
     ${
       graph
-        ? `<div class="np-result ${(graph.count && !matches) || (plan && !matches) ? 'np-mismatch' : ''}"><strong>${esc(graph.name)} · ${differenceCount(graph.count)}</strong>
+        ? `<div class="np-result ${needsReview || (graph.count && !matches) || (plan && !matches) ? 'np-mismatch' : ''}"><strong>${esc(graph.name)} · ${differenceCount(graph.count)}</strong>
+      ${needsReview ? '<p>Review unresolved inputs or missing and unverified references in TouchDesigner before playback.</p>' : ''}
       ${plan ? `<p>${matches ? 'The helper reports one parameter change for this edit plan.' : 'This return does not confirm the current edit plan. Check the project and report.'}</p>` : ''}
       <div class="fe-grid"><table><thead><tr><th>Graph</th><th>Original</th><th>Return</th></tr></thead>
-      <tbody>${labels.map((k, i) => `<tr><td>${k}</td><td>${graph.before[i]}</td><td>${graph.after[i]}</td></tr>`).join('')}</tbody></table></div>
+      <tbody>${labels.map((k, i) => `<tr><td>${k}</td><td>${graph.before[i]}</td><td>${graph.after[i]}</td></tr>`).join('')}
+      ${files ? fileLabels.map((k, i) => `<tr><td>${k}</td><td>${files.original[i]}</td><td>${files.returned[i]}</td></tr>`).join('') : ''}</tbody></table></div>
+      <small>${files ? 'Counts cover references to plain project-relative files. Check the media and dynamic paths separately.' : 'Media availability unchecked. Add --check-files to the local comparison to inspect project-relative references.'}</small>
       <div class="np-issues">${notes([...graph.issues, ...graph.warnings])}</div>
       <small>File fingerprints match the supplied report. Report contents and runtime behavior require independent review.</small>
       </div>`

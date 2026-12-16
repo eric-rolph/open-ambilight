@@ -45,6 +45,24 @@ describe('TouchDesigner graph review', () => {
     expect(await graphReview(returned, [project, same])).toMatchObject({ count: 0, identical: true });
   });
 
+  it('keeps missing media separate from the graph even on a byte-identical project', async () => {
+    const originalFiles = { present: 1, missing: 0, unverified: 2 };
+    const returnedFiles = { present: 0, missing: 1, unverified: 2 };
+    const pair = {
+      ...clean, inputSHA256: returned, identical: true,
+      summary: { ...summary, localDependencies: originalFiles },
+      returnedSummary: { ...summary, localDependencies: returnedFiles },
+    };
+    expect(await graphReview(returned, [project, report(pair)])).toMatchObject({
+      count: 0, identical: true, files: { original: [1, 0, 2], returned: [0, 1, 2] },
+    });
+    for (const missing of [100, -1, '1', NaN]) {
+      const localDependencies = { ...returnedFiles, missing };
+      await expect(check({ returnedSummary: { ...summary, localDependencies } })).rejects.toThrow(/dependency/);
+    }
+    await expect(check({ returnedSummary: pair.returnedSummary })).rejects.toThrow(/dependency/);
+  });
+
   it('keeps the full total with only the first 100 issues and accepts Unicode operator names', async () => {
     const issues = Array(100).fill('/雪/' + '💡'.repeat(237));
     const review = await check({

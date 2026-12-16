@@ -38,6 +38,22 @@ The comparison matches operators by case-sensitive path. A rename appears as a r
 
 The parser covers observed `.n`, `.parm` and `.cparm` records. It bounds detailed inventory output to about 8 MiB, checks at most 500,000 decoded parameter and link records, and compares individual graph members above 8 MiB by hash. Comparison uses the full expanded data even if inventory display is truncated. Matching hashes cannot verify a live operator cook, dynamically created links, external dependencies, media decoding or appearance on screen.
 
+## Check the receiving folder for missing files
+
+Run the comparison against the two delivery folders. Keep each project with the media supplied for that version.
+
+```powershell
+python scripts/touch_project.py --trusted Sent/Design.toe --compare Returned/Design.toe --check-files --report Delivery.json
+```
+
+Open the returned TOE and Delivery.json together under **Compare TouchDesigner networks**. Studio lists local references found, missing references and fields needing manual review for both folders. Even identical archives can have different media available. A missing local reference in either folder returns exit code 1. A missing reference affects the delivery check independently of the graph difference count. You can also add `--check-files` to `--inventory` for a single project.
+
+The helper checks file presence for simple forward-slash paths relative to the TOE. It recognizes saved flag-zero file inputs for movies, point files, audio, geometry, DATs and fonts, plus externaltox on components. It treats expressions, unrecognized operators, remote or absolute paths, parent traversal and links as unverified. It never opens media, executes expressions or searches other folders. A reference can be inactive or resolved differently at runtime. Inspect that operator in the editor. The report shows up to five missing operator and parameter names per project and omits the file path values.
+
+The Windows archive test rebuilt a bundled NewProject example with a project-relative movie input, put identical TOE copies in two directories and omitted the referenced file in one. The check caught the missing file despite zero graph differences and cleared the warning after a placeholder was restored. This proves presence checks only. Use a licensed editor to verify decoding and actual playback.
+
+The eight bundled 2025.33550 projects contained 133 unresolved static input paths. Every one passed through a component with a saved clone parameter. The inventory distinguishes these from missing paths with an externaltox ancestor or no recognized ancestor. All remain unresolved until verified in the editor.
+
 ## Revise a saved visual parameter
 
 In **Native projects**, open the original TOE. Under **Edit a visual parameter**, select **Choose inventory** and load `Network.json` from the inventory command above. Select the operator and field, enter a decimal and choose **Save edit plan**. Apply that plan to a new copy with the local helper.

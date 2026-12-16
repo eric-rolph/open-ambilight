@@ -381,14 +381,43 @@ def insert(work, folder, listing, files, data, parent="project1", *, update=Fals
     }
 
 
-def inspect_project(project, tools):
+def local_dependency(folder, value):
+    # Only stat regular files under the selected local project. No file reads,
+    # absolute paths, remote locations, environment expansion or reparse points.
+    parts = value.split("/")
+    if parts[0] == ".":
+        parts = parts[1:]
+    if not parts or len(value) > 512 or not all(component(part) for part in parts):
+        return "unverified"
+    path = folder
+    try:
+        for i, part in enumerate(parts):
+            path = path / part
+            info = path.lstat()
+            if not ordinary(info) or (
+                i < len(parts) - 1 and not stat.S_ISDIR(info.st_mode)
+            ):
+                return "unverified"
+        return "present" if stat.S_ISREG(info.st_mode) else "unverified"
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return "unverified"
+
+
+def inspect_project(project, tools, asset_folder=None):
     check(os.name == "nt", "Use installed Windows TouchDesigner tools.")
     expand = local(tools / "toeexpand.exe")
     with TemporaryDirectory(prefix="oa-graph-") as temp:
         work = Path(temp)
         create(local(work / "input.toe", new=True), project)
         run_tool(expand, work, "input.toe")
-        return graph_snapshot(*inspect_tree(work, "input.toe", None))
+        return graph_snapshot(
+            *inspect_tree(work, "input.toe", None),
+            asset_check=(lambda value: local_dependency(asset_folder, value))
+            if asset_folder
+            else None,
+        )
 
 
 def rebuild(work, tools, listing, expected, codes, parent):
@@ -565,6 +594,11 @@ def main(argv=None):
         help="Report operator and connection inventory",
     )
     cli.add_argument(
+        "--check-files",
+        action="store_true",
+        help="Check simple file, fontfile and externaltox references relative to each trusted project",
+    )
+    cli.add_argument(
         "--compare",
         type=Path,
         help="Check a second trusted .toe for graph and member changes",
@@ -582,6 +616,10 @@ def main(argv=None):
     args = cli.parse_args(argv)
     try:
         graph = args.inventory or args.compare is not None
+        check(
+            graph or not args.check_files,
+            "Use --check-files only with --inventory or --compare.",
+        )
         check(
             args.set_literal or args.expect_record is None,
             "--expect-record requires --set-literal.",
@@ -643,11 +681,19 @@ def main(argv=None):
                     "Choose a returned .toe project.",
                 )
                 returned = read(local(args.compare), 128 * MIB)
-            before = inspect_project(project, args.bin)
+            before = inspect_project(
+                project,
+                args.bin,
+                args.project.absolute().parent if args.check_files else None,
+            )
             if args.compare:
                 report = compare_graphs(
                     before,
-                    inspect_project(returned, args.bin),
+                    inspect_project(
+                        returned,
+                        args.bin,
+                        args.compare.absolute().parent if args.check_files else None,
+                    ),
                     sha256(project).hexdigest(),
                     sha256(returned).hexdigest(),
                 )
@@ -666,6 +712,12 @@ def main(argv=None):
             create(local(args.report, new=True), encoded.encode())
         else:
             print(encoded, end="")
+        if args.check_files and any(
+            report[key]["localDependencies"]["missing"]
+            for key in ("summary", "returnedSummary")
+            if key in report
+        ):
+            return 1
         return 1 if args.compare and report["differences"] else 0
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
         print("TouchDesigner check failed:", exc, file=sys.stderr)

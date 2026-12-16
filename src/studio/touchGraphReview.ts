@@ -39,6 +39,16 @@ function summary(value: unknown) {
   return fields;
 }
 
+function dependencies(summary: Record<string, unknown>) {
+  const files = summary.localDependencies;
+  if (files === undefined) return;
+  if (!record(files) || !count(files.present) || !count(files.missing) ||
+      !count(files.unverified) || !count(summary.parameters) ||
+      files.present + files.missing + files.unverified > summary.parameters)
+    throw Error('Inconsistent local dependency counts.');
+  return [files.present, files.missing, files.unverified];
+}
+
 function lines(value: unknown, limit: number): string[] {
   if (!Array.isArray(value) || value.length > limit ||
       value.some(line => typeof line !== 'string' || !line.trim() ||
@@ -66,6 +76,11 @@ export async function graphReview(source: string, files: File[]) {
     throw Error('Use a local graph comparison for the selected original project.');
 
   const before = summary(data.summary), after = summary(data.returnedSummary);
+  // The same TOE can be returned without its media. Keep the byte comparison
+  // independent from local file availability in the two delivery directories.
+  const originalFiles = dependencies(data.summary), returnedFiles = dependencies(data.returnedSummary);
+  if (!!originalFiles !== !!returnedFiles)
+    throw Error('Both projects need the same local dependency check.');
   const issues = lines(data.issues, 100), warnings = lines(data.warnings, 50);
   const differences = data.differences;
   if (!count(differences) || (data.identical && differences) ||
@@ -80,6 +95,7 @@ export async function graphReview(source: string, files: File[]) {
   if (actual !== data.returnedSHA256 || data.identical !== (actual === source))
     throw Error('The returned TOE does not match the comparison fingerprint.');
   return { before, after, issues, warnings, count: differences, name: toe.name,
+    ...(originalFiles && returnedFiles ? { files: { original: originalFiles, returned: returnedFiles } } : {}),
     hash: actual, identical: actual === source,
     planSHA256: data.operation === 'set-literal' && data.otherMembersPreserved === true &&
       data.orderVerified === true && differences === 1 && data.counts.parameters === 1 &&

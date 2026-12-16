@@ -50,7 +50,7 @@ def literal_allowed(node, key, value):
     return low <= Decimal(value) <= 1
 
 
-def parameters(lines, custom, warn, literals=None):
+def parameters(lines, custom, warn, literals=None, asset=None):
     # Retain flag words exactly as serialized. Multiline quoted values can
     # contain lines resembling new parameters, so split only outside quotes.
     if len(lines) < 2 or lines[0] != "?" or lines[-1] != "?":
@@ -87,6 +87,19 @@ def parameters(lines, custom, warn, literals=None):
             warn("repeated or oversized parameter name")
             continue
         result[name] = (int(flags), sha256(record.encode()).hexdigest())
+        if not custom and asset and name in ("file", "fontfile", "externaltox"):
+            # No evaluation, environment expansion, network access or fallback
+            # to another serialized parameter mode. Only simple flag-zero values.
+            plain = re.fullmatch(
+                r'\w+[ \t]+0[ \t]+(?:"([^"\\\r\n]*)"|([^ \t"\\\r\n]+))[ \t]*', record
+            )
+            value = (
+                next((s for s in plain.groups() if s is not None), None)
+                if plain
+                else None
+            )
+            if value != "":
+                asset(name, value)
         if literals is not None and not custom and flags == "0":
             scalar = re.fullmatch(r"\w+[ \t]+0[ \t]+([^ \t\r\n]+)[ \t]*", record)
             if scalar and DECIMAL.fullmatch(scalar[1]):
@@ -236,10 +249,13 @@ def descriptor(path, lines, warn):
     }
 
 
-def graph_snapshot(folder, listing, files):
+def graph_snapshot(folder, listing, files, asset_check=None):
     """Use logical, case-sensitive names even when Windows wrote .n.2 files."""
     nodes, records, opaque = {}, {}, {}
     warnings = Counter()
+    dependencies = []
+    examples = []
+
     recognized = set()
     total = 0
     for item in listing:
@@ -299,7 +315,19 @@ def graph_snapshot(folder, listing, files):
             )
         else:
             field = "parameters" if ext == "parm" else "customParameters"
-            node[field] = parameters(lines, ext == "cparm", warn, node["literals"])
+            node[field] = parameters(
+                lines,
+                ext == "cparm",
+                warn,
+                node["literals"],
+                (
+                    lambda name, value, owner=path: dependencies.append(
+                        (owner, name, value)
+                    )
+                )
+                if asset_check
+                else None,
+            )
             total += len(node[field])
         if total > 500000:
             raise ValueError(
@@ -313,14 +341,36 @@ def graph_snapshot(folder, listing, files):
     )
     if not families:
         raise ValueError("No operator descriptors in this project.")
-    missing = sum(
-        src not in nodes
-        for n in nodes.values()
-        for field in ("inputs", "extraInputs")
-        for src in n[field].values()
-    )
-    if missing:
-        warnings["unresolved input paths"] = missing
+    incomplete = bool(warnings)
+    # A missing descriptor below a cloned COMP can be supplied at cook time.
+    # An expression is never proof the source exists. Keep all unresolved
+    # links in the totals and distinguish their context for operator review.
+    missing = 0
+    for node in nodes.values():
+        for field in ("inputs", "extraInputs"):
+            for src in node[field].values():
+                if src in nodes:
+                    continue
+                missing += 1
+                parent = src.rpartition("/")[0]
+                while parent:
+                    ancestor = nodes.get(parent)
+                    if ancestor and ancestor["type"].startswith("COMP:"):
+                        if "clone" in ancestor["parameters"]:
+                            warnings[
+                                "unresolved input paths under a COMP with a clone parameter"
+                            ] += 1
+                            break
+                        if "externaltox" in ancestor["parameters"]:
+                            warnings[
+                                "unresolved input paths under a COMP with externaltox"
+                            ] += 1
+                            break
+                    parent = parent.rpartition("/")[0]
+                else:
+                    warnings[
+                        "unresolved input paths without a clone or externaltox ancestor"
+                    ] += 1
     summary = {
         "operators": sum(families.values()),
         "families": dict(sorted(families.items())),
@@ -334,13 +384,47 @@ def graph_snapshot(folder, listing, files):
         "parameters": sum(len(n["parameters"]) for n in nodes.values()),
         "customParameters": sum(len(n["customParameters"]) for n in nodes.values()),
     }
-    incomplete = any(reason != "unresolved input paths" for reason in warnings)
+    if asset_check:
+        assets = Counter()
+        for path, name, value in dependencies:
+            # Output destinations may legitimately be absent before a run.
+            # Classify only observed reader fields after parsing all descriptors.
+            kind = nodes[path]["type"]
+            reader = (
+                name == "externaltox"
+                and kind.startswith("COMP:")
+                or name == "fontfile"
+                and kind in ("COMP:text", "TOP:text", "SOP:font")
+                or name == "file"
+                and kind
+                in (
+                    "TOP:moviefilein",
+                    "TOP:pointfilein",
+                    "CHOP:audiofilein",
+                    "SOP:filein",
+                    "DAT:filein",
+                    "SOP:font",
+                )
+            )
+            state = asset_check(value) if reader and value is not None else "unverified"
+            assets[state] += 1
+            if state == "missing" and len(examples) < 5:
+                examples.append(f"{path} · {name} · missing local dependency"[:212])
+        summary["localDependencies"] = {
+            key: assets[key] for key in ("present", "missing", "unverified")
+        }
+        if assets["missing"]:
+            warnings["missing project-relative file references"] = assets["missing"]
+        if assets["unverified"]:
+            warnings[
+                "dynamic, non-local or unclassified file references require review"
+            ] = assets["unverified"]
     return Graph(
         nodes,
         opaque,
         list(records),
         summary,
-        [f"{n} {msg}" for msg, n in sorted(warnings.items())],
+        [f"{n} {msg}" for msg, n in sorted(warnings.items())] + examples,
         incomplete,
     )
 
