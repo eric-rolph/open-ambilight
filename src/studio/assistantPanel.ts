@@ -4,7 +4,7 @@ import { connectionLabel } from './modelConnection';
 import './assistant.css';
 import { isLauncher } from './audio';
 import { cameraAngles } from './gpu/camera';
-import { clamp, cueAt, type Show } from './model';
+import { clamp, cueAt, uid, type Show } from './model';
 import { cueDuration } from './transition';
 import { gradientOf } from './arcGraph';
 import { aiArc, arcOf } from './arcPlan';
@@ -18,6 +18,7 @@ import { assistantExamples } from './assistantExamples';
 import { linkPixels } from './pixelCommands';
 import { pixelOn } from './pixelLook';
 import { pixelRibbon } from './pixelRibbon';
+import { openFrameReview } from './frameReview';
 import { outputPanel, type TraceMusic } from './outputPanel';
 import { motionControls, setupMotion } from './motionAssistant';
 import { pixelControls, setupPixels } from './pixelPanel';
@@ -89,6 +90,10 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
 export function openAssistant({ show, projectKey, factory, pos, map, isDirector, music, frozen, input, apply, close, outputGuide, incomingStep }: Config) {
   const launcher = isLauncher();
   const originalPosition = pos;
+  // All previews from this immutable source share IDs for a common rig
+  // command prefix, including versions reopened from another computer.
+  const sessionId = uid();
+  const planSteps = (anchor: PlanPosition, text: string) => buildPlan(show, anchor, text, map, sessionId);
   function reference() {
     const cue = show.cues[pos.cue], layer = cue.layers[pos.layer], selected = show.fixtures[pos.fixture];
     const context = 'Cue ' + (pos.cue + 1) + ' · ' + cue.name + ' / ' + (pos.layer + 1) + ' · ' + layer.name;
@@ -104,7 +109,9 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   <div class="sa-view">
     <div class="sa-headsup">
      <div><span id="sa-state"></span><strong id="sa-show"></strong><span id="sa-isolated" hidden></span><span id="sa-saved-state" role="status"></span></div>
-     <select id="sa-camera" aria-label="Preview camera">${opts({ current: 'Studio view', ...cameraLabels, plot: 'Front plot', plan: 'Top plot', pixels: 'Pixels' }, 'current')}</select>
+     <div class="sa-cameras">
+     ${button('frames', 'Compare frames', 'Columns2', 'hidden aria-label="Compare frames" title="Compare the original or a saved look with this draft"')}
+     <select id="sa-camera" aria-label="Preview camera">${opts({ current: 'Studio view', ...cameraLabels, plot: 'Front plot', plan: 'Top plot', pixels: 'Pixels' }, 'current')}</select></div>
     </div>
     <div id="sa-preview-tools">
      <div id="sa-mix">
@@ -353,7 +360,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     omit(index) {
       if (!plan || controller) throw Error('Finish the draft before editing the steps.');
       const text = plan.steps.filter((_,i) => i !== index).map(step => step.line).join('\n');
-      const next = buildPlan(show,pos,text,map);
+      const next = planSteps(pos, text);
       setDraft(text);
       previewPlan(next,true);
     },
@@ -476,6 +483,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   function clearPlan() {
     outputs.clear();
     plan = undefined;
+    action('frames').hidden = true;
     versions.pending();
     requestedSlot = requestedStep = executor = executorStep = undefined;
     applyBtn.disabled = true;
@@ -534,8 +542,9 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     const previous = compare && plan ? { at, sync, camera: camera.value } : undefined;
     update();
     try {
-      const result = prepared ?? buildPlan(show, pos, lines.value, map);
+      const result = prepared ?? planSteps(pos, lines.value);
       plan = result;
+      action('frames').hidden = false;
       if (set.open) refreshSet();
       action('direct-review').hidden = false;
       const critical = needsConfirmation(show, result);
@@ -747,7 +756,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     checkAnchor(show, draft.pos);
     // Build before replacing the current draft. A stale or invalid version
     // must leave its predecessor, its selection and its preview intact.
-    const result = draft.text.trim() ? buildPlan(show, draft.pos, draft.text, map) : undefined;
+    const result = draft.text.trim() ? planSteps(draft.pos, draft.text) : undefined;
     const focus = draft.saved?.focus;
     let light = draft.light;
     if (focus && !light && result) {
@@ -771,7 +780,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     }
   }
   const versions = rehearsalShelf({
-    show, projectKey, map, factory,
+    show, projectKey, map, factory, planSteps,
     restore: (draft, history, compare) => restoreDraft(recovered(draft), () => {
       if (history) {
         drafts.splice(0, drafts.length, ...history.past.map(recovered));
@@ -779,6 +788,29 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       } else saveDraft();
     }, compare),
   });
+  action('frames').onclick = () => {
+    if (!plan) return;
+    playing = sync = false;
+    stamp = 0;
+    transport();
+    $('time').textContent = clock(at, true);
+    const draft = plan;
+    const currentVersion = $<HTMLSelectElement>('compare').value;
+    openFrameReview({
+      original: show, draft: draft.show, at, music, name: currentVersion || 'Working draft',
+      versions: versions.comparisons().filter(v => v.name !== currentVersion),
+      camera: camera.value,
+      seek(time) {
+        if (!dialog.open || plan !== draft) return;
+        requestedSlot = requestedStep = undefined;
+        at = time;
+        display(true);
+        playing = sync = false;
+        stamp = 0;
+        transport();
+      },
+    });
+  };
   const closePanel = () => dialog.close();
   const cleanup = () => {
     outputs.clear();
@@ -948,7 +980,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     },
     commit(edit, scope, summary) {
       let result: ShowPlan;
-      try { result = buildPlan(show, pos, edit.text, map); }
+      try { result = planSteps(pos, edit.text); }
       catch (e) {
         if (!(e instanceof UnchangedPlan)) throw e;
         setDraft('');
@@ -1006,7 +1038,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
         } finally { task.abort(); }
       }
       const text = [previous.trim(),step].filter(Boolean).join('\n');
-      const result = buildPlan(show,pos,text,map);
+      const result = planSteps(pos, text);
       const scope = lightScopes(result.show, where.cue)[0];
       setDraft(text, undefined, { first:where.cue, scope, prompt:'', summary:step });
       if (followup) followup.checked = true;
@@ -1062,7 +1094,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       const unscored = !surface ? [] : edit.scope.ids.filter(i =>
         !pixelOn(base.cues[i],surface) && !base.cues[i].arc?.locked);
       if (surface && unscored.length) change.text = linkPixels(unscored, surface, change.text);
-      const result = buildPlan(show, pos, change.text, map);
+      const result = planSteps(pos, change.text);
       const summary = (ai ? 'AI · ' : '') + stepCount(change.changed, 'cue') + ' changed' +
         (change.locked ? ' · ' + change.locked + ' locked and skipped' : '') + ' · ' + change.summary +
         (surface && unscored.length ? ' · Pixels linked on ' + unscored.length : '');
@@ -1193,7 +1225,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
         : directSet(base, +piece.value, prompt);
       if (task.signal.aborted || !dialog.open) return;
       const text = [lines.value.trimEnd(), ...commands].filter(Boolean).join('\n');
-      const result = buildPlan(show, pos, text, map);
+      const result = planSteps(pos, text);
       setDraft(text, { prompt, index: +piece.value, ai });
       if (followup) followup.checked = true;
       previewPlan(result);

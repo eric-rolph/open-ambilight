@@ -13,13 +13,20 @@ export function render({ left, right, camera, wall, times }: Request) {
     // Use a lossless, unlabelled image for each half. The model can compare
     // these pixels directly, without seeing editor notes or the desired answer.
     const images: string[] = [];
+    const cache = new Map<number, { at: number; metrics: ReturnType<typeof pairedFrame>['metrics'] }>();
     const samples = times.map(time => {
+      const prior = cache.get(time);
+      if (prior) {
+        images.push(images[prior.at], images[prior.at + 1]);
+        return prior.metrics;
+      }
       const { before, after, metrics } = pairedFrame(renderer, original, draft, time, camera, undefined, wall);
       for (const image of [before, after]) {
         const png = image.toDataURL('image/png');
         if (!png.startsWith('data:image/png;base64,')) throw Error('The preview image was unavailable.');
         images.push(png.slice(png.indexOf(',') + 1));
       }
+      cache.set(time, { at: images.length - 2, metrics });
       return metrics;
     });
     return { images, data: {

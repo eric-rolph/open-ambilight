@@ -7,7 +7,7 @@ import {
 } from './assistantVersions';
 import type { Show } from './model';
 import type { SongMap } from './songScan';
-import { buildPlan } from './showPlan';
+import type { PlanPosition, ShowPlan } from './showPlan';
 import { serializeTourShow } from './tourShow';
 import { clock, dialog, download, esc, icon } from './ui';
 
@@ -16,6 +16,7 @@ type Config = {
   map?: SongMap;
   projectKey: string;
   factory: boolean;
+  planSteps: (pos: PlanPosition, text: string) => ShowPlan;
   restore: (draft: Rehearsal, history?: SessionDraft, compare?: boolean) => void;
 };
 
@@ -25,7 +26,7 @@ function thumbnail(show: Show, cue: number) {
   return { colors: swatches(target), cue, time: target.time, look: { level, motion, width } };
 }
 
-export function rehearsalShelf({ show, projectKey, map, factory, restore }: Config) {
+export function rehearsalShelf({ show, projectKey, map, factory, planSteps, restore }: Config) {
   const find = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#sa-' + id)!;
   const shelf = find('shelf'), saved = find('saved'), storage = find('storage');
   const recovery = find('recovery'), toggle = find('versions');
@@ -161,7 +162,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
         if (!shelf.isConnected || !dialog.open) return;
         const { pos, text, focus } = entry.draft;
         checkAnchor(show, pos);
-        const result = buildPlan(show, pos, text, map);
+        const result = planSteps(pos, text);
         if (focus && !focus.ids.every(index => result.show.cues[index]))
           throw Error('Missing cues in “' + entry.name + '”.');
         const cue = focus?.first ?? result.position.cue;
@@ -289,6 +290,15 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
   return {
     ready,
     receiveFile,
+    comparisons() {
+      return versions.filter(v => v.base === base).map(v => ({
+        name: v.name,
+        read: () => {
+          checkAnchor(show, v.draft.pos);
+          return planSteps(v.draft.pos, v.draft.text).show;
+        },
+      }));
+    },
     discard,
     pending() {
       if (!current) return status();
