@@ -1,0 +1,143 @@
+import { cadAlternatives, cadCandidate } from './cadReplacements';
+import type { Fixture } from './model';
+import { children, stableUuid, type readMvrDocument } from './mvr';
+import type { CadRig } from './mvrCad';
+import { mvrProfileSets } from './mvrProfiles';
+import { factory } from './patchCommands';
+import { pastPlanning, patchProfile } from './patchProfile';
+import { plotProfiles } from './portablePlot';
+
+type Document = ReturnType<typeof readMvrDocument>;
+type Profile = ReturnType<typeof patchProfile>;
+
+/** Lists contain zero-based Studio rows. Shared profile evidence can establish
+ * compatibility for many rows. Only the editor can approve an identity change. */
+export type CadLink = {
+  uuid: string;
+  mode: string;
+  spec: string;
+  compatible: number[];
+  alternatives: { row: number; key: string }[];
+  path: string[];
+  reason?: string;
+};
+
+/** The strict reader already composed the transforms along this exact path.
+ * Display the actual ancestors, never a guessed parent from a truss label. */
+export function cadPaths(doc: Document) {
+  return doc.objects.map(({ node }) => {
+    const path: string[] = [];
+    for (let list = node.parentElement; list?.localName === 'ChildList';) {
+      const parent = list.parentElement!;
+      const label = parent.getAttribute('name')?.trim() || parent.getAttribute('uuid') || parent.tagName;
+      path.push(label.slice(0, 128));
+      list = parent.parentElement;
+    }
+    return path.reverse();
+  });
+}
+
+type Candidates = Pick<CadLink, 'compatible' | 'alternatives'>;
+type ProfileRows = Candidates & { current: Profile; fixture: Fixture; previous?: Profile[] };
+
+/** Generate and compare a planning archive once per distinct mode and set
+ * of home values. The CAD return can rename and repack the entire GDTF. */
+function profileIndex(fixtures: Fixture[], modes: Set<string>) {
+  const { links } = plotProfiles(fixtures);
+  const signatures = new Map<string, ProfileRows>();
+  const factoryModes = new Map(factory.map((p) => [p.catalog!, p]));
+  function group(f: Fixture, known?: Profile) {
+    const signature = JSON.stringify([f.profile, f.personality, f.ledCount]);
+    let rows = signatures.get(signature);
+    if (!rows) {
+      const current = known ?? patchProfile(f);
+      rows = { current, fixture: f, compatible: [], alternatives: [] };
+      signatures.set(signature, rows);
+    }
+    return rows;
+  }
+  fixtures.forEach((f, row) => {
+    group(f, links[row]).compatible.push(row);
+    // The local candidate checks account for optics, calibration, cells,
+    // operator home values and the available footprint at this address.
+    for (const { key } of cadAlternatives(f)) {
+      const rows = group(cadCandidate(f, factoryModes.get(key)!));
+      rows.alternatives.push({ row, key });
+    }
+  });
+  const index = new Map<string, ProfileRows[]>();
+  for (const rows of signatures.values()) {
+    const mode = rows.current.mode;
+    if (!modes.has(mode)) continue;
+    if (!index.has(mode)) index.set(mode, []);
+    index.get(mode)!.push(rows);
+  }
+  return index;
+}
+
+/** This path follows a successful strict read but a failed complete-rig
+ * match. Verify each file independently. An uncertain row cannot borrow
+ * evidence from an adjacent fixture, a matching name or its DMX address. */
+export function cadLinks(bytes: Uint8Array, doc: Document, rig: CadRig, paths: string[][]): CadLink[] {
+  const local = new Set(rig.fixtures.map((f) => stableUuid(f.id).toLowerCase()));
+  if (local.size !== rig.fixtures.length) throw Error('Duplicate public fixture UUID in Studio.');
+  const ids = new Set<string>();
+  const duplicates = new Set<string>();
+  // Strict parsing already rejects repeated Fixture IDs. Also reject a
+  // fixture ID reused by another object, e.g. its new truss or layer.
+  const objects = doc.root.getElementsByTagNameNS('*', '*');
+  for (let i = 0; i < objects.length; i++) {
+    const id = objects.item(i)!.getAttribute('uuid')?.toLowerCase();
+    if (!id) continue;
+    if (ids.has(id)) duplicates.add(id);
+    ids.add(id);
+  }
+  const rows = doc.objects.map(({ node, breakCount, address }, i): CadLink => {
+    const uuid = node.getAttribute('uuid')?.toLowerCase() ?? '';
+    const file = children(node, 'GDTFSpec')[0];
+    const assignment = children(node, 'GDTFMode')[0];
+    const spec = file?.textContent?.trim() ?? '';
+    const mode = assignment?.textContent?.trim() ?? '';
+    const start = address?.textContent?.trim();
+    const link: CadLink = { uuid, mode, spec, path: paths[i], compatible: [], alternatives: [] };
+    if (breakCount !== 1) link.reason = 'Review all DMX breaks together in Patch.';
+    else if (!uuid || duplicates.has(uuid) || stableUuid(doc.fixtures[i].id).toLowerCase() !== uuid)
+      link.reason = 'The fixture UUID is ambiguous or differs from its Studio identity.';
+    else if (!start || start === '0') link.reason = 'The fixture has no verified DMX address.';
+    else if (!spec || !mode || children(file).length || children(assignment).length)
+      link.reason = 'A single embedded profile and mode are required.';
+    return link;
+  });
+  const eligible = rows.filter((r) => !r.reason);
+  if (!eligible.length) return rows;
+  const resolve = mvrProfileSets(bytes, new Set(eligible.map((r) => r.spec)));
+  const profiles = profileIndex(rig.fixtures, new Set(eligible.map((r) => r.mode)));
+  // Share the candidate lists across repeated fixtures. This also avoids a
+  // quadratic transfer to the main thread on large, single-product rigs.
+  const verified = new Map<string, Candidates>();
+  for (const link of eligible) {
+    const id = JSON.stringify([link.spec, link.mode]);
+    let choices = verified.get(id);
+    if (!choices) {
+      choices = { compatible: [], alternatives: [] };
+      for (const p of profiles.get(link.mode) ?? []) {
+        if (!resolve.matches(link.spec, p.current.bytes)) {
+          p.previous ??= pastPlanning.map((version) => patchProfile(p.fixture, version));
+          if (!p.previous.some((v) => v.mode === link.mode && resolve.matches(link.spec, v.bytes))) continue;
+        }
+        choices.compatible.push(...p.compatible);
+        choices.alternatives.push(...p.alternatives);
+      }
+      // Different Studio settings can share a planning archive. Keep the
+      // local patch order when candidates span several setting groups.
+      choices.compatible.sort((a, b) => a - b);
+      choices.alternatives.sort((a, b) => a.row - b.row);
+      verified.set(id, choices);
+    }
+    link.compatible = choices.compatible;
+    link.alternatives = choices.alternatives;
+    if (!link.compatible.length && !link.alternatives.length)
+      link.reason = 'No matching embedded Studio profile or compatible factory mode could be verified.';
+  }
+  return rows;
+}

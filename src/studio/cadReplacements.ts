@@ -63,6 +63,10 @@ function candidate(f: Fixture, p: Personality): Fixture {
   return next;
 }
 
+// Keep the exact operator-specific settings when comparing a proposed mode
+// against the complete planning profile embedded in a returned drawing.
+export { candidate as cadCandidate };
+
 /** Local candidates only. Occupied addresses and cue dependencies require
  * the complete reconciled show and are checked again on every submission. */
 export function cadAlternatives(f: Fixture): { key: string; label: string }[] {
