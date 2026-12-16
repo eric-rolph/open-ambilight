@@ -20,6 +20,7 @@ const roots: Record<string, string> = {
   world: 'Worlds',
   filter: 'Filters',
   preset: 'Presets',
+  collection: 'Collections',
   sequence: 'Sequences',
   executor: 'Executors',
   master: 'Masters',
@@ -83,6 +84,10 @@ export function deskObjects(s: Show, query: string): DeskObject[] {
   if (root('presets'))
     for (const p of d?.presets ?? [])
       put('/Presets/' + p.n, p.name, p.scope + ' · ' + p.attr, 'Preset ' + p.n);
+  if (root('collections'))
+    for (const c of d.collections ?? [])
+      put('/Collections/' + c.n, c.name, c.presets.map((n) =>
+        'Preset ' + n + ' ' + d.presets.find((p) => p.n === n)?.attr).join(' · '), 'Collection ' + c.n);
   if (root('filters'))
     for (const f of d?.filters ?? []) put('/Filters/' + f.n, f.name, f.attrs.join(' · '), 'Filter ' + f.n);
   if (root('worlds'))
@@ -95,8 +100,11 @@ export function deskObjects(s: Show, query: string): DeskObject[] {
     for (const [i, item] of (s.library ?? []).entries())
       put('/Library/' + (i + 1), item.name, item.kind + ' · ' + item.id);
   if (root('executors'))
-    for (const x of s.executors ?? [])
-      put('/Executors/' + x.slot, x.name, x.mode + ' · ' + x.blend + ' · Sequence ' + (1 + x.slot));
+    for (const x of s.executors ?? []) {
+      const owner = x.sequenceSource && s.executors?.find((p) => p.id === x.sequenceSource);
+      put('/Executors/' + x.slot, x.name, x.mode + ' · ' + x.blend + ' · Sequence ' +
+        (1 + (owner ? owner.slot : x.slot)) + (owner ? ' · Linked to ' + owner.name : ''));
+    }
   if (root('sequences')) {
     const sequence = (n: number, name: string, cues: Cue[], sparse = false) => {
       if (route[1] && +route[1] !== n) return;
@@ -142,7 +150,7 @@ export function deskObjects(s: Show, query: string): DeskObject[] {
     };
     sequence(1, s.name, s.cues);
     for (const x of s.executors ?? [])
-      sequence(x.slot + 1, x.name, x.steps, x.trackingPriority !== undefined);
+      if (!x.sequenceSource) sequence(x.slot + 1, x.name, x.steps, x.trackingPriority !== undefined);
   }
   if (result.length === limit || !(root('fixtures') || root('universes'))) return result;
 

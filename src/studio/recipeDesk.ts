@@ -18,6 +18,8 @@ export type Step = {
   decel: number;
 };
 type Named = { n: number; name: string };
+/** Ordered references, expanded into ordinary linked recipe lines on recall. */
+export type Collection = Named & { presets: number[] };
 export type Preset = Named & {
   scope: 'universal' | 'global' | 'selective';
   models?: string[];
@@ -41,6 +43,7 @@ export type Desk = {
   worlds: (Named & { ids: string[] })[];
   filters: (Named & { attrs: Lane[] })[];
   presets: Preset[];
+  collections?: Collection[];
   masters: number[];
 };
 export function emptyDesk(): Desk {
@@ -285,7 +288,7 @@ export function validateDesk(show: Show) {
     return;
   }
   if (
-    !allowed(d, 'groups worlds filters presets masters') ||
+    !allowed(d, 'groups worlds filters presets masters collections') ||
     !list(d.masters, 8, 8) ||
     !d.masters.every((n) => inside(n, 1, 1200))
   )
@@ -308,6 +311,20 @@ export function validateDesk(show: Show) {
       throw Error('Choose distinct filter attributes.');
   for (const p of d.presets) checkPreset(p, patch);
   for (const p of d.presets) resolve(d, p);
+  if (d.collections !== undefined) {
+    checkPool(d.collections, 'presets');
+    for (const c of d.collections) {
+      if (!list(c.presets, lanes.length, 2) || c.presets.some((n) => !int(n)))
+        throw Error('Collection ' + c.n + ' needs at least two preset numbers, one per attribute.');
+      const attrs = new Set<Lane>();
+      for (const n of c.presets) {
+        const { attr } = pool(d.presets, n, 'preset');
+        if (attrs.has(attr))
+          throw Error('Collection ' + c.n + ' includes ' + attr + ' twice. Choose one preset per attribute.');
+        attrs.add(attr);
+      }
+    }
+  }
   let budget = 0;
   for (const [i, stack] of stacks.entries())
     for (const c of stack)

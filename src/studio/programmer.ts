@@ -230,6 +230,26 @@ export function recallLine(s: Session, index: number): Session {
     preset: pool(d.presets, r.preset, 'preset'),
   };
 }
+// Recall appends to the private command draft. The full cue is validated
+// once after expansion, so no lane can commit or overwrite a line alone.
+function appendCollection(s: Session, n: number) {
+  const d = s.show.desk!;
+  const entry = pool(d.collections ?? [], n, 'collection');
+  if (s.held.length) throw Error('Store or clear all held values before recalling a collection.');
+  const attrs = s.filter ? pool(d.filters, s.filter, 'filter').attrs : undefined;
+  const selected = entry.presets.map((id) => pool(d.presets, id, 'preset'))
+    .filter((p) => !attrs || attrs.includes(p.attr));
+  if (!selected.length) throw Error('The active filter excludes every attribute in collection ' + n + '.');
+  if ((currentCue(s).recipes?.length ?? 0) + selected.length > 64)
+    throw Error('This collection would exceed 64 recipe lines in the cue.');
+  for (const preset of selected) {
+    s.preset = preset;
+    s.selectedLine = -1;
+    draftRecipe(s, false);
+  }
+  s.selectedLine = -1;
+  s.audition = false;
+}
 export function applyLine(original: Session, input: string): Session {
   const s = fork(original),
     d = s.show.desk!;
@@ -295,6 +315,24 @@ export function applyLine(original: Session, input: string): Session {
   } else if ((m = /^preset\s+(\d+)$/i.exec(line))) {
     s.preset = pool(d.presets, +m[1], 'preset');
     s.audition = true;
+  } else if ((m = /^store\s+collection\s+(\d+)\s+(all|presets?\s+\d+(?:\s*,\s*\d+)*)(?:\s+([^\s,/].*?))?(\s+\/overwrite)?$/i.exec(line))) {
+    const n = +m[1];
+    const old = d.collections?.find((c) => c.n === n);
+    if (old && !m[4]) throw Error('Already stored. Add /overwrite to replace the collection for future recalls.');
+    const presets = /^all$/i.test(m[2])
+      ? d.presets.map((p) => p.n)
+      : m[2].replace(/^presets?\s+/i, '').split(',').map(Number);
+    const name = m[3]?.trim() || old?.name || 'Collection ' + n;
+    d.collections = put(d.collections ?? [], { n, name, presets });
+  } else if ((m = /^collection\s+(\d+)(?:\s+at\s+(?:sequence\s+(\d+)\s+)?cue\s+(\d+(?:\.\d+)?))?(?:\s+part\s+(\d+))?$/i.exec(line))) {
+    if (m[2]) s.sequence = +m[2];
+    if (m[3]) s.index = callIndex(sequenceCues(s), +m[3]);
+    if (m[4]) s.part = +m[4];
+    appendCollection(s, +m[1]);
+  } else if ((m = /^delete\s+collection\s+(\d+)$/i.exec(line))) {
+    const entry = pool(d.collections ?? [], +m[1], 'collection');
+    d.collections = d.collections!.filter((c) => c !== entry);
+    if (!d.collections.length) delete d.collections;
   } else if ((m = /^(world|filter)\s+(\d+)$/i.exec(line))) {
     const n = +m[2];
     if (m[1].toLowerCase() === 'world') {
@@ -328,11 +366,16 @@ export function applyLine(original: Session, input: string): Session {
       s.world = n;
     }
     if (kind === 'filter') {
-      const attrs = name.split(',').map((a) => a.trim()) as Lane[];
+      const text = m[3] && m[3].toLowerCase() !== '/overwrite' ? m[3] : undefined;
+      const attrs = text ? text.split(',').map((item) => {
+        const lane = lanes.find((a) => a.toLowerCase() === item.trim().toLowerCase());
+        if (!lane) throw Error('Unknown filter attribute “' + item.trim() + '”. Use comma-separated attributes such as level,color.');
+        return lane;
+      }) : [s.preset.attr];
       d.filters = put(d.filters, {
         n,
-        name,
-        attrs: attrs.every((a) => lanes.includes(a)) ? attrs : [s.preset.attr],
+        name: text ?? attrs.join(','),
+        attrs,
       });
       s.filter = n;
     }
@@ -386,6 +429,8 @@ export function applyLine(original: Session, input: string): Session {
     }
     if (kind === 'preset') {
       pool(d.presets, n, kind);
+      const uses = d.collections?.find((c) => c.presets.includes(n));
+      if (uses) throw Error('Preset ' + n + ' belongs to collection ' + uses.n + '. Update or remove the collection first.');
       d.presets = d.presets.filter((p) => p.n !== n);
       if (s.preset.n === n) s.preset = initialPreset(nextIndex(d.presets));
     }
