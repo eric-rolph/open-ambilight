@@ -59,4 +59,10 @@ Lift is the highest sampled mean of per-fixture RGB peaks in the first 250 ms of
 
 All three alternatives across four cases survived Studio reopen and export. Each had two positive lifts, totaling 24. No final draft triggered the preset review warnings. The smaller model used three second attempts. Qwen4 used none in its warm run. There is one repeated encoded frame per theatre draft. On the 400-unit rig the shared layers still report missing zoom on 160 receivers and missing iris and frost on 24 of 48 receivers in one group. These are mixed-capability layers. Do not interpret a valid 101-universe software patch as evidence of physical compatibility.
 
+### Reading the results
+
+Only Nightfall cues 7 and 23 follow a suspension. Cue 12 and finale 28 follow builds and receive no lift score under revision 1. All six strip releases had the same brightest-cell peak of .83137. The differences in strip lift came entirely from the preceding suspensions.
+
+As a separate follow-up, average the 120 individual cell peaks at each sample, then take the highest of those means in each release window. For the two releases the baseline reached .698 and .704, Qwen2.5 reached .555 and .556, and Qwen4 reached .565 and .567. All 120 cells exceeded the 5% threshold at each of those maxima. The distinction matters because one bright cell can set the peak of a strip. These extra measurements do not change the scoring method or rank the designs.
+
 The Nightfall stem-assisted drafts left 30.1% of fixture samples dark on the baseline, 37.3% for the small model and 50.7% for Qwen4. Darkness can create contrast or hide the act. No human votes were collected. The small model's mix-only changes were weaker than the baseline on both releases. Qwen4's two lifts did not consistently improve with stems. No model or analysis method has established artistic superiority.
