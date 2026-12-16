@@ -54,6 +54,7 @@ export function guide() {
   open(
     'Quick guide',
     `<h3>Find your way around</h3><p>Open Tools or press / to search. Try “cue 7”, “fixture 12”, “dmx 1.001” or an app name. Use the pin beside a tool to keep it within reach. In Preview, opening a cue from search holds it for editing. Follow resumes the timeline.</p>
+    <h3>Arrange your workspace</h3><p>On desktop, drag the edges of the side panels or the divider above playback. Double-click to reset a size. Choose Layout to swap panels and save arrangements for this view. Open Cue monitor from Tools for a read-only second screen.</p>
     <h3>Rehearse a song</h3><p>The demo starts muted. Click the speaker to listen, or click the song title to choose a recording or change shows. Drag across its waveform to scrub. Each colored block holds a separate look. Drag its left edge to retime it. Hold Shift to snap to beats.</p>
     <h3>Shape a look</h3><p>Choose a layer to edit its palette and response to music. The top layer draws last. Drag layers to reorder. Use Target to pick a group or a range of fixture numbers. Hold keeps your current cue active while the music plays. Follow restores time-based changes.</p>
     <h3>Refine generated cues</h3><p>Choose Refine in Design or Director. Choose a section and layers. Describe a palette, speed or movement, then review each change. Switch between Original and Proposed on stage, uncheck any changes to leave out and apply. Follow resumes the timeline.</p>
@@ -68,6 +69,7 @@ export function guide() {
       ['B', 'Blackout / restore'],
       ['T', 'Tap tempo'],
       ['F', 'Expand / restore stage'],
+      ['Shift + W', 'Workspace layout'],
       ['Ctrl / ⌘ + K', 'Show assistant'],
       ['J', 'Choreography'],
       ['I', 'Cue timing'],

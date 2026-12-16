@@ -20,6 +20,8 @@ const names = new Map([
     ['update mvr', 'reviseMvr'], ['native projects', 'exchange:native'], ['file exchange', 'exchange'],
     ['ai director', 'conduct'], ['show director', 'conduct'], ['tracking', 'tracking'],
     ['help', 'help'], ['shortcuts', 'help'],
+    ['cue monitor', 'monitor'], ['second screen', 'monitor'], ['operator monitor', 'monitor'],
+    ['layout', 'workspace'], ['workspace', 'workspace'], ['workspaces', 'workspace'],
 ]);
 
 export function exactTool(query: string): string | undefined {

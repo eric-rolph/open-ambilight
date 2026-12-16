@@ -198,7 +198,10 @@ import { hasMatrix, isPixelBank, physicalBank } from './pixelLook';
 import { DemoWall, demoTrack } from '../walls/demo';
 import { preparePlayerAudio } from './playerAudio';
 
+import { WorkspaceLayout } from './workspace';
+
 const root = byId('studio');
+const workspace = new WorkspaceLayout(root);
 const scene = new Stage(byId<HTMLCanvasElement>('scene'), () => {
   dirty = true;
 });
@@ -1050,7 +1053,7 @@ function status() {
   byId('status').innerHTML =
     `<div class="row">${btn('patch', 'Box', s.fixtures.length + (s.fixtures.length === 1 ? ' fixture' : ' fixtures'), 'Open patch')}<span>${patch.pixels.toLocaleString()} ${patch.pixels === 1 ? 'pixel' : 'pixels'}</span>
     <span>${patch.universes.length} ${patch.universes.length === 1 ? 'universe' : 'universes'}</span>${!patch.valid ? btn('patch', 'CircleHelp', 'Check patch', patch.errors[0], 'warn') : ''}</div>
-    <div class="row">${media.active ? btn('media', 'Clapperboard', 'Media', 'Pixel mapping', 'active') : ''}<span id="sync"></span><span id="saving">${run ? 'Temporary set controls' : !history.saved ? 'Save failed' : director ? 'Director draft · unsaved' : example ? 'Example autosave' : 'Local autosave'}</span>${btn('files', 'FileText', 'Paperwork', 'Import, export and print')}</div>`;
+    <div class="row">${media.active ? btn('media', 'Clapperboard', 'Media', 'Pixel mapping', 'active') : ''}${btn('workspace', 'LayoutGrid', 'Layout', 'Workspace layout (Shift+W)', 'ws-open', 'aria-keyshortcuts="Shift+W"')}<span id="sync"></span><span id="saving">${run ? 'Temporary set controls' : !history.saved ? 'Save failed' : director ? 'Director draft · unsaved' : example ? 'Example autosave' : 'Local autosave'}</span>${btn('files', 'FileText', 'Paperwork', 'Import, export and print')}</div>`;
 }
 function render() {
   if (signals && mode !== 'live') leaveSignals();
@@ -1058,6 +1061,7 @@ function render() {
   // Switching to Design hides the sheet. A hidden table reports both offsets as zero.
   rememberSheet();
   root.dataset.mode = mode;
+  workspace.sync();
   root.classList.toggle('expanded', expanded);
   header();
   stageViews();
@@ -1398,6 +1402,7 @@ function selectFixture(f: Fixture) {
   opened.add(f.group);
   if (mode !== 'design') switchMode('design');
   else inspectors();
+  workspace.reveal('right');
   dirty = true;
 }
 function addFixtures(list: Fixture[], copyTimingFrom?: string) {
@@ -1412,6 +1417,7 @@ function addFixtures(list: Fixture[], copyTimingFrom?: string) {
   if (mode !== 'patch') {
     scene.view = 'plot';
     selected = added[0].id;
+    workspace.reveal('right');
     opened.add(added[0].group);
   }
   commit(true, true);
@@ -3837,6 +3843,8 @@ async function act(action: string, reviewed?: Director) {
       if (!history.saved && !confirm('Changes could not be saved locally. Leave this show?')) return;
       audio.pause();
       return location.assign(v === 'older' && home.olderWorkspace ? './?show=workspace' : home.destination);
+    case 'workspace':
+      return workspace.edit(() => safe(() => monitor.open()));
     case 'project':
       return menus.project(s, history.saved, patch, home?.switchLabel, home?.olderWorkspace, {
         find: v === 'find',
@@ -3856,6 +3864,7 @@ async function act(action: string, reviewed?: Director) {
         hold();
         selected = '';
         switchMode('design');
+        workspace.reveal('right');
         sheetPositions.delete('cues');
       } else {
         if (!s.fixtures[i]) throw Error('Find the fixture again in this show.');
@@ -4240,6 +4249,7 @@ async function act(action: string, reviewed?: Director) {
       hold();
       selected = '';
       switchMode('design');
+      workspace.reveal('right');
       byId('right').scrollTop = 0;
       if (innerWidth <= 860) root.dataset.drawer = 'right';
       return;
@@ -4691,6 +4701,7 @@ async function act(action: string, reviewed?: Director) {
       sheet(true);
       return;
     case 'layer':
+      workspace.reveal('right');
       layerIndex = i;
       selected = '';
       inspectors();
@@ -4967,6 +4978,7 @@ document.addEventListener('keydown', (e) => {
             b: 'black',
             t: 'tap',
             f: 'expand',
+            w: e.shiftKey && mode !== 'live' && !expanded ? 'workspace' : '',
             l: 'setlist',
             p: 'palettes',
             m: 'balance',
@@ -5233,6 +5245,8 @@ function tick(now: number) {
       blackout,
       undefined,
       'Read-only preview',
+      undefined, undefined,
+      { playing: audio.playing, output: false, source: 'console' },
     );
   } else if (director) {
     const plan = director.cues;
@@ -5246,6 +5260,8 @@ function tick(now: number) {
       blackout,
       undefined,
       director.held ? 'Held' : isLauncher() ? 'AI Director' : 'Show Director',
+      undefined, undefined,
+      { playing: audio.playing, output: !!connection, source: 'director', liveDirector: !plan.length },
     );
   } else
     monitor.update(
@@ -5259,6 +5275,12 @@ function tick(now: number) {
       msc ? msc.pausedAt !== undefined ? 'MSC fade paused' : 'MSC preview' : mtcLabel,
       run,
       stack,
+      {
+        playing: audio.playing, output: !!connection, queuedAt: queued?.at,
+        source: msc ? 'msc' : chase ? 'external' : 'timeline',
+        locked: chase instanceof LtcInput ? chase.status(now, s.duration).state === 'locked'
+          : chase ? /^MTC \d/.test(mtcLabel ?? '') : undefined,
+      },
     );
   const target = director?.cue ?? (mode === 'live' ? looks.overlay(cue()) : cue());
   // Paused recall previews the selected look. Seeking into a fade still shows the in-between frame.

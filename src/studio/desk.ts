@@ -1,3 +1,6 @@
+import { attached, openMonitor, type MonitorScreen, type MonitorTransport } from './operatorMonitor';
+import { visibleColors } from './arcColor';
+import { callLabel } from './callNumbers';
 import { cueDuration } from './transition';
 import type { SetRun } from './setRun';
 import type { CueStack } from './cueStack';
@@ -24,41 +27,47 @@ function stackCountdown(stack: CueStack, next: Cue) {
   return label + ' · ' + countdown + ' left';
 }
 
-// The second display never opens a device or runs its own clock. The primary desk pushes
-// plain text and progress to it, so show files cannot inject operator-window markup.
+const defaultTransport: MonitorTransport = { playing: true, output: false, source: 'timeline' };
+
+function countdown(seconds: number) {
+  const hundredths = Math.max(0, Math.ceil(seconds * 100));
+  return clock(Math.floor(hundredths / 100)) + '.' + pad(hundredths % 100);
+}
+
+function transportLabel(status: MonitorTransport, follow: boolean, stack?: CueStack) {
+  if (stack) {
+    if (stack.paused) return 'Stack paused';
+    if (!stack.started) return 'Ready for GO';
+    return stack.automatic ? 'Auto advance' : 'Manual GO';
+  }
+  if (status.source === 'console') return 'Console input';
+  if (status.source === 'msc') return 'Show control';
+  if (status.source === 'external') return status.locked ? 'Clock locked' : 'Clock hold';
+  if (!follow) return status.playing ? 'Cue held · Track playing' : 'Cue held';
+  return status.playing ? 'Playing' : 'Paused';
+}
+
+const sourceNames = {
+  timeline: 'Timeline',
+  external: 'Timecode',
+  msc: 'MIDI Show Control',
+  director: 'Show Director',
+  console: 'Console input',
+};
+
 export class CueMonitor {
-  private window: Window | null = null;
-  private last = 0;
+  private screen?: MonitorScreen;
+  private last = -Infinity;
+
   open() {
-    if (this.window && !this.window.closed) {
-      this.window.focus();
+    if (this.screen && attached(this.screen)) {
+      this.screen.window.focus();
       return;
     }
-    const w = window.open('', '_blank', 'popup,width=940,height=610');
-    if (!w) throw Error('Allow a second window for the cue monitor.');
-    this.window = w;
-    w.document.title = 'Open Ambilight · Cue monitor';
-    w.document.head.insertAdjacentHTML(
-      'beforeend',
-      `<style>
-      *{box-sizing:border-box}body{margin:0;background:#101117;color:#f6f7fe;font:500 clamp(16px,2.3vw,32px) system-ui;display:grid;gap:4vh;padding:5vw;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-      header,footer{display:flex;align-items:baseline;justify-content:space-between;gap:1vh 2vw;color:#abaebd;flex-wrap:wrap}
-      #clock{color:#fff;font-size:1.5em}h1,h2,p{margin:.14em 0}
-      h1{font-size:2.75em;line-height:1.1}h2{font-size:1.6em}
-      #notes{font-size:1.32em;color:#d5d8e9;white-space:pre-wrap;margin:2vh 0}
-      #state{color:#bca4ff}#nextNotes{color:#bbc0d5;white-space:pre-wrap}
-      #standby{font-weight:700;color:#a9e0d4}#until{color:#e2e4f6}
-      body[data-paused] #state,body[data-paused] #standby{color:#f7cb83}
-      body[data-paused] #fill{background:#f7cb83}
-      @media(max-height:640px){body{gap:3vh;padding:3vw}h1{font-size:2.4em}#notes{font-size:1.15em}}
-      #progress{height:7px;background:#30303b}#fill{height:100%;background:#ab9afe}
-      #black{background:#742332;border-radius:6px;padding:.2em .6em;font-weight:bold}
-    </style>`,
-    );
-    w.document.body.innerHTML = `<header><span id="show"></span><b id="black" hidden>Blackout</b><span id="clock"></span></header>
-    <section><span id="state"></span><h1 id="cue"></h1><p id="notes"></p></section><div id="progress"><div id="fill"></div></div>
-    <section><footer><span id="standby">Next cue</span><span id="until"></span></footer><h2 id="next"></h2><p id="nextNotes"></p></section>`;
+    this.screen = openMonitor();
+    this.last = -Infinity;
   }
+
   update(
     now: number,
     s: Show,
@@ -70,98 +79,126 @@ export class CueMonitor {
     externalClock = '',
     run?: SetRun,
     stack?: CueStack,
+    transport: MonitorTransport = defaultTransport,
   ) {
-    const w = this.window;
-    if (!w || w.closed || now - this.last < 55) return;
+    const screen = this.screen;
+    if (!screen || now - this.last < 55) return;
+    if (!attached(screen)) {
+      this.screen = undefined;
+      return;
+    }
     this.last = now;
     try {
-      const doc = w.document;
+      const doc = screen.document;
+      const node = (id: string) => doc.getElementById(id)!;
       const label = (key: string, value: string) => {
-        const el = doc.getElementById(key)!;
-        if (el.textContent !== value) el.textContent = value;
+        const el = node(key);
+        if (el.textContent !== value) {
+          el.textContent = value;
+          if (key === 'notes' || key === 'nextNotes') el.scrollTop = 0;
+        }
       };
       const index = stack?.current ?? i,
         c = s.cues[index],
         j = stack?.next ?? queued ?? index + 1,
         n = s.cues[j]; // Stack uses -1 for the end. Never wrap to the final cue.
+      if (!c) return;
       const nextSong = n ? undefined : run?.nextItem;
-      doc.body.toggleAttribute('data-paused', !!stack?.paused);
-      label(
-        'show',
-        run ? pad(run.index + 1) + ' / ' + pad(run.list.items.length) + '  ·  ' + run.item.name : s.name,
-      );
-      label('clock', clock(stack?.time ?? t, true));
-      label('cue', pad(c.callNumber ?? index + 1) + '  ' + c.name);
+      const external = transport.source === 'external';
+      const consoleInput = transport.source === 'console';
+      const msc = transport.source === 'msc';
+      const director = transport.source === 'director';
+      const liveDirector = director && transport.liveDirector;
+      const singleLook = consoleInput || (director && (liveDirector || !follow));
+      const timed = follow && !singleLook && !msc && (!external || transport.locked);
+      const moving = external ? !!transport.locked : transport.playing;
+      doc.body.toggleAttribute('data-paused', stack ? stack.paused : !consoleInput && !(follow && !msc && moving));
+      doc.body.toggleAttribute('data-output', transport.output);
+      doc.body.toggleAttribute('data-black', black);
+      node('black').hidden = !black;
+      label('output', transport.output ? 'Output connected' : 'Preview');
+      label('transport', transportLabel(transport, follow, stack));
+      label('source', stack ? 'Live stack' : sourceNames[transport.source]);
+      label('sequence', singleLook ? '' : 'Row ' + (index + 1) + ' of ' + s.cues.length);
+      label('show', run ? pad(run.index + 1) + ' / ' + pad(run.list.items.length) + '  ·  ' + run.item.name : s.name);
+      label('clock', consoleInput ? '' : clock(stack?.time ?? t, true));
+      label('cue', singleLook ? c.name : callLabel(c, index) + '  ' + c.name);
       label('notes', [run?.item.notes, c.notes].filter(Boolean).join('\n'));
-      let progress = 1;
+      let progress = 0;
+      let meter = '';
+      let countLabel = '';
       if (stack) {
         const phase = stack.paused || stack.remaining === null ? stack.status : clock(stack.age, true);
         const fade = stack.mix < 1 ? ' · Fade ' + Math.floor(stack.mix * 100) + '%' : '';
-        label(
-          'state',
-          'Program · Live stack · ' + phase + ' · ' + Math.round(stack.rate * 100) + '% rate' + fade,
-        );
+        label('state', 'Program · Live stack · ' + phase + ' · ' + Math.round(stack.rate * 100) + '% rate' + fade);
         label(
           'standby',
           n
-            ? 'Standby · ' + (stack.automatic ? 'Auto' : 'GO') + ' ' + pad(n.callNumber ?? j + 1)
-            : run
-              ? 'Standby song'
-              : 'Stack complete',
+            ? 'Standby · ' + (stack.automatic ? 'Auto' : 'GO') + ' ' + callLabel(n, j)
+            : nextSong ? 'Standby song' : 'Stack complete',
         );
         label('until', n ? stackCountdown(stack, n) : nextSong ? 'Manual GO' : '');
         progress = stack.automatic ? stack.progress : stack.mix;
+        meter = stack.automatic ? (n?.trigger?.kind === 'hit' ? 'Trigger level' : 'Automatic advance') : 'Fade';
       } else {
-        label(
-          'state',
-          (externalClock?.startsWith('MSC ') ? externalClock : follow ? externalClock || 'Following track' : 'Manual hold') +
-            ' · ' +
-            cueDuration(c).toFixed(2) +
-            ' s fade',
-        );
-        label('standby', n || !run ? 'Next cue' : 'Standby song');
-        const handoff =
-          nextSong &&
-          run &&
-          (externalClock
-            ? 'MIDI hold'
+        const state = msc || external || consoleInput ? externalClock
+          : follow ? externalClock || 'Following track' : 'Manual hold';
+        label('state', consoleInput ? state : state + ' · ' + cueDuration(c).toFixed(2) + ' s fade');
+        label('standby', singleLook ? 'Control' : nextSong ? 'Standby song' : queued != null ? 'Queued cue' : 'Next cue');
+        let until = '';
+        if (queued != null) {
+          until = transport.queuedAt == null ? 'Queued' : countdown((transport.queuedAt - now) / 1000);
+          if (transport.queuedAt != null) countLabel = 'Launch in';
+        } else if (n && timed) {
+          until = countdown(n.time - t);
+          countLabel = moving ? 'Starts in' : 'Time to cue';
+        } else if (n) {
+          until = external ? 'Awaiting clock' : msc ? 'MSC GO' : 'Manual GO';
+        } else if (nextSong && run) {
+          const handoff = external ? 'Timecode hold' : msc ? 'MIDI hold'
             : run.transition === 'Auto next' && (!follow || black || document.hidden)
-              ? 'Manual GO'
-              : run.transition);
-        label(
-          'until',
-          queued != null
-            ? 'Queued'
-            : n && follow
-              ? clock(Math.max(0, n.time - t))
-              : handoff
-                ? handoff +
-                  (handoff === 'Auto next' ? ' · ' + clock(Math.ceil(Math.max(0, s.duration - t))) : '')
-                : '',
-        );
-        if (follow) progress = Math.min(1, Math.max(0, (t - c.time) / ((n?.time ?? s.duration) - c.time)));
+              ? 'Manual GO' : run.transition;
+          until = handoff + (handoff === 'Auto next' ? ' · ' + countdown(s.duration - t) : '');
+        }
+        label('until', until);
+        if (timed && queued == null && (n?.time ?? s.duration) > c.time) {
+          progress = Math.min(1, Math.max(0, (t - c.time) / ((n?.time ?? s.duration) - c.time)));
+          meter = 'Cue progress';
+        }
       }
-      label(
-        'next',
-        n
-          ? pad(n.callNumber ?? j + 1) + '  ' + n.name
-          : nextSong
-            ? pad(run!.standby + 1) + '  ' + nextSong.name
-            : run
-              ? 'End of set'
-              : stack
-                ? 'End of stack'
-                : 'End of cue list',
-      );
-      label('nextNotes', n?.notes ?? (nextSong ? nextSong.notes : ''));
-      doc.getElementById('black')!.hidden = !black;
-      doc.getElementById('fill')!.style.width = progress * 100 + '%';
+      label('countLabel', countLabel);
+      let nextLabel = 'End of cue list';
+      if (n) nextLabel = callLabel(n, j) + '  ' + n.name;
+      else if (nextSong && run) nextLabel = pad(run.standby + 1) + '  ' + nextSong.name;
+      else if (run) nextLabel = 'End of set';
+      else if (stack) nextLabel = 'End of stack';
+      else if (consoleInput) nextLabel = 'Listening to console';
+      else if (director && !follow) nextLabel = 'Look held';
+      else if (liveDirector) nextLabel = moving ? 'Following live music' : 'Waiting for music';
+      label('next', nextLabel);
+      label('nextNotes', n?.notes ?? nextSong?.notes ?? '');
+      node('progress').style.visibility = meter ? 'visible' : 'hidden';
+      node('progress').setAttribute('aria-label', meter || 'Cue progress');
+      node('progress').setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+      node('fill').style.width = progress * 100 + '%';
+      const layer = consoleInput ? undefined : c.layers.findLast(l => l.enabled);
+      node('palette').hidden = !layer;
+      if (layer) {
+        const palette = visibleColors(c, layer);
+        for (const [slot, color] of palette.entries()) node('ink' + slot).style.backgroundColor = color;
+      }
+      screen.received();
     } catch {
-      this.window = null;
+      // A monitor failure must never interrupt the primary desk.
+      this.close();
     }
   }
+
   close() {
-    this.window?.close();
-    this.window = null;
+    const screen = this.screen;
+    this.screen = undefined;
+    if (!screen || !attached(screen)) return;
+    screen.dispose();
+    screen.window.close();
   }
 }
