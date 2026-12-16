@@ -1,3 +1,4 @@
+import { prepareTimeline } from './prepareTimeline';
 import { DmxOutput } from './dmx';
 import { encodeDmx } from './patch';
 import {
@@ -130,7 +131,9 @@ host.onmessage = ({ data: m }) => {
     if (m.kind === 'close') return void shutdown();
     if (m.kind === 'init') {
       if (core) throw Error('Already running.');
-      core = playbackCore(m.setup);
+      const { setup } = m;
+      if (setup.mode === 'timeline') prepareTimeline(setup.show, setup.rate, () => playbackCore(setup));
+      core = playbackCore(setup);
       clock = new PlaybackClock(m.setup.rate, performance.now());
       return run();
     }

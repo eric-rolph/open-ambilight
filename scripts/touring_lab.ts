@@ -20,6 +20,7 @@ const { values } = parseArgs({
     offset: { type: 'string' },
     meter: { type: 'string' },
     markers: { type: 'string' },
+    prepare: { type: 'boolean' },
     'strict-timing': { type: 'boolean' },
     'strict-music': { type: 'boolean' },
     all: { type: 'boolean' },
@@ -59,6 +60,7 @@ for (const key of chosen) {
           },
         }
       : exampleInput(key as Exclude<LabRig, 'current'>);
+  input.prepare = values.prepare;
   const { show } = input.plan;
   const faults = defaultFaults(show, buildPatch(show.fixtures));
   const report = runLab({
@@ -98,6 +100,8 @@ for (const key of chosen) {
       fixtures: r.fixtures,
       universes: r.universes,
       frames: r.frames,
+      setupMs: r.setupMs,
+      preparationFrames: r.preparationFrames,
       cyclesOver: r.overBudget,
       p99: r.p99Ms,
       readyP99: r.timing.readyP99Ms,

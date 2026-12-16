@@ -1,4 +1,4 @@
-import { paintConsole } from './consoleInput';
+import { paintConsole, prepareReceiver } from './consoleInput';
 import { beamControls } from './beamControl';
 import { holdChannel } from './patch';
 import { splitWheel, wheelMotion, wheelWord } from './goboSlots';
@@ -10,10 +10,11 @@ import { PlayerCore } from './playerCore';
 import { playerSignal } from './playerRenderer';
 import type { PlayerPlan } from './playerPackage';
 import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
+import { prepareTimeline } from './prepareTimeline';
 import { cycleMs, rigHz, RigTiming } from './rigTiming';
 export { rigHz };
 type Receiver = NonNullable<Parameters<typeof paintConsole>[1]>;
-export type RigInput = { plan: PlayerPlan; bins?: Uint8Array };
+export type RigInput = { plan: PlayerPlan; bins?: Uint8Array; prepare?: boolean };
 export type RigReport = ReturnType<typeof rehearseRig>;
 /** Borrowed buffers from the clean receiver, valid only during this callback. */
 export type RigObserver = (tick:number, cue:number, wire:Uint8Array, decoded:Frame, patch:Patch, cpuMs:number, music:number, attack:number, readyMs:number) => void;
@@ -117,14 +118,18 @@ export function receiveRig(data: Uint8Array, patch: Patch, rx: Receiver) {
 }
 
 export function rehearseRig(
-  { plan, bins = new Uint8Array() }: RigInput,
+  { plan, bins = new Uint8Array(), prepare = false }: RigInput,
   progress?: (fraction: number) => void,
   capture?: (data: Uint8Array, tick: number) => void,
   observe?: RigObserver,
 ) {
+  const setup = performance.now();
   const { show } = plan;
   const measured = show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
-  const signal = measured ? (t: number) => recordingAnalysis(t, plan.sensitivity) : playerSignal(plan, bins);
+  const signalForRun = () => measured ? (t: number) => recordingAnalysis(t, plan.sensitivity) : playerSignal(plan, bins);
+  const preparationFrames = prepare
+    ? prepareTimeline(show, rigHz, () => new PlayerCore(show, 'timeline', signalForRun())) : 0;
+  const signal = signalForRun();
   let music = 0, attack = 0;
   const player = new PlayerCore(show, 'timeline', observe ? t => {
     const sample = signal(t);
@@ -134,7 +139,7 @@ export function rehearseRig(
   } : signal);
   const patch = player.patch;
   const receiver: Receiver = { protocol: 'Art-Net', start: 0, records: new Map() };
-  const returned: Frame = { rgb: new Map(), aim: new Map() };
+  const returned = prepareReceiver(patch);
   // Levels already include the faders. Apply unity when decoding the wire image.
   const neutral = { ...show, master: 1, levels: { ...show.levels } };
   for (const f of show.fixtures) neutral.levels[f.group] = 1;
@@ -305,7 +310,7 @@ export function rehearseRig(
   return {
     name: show.name, frames, hz: rigHz, duration: show.duration, universes, fixtures: stats.length,
     signal: measured ? 'Nightfall measured' : plan.audio, customModes: patch.rows.filter(r => r.custom).length,
-    packetsPerSecond: universes * rigHz, elapsedMs, ...timing.finish(),
+    packetsPerSecond: universes * rigHz, setupMs: begin - setup, preparationFrames, elapsedMs, ...timing.finish(),
     maxLit, darkErrors, positionErrors, wheelSamples, zoomSamples, blackoutsUnderLight: cues.filter(c => c.blackout).length,
     focusSamples: samples.focusDistance, irisSamples: samples.iris, frostSamples: samples.frost,
     focusDefaults: defaults.focusDistance, irisDefaults: defaults.iris, frostDefaults: defaults.frost,

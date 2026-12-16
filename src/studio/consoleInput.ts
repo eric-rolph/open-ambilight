@@ -94,6 +94,19 @@ function decoder(mode: Personality): Decoder {
   return plan;
 }
 
+// Compile the channel assignments and allocate receiver buffers at patch
+// load. Leave every byte dark until the first complete record arrives.
+export function prepareReceiver(patch: Patch): Frame {
+  if (!patch.valid) throw Error(patch.errors[0]);
+  const frame: Frame = { rgb: new Map(), aim: new Map() };
+  for (const { id, fixture, custom } of patch.rows) {
+    if (custom) decoder(custom.mode);
+    frame.rgb.set(id, new Uint8Array(fixture.ledCount * 3));
+    frame.aim.set(id, { pan: fixture.pan, tilt: fixture.tilt });
+  }
+  return frame;
+}
+
 function customMode(
   mode: Personality,
   fixture: Fixture,
