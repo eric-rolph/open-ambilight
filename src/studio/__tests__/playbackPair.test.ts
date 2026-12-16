@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { makeExecutor } from '../executorDesign';
 import { explainOutput } from '../explainOutput';
 import type { Cue, Show } from '../model';
-import { loadPlaybackPair } from '../playbackPair';
+import { loadPlaybackPair, replayTime } from '../playbackPair';
 import { createShow, fixture, makeLayer } from '../presets';
 import { replaySamples, type PairResponse, type PlaybackPair, type Replay } from '../replayFrames';
 
@@ -132,4 +132,14 @@ it('loads the preview worker only on demand and releases it on completion, fault
   await expect(load()).rejects.toMatchObject({ name: 'AbortError' });
   expect(terminate).toHaveBeenCalledTimes(3);
   expect(postMessage).toHaveBeenCalledTimes(3);
+});
+
+it('keeps a cue or recorded action when moving to the show grid', () => {
+  const go = 30.205045000000002;
+  expect(replayTime(0, go, go, 38)).toBe(30.225);
+  expect(replayTime(go, go, go, 38)).toBe(go);
+  expect(replayTime(0, 30.199, 20, 30.2)).toBe(30.175);
+  expect(replayTime(0, go, 20, 38, true)).toBe(30.225);
+  expect(replayTime(0, go, 20, 30.21, true)).toBeUndefined();
+  expect(replayTime(0, go, go, 30.21)).toBeUndefined();
 });

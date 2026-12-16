@@ -37,7 +37,7 @@ async def check(page, client, base, song):
 
     page.on("request", observe)
 
-    async def tool(name, **args):
+    async def tool(name, /, **args):
         result = await client.call_tool(name, args)
         assert not result.isError, name + " failed"
         text = result.model_dump_json()
@@ -121,6 +121,23 @@ async def check(page, client, base, song):
     linked = await verify(True)
     assert linked["revision"] != plain["revision"]
     assert linked["channels"] != plain["channels"], "Expected an audio-reactive output change"
+    # Check that every comparison follows the same signal as the inspector,
+    # including 641 frames of prior history, with no bins in tool responses.
+    draft = await tool("propose_edit", revision=linked["revision"], name="Half", lines=["master 50%"])
+    pair = dict(id=draft["id"])
+    comparison = await tool("compare_output", **pair, times=[16])
+    assert comparison["playback"] == "take" and comparison["audio"] == "recording"
+    report = await tool("rehearse_output", **pair, scope="show")
+    assert report["audio"] == "recording" and report["sensitivity"] == 1.75 and report["changed"]
+    peak = report["rows"][0]["peak"]
+    for key, view, side in (("from", dict(peer=draft["id"]), "before"), ("to", pair, "after")):
+        result = await tool("explain_output", **view, **peak[side], time=peak["time"], replayFrom=peak["replayFrom"],
+                            expected=dict(universe=peak["universe"], channel=peak["channel"], value=peak[key]))
+        assert result["verified"] and result["audio"] == "recording"
+    image = await tool("render_comparison", **pair, times=[16], replayFrom=0, camera="pixels")
+    sample = image["samples"][0]
+    assert sample["history"]["frames"] == 641 and sample["history"]["sensitivity"] == 1.75
+    assert sample["history"]["audio"] == "recording" and sample["delta"]["changedPixels"] > 0
     await q("#sl-refresh").click()
     cleared = await verify(False)
     assert cleared["revision"] != linked["revision"] and cleared["channels"] == plain["channels"]
@@ -185,8 +202,11 @@ async def main(base):
             try:
                 context = await browser.new_context(viewport={"width": 1520, "height": 965},
                                                     service_workers="block", reduced_motion="reduce")
+                # Mirrored preview assets can trigger Chrome's local network prompt.
+                # Model consent for this disposable loopback origin only, as in smoke_studio_link.
+                await context.grant_permissions(["local-network-access"], origin=LAUNCHER.rstrip("/"))
                 page = await context.new_page()
-                params = StdioServerParameters(command="node", args=[str(SERVER), "--studio"])
+                params = StdioServerParameters(command="node", args=[str(SERVER), "--studio", "--render"])
                 async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as client:
                     await client.initialize()
                     await check(page, client, base, song)

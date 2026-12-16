@@ -1,6 +1,5 @@
 import { cueAt, type Show } from './model';
-import { loadPlaybackPair, type PlaybackPair } from './playbackPair';
-import { PLAYER_RATE } from './playerPackage';
+import { loadPlaybackPair, replayTime, type PlaybackPair } from './playbackPair';
 import { rehearsalSignal } from './replayMusic';
 import { rehearsalInput } from './rehearsalInput';
 import type { TraceMusic } from './outputPanel';
@@ -201,7 +200,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       }[history.audio] + ' · ' + history.sensitivity + '×' : audio;
       get('source').textContent = driver + ' · ' + m.source;
       get('history').textContent = history ? (anchor === undefined ? 'Point seek' :
-        'From ' + timecode(history.start) + ' · ' + history.frames.toLocaleString() + ' frames at ' + history.rate + ' Hz') : '';
+        'From ' + timecode(history.start) + ' · ' + history.frames.toLocaleString() + (history.frames === 1 ? ' frame at ' : ' frames at ') + history.rate + ' Hz') : '';
       layout(stage.dataset.mode!);
       images.dataset.time = timecode(m.time);
       message.hidden = true;
@@ -220,13 +219,11 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
     anchor = mode.value === 'cue' ? draft.cues[cue].time : mode.value === 'start' ? 0 :
       mode.value === 'report' ? inspected!.start : undefined;
     if (anchor !== undefined) {
-      const end = Math.min(until + .001, mode.value === 'cue' ? draft.cues[cue + 1]?.time ?? Infinity : Infinity);
-      const last = Math.max(0, Math.ceil((end - anchor) * PLAYER_RATE - 1e-9) - 1);
-      const step = (time - anchor) * PLAYER_RATE;
-      const n = Math.min(last, event ? Math.ceil(step - 1e-9) : Math.round(step));
-      // Fall back to a point seek if the event falls between the last tick and the end.
-      if (event && step > last + 1e-9) { mode.value = 'take'; anchor = undefined; }
-      else time = (anchor * 1000 + n * (1000 / PLAYER_RATE)) / 1000;
+      const end = Math.min(until + .001, draft.cues[cue + 1]?.time ?? Infinity);
+      const snapped = replayTime(anchor, time, draft.cues[cue].time, end, event);
+      // Some short cues have no sample on this grid. Preserve the requested instant.
+      if (snapped === undefined) { mode.value = 'take'; anchor = undefined; }
+      else time = snapped;
     }
     if (!event) actions.selectedIndex = 0;
     get('marks').hidden = mode.value === 'score';
