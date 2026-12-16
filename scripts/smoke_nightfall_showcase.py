@@ -73,6 +73,9 @@ def capture(browser, site, folder):
     expect(highlights).to_be_visible()
     for width in [320, 390, 820, 1520]:
         page.set_viewport_size({"width": width, "height": 940})
+        label = q("#transport .audio > span")
+        assert "Showcase" in label.inner_text(), width
+        assert label.evaluate("el => el.scrollWidth <= el.clientWidth"), width
         highlights.click()
         expect(q(".show-highlights > div")).to_have_count(6)
         assert q("#dialog").evaluate("el=>el.scrollWidth<=el.clientWidth+1"), width

@@ -1,20 +1,22 @@
 import { validateShow, type Show } from './model';
 import { expandDeclarations, serializeAutosave } from './fixtureStorage';
-import { saveWorkspace } from './workspaceStorage';
+import { saveWorkspace, workspaceJSON } from './workspaceStorage';
 import { recordEdits, type Author } from './programFields';
 
 export const storeKey = 'open-ambilight-studio-6';
 export type SnapshotAction = 'edit' | 'undo' | 'redo' | 'checkpoint';
 export type SnapshotSink = (text: string, show: Show, action: SnapshotAction, local: boolean) => void;
 
-// A returning user can have both a workspace and a separate extended
-// Nightfall project, each with its own set list. Leave both slots intact.
-// Fresh installs retain the ordinary workspace key (also used by the launcher).
-export function homeProject(view: string | null, resume = false) {
+// Keep set lists, linked files and Assistant drafts on their original keys.
+// A new home edition may need its own slot. Once chosen, honor the user's
+// subsequent edits even if they replace the entire show or remove its layers.
+export function homeProject(view: string | null, resume = false, isEarlierDemo?: (show: Show) => boolean) {
   const extended = storeKey + '-home-extended';
   const festival = storeKey + '-home-festival';
+  const showcase = storeKey + '-home-showcase';
   const choice = storeKey + '-festival-slot';
-  let main = festival, workspace = false, priorHome = false, savedFestival = false;
+  const edition = storeKey + '-showcase-slot';
+  let main = festival, workspace = false, priorHome = false, savedFestival = false, savedMain = false;
   try {
     const exists = (key: string) => !!(localStorage.getItem(key) || localStorage.getItem(key + '-running-order'));
     workspace = exists(storeKey);
@@ -22,24 +24,35 @@ export function homeProject(view: string | null, resume = false) {
     savedFestival = exists(festival);
     const selected = localStorage.getItem(choice);
     if (!savedFestival && (selected === storeKey || (!selected && !workspace && !priorHome))) {
-      // If the choice cannot be stored, keep the dedicated key on reload.
       if (!selected) localStorage.setItem(choice, storeKey);
       main = storeKey;
     }
-  } catch { /* Private browsing can disable local storage. */ }
-  const previous = main !== storeKey && (workspace || priorHome);
-  const resumeOld = resume && !savedFestival && previous;
+    const editionKey = localStorage.getItem(edition);
+    if (exists(showcase) || editionKey === showcase) main = showcase;
+    else if (editionKey === storeKey || editionKey === festival) main = editionKey;
+    else if (isEarlierDemo) {
+      const saved = localStorage.getItem(main);
+      if (saved && isEarlierDemo(JSON.parse(workspaceJSON(saved)))) main = showcase;
+    }
+    savedMain = exists(main);
+    if (editionKey !== main && isEarlierDemo) localStorage.setItem(edition, main);
+  } catch { /* Read-only storage or an unreadable project. boot() handles recovery. */ }
+  const previous = [
+    { key: festival, view: 'workspace-festival', exists: savedFestival },
+    { key: extended, view: 'workspace-extended', exists: priorHome },
+    { key: storeKey, view: 'workspace', exists: workspace },
+  ].filter(slot => slot.exists && slot.key !== main);
+  const requested = previous.find(slot => slot.view === view);
   const key = view === 'workspace' ? storeKey
-    : view === 'workspace-extended' && priorHome ? extended
-    : resumeOld ? (priorHome ? extended : storeKey) : main;
+    : requested?.key ?? (resume && !savedMain ? previous[0]?.key : undefined) ?? main;
   const saved = key !== main;
   return {
     key,
     saved,
-    switchLabel: saved ? 'Back to Studio' : previous ? 'Resume saved show' : '',
-    destination: saved ? './' : priorHome ? './?show=workspace-extended' : './?show=workspace',
-    // Both earlier projects remain one click away from the Show menu.
-    olderWorkspace: previous && !saved && priorHome && workspace,
+    switchLabel: saved ? 'Back to Studio' : previous.length ? 'Resume saved show' : '',
+    destination: saved || !previous.length ? './' : './?show=' + previous[0].view,
+    olderWorkspace: !saved && previous.slice(1).some(slot => slot.key === storeKey),
+    olderExtended: !saved && previous.slice(1).some(slot => slot.key === extended),
   };
 }
 

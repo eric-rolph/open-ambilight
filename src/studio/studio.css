@@ -872,6 +872,9 @@ input[type='range']::-webkit-slider-thumb {
 .audio svg {
   color: var(--violet);
 }
+@media (max-width: 1439px) {
+  .audio .showcase-song { display: none }
+}
 .audio:after {
   flex-shrink: 0;
 }

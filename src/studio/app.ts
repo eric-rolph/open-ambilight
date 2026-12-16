@@ -316,6 +316,10 @@ const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : ''
   : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
   exampleType, options.has('reopen') || location.hash === '#director',
+  // The previous festival homepage shared Nightfall's cue IDs and recording.
+  // Leave unrelated projects and existing Showcase edits in place.
+  saved => saved.beatSha256 === recordingHash && saved.fixtures.length === 400 &&
+    saved.cues.some(c => c.id === 'night-q1') && !showcaseMoments(saved).length,
 );
 const projectKey = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
@@ -357,7 +361,7 @@ function boot(study = false) {
   if (mix === 'redrocks') return productionNightfall(false, 'redrocks');
   if (mix === 'generic') return nightfallAtRedRocks();
   if (mix === 'touring') return productionNightfall();
-  if (mix === 'showcase' || (nightfallExample && !mix)) return nightfallShowcase();
+  if (home || mix === 'showcase' || (nightfallExample && !mix)) return nightfallShowcase();
   if (nightfallExample) return nightfallRecordingShow(
     'amphitheatre', mix === 'base' ? 'off' : 'concert', !mix || mix === 'stems',
   );
@@ -478,7 +482,7 @@ function boot(study = false) {
     }
     return validateShow(rig);
   }
-  return example ? validateShow(JSON.parse(storm)) : nightfallShowcase();
+  return validateShow(JSON.parse(storm));
 }
 const initialShow = boot();
 if (!loadedProject) templateSources(initialShow);
@@ -1036,6 +1040,7 @@ function transport() {
     s,
     director ? !director.held : follow,
     chase?.label(performance.now(), s.duration),
+    audio.recordingHash === recordingHash && !!showcaseMoments(s).length,
   );
   if (stack) {
     const b = byId('transport').querySelector<HTMLButtonElement>('[data-act="follow"]');
@@ -3924,12 +3929,14 @@ async function act(action: string, reviewed?: Director) {
       if (chase || msc) throw Error('Stop external sync before changing shows.');
       if (!history.saved && !confirm('Changes could not be saved locally. Leave this show?')) return;
       audio.pause();
+      if (v === 'extended' && home.olderExtended) return location.assign('./?show=workspace-extended');
       return location.assign(v === 'older' && home.olderWorkspace ? './?show=workspace' : home.destination);
     case 'workspace':
       return workspace.edit(() => safe(() => monitor.open()));
     case 'project':
       return menus.project(s, history.saved, patch, home?.switchLabel, home?.olderWorkspace, {
         find: v === 'find',
+        olderExtended: !!home?.olderExtended,
         canInspect: canInspectShow(),
         guided: !locked() && !stack && !run && !chase && !msc && mode !== 'live' && !playbacks.running,
         director: !!director,

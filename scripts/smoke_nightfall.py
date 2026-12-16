@@ -25,6 +25,19 @@ def attach(page):
     return start
 
 
+def native_show(page):
+    with page.expect_download() as download:
+        page.keyboard.press("Control+s")
+    return download.value.path().read_bytes()
+
+
+def check_showcase(page):
+    expect(page.locator('#camera [data-act="highlights"]')).to_be_visible(timeout=25000)
+    expect(page.locator('#camera [data-act="camera"]')).to_contain_text("Front view")
+    expect(page.locator("#transport .audio")).to_contain_text("Showcase")
+    expect(page.locator("#time")).to_have_text("00:00.00")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(
         channel="chrome", headless=True, args=["--mute-audio", "--autoplay-policy=user-gesture-required"]
@@ -34,6 +47,20 @@ with sync_playwright() as pw:
     errors = []
     page.on("pageerror", lambda e: errors.append(e.stack))
     page.set_default_timeout(25000)
+    # Compare the entire show before either session can create an autosave.
+    # Separate browser contexts also isolate IndexedDB and service workers.
+    originals = []
+    for suffix in ("", "?show=nightfall&mix=showcase"):
+        first = browser.new_page(reduced_motion="reduce", service_workers="block")
+        first.on("pageerror", lambda e: errors.append(e.stack))
+        first.goto(base + suffix, wait_until="domcontentloaded")
+        expect(first).to_have_url(base + suffix)
+        check_showcase(first)
+        originals.append(native_show(first))
+        first.close()
+    assert originals[0] == originals[1], "First-visit homepage and explicit Showcase exports differ"
+    assert not errors, errors
+    print("Fresh homepage and explicit Showcase have identical exports, labels, highlights and front views.")
     # Observe the real audio node, including the point at which the monitor joins.
     monitor = """window.starts = [];
         const start = AudioBufferSourceNode.prototype.start;
@@ -119,22 +146,36 @@ with sync_playwright() as pw:
     # A returning festival user may have edited the previous score on the homepage.
     old = browser.new_page(reduced_motion="reduce", service_workers="block")
     old.on("pageerror", lambda e: errors.append(e.stack))
-    old.goto(base+"?show=nightfall&mix=touring", wait_until="domcontentloaded")
+    old.goto(base + "?show=nightfall&mix=touring", wait_until="domcontentloaded")
     set_level(old, 0.39)
+    touring = native_show(old)
     previous = old.evaluate("""key => {
       localStorage[key+'-home-festival'] = localStorage[key+'-nightfall-extended-touring']
+      localStorage[key+'-home-festival-running-order'] = 'preserve this order'
       return localStorage[key+'-home-festival']
     }""", key)
     old.goto(base, wait_until="domcontentloaded")
+    check_showcase(old)
+    assert native_show(old) == originals[0]
+    set_level(old, 0.54)
+    edited = native_show(old)
+    switch = old.locator('#camera [data-act="switchHome"]')
+    expect(switch).to_have_text("Resume saved show")
+    switch.click()
+    old.wait_for_url(base + "?show=workspace-festival")
     expect(old.locator(master)).to_have_value("0.39")
     expect(old.locator('#camera [data-act="highlights"]')).to_have_count(0)
-    old.click('#camera [data-act="concert:showcase"]')
-    old.wait_for_url(base + "?show=nightfall&mix=showcase&at=0.000")
-    expect(old.locator('#camera [data-act="highlights"]')).to_be_visible()
-    expect(old.locator('#time')).to_have_text("00:00.00")
+    assert native_show(old) == touring
+    expect(switch).to_have_text("Back to Studio")
+    switch.click()
+    old.wait_for_url(base)
+    check_showcase(old)
+    expect(old.locator(master)).to_have_value("0.54")
+    assert native_show(old) == edited
     assert old.evaluate("key => localStorage[key+'-home-festival']", key) == previous
+    assert old.evaluate("key => localStorage[key+'-home-festival-running-order']", key) == "preserve this order"
     old.close()
-    print("Returning festival project preserved with direct access to Showcase.")
+    print("Showcase edits, previous festival project and running order survived Resume and Back to Studio.")
     page.goto(base + "?show=nightfall-original", wait_until="domcontentloaded")
     expect(page.locator("#wave")).to_have_attribute("data-duration", "120")
     set_level(page, 0.71)

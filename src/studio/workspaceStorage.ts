@@ -23,7 +23,7 @@ function crowded(namespace: string) {
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (key && (key === namespace || key.startsWith(namespace + '-')) &&
-        !key.endsWith('-festival-slot') && !key.endsWith('-running-order') && ++slots >= 4) return true;
+        !key.endsWith('-festival-slot') && !key.endsWith('-showcase-slot') && !key.endsWith('-running-order') && ++slots >= 4) return true;
   }
   return false;
 }

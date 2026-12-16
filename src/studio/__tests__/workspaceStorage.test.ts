@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { History, storeKey } from '../history';
+import { History, homeProject, storeKey } from '../history';
 import { serializeNative } from '../fixtureStorage';
 import { validateShow } from '../model';
 import { nightfallShowcase } from '../nightfallShowcase';
@@ -18,6 +18,54 @@ function storage(values: Map<string, string>, size: number) {
     },
   });
 }
+
+const festival = storeKey + '-home-festival';
+const extended = storeKey + '-home-extended';
+const showcase = storeKey + '-home-showcase';
+const home = (view: string | null = null, resume = false) =>
+  homeProject(view, resume, show => show.name === 'Prior festival');
+
+it('starts on the usual key and honors later edits even if the show is replaced', () => {
+  const values = new Map<string,string>();
+  storage(values, 5_000_000);
+  expect(home()).toMatchObject({ key: storeKey, saved: false, switchLabel: '' });
+  values.set(storeKey, JSON.stringify({ name: 'Prior festival' }));
+  expect(home().key).toBe(storeKey);
+});
+
+it('leaves a custom project or edited Showcase on the current homepage', () => {
+  for (const name of ['Graduation', 'Edited Showcase']) {
+    const values = new Map([[festival, JSON.stringify({ name })]]);
+    storage(values, 5_000_000);
+    expect(home()).toMatchObject({ key: festival, saved: false, switchLabel: '' });
+  }
+});
+
+it('recognizes a compressed prior festival in the original Studio workspace without replacing its set', () => {
+  const values = new Map([[storeKey + '-festival-slot', storeKey], [storeKey + '-running-order', 'act 2']]);
+  storage(values, 10_000);
+  const saved = saveWorkspace(storeKey, JSON.stringify({ name: 'Prior festival', data: 'x'.repeat(270000) }), storeKey);
+  expect(saved.startsWith('oa-gzip-1:')).toBe(true);
+  expect(home()).toMatchObject({ key: showcase, destination: './?show=workspace' });
+  expect(home('workspace')).toMatchObject({ key: storeKey, saved: true, destination: './' });
+  expect(home(null, true).key).toBe(storeKey);
+  values.set(showcase, '{"name":"My version"}');
+  expect(home(null, true).key).toBe(showcase);
+  expect(values.get(storeKey)).toBe(saved);
+  expect(values.get(storeKey + '-running-order')).toBe('act 2');
+});
+
+it('keeps all three older workspaces reachable after upgrading the festival demo', () => {
+  const prior = JSON.stringify({ name: 'Prior festival' });
+  const values = new Map([[festival, prior], [extended, '{}'], [storeKey, '{}']]);
+  storage(values, 1000);
+  expect(home()).toMatchObject({key: showcase, destination:'./?show=workspace-festival',
+    olderWorkspace:true, olderExtended:true});
+  expect(home('workspace-festival').key).toBe(festival);
+  expect(home('workspace-extended').key).toBe(extended);
+  expect(home('workspace').key).toBe(storeKey);
+  expect(values.get(festival)).toBe(prior);
+});
 
 it('preserves native data, recovery, undo, redo and tab checks when an autosave needs a smaller slot', () => {
   const values = new Map<string, string>();
