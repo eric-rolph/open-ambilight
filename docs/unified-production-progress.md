@@ -4,7 +4,7 @@
 
 ## Next rehearsal
 
-Exercise additions and removals as explicit patch operations with group, selection, recipe, fade and live ownership impact. Require a replacement or an approved resolution for each dependent instruction. Save, reopen and reimport the revised rig, including a nested scenic parent that changes without moving its lights. Give the operator a way to recover a draft after an interruption and carry reviewed identities into the next delivery. Repeat with a real Spotlight round trip and a constrained model request on the revised rig. Continue the outstanding device, native application and artistic evaluations.
+Test a nested scenic parent that changes without moving its lights. Check dynamic groups, pixel surfaces and live overrides beyond stored references. Exercise an incompatible substitution and resolve each lost instruction. Return the changed rig through Spotlight and repeat with an AI rescore on both sides of the edit. Observe first-time users and experienced programmers completing the same tasks without coaching. Continue the outstanding device, native application and artistic evaluations.
 
 ### Independent-host redundancy
 
@@ -13,6 +13,12 @@ Exercise additions and removals as explicit patch operations with group, selecti
 The [single-host simulation](https://github.com/eric-rolph/open-ambilight/actions/runs/49745287299) recorded maximum sync gaps of 263.385 ms on primary loss and 266.745 ms on failback. It enforced no gap limit.
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
+
+## Cycle 7 · Finding tools and keeping a show through plot changes
+
+- [Five optional guides](studio-navigation.md#find-tools-by-task) open normal editors and retain the last selected step in the tab. The [navigation rehearsal](../scripts/smoke_navigation.py) checked every guide at 320, 390, 768 and 1440 pixels, cancellation of Refine from Patch, search, pins, Live isolation and a one-strip route to Show Director. The [Director test](../scripts/smoke_director_draft.py) also checks cancel, keep, editor close and undo when entering the cue stack with an unsaved draft. The comparison now stays over the open editor. Escape or Back returns to the pending revision.
+- The [pairing rehearsal](../scripts/smoke_cad_pairing.py) protected cell 120 through a 50 mm move. On Nightfall, 397 fixtures matched by UUID, one was paired manually, a programmed fixture was retained and a locally edited head was removed with fresh consent after recovery. A muted 65-channel spare joined the truss. The virtual comparison reported 65 added and 65 released slots across the patch. Undo, redo, reopening and a fresh MVR export and import passed. [Scope and recovery](mvr-comparison.md#match-a-partial-fixture-return) explain what carries over.
+- The saved Spotlight return matched 400 mounts. A separate practice file changed only their X coordinates by 25 mm. The 18 saved-file checks passed their existing expectations, including known vendor losses. An independent local Qwen 2.5 3B Instruct run exercised a constrained score suggestion, an operator edit, 32 rescored cues, a 250 mm move and a muted mode change. These checks do not establish fresh vendor reloads, autonomous artistic quality or physical output.
 
 ## Cycle 6 · Authorship in drafts and applied shows
 

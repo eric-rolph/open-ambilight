@@ -2,6 +2,18 @@
 
 Start in [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&at=42) in **Preview**. Choose **Tools** at the top or press **/** outside a text field. On small screens, tap the magnifying glass. The show name opens the same menu. Pin frequently used tools to the top of **All tools**. Pins stay in this browser and are independent of the show file.
 
+## Find tools by task
+
+In Preview, open **Tools → Choose a task**. Select any step. Reopen Tools to return to the list with your last selection marked. A selection records where you went, never whether a change was approved. Search across the full tool list at any time. Clear the search with Escape to return to your task. **All tools** leaves the guide. The selection lasts in the current tab and stays out of the show file. Live hides the guides.
+
+| Task | What to try |
+| --- | --- |
+| Light a song | Choose audio, generate a draft and refine one passage. A single strip gets a pixel mapping step. |
+| Build a rig | Set the space, place equipment and check its patch. Use **New show** for a template. |
+| Program a cue stack | Record a look, trace carried values, time the transition and rehearse GO. |
+| Review a venue drawing | Inspect a return, reconcile changes, check programming and export a new plot. |
+| Rehearse offline | Check the show, inspect virtual output and prepare a handoff. |
+
 ## Create your first look
 
 1. Choose **New show** and pick a rig such as the 120-pixel strip. Export any existing work before loading another show.
@@ -39,6 +51,9 @@ For a second display, choose **Cue monitor** under Layout or type **second scree
 | `tracking` | Cue tracking. Use **Programming** for timing, palettes, motion and linked steps. |
 | `REAPER` | Supported exchange routes for markers and project handoff. |
 | `tour.vwx` | Native projects. Pair an original with a supported companion export for review. |
+| `compare MVR` | A read-only inventory. **Review CAD revision** continues with the same file. |
+| `CAD revision` | [Match fixtures, check cue changes or resume a saved review](mvr-comparison.md#three-way-cad-revision). |
+| `update MVR` | Write a revised copy of a source plot with its original assets where supported. |
 | `workspace` | Panel sizes and saved arrangements for the current editing view. |
 | `second screen` | The read-only cue monitor. |
 
@@ -67,6 +82,7 @@ python scripts/smoke_native_projects.py http://127.0.0.1:5252/
 python scripts/smoke_reaper.py http://127.0.0.1:5252/
 python scripts/smoke_ma_pair.py http://127.0.0.1:5252/
 python scripts/smoke_mvr_reconcile.py http://127.0.0.1:5252/
+python scripts/smoke_cad_pairing.py http://127.0.0.1:5252/
 python scripts/smoke_offline_studio.py dist
 python scripts/smoke_choreography.py http://127.0.0.1:5252/
 python scripts/smoke_show_looks.py http://127.0.0.1:5252/
