@@ -1,7 +1,9 @@
 """Synthetic Studio → CAD → Studio three-way check. No hardware or remote media."""
 import argparse
+from copy import deepcopy
 from io import BytesIO
 import json
+import math
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
@@ -56,6 +58,22 @@ def inspect(page, base, args):
     def mv(name, data):
         return {'name': name, 'mimeType': 'application/zip', 'buffer': data}
 
+    def export_plot():
+        q('[data-act=files]:visible').first.click()
+        with page.expect_download() as source:
+            q('#dialog [data-act=exportMvr]').click()
+        raw = source.value.path().read_bytes()
+        page.keyboard.press('Escape')
+        return raw
+
+    def review_plot(data):
+        q('[data-act=files]:visible').first.click()
+        with page.expect_file_chooser() as picker:
+            q('#dialog [data-act=importMvr]').click()
+        picker.value.set_files(mv('Returned.mvr', data))
+        expect(q('[data-mi=cad]')).to_have_attribute('aria-pressed', 'true')
+        expect(q('#mi-apply')).to_be_enabled()
+
     before = save()
     assert len(before['fixtures']) == 400
     if args.original:
@@ -84,17 +102,8 @@ def inspect(page, base, args):
             q('#undo').click()
             assert save() == before
         print('Local MVR pair matched all 400 mounts. Revised MVR applied 400 × 25 mm, no other edits, one undo.')
-    q('[data-act=files]:visible').first.click()
-    with page.expect_download() as source:
-        q('#dialog [data-act=exportMvr]').click()
-    raw = source.value.path().read_bytes()
-    page.keyboard.press('Escape')
-    q('[data-act=files]:visible').first.click()
-    with page.expect_file_chooser() as picker:
-        q('#dialog [data-act=importMvr]').click()
-    picker.value.set_files(mv('Returned.mvr', moved(raw, 250, True)))
-    expect(q('#mi-apply')).to_be_enabled()
-    expect(q('[data-mi=cad]')).to_have_attribute('aria-pressed', 'true')
+    raw = export_plot()
+    review_plot(moved(raw, 250, True))
     q('#mi-base').set_input_files(mv('Invalid.mvr', b'bad original'))
     expect(q('#mi-clear-base')).to_be_visible()
     expect(q('#mi-apply')).to_be_disabled()
@@ -132,6 +141,57 @@ def inspect(page, base, args):
     assert result == before
     q('#undo').click()
     assert save() == before
+
+    # A released operator focus may follow a mount again on the next return.
+    # A pinned assistant focus on the same head must keep its original angles.
+    prepared = deepcopy(before)
+    prepared['name'] = 'Two focus revisions'
+    head = f['id']
+    for cue, author, policy in zip(prepared['cues'][:2], ('operator', 'assistant'),
+                                   ('released', 'pinned'), strict=True):
+        cue['focus'] = {head: {'pan': 0, 'tilt': 0}}
+        cue['program'] = {'fields': {'focus': author}, policy: ['focus']}
+    q('button.project').click()
+    with page.expect_file_chooser() as picker:
+        q('#dialog [data-act=open]').click()
+    picker.value.set_files({'name': 'focus.show.json', 'mimeType': 'application/json',
+                            'buffer': json.dumps(prepared).encode()})
+    expect(q('button.project span')).to_have_text(prepared['name'])
+    prior = save()
+    assert prior['cues'][:2] == prepared['cues'][:2]
+    undo = []
+    for dx in (250, 125):
+        raw = export_plot()
+        review_plot(moved(raw, dx, False))  # Studio metadata survives the CAD revision.
+        q('#mi-base').set_input_files(mv('Original.mvr', raw))
+        expect(q('#mi-ancestor')).to_contain_text('Original.mvr')
+        q('#mi-reaim').check()
+        expect(q('#mi-summary')).to_contain_text(re.compile(r'\b1 focus(?:es)? retargeted · 1 protected or unsupported'))
+        q('#mi-apply').click()
+        expect(q('#dialog')).not_to_be_visible()
+        result = save()
+        expected = deepcopy(prior)
+        mount = result['fixtures'][0]
+        venue = result['venue']
+        assert abs((mount['x'] - prior['fixtures'][0]['x']) * venue['width'] * 1000 - dx) < 1e-4
+        aim = result['cues'][0]['focus'][head]
+        assert aim != prior['cues'][0]['focus'][head]
+        # Reconstruct the deck intersection independently of the Studio solver.
+        radius = (1 - mount['y']) * venue['height'] * math.tan(math.radians(aim['tilt']))
+        pan = math.radians(aim['pan'])
+        assert abs((mount['x'] - f['x']) * venue['width'] + radius * math.sin(pan)) < 1e-6
+        assert abs((mount['depth'] - f['depth']) * venue['depth'] - radius * math.cos(pan)) < 1e-6
+        expected['fixtures'][0]['x'] = mount['x']
+        expected['cues'][0]['focus'][head] = aim
+        assert result['cues'][0]['program'] == prior['cues'][0]['program']
+        assert result['cues'][1] == prior['cues'][1]
+        assert result == expected
+        undo.append(prior)
+        prior = result
+    for previous in reversed(undo):
+        q('#undo').click()
+        assert save() == previous
+    print('Two consecutive Studio MVR returns preserved deck hit, released ownership, pinned focus and each undo.')
     assert not errors and not writes, (errors, writes)
     print('400 fixtures, invalid original blocked, conflict resolved, linked cue previews, responsive layout, unchanged programming and undo passed.')
 
