@@ -1,0 +1,179 @@
+"""Exercise private native handoffs using synthetic browser files and a muted demo.
+
+    python scripts/smoke_native_projects.py http://127.0.0.1:5297/
+
+No native applications or show devices are required. Files stay in memory or
+the isolated browser's temporary download folder. Never run generated scripts.
+"""
+import ast
+import base64
+from hashlib import sha256
+from io import BytesIO
+import json
+import sys
+from xml.etree import ElementTree
+from zipfile import ZipFile
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def upload(name, data):
+    return dict(name=name, mimeType="application/octet-stream", buffer=data)
+
+
+def stamp(name, data):
+    return dict(name=name, size=len(data), sha256=sha256(data).hexdigest())
+
+
+def run(page, base):
+    page.set_default_timeout(15000)
+    errors, posts = [], []
+    page.on("pageerror", lambda e: errors.append(e.stack))
+    page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+    page.route("https://static.cloudflareinsights.com/**", lambda route: route.abort())
+    q = page.locator
+
+    def load(button, *files):
+        with page.expect_file_chooser() as picker:
+            q("#" + button).click()
+        picker.value.set_files(list(files))
+
+    def save(button):
+        with page.expect_download() as pending:
+            q("#" + button).click()
+        item = pending.value
+        return item.suggested_filename, item.path().read_bytes()
+
+    def show():
+        with ZipFile(BytesIO(save("fe-zip")[1])) as files:
+            return json.loads(files.read("show.json"))
+
+    def responsive():
+        for width, height in [(320, 625), (390, 844), (768, 900), (1440, 920)]:
+            page.set_viewport_size(dict(width=width, height=height))
+            for selector in ("#dialog", "#fe", "#fe-body", ".np", ".np article", ".fe-foot"):
+                sizes = q(selector).evaluate_all("nodes => nodes.map(n=>[n.scrollWidth,n.clientWidth])")
+                assert sizes and all(a <= b + 1 for a, b in sizes), (width, selector, sizes)
+            expect(q("#np-open")).to_be_visible()
+            expect(q("#fe-native")).to_be_visible()
+
+    page.goto(base.rstrip("/") + "/?show=nightfall&mix=redrocks&panel=exchange&at=42",
+              wait_until="domcontentloaded", timeout=30000)
+    expect(q(".fe-summary")).to_contain_text("400 fixtures · 101 universes · 21 set pieces · 32 cues")
+    original = show()
+    q("#fe-native").click()
+    expect(q("#np-open")).to_be_visible()
+    responsive()
+    source = b"GMA3\0Synthetic browser test only\x01\x02"
+    project = upload("Studio test.show", source)
+    xml = (b'<GMA3 DataVersion="2.5.1.1"><Sequence Name="Rehearsal" Guid="01">'
+           b'<Cue No="1" Guid="05" Name="Intro"><Part Name="Intro"/><Part Name="Side"/></Cue>'
+           b'<Cue No="2" Name="Next"/><Cue No="3" Name="Last"/></Sequence></GMA3>')
+    load("np-open", project, upload("Wrong.tsv", b"invalid"))
+    expect(q("#np-status")).to_contain_text("accepts")
+    expect(q("#np-save")).to_have_count(0)
+    load("np-open", upload("Three cues.xml", xml), project)
+    expect(q("#np-prepare")).to_be_enabled()
+    q(".np details summary").first.click()
+    expect(q(".np code")).to_have_text(sha256(source).hexdigest())
+    responsive()
+    q("#np-prepare").click()
+    expect(q(".np-ready")).to_contain_text("3 differences")
+    revised_name, revised = save("np-save")
+    assert revised_name.endswith(".xml")
+    names = [c["name"] for c in original["cues"][:3]]
+    cues = ElementTree.fromstring(revised).findall("Sequence/Cue")
+    assert [c.get("Name") for c in cues] == names
+    assert [p.get("Name") for p in cues[0]] == [names[0], "Side"]
+    archive, raw = save("np-zip")
+    assert archive.endswith(".native.zip")
+    with ZipFile(BytesIO(raw)) as files:
+        assert set(files.namelist()) == {"handoff.json", "Read me.txt", "original.show", "studio.xml"}
+        assert files.read("original.show") == source and files.read("studio.xml") == revised
+        manifest = json.loads(files.read("handoff.json"))
+        assert manifest["source"] == stamp(project["name"], source)
+        assert manifest["sent"] == stamp(revised_name, revised)
+        damaged = BytesIO()
+        with ZipFile(damaged, "w") as out:
+            for path in files.namelist():
+                data = files.read(path)
+                out.writestr(path, data.replace(b"Side", b"Back") if path == "studio.xml" else data)
+
+    # Clear in-memory panel state, then reopen via the main Open file button.
+    page.reload(wait_until="domcontentloaded", timeout=30000)
+    load("fe-pick", upload(archive, damaged.getvalue()))
+    expect(q("#np-status")).to_contain_text("SHA-256")
+    expect(q("#np-returned")).to_have_count(0)
+    load("np-open", upload(archive, raw))
+    expect(q(".np-ready")).to_contain_text("both SHA-256 hashes match")
+    assert save("np-save") == (revised_name, revised)
+    load("np-returned", upload("Same.xml", revised))
+    expect(q(".np-result")).to_contain_text("Identical bytes")
+    desk = revised.replace(b'Guid="05"', b'Guid="09"')
+    assert desk != revised
+    load("np-returned", upload("After insert.xml", desk))
+    expect(q(".np-result")).to_contain_text("Compared fields match")
+    expect(q(".np-result")).not_to_contain_text("Identical bytes")
+    changed = desk.replace(b"Side", b"Back")
+    load("np-returned", upload("Changed.xml", changed))
+    expect(q(".np-mismatch")).to_contain_text("3 sent / 3 returned")
+    expect(q(".np-issues")).to_contain_text("Cue 1")
+    responsive()
+    report = json.loads(save("np-report")[1])
+    assert report["source"] == manifest["source"] and report["expectedFile"] == manifest["sent"]
+    assert report["returnedFile"] == stamp("Changed.xml", changed)
+    assert report["differences"] == len(report["issues"]) == 1 and not report["identical"]
+    assert all(part in report["issues"][0] for part in ("Side", "Back"))
+    load("np-sent", upload("Not a sequence.tsv", b"not a sequence"))
+    expect(q("#np-status")).to_contain_text("compatible")
+    expect(q("#np-report")).to_have_count(0)
+    expect(q("#np-save")).to_have_count(0)
+    load("np-sent", upload("Different revision.xml", changed))
+    expect(q(".np-ready")).to_contain_text("Selected manually")
+    load("np-returned", upload("Final.xml", changed))
+    expect(q(".np-result")).to_contain_text("Identical bytes")
+    selected = json.loads(save("np-report")[1])
+    assert selected["expectedFile"] == stamp("Different revision.xml", changed)
+    assert not selected["issues"] and selected["differences"] == 0 and selected["identical"]
+    print("grandMA3 XML labels, ZIP integrity, changed part and comparison report passed", flush=True)
+
+    toe = b"Opaque TouchDesigner placeholder for a browser smoke test"
+    load("np-open", upload("Scenes.toe", toe))
+    expect(q("#np-report")).to_have_count(0)
+    q("#np-fresh").click()
+    name, tsv = save("np-save")
+    assert name.endswith(".tsv")
+    lines = tsv.decode("utf-8-sig").splitlines()
+    assert len(lines) == 33
+    for index, line in enumerate(lines[1:]):
+        cue = original["cues"][index]
+        assert line.split("\t")[:3] == [cue["id"], str(index + 1), cue["name"]]
+    script_name, script = save("np-bridge")
+    assert script_name == "oa_bridge.py"
+    tree = ast.parse(script)
+    assert {"create_table", "export_table"} <= {fn.name for fn in tree.body if isinstance(fn, ast.FunctionDef)}
+    payload, = [ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "_PAYLOAD" for t in n.targets)]
+    assert base64.b64decode(payload, validate=True) == tsv
+    with ZipFile(BytesIO(save("np-zip")[1])) as archive:
+        assert archive.read("original.toe") == toe
+        assert archive.read("studio.tsv") == tsv and archive.read(script_name) == script
+    load("np-returned", upload("Network.tsv", tsv.replace(b"\n", b"\r\n")))
+    expect(q(".np-result")).to_contain_text("Compared fields match")
+    responsive()
+    q("#np-back").click()
+    expect(q(".np")).to_have_count(0)
+    assert show() == original
+    assert not errors and not posts, (errors, posts)
+    print("32 TouchDesigner cues, Text DAT payload, four widths and unchanged Studio show passed")
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome", headless=True, args=["--mute-audio"])
+        try:
+            run(browser.new_page(viewport={"width": 1440, "height": 920}, service_workers="block",
+                                 reduced_motion="reduce", accept_downloads=True),
+                sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5297/")
+        finally:
+            browser.close()
