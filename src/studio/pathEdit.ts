@@ -2,7 +2,10 @@ import { eligible } from './followRoute';
 import { isHousePath } from './aerial';
 import { clamp, type Fixture, type Show, type Layer, type Cue } from './model';
 import { makeLayer } from './presets';
-import { sampleFocusPath, validateFocusPath, type FocusPath, type FocusKey } from './focusPath';
+import { fieldKept, recordEdits } from './programFields';
+import { layerPreserves } from './programming';
+import { movementPriority } from './heads';
+import { pathMover, sampleFocusPath, validateFocusPath, type FocusPath, type FocusKey } from './focusPath';
 
 export type PathAddress = { cue: number; layer: number };
 export type PathCapture = { path: FocusPath; ids: string[] };
@@ -115,6 +118,49 @@ export function replacePathCue(s: Show, i: number, cue: Cue): Show {
   cues[i] = cue;
   return { ...s, cues };
 }
+
+/** A higher path can override a lower one without changing a single key on
+ * that layer. Compare only the heads the proposed path could actually take. */
+export function checkGeneratedPath(s: Show, where: PathAddress) {
+  const cue = s.cues[where.cue];
+  const layer = cue.layers[where.layer];
+  if (cue.arc?.locked || fieldKept(cue, 'layers') || layerPreserves(layer).has('focusPath'))
+    throw Error('Protected focus path or cue. Review Keep in Cues → Sources, or edit the path by hand.');
+  // Inspect the current winning layer per affected head, including ties
+  // resolved by topmost layer. Masked or pinned heads are left alone.
+  const rows = cue.layers.filter(l => l.enabled && l.level).map(l =>
+    ({ l, mask: l.mask && new Set(l.mask), keep: layerPreserves(l) }));
+  for (const head of pathTargets(s, where).available) {
+    if (!pathMover(head)) continue;
+    let best = 0, chosen: (typeof rows)[number] | undefined;
+    for (const row of rows) {
+      const { l, mask } = row;
+      if (mask ? !mask.has(head.id) : l.target !== 'all' && l.target !== head.group) continue;
+      const score = movementPriority(l);
+      if (score > best) { best = score; chosen = row; }
+    }
+    if (!chosen) continue;
+    const { l, keep } = chosen;
+    const explicit = l.movement && l.movement !== 'auto';
+    const fields = l.focusPath?.active ? ['focusPath'] : [
+      ...(l.point && !isHousePath(l.movement) ? ['point'] : []),
+      ...(explicit ? ['movement'] : l.point ? [] : ['effect']),
+    ];
+    const field = fields.find(k => keep.has(k));
+    if (field) throw Error('A protected ' + field + ' on ' + l.name + ' already controls ' + head.name + '.');
+  }
+}
+
+/** Attribute each draft operation separately so undo, redo and a mix of
+ * hand edits and model suggestions retain the author of each final path. */
+export function editProgramPath(
+  s: Show, where: PathAddress, path: FocusPath | undefined, author: 'operator' | 'assistant' | 'template',
+) {
+  if (author === 'assistant') checkGeneratedPath(s, where);
+  const next = replacePath(s, where, path);
+  recordEdits({ cues: [s.cues[where.cue]] }, { cues: [next.cues[where.cue]] }, author);
+  return next;
+}
 export function capturedPathLayer(s: Show, i: number, { ids, path }: PathCapture) {
   validateFocusPath(path);
   const cue = s.cues[i];
@@ -128,6 +174,7 @@ export function capturedPathLayer(s: Show, i: number, { ids, path }: PathCapture
   // Append to keep Song arc palette slots stable. No fixture assignment is removed.
   const layer = makeLayer({
     name: 'Followspot path',
+    program: { origin: 'operator' },
     mask,
     effect: 'solid',
     blend: 'add',

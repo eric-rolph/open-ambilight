@@ -437,7 +437,8 @@ function preciseEdits(show: Show, index: number, prompt: string) {
 
 // The model can choose only between measured layouts on this support.
 // Membership, patch addresses, geometry and exact distances stay local.
-async function styledHang(show: Show, selected: number, prompt: string, signal: AbortSignal) {
+type GeneratedSteps = (steps: string[]) => void;
+async function styledHang(show: Show, selected: number, prompt: string, signal: AbortSignal, generated?: GeneratedSteps) {
   const request = fixtureEdit(prompt);
   if (request?.verb !== 'hang') return;
   const { index, p, named, raw } = identify(show, selected, request.target);
@@ -478,10 +479,12 @@ async function styledHang(show: Show, selected: number, prompt: string, signal: 
   const indexOfChoice = reply?.layout;
   if (!Number.isInteger(indexOfChoice) || !steps[indexOfChoice - 1] || Object.keys(reply).length !== 1)
     throw Error('The model did not choose an available layout. Give an inset and drop instead.');
-  return planSteps(steps[indexOfChoice - 1]);
+  const chosen = planSteps(steps[indexOfChoice - 1]);
+  generated?.(chosen);
+  return chosen;
 }
 
-export async function suggestSet(show: Show, index: number, prompt: string, signal: AbortSignal) {
+export async function suggestSet(show: Show, index: number, prompt: string, signal: AbortSignal, generated?: GeneratedSteps) {
   signal.throwIfAborted();
   if (!prompt.trim() || prompt.length > 800) throw Error('Describe the change in 1 to 800 characters.');
   const request = prompt
@@ -489,7 +492,7 @@ export async function suggestSet(show: Show, index: number, prompt: string, sign
     .replace(/[.!?]+$/, '')
     .replace(/^(?:please |can you |could you )/i, '');
   if (fixtureAction.test(request)) {
-    const layout = await styledHang(show, index, request, signal);
+    const layout = await styledHang(show, index, request, signal, generated);
     signal.throwIfAborted();
     return layout ?? directSet(show, index, request);
   }
@@ -546,5 +549,8 @@ Piece ${n} ${p.kind} ${p.fixtureId ? 'fixture-relative offset' : 'center'} ${vec
   }
   if (!changes.length)
     throw Error('No change to the requested controls. Try a more specific direction or use Preview edit.');
+  const modelLines = new Set(proposed.values());
+  const assisted = changes.filter(step => modelLines.has(step));
+  if (assisted.length) generated?.(assisted);
   return changes;
 }

@@ -11,7 +11,8 @@ import {
   type PathCapture,
   type PathAddress,
   choosePathLayer,
-  replacePath,
+  editProgramPath,
+  checkGeneratedPath,
   capturedPathLayer,
   insertPathKey,
   editPathKey,
@@ -127,13 +128,13 @@ export function openPaths(
     where = { cue, layer: draft.cues[cue].layers.length - 1 };
   } else if (startWithArc && !current()) {
     past.push(snapShot());
-    draft = replacePath(draft, where, trace());
+    draft = editProgramPath(draft, where, trace(), 'template');
   }
   function cancel() {
     if (job) {
       job.abort();
       job = undefined;
-      set('send', 'Direct with AI');
+      set('send', ai ? 'Direct with AI' : 'Direct');
     }
   }
   function transport() {
@@ -333,10 +334,11 @@ export function openPaths(
     future.length = 0;
     compare(false);
   }
-  function change(p: FocusPath | undefined, message: string, sel = key, jump = false) {
-    cancel();
+  function change(p: FocusPath | undefined, message: string, sel = key, jump = false,
+    author: 'operator' | 'assistant' = 'operator') {
     const prev = snapShot();
-    draft = replacePath(draft, where, p);
+    draft = editProgramPath(draft, where, p, author);
+    cancel();
     key = clamp(sel, 0, (p?.keys.length ?? 1) - 1);
     remember(prev);
     if (p) drawn = p;
@@ -396,6 +398,7 @@ export function openPaths(
     }
     const p = trace();
     if (!text.trim()) return say('Describe a path change first.', true);
+    const initial = input('brief').value, selectedKey = key;
     const controller = (job = new AbortController());
     try {
       if (ai) {
@@ -403,10 +406,13 @@ export function openPaths(
         say('Preparing a path edit…');
       }
       const reply = ai
-        ? await askPath(p, text, ctx(), controller.signal)
-        : { path: directPath(p, text, ctx()), commands: text };
+        ? await askPath(p, text, ctx(), controller.signal, () => checkGeneratedPath(draft, where))
+        : { path: directPath(p, text, ctx()), commands: text, author: 'operator' as const };
       if (job !== controller || signal.aborted) return;
-      change(reply.path, 'Draft · ' + reply.commands.split('\n').join(' · '));
+      if (reply.author === 'assistant' && (key !== selectedKey || input('brief').value !== initial))
+        throw Error('Path selection or request changed. Review the selection and try again.');
+      change(reply.path, (reply.author === 'assistant' ? 'AI draft · ' : 'Draft · ') +
+        reply.commands.split('\n').join(' · '), key, false, reply.author);
       put('brief', '');
     } catch (e) {
       if (job === controller) fail(e);
@@ -683,7 +689,7 @@ export function openPaths(
           return;
         }
         const next = editPathKey(d.path, key, delta);
-        draft = replacePath(d.base.draft, where, next);
+        draft = editProgramPath(d.base.draft, where, next, 'operator');
         drawn = next;
         d.changed = true;
         at = next.keys[key].time;

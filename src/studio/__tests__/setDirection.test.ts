@@ -121,13 +121,16 @@ describe('AI direction on one set piece', () => {
         'set 1 color #8c2eae',
       ],
     });
+    const generated = vi.fn();
     const changes = await suggestSet(
       s,
       0,
       'Make it violet and widen by one metre for a dance track',
       new AbortController().signal,
+      generated,
     );
     expect(changes).toEqual(['set 1 size 9 0.36 0.36', 'set 1 color #8c2eae']);
+    expect(generated).toHaveBeenCalledWith(['set 1 color #8c2eae']);
   });
   it('discards unchanged controls and preserves X and Z when only lifting', async () => {
     const s = setup('box');

@@ -319,15 +319,17 @@ export async function askPath(
   text: string,
   ctx: PathContext,
   signal: AbortSignal = new AbortController().signal,
-): Promise<{ path: FocusPath; commands: string }> {
+  beforeGeneration?: () => void,
+): Promise<{ path: FocusPath; commands: string; author: 'operator' | 'assistant' }> {
   signal.throwIfAborted();
   const brief = text.trim();
   // Keep explicit commands exact and report invalid measurements locally.
   try {
-    return { path: directPath(path, brief, ctx), commands: brief };
+    return { path: directPath(path, brief, ctx), commands: brief, author: 'operator' };
   } catch (e) {
     if (!(e instanceof UnknownDirection)) throw e;
   }
+  beforeGeneration?.();
   const baseline = structuredClone(path),
     settings = structuredClone(ctx);
   const answer = await localRequest(
@@ -347,5 +349,5 @@ export async function askPath(
   )
     throw Error('The model did not return valid path directions. Try a shorter request.');
   const commands = answer.commands.join('\n');
-  return { path: directPath(baseline, commands, settings), commands };
+  return { path: directPath(baseline, commands, settings), commands, author: 'assistant' };
 }

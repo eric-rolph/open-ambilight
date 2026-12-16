@@ -188,6 +188,7 @@ export function positionControls(
       try {
         const s = read(),
           i = index();
+        const generated = new Set<string>();
         let steps: string[];
         try {
           steps = directSet(s, i, text);
@@ -195,9 +196,12 @@ export function positionControls(
           if (!isLauncher()) throw err;
           sc('direct').textContent = 'Stop';
           message('Preparing set edits…');
-          steps = await suggestSet(s, i, text, request.signal);
+          steps = await suggestSet(s, i, text, request.signal, choices => choices.forEach(step => generated.add(step)));
         }
         if (request.signal.aborted || signal.aborted) return;
+        const current = read();
+        if (current.set !== s.set || current.fixtures !== s.fixtures || index() !== i || input.value.trim() !== text)
+          throw Error('Position or request changed. Review the selection and try again.');
         const next = applySetSteps(s, steps),
           pick = setFocus(next, steps.join('\n'));
         const indices = steps.at(-1)?.match(/^set (\d+) (hang|link) (\S+)(.*)$/);
@@ -215,7 +219,7 @@ export function positionControls(
             }
         }
         if (input.value.trim() === text) input.value = '';
-        message('Draft · ' + steps.join(' · '));
+        message('Draft · ' + steps.map(step => generated.has(step) ? 'AI · ' + step : step).join(' · '));
       } catch (e) {
         if (!request.signal.aborted) message(e, true);
       } finally {

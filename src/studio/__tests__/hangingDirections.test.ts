@@ -102,16 +102,19 @@ describe('Directing lighting positions', () => {
     const brief = 'Hang fixtures 1-8 on it for a tight vocal group';
     const model = vi.mocked(localRequest);
     model.mockResolvedValue({ layout: 2 });
-    const result = await suggestSet(s, 1, brief, signal);
+    const generated = vi.fn();
+    const result = await suggestSet(s, 1, brief, signal, generated);
     expect(result).toEqual(['set 2 hang 1-8 inset 3 drop 0.5']);
+    expect(generated).toHaveBeenCalledWith(result);
     const input = model.mock.calls[0][1] as { brief: string; context: string };
     expect(input.brief).toBe('a tight vocal group');
     expect(input.context).toContain('Hanging v1');
     expect(input.context).not.toContain(s.fixtures[0].id);
     expect(JSON.parse(input.context.split('\n')[1]).layouts).toHaveLength(3);
-    expect(await suggestSet(s, 1, 'Hang fixtures 1-8 on it for a wide low-hanging group', signal)).toEqual([
+    expect(await suggestSet(s, 1, 'Hang fixtures 1-8 on it for a wide low-hanging group', signal, generated)).toEqual([
       'set 2 hang 1-8 inset 0.4 drop 1',
     ]);
+    expect(generated).toHaveBeenCalledTimes(1);
     expect(model).toHaveBeenCalledTimes(1);
     for (const bad of [{ layout: true }, { layout: 10 }, { layout: '1' }, { commands: ['set 2 remove'] }]) {
       model.mockResolvedValue(bad);
