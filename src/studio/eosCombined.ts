@@ -64,7 +64,7 @@ function same(a: Uint8Array, b: Uint8Array) {
  * Neither half is downloadable until both writers and the reopen checks pass. */
 export function combinedEos(show: Show, bytes: Uint8Array): CombinedCopy[] {
   try {
-    const targets = scanEosTargets(bytes);
+    const targets = scanEosTargets(bytes, show);
     if (!targets?.hasPatch) return [];
     const patch = reviewDesk(show, bytes);
     const lists = eligibility(bytes, show.cues.length);
@@ -74,6 +74,7 @@ export function combinedEos(show: Show, bytes: Uint8Array): CombinedCopy[] {
       const fades = track.fades;
       if (
         !list ||
+        (track.follows && !track.writesFollow) ||
         (track.byOrder ? track.count !== show.cues.length : !list.numbered) ||
         (fades && list.detailed)
       )
@@ -98,13 +99,15 @@ export function combinedEos(show: Show, bytes: Uint8Array): CombinedCopy[] {
             const notes = [
               ...targets.warnings,
               ...cue.warnings,
-              'Merge only the reviewed patch and parent cue fields into an offline copy. Check every fixture mode and address.',
+              'Merge only the reviewed patch and selected cue fields into an offline copy. Check every fixture mode and address.',
               ...patch.warnings.filter(
                 (w) => !w.startsWith('Only addresses') && !w.startsWith('Other sections'),
               ),
-              fades
-                ? 'Only eligible matching TIME_DATA and DURATION pairs change. Detailed timing and recorded levels stay in the file.'
-                : 'All fades, detailed timing and recorded levels remain unchanged.',
+              track.follows
+                ? 'Only existing F-seconds intervals with timed Studio triggers change. Fades and recorded levels stay in place.'
+                : fades
+                  ? 'Only eligible matching TIME_DATA and DURATION pairs change. Detailed timing and recorded levels stay in the file.'
+                  : 'All fades, detailed timing and recorded levels remain unchanged.',
             ];
             return {
               data,

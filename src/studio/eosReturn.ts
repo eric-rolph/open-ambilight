@@ -20,9 +20,7 @@ function identity(section: string, header: Map<string, number>, row: Cell[]) {
   const key = kind + ' ' + (list ? list + '/' : '') + target + (part ? ' / Part ' + part : '');
   if (section === 'TARGETS') return key;
   const parameter = get('PARAMETER_TYPE');
-  return id(channel) && id(parameter)
-    ? key + ' / Channel ' + channel + ' / Parameter ' + parameter
-    : '';
+  return id(channel) && id(parameter) ? key + ' / Channel ' + channel + ' / Parameter ' + parameter : '';
 }
 
 /** Retain every CSV record. Key known rows by their desk identity so a move
@@ -50,9 +48,8 @@ export function eosInventory(bytes: Uint8Array) {
       ? null
       : /^(START|END)_([A-Z][A-Z0-9_]*)$/.exec(row[0].text.toUpperCase());
     if (marker) {
-      section = marker[1] === 'START' && ['TARGETS', 'CHANNELS', 'LEVELS'].includes(marker[2])
-        ? marker[2]
-        : '';
+      section =
+        marker[1] === 'START' && ['TARGETS', 'CHANNELS', 'LEVELS'].includes(marker[2]) ? marker[2] : '';
       columns = undefined;
       header.clear();
     } else if (section && !columns) {
