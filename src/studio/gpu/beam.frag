@@ -81,25 +81,39 @@ bool segment(vec3 q, vec3 d, float offset, float until, out vec2 hit) {
 }
 
 // Radial projection in a rotating frame perpendicular to the lens.
-float transmission(vec3 point,float depth,float softness){
-    if(pattern.w<.5)return 1.;
-    vec2 spot=vec2(dot(point,pattern.xyz),dot(point,cross(axis.xyz,pattern.xyz)))/(src.w+depth*axis.w);
+float maskLight(vec4 wheel,vec3 point,float depth,float softness){
+    if(wheel.w<.5)return 1.;
+    vec2 spot=vec2(dot(point,wheel.xyz),dot(point,cross(axis.xyz,wheel.xyz)))/(src.w+depth*axis.w);
     float r=length(spot);
     float l;
-    if(pattern.w<1.5) l=sin(17.*r);
-    else if(pattern.w<2.5) l=cos(22.*spot.x);
-    else if(pattern.w<3.5) l=.21-length(fract(spot*2.65+.5)-.5);
+    if(wheel.w<1.5) l=sin(17.*r);
+    else if(wheel.w<2.5) l=cos(22.*spot.x);
+    else if(wheel.w<3.5) l=.21-length(fract(spot*2.65+.5)-.5);
     else {
-        float sector=pattern.w<4.5? .78539816 : 1.256637;
+        float sector=wheel.w<4.5? .78539816 : 1.256637;
         float angle=mod(atan(spot.y,spot.x+.000001)+.5*sector,sector)-.5*sector;
         vec2 p=vec2(r*cos(angle)-.53,r*sin(angle));
-        p.y*=pattern.w<4.5 ? 3.1:1.1;
+        p.y*=wheel.w<4.5 ? 3.1:1.1;
         l=max(.345-length(p),.10-r);
     }
-    float edge=pattern.w<2.5?.10:.023;
+    float edge=wheel.w<2.5?.10:.023;
     float mask=smoothstep(-edge-softness*.27,edge+softness*.27,l);
     // Dense frost diffuses the image even when a sharp gobo is in focus.
     return mix(.055+.945*mask,.54,mix(softness*.78,1.,lens.z));
+}
+
+#ifdef STACKED
+flat in vec4 pattern2,pattern3;
+#endif
+float transmission(vec3 point,float depth,float softness){
+    float light=maskLight(pattern,point,depth,softness);
+#ifdef STACKED
+    // Each ray traverses the masks in series at the same lens coordinate.
+    // No extra beams and no second light source at the receiving surface.
+    light*=maskLight(pattern2,point,depth,softness);
+    if(pattern3.w>.5)light*=maskLight(pattern3,point,depth,softness);
+#endif
+    return light;
 }
 
 float shaftCore(vec3 radial,float radius){
@@ -172,6 +186,11 @@ void main(){
         // Integrate scattered radiance over the actual path length inside
         // this cone. Do not step through empty space or through the deck.
         float radiance=0.;
+#ifdef STACKED
+        float scattered=pattern3.w>.5?.54*.54:.54;
+#else
+        const float scattered=1.;
+#endif
         float steps=float(uSamples);
         float localStep=width/steps;
         float phase=sat(-dot(d,axis.xyz));
@@ -195,7 +214,7 @@ void main(){
             // A soft tail avoids an artificial glowing disc where the
             // finite integration volume ends in otherwise empty air.
             float tail=1.-smoothstep(.67,1.,h/flux.w);
-            float shape=mix(1.,transmission(p,h,mix(.38,1.,lens.z)),.59);
+            float shape=mix(scattered,transmission(p,h,mix(.38,1.,lens.z)),.59);
 #ifdef FRAMING
             shape*=frameMask(p,radius,feather);
 #endif

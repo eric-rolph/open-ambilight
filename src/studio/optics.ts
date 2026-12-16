@@ -126,47 +126,57 @@ export function traceBeam(f: Fixture, v: Venue, aim: Aim, level = 1) {
 }
 type Trace = ReturnType<typeof traceBeam>;
 
-function pattern(g: Ctx, gobo: Aim['gobo']) {
+/** Approximate the unresolved part of each stacked image by the diffuse
+ * transmission in the beam shader. This is not calibrated photometry. */
+export function extraTransmission(aim?: Aim) {
+  return aim?.extraGobos?.length ? (aim.extraGobos.length === 2 ? .54 * .54 : .54) : 1;
+}
+
+// Vector contours of the same unit-pupil patterns as beam.frag. Matching
+// the pitch and phase matters when one insert obscures parts of another.
+function pattern(g: Ctx, gobo: Aim['gobo'], clip = false) {
   g.beginPath();
   if (gobo === 'iris') {
-    for (const r of [0.97, 0.83, 0.63, 0.58, 0.36]) {
+    for (let i = 1; i <= 5; i++) {
+      const r = Math.PI * i / 17;
       g.moveTo(r, 0);
       g.arc(0, 0, r, 0, tau);
     }
-    g.fill('evenodd');
+    if (clip) g.clip('evenodd');
+    else g.fill('evenodd');
     return;
   }
   if (gobo === 'bars') {
+    const pitch = tau / 22;
     for (let i = -3; i <= 3; i++) {
-      const h = Math.sqrt(1 - (i * 0.275) ** 2);
-      g.rect(i * 0.275 - 0.074, -h, 0.148, h * 2);
+      const h = Math.sqrt(1 - (i * pitch) ** 2);
+      g.rect((i - .25) * pitch, -h, .5 * pitch, h * 2);
     }
   } else if (gobo === 'dots') {
-    for (let row = 0; row < 3; row++) {
-      const n = 1 + row * 7;
-      for (let j = 0; j < n; j++) {
-        const a = (j * tau) / n + row * 0.63;
-        const x = Math.cos(a) * row * 0.43,
-          y = Math.sin(a) * row * 0.43;
-        g.moveTo(x + 0.091, y);
-        g.arc(x, y, 0.091, 0, tau);
+    const radius = .21 / 2.65;
+    for (let i = -2; i <= 2; i++) {
+      for (let j = -2; j <= 2; j++) {
+        if (i*i + j*j > 5) continue;
+        const x = i / 2.65, y = j / 2.65;
+        g.moveTo(x + radius, y);
+        g.arc(x, y, radius, 0, tau);
       }
     }
   } else {
     const petals = gobo === 'petals';
     const count = petals ? 8 : 5;
+    const r = .345;
     for (let i = 0; i < count; i++) {
       const a = (i * tau) / count;
-      const x = 0.58 * Math.cos(a),
-        y = 0.58 * Math.sin(a);
-      const r = petals ? 0.41 : 0.31;
+      const x = .53 * Math.cos(a), y = .53 * Math.sin(a);
       g.moveTo(x + r * Math.cos(a), y + r * Math.sin(a));
-      g.ellipse(x, y, r, petals ? 0.118 : 0.31, a, 0, tau);
+      g.ellipse(x, y, r, r / (petals ? 3.1 : 1.1), a, 0, tau);
     }
-    g.moveTo(0.115, 0);
-    g.arc(0, 0, 0.115, 0, tau);
+    g.moveTo(.10, 0);
+    g.arc(0, 0, .10, 0, tau);
   }
-  g.fill();
+  if (clip) g.clip();
+  else g.fill();
 }
 
 // Project the two axes of the beam's cross-section onto the tangent plane at
@@ -234,11 +244,18 @@ function footprint(
   halo.addColorStop(0.64 - 0.48 * defocus, color);
   halo.addColorStop(1, 'transparent');
   g.fillStyle = halo;
-  g.globalAlpha = strength * (hasGobo ? 0.18 + defocus * 0.34 : 0.9 - defocus * 0.37);
+  g.globalAlpha = strength * extraTransmission(aim) * (hasGobo ? 0.18 + defocus * 0.34 : 0.9 - defocus * 0.37);
   g.fillRect(-1.5, -1.5, 3, 3);
   if (hasGobo) {
     g.fillStyle = color;
     g.globalAlpha = strength * 0.94 * (1 - defocus);
+    // Retain the intersection of all inserts in lens space. Restoring
+    // the transform with restore() here would remove the clip as well.
+    if (aim.extraGobos) for (const image of aim.extraGobos) {
+      g.rotate(image.rotation);
+      pattern(g, image.gobo, true);
+      g.rotate(-image.rotation);
+    }
     if (aim.rotation) g.rotate(aim.rotation);
     pattern(g, aim.gobo);
   }
@@ -314,7 +331,7 @@ function shaft(
   grad.addColorStop(0.08, color);
   grad.addColorStop(1, 'transparent');
   ctx.fillStyle = grad;
-  const strength = exposure * clamp(Math.sqrt(10 / zoom), 0.43, 1.12) * trace.gain * density;
+  const strength = exposure * clamp(Math.sqrt(10 / zoom), 0.43, 1.12) * trace.gain * density * extraTransmission(aim);
   const draw = (a: number, b: number, opacity: number) => {
     if (trace.gate) {
       a = Math.max(a, lo);
@@ -444,7 +461,7 @@ export function lightRig(
     const trace = traceBeam(f, v, aim, peak);
     const { end } = trace;
     const q = P(end.x, end.y, end.depth);
-    const clear = trace.iris * Math.sqrt(trace.gate?.area ?? 1) * (f.accessory?.transmission ?? 1);
+    const clear = trace.iris * Math.sqrt((trace.gate?.area ?? 1) * extraTransmission(aim)) * (f.accessory?.transmission ?? 1);
     const lit = !black && f.enabled && clear > 0 && b[0] + b[1] + b[2] > 2;
     const scale = trace.measured && peak ? 1/peak : 1;
     const color = 'rgb(' + b[0]*scale + ',' + b[1]*scale + ',' + b[2]*scale + ')';

@@ -12,6 +12,16 @@ flat out vec3 profileFit;
 layout(location=5) in mat4 shutterPlanes;
 flat out mat4 blades;
 #endif
+#ifdef STACKED
+#ifdef FRAMING
+layout(location=9) in vec4 wheel2;
+layout(location=10) in vec4 wheel3;
+#else
+layout(location=5) in vec4 wheel2;
+layout(location=6) in vec4 wheel3;
+#endif
+flat out vec4 pattern2,pattern3;
+#endif
 flat out vec4 src,axis,flux,pattern;
 flat out vec3 lens;
 out vec2 uv;
@@ -28,6 +38,10 @@ void main() {
     vec3 slope=direction.xyz*direction.w;
     blades=mat4(extent*slope.x-local[0],extent*slope.y-local[1],
                 extent*slope.z-local[2],extent*source.w);
+#endif
+#ifdef STACKED
+    pattern2=wheel2;
+    pattern3=wheel3;
 #endif
     src=source;axis=direction;flux=power;pattern=tangent;lens=optics;
     vec4 start=uVP*vec4(source.xyz,1.);

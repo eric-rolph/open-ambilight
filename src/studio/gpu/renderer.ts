@@ -3,7 +3,7 @@ import { BodyStage } from './bodyStage';
 import type { Frame } from '../engine';
 import { clamp, type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
-import { beamEnvelope, fixtureGate, writeFramePlanes } from '../optics';
+import { beamEnvelope, fixtureGate, writeFramePlanes, extraTransmission } from '../optics';
 import { beamTangent, referenceCd, stagePhotometry } from '../photometry';
 import { buildScenery } from './scenery';
 import { Spectators } from './spectators';
@@ -29,7 +29,7 @@ import finishFS from './finish.frag?raw';
 type GL = WebGL2RenderingContext;
 const pattern = { open: 0, iris: 1, bars: 2, dots: 3, petals: 4, prism: 5 };
 
-// Keep both calibrated falloff and blade clipping off the common path.
+// Keep measured falloff, additional masks and blade clipping off the common path.
 // Only compile and allocate specialized batches if the rig uses them.
 class BeamBatch {
   readonly lighting: Pass;
@@ -40,14 +40,23 @@ class BeamBatch {
   used = 0;
   constructor(
     private readonly gl: GL,
-    framed = false,
     capacity = 0,
-    measured = false,
+    mode: 'plain' | 'measured' | 'framed' | 'stacked' | 'framedStack' = 'plain',
   ) {
-    const flag = framed ? '#define FRAMING\n' : measured ? '#define PHOTOMETRY\n' : '';
+    const measured = mode === 'measured';
+    const framed = mode === 'framed' || mode === 'framedStack';
+    const stacked = mode === 'stacked' || mode === 'framedStack';
+    const flag = (framed ? '#define FRAMING\n' : measured ? '#define PHOTOMETRY\n' : '') +
+      (stacked ? '#define STACKED\n' : '');
     this.lighting = new Pass(gl, 'Rays', flag + beamVS, [flag, visibility, air, beamFS].join('\n'));
     const layout = framed ? [4, 4, 4, 4, 4, 4, 4, 4, 4] : [4, 4, 4, 4, 3];
     if (measured) layout.push(3);
+    // Each additional wheel needs a tangent and mask number. Slot 4's
+    // fourth component is the fraction of flux reaching the lens sprite.
+    if (stacked) {
+      layout[4] = 4;
+      layout.push(4, 4);
+    }
     this.stride = layout.reduce((n, k) => n + k, 0);
     this.buffer = gl.createBuffer()!;
     this.quads = attributes(gl, this.buffer, layout, 1);
@@ -126,6 +135,8 @@ export class Renderer {
   private beams: BeamBatch[];
   private masked?: BeamBatch;
   private measured?: BeamBatch;
+  private stacked?: BeamBatch;
+  private framedStack?: BeamBatch;
   private flares: Pass;
   private composite: Pass;
   private post: Pass;
@@ -244,13 +255,20 @@ export class Renderer {
       const envelope = beamEnvelope(aim, zoom);
       if (!envelope.iris) continue;
       const peak = f.photometry ? Math.max(b[0],b[1],b[2])/255 : 0;
-      const fit = peak ? stagePhotometry(f,aim,zoom,peak,!!gate) : undefined;
+      const extra = programmed?.extraGobos;
+      const fit = peak && !extra?.length ? stagePhotometry(f,aim,zoom,peak,!!gate) : undefined;
       let batch = this.beams[0];
-      if (gate) {
-        if (!this.masked) this.beams.push(this.masked = new BeamBatch(this.gl,true,this.capacity));
+      if (extra?.length && gate) {
+        if (!this.framedStack) this.beams.push(this.framedStack = new BeamBatch(this.gl, this.capacity, 'framedStack'));
+        batch = this.framedStack;
+      } else if (extra?.length) {
+        if (!this.stacked) this.beams.push(this.stacked = new BeamBatch(this.gl, this.capacity, 'stacked'));
+        batch = this.stacked;
+      } else if (gate) {
+        if (!this.masked) this.beams.push(this.masked = new BeamBatch(this.gl, this.capacity, 'framed'));
         batch = this.masked;
       } else if (fit) {
-        if (!this.measured) this.beams.push(this.measured = new BeamBatch(this.gl,false,this.capacity,true));
+        if (!this.measured) this.beams.push(this.measured = new BeamBatch(this.gl, this.capacity, 'measured'));
         batch = this.measured;
       }
       const data = batch.data;
@@ -261,6 +279,12 @@ export class Renderer {
       const a = aim.rotation ?? 0,
         c = Math.cos(a),
         s = Math.sin(a);
+      // Reduce the angles to unit vectors before going to float32. This
+      // keeps a long-running spin precise, even across discontinuous seeks.
+      const c2 = extra?.[0] ? Math.cos(extra[0].rotation) : 0;
+      const s2 = extra?.[0] ? Math.sin(extra[0].rotation) : 0;
+      const c3 = extra?.[1] ? Math.cos(extra[1].rotation) : 0;
+      const s3 = extra?.[1] ? Math.sin(extra[1].rotation) : 0;
       const tangent = fit ? beamTangent(fit) : envelope.tangent;
       const size = headScale(f, W, H);
       const height = Math.min(f.y * H, H - size * (f.group === 'floor' ? 0.387 : 0.275));
@@ -311,9 +335,21 @@ export class Renderer {
             : Math.min(1, Math.abs(Math.min(deck, rear, distance) / diag - aim.focusDistance) * 3.2);
         data[j++] = gain * (!fit && f.kind === 'spot' ? 0.84 : 1);
         data[j++] = envelope.frost;
-        if (gate) {
-          data[j++] = gate.area;
-          j = writeFramePlanes(data, j, gate, right, up);
+        if (gate || extra?.length) {
+          // Use the same diffuse approximation as dense frost for unresolved
+          // extra masks on a lens flare. The shaft and pool trace each mask.
+          data[j++] = (gate?.area ?? 1) * extraTransmission(programmed);
+          if (gate) j = writeFramePlanes(data, j, gate, right, up);
+          if (extra?.length) {
+            data[j++] = c2 * right.x + s2 * up.x;
+            data[j++] = c2 * right.y + s2 * up.y;
+            data[j++] = c2 * right.depth + s2 * up.depth;
+            data[j++] = pattern[extra[0].gobo];
+            data[j++] = c3 * right.x + s3 * up.x;
+            data[j++] = c3 * right.y + s3 * up.y;
+            data[j++] = c3 * right.depth + s3 * up.depth;
+            data[j++] = extra[1] ? pattern[extra[1].gobo] : 0;
+          }
         } else if (fit) {
           data[j++] = fit.zoom * Math.PI / 360;
           data[j++] = fit.field * Math.PI / 360;
@@ -426,9 +462,10 @@ export class Renderer {
         blue /= samples;
         // Light reflected back into the room follows the open gate area.
         if (isLamp(f)) {
-          const aim = frame.aim.get(f.id) ?? f;
+          const projected = frame.aim.get(f.id);
+          const aim = projected ?? f;
           const throughput = clamp(aim.iris ?? 1) ** 2 * (fixtureGate(f, aim)?.area ?? 1)
-            * (f.accessory?.transmission ?? 1);
+            * (f.accessory?.transmission ?? 1) * extraTransmission(projected);
           red *= throughput;
           green *= throughput;
           blue *= throughput;

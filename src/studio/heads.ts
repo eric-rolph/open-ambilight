@@ -4,7 +4,7 @@ import { aerialPose, isHousePath } from './aerial';
 import type { Motion } from './motion';
 import { blendFraming, type Framing } from './framing';
 import { nativeLanes, type NativeFrame } from './nativeFrame';
-import { goboWheels } from './goboSlots';
+import { goboWheels, type GoboMask } from './goboSlots';
 import { beamDefaults } from './beamControl';
 import { zoomRange } from './touring';
 import { battenSign } from './fixtureAxis';
@@ -27,6 +27,8 @@ export interface Aim {
   frost?: number;
   framing?: Framing;
   gobo?: Fixture['gobo'];
+  /** Additional masks on the matched image only. No output attributes. */
+  extraGobos?: readonly GoboMask[];
   /** Catalog-qualified positions, independent of simulated artwork. */
   fixedGobo?: string;
   indexedGobo?: string;

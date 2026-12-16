@@ -247,53 +247,61 @@ const masks = new Map<string, Mask>([
   ['3 · Concurrent', mask('bars', 11)],
 ]);
 
-type Wheel = { slots: ReadonlyMap<string, Mask>; patched?: Mask };
-type Wheels = Partial<Record<GoboWheel, Wheel>>;
+const imageWheels = ['indexedGobo', 'secondGobo', 'fixedGobo'] as const;
+type ImageWheel = (typeof imageWheels)[number];
+/** Display-only image. The value includes its mode and any active rotation. */
+export type GoboMask = Mask & { readonly wheel: ImageWheel; readonly value: string };
+type Wheel = { slots: ReadonlyMap<string, GoboMask>; patched?: GoboMask; motor: boolean };
+type Wheels = Partial<Record<ImageWheel, Wheel>>;
 
 /** Resolve chart validity, names and patched defaults once when fitting the rig. */
 export function previewWheels(f: Fixture): Wheels {
   const result: Wheels = {};
-  for (const key of goboWheels) {
-    if (isPrism(key)) continue;
-    const channel = f.personality?.channels[wheelSelector(f.personality, key)];
+  const mode = f.personality;
+  if (!mode) return result;
+  for (const key of imageWheels) {
+    const channel = mode.channels[wheelSelector(mode, key)];
     if (!channel) continue;
-    const slots = new Map<string, Mask>();
-    let patched: Mask | undefined;
+    const slots = new Map<string, GoboMask>();
+    let patched: GoboMask | undefined;
     for (const entry of goboSlots(f, key)) {
       const art = masks.get(entry.label);
       if (!art) continue;
-      slots.set(entry.value, art);
-      if (entry.byte === channel.value) patched = art;
+      const mask: GoboMask = { ...art, wheel: key, value: entry.value };
+      slots.set(entry.value, mask);
+      if (entry.byte === channel.value) patched = mask;
     }
-    if (slots.size) result[key] = { slots, patched };
+    if (slots.size) result[key] = { slots, patched, motor: !!driveWidth(mode, key) };
   }
   return result;
 }
 
-function visible(wheel: Wheel | undefined, token: string | undefined) {
-  if (!wheel) return;
+function resolveMask(wheel: Wheel, token: string | undefined, seconds: number) {
+  const motion = wheel.motor && token && wheelMotion(token);
+  if (motion) {
+    const art = wheel.slots.get(splitWheel(token));
+    if (art && art.gobo !== 'open') {
+      // Illustrative orientation and speed only. Neither chart supplies an RPM curve.
+      const turns = motion.kind === 'index'
+        ? motion.percent / 100 - (isVl(token.split(':', 1)[0]) ? 0.5 : 0)
+        : previewTurns(motion, seconds);
+      return { ...art, value: token, rotation: art.rotation + turns * Math.PI * 2 };
+    }
+  }
   const art = (token && wheel.slots.get(token)) || wheel.patched;
   return art?.gobo === 'open' ? undefined : art;
 }
 
-/** The shader accepts one mask. Prefer a deployed indexed wheel, then the
- * fixed wheel. An explicit Open overrides that wheel's patched default. */
-export function stationaryMask(wheels: Wheels, aim: Partial<Record<GoboWheel, string>>, seconds = 0) {
-  for (const key of ['indexedGobo', 'secondGobo'] as const) {
-    const token = aim[key];
-    const motion = token && wheelMotion(token);
-    if (token && motion) {
-      const art = wheels[key]?.slots.get(splitWheel(token));
-      if (art && art.gobo !== 'open') {
-        // Illustrative orientation and speed only. Neither chart supplies an RPM curve.
-        const turns = motion.kind === 'index'
-          ? motion.percent / 100 - (isVl(token.split(':', 1)[0]) ? 0.5 : 0)
-          : previewTurns(motion, seconds);
-        return { ...art, rotation: art.rotation + turns * Math.PI * 2 };
-      }
-    }
-    const art = visible(wheels[key], token);
-    if (art) return art;
+const clear: readonly GoboMask[] = [];
+/** Each optic has its own angle at this absolute show time. Open cancels
+ * only its own patch default. Keep the historical primary image first. */
+export function projectedMasks(wheels: Wheels, aim: Partial<Record<GoboWheel, string>>, seconds = 0): readonly GoboMask[] {
+  let result: GoboMask[] | undefined;
+  for (const key of imageWheels) {
+    const wheel = wheels[key];
+    if (!wheel) continue;
+    const art = resolveMask(wheel, aim[key], seconds);
+    if (art) (result ??= []).push(art);
   }
-  return visible(wheels.fixedGobo, aim.fixedGobo);
+  return result ?? clear;
 }

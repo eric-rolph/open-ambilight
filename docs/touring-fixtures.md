@@ -24,7 +24,11 @@ Use these as operator-selected profiles. A stage study or fixture label alone do
 
 Select a fixture in **Tracking → Wheels → Indexed** and choose a gobo. A nonzero slot on a current Rivale or Lucius profile reveals **Index**, **Forward** and **Reverse**. Index controls orientation in whole percentages of travel. The two rotation choices accept speed from 1% through 100%. The slot and its motion form a single protected move in the main stack or an executor step. **Open** clears that wheel. **Release** returns it to the underlying look.
 
-For example, the Assistant can draft `cue 2 fixture 1 indexedgobo 2@forward25 only` or `executor 1 step 2 fixture 1 indexedgobo 3@index50 track`. The equipment preview uses an illustrative rotation speed and one shader mask. It cannot predict calibrated RPM, installed artwork, stacked optics or exact angles.
+For example, the Assistant can draft `cue 2 fixture 1 indexedgobo 2@forward25 only` or `executor 1 step 2 fixture 1 indexedgobo 3@index50 track`.
+
+To see the projected image, enable **Patch → Equipment → Match preview to patch**. On a Lucius, select a fixed gobo, spin the first rotating gobo forward and run Gobo 2 in reverse. Only the parts of the beam that pass through all three patterns stay bright. Set one wheel to **Open** to isolate the others. Scrubbing back to a mark restores each wheel's simulated angle. **Preview DMX aim** uses the same patterns with the output motor targets.
+
+The preview uses stylized shapes and estimates rotation from show time. It cannot predict the installed artwork, measured transmission, exact angles or motor speeds.
 
 | Source | Standard selector and index | Extended selector and index | Stationary choices in Profiles |
 | --- | --- | --- | --- |
@@ -53,7 +57,7 @@ Try `cue 1 fixture 1 prism2 1@reverse30 only` or `cue 2 fixture 1 secondgobo 4@i
 
 Choose **Equipment → Prism calibration** on a supported unit. Use the deflection from the centre to an outer image in degrees for each prism, the full index travel in degrees and the maximum rotation in RPM. **Apply** stores the values with the fixture. The GPU uses them only when the mode matches. **Reset estimates** removes the override. The starting values of 6° circular radius, 9° linear half-span, 360° travel and 60 RPM are illustrative.
 
-One physical aperture feeds three, four or five circular images and four linear images. With both inserted the GPU draws 12, 16 or 20 separate projections and shares the linear flux across them. The speed model is linear with a phase derived from show time. A speed edit can change phase. Real acceleration, prism loss, glass distortion, multiple simultaneous gobo masks and the internal macro choreography are outside this approximation. The calibration does not change output bytes or certify photometry.
+One physical aperture feeds three, four or five circular images and four linear images. With both inserted the GPU draws 12, 16 or 20 separate projections and shares the linear flux across them. The speed model is linear with a phase derived from show time. A speed edit can change phase. Each projected image includes all active gobo patterns. Real acceleration, prism loss, glass distortion and the internal macro choreography are outside this approximation. The calibration does not change output bytes or certify photometry.
 
 Earlier saved profiles keep their original inactive slots. To enable the new assignments, choose the current factory mode in Profiles, restore any custom patch settings and review the resulting assignments before connecting. Shake, animation macros and continuous pan or tilt remain unmapped in these modes.
 
