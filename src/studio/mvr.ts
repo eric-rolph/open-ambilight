@@ -530,6 +530,9 @@ interface MvrDocument {
   studio: boolean;
   deliveredPlot?: string;
   currentPlot?: string;
+  /** Delivery identity may survive edits. Only intact flat originals yield support ownership. */
+  hangRevision?: string;
+  deliveredHangs?: Record<string, string | null>;
 }
 
 /** Use the same validation and world frames for revision as for normal import. */
