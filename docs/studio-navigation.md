@@ -34,7 +34,7 @@ In **Native projects**, switching exchange tabs retains the current review. If a
 
 ## Repeat the browser rehearsal
 
-With Chrome and Python Playwright installed, build with `npm run build` and serve `dist` locally. For example, `python -m http.server 5252 --bind 127.0.0.1 --directory dist`. In another terminal run the checks below. They use temporary browser profiles and test media. They do not enroll consoles or qualify physical outputs.
+With Chrome and Python Playwright installed, build with `npm run build`, then run `npm run preview -- --host 127.0.0.1 --port 5252 --strictPort`. In another terminal run the checks below one at a time. They use temporary browser profiles and test media. They do not enroll consoles or qualify physical outputs.
 
 ```sh
 python scripts/smoke_navigation.py http://127.0.0.1:5252/
@@ -42,5 +42,7 @@ python scripts/smoke_director_draft.py http://127.0.0.1:5252/
 python scripts/smoke_file_exchange.py http://127.0.0.1:5252/
 python scripts/smoke_native_projects.py http://127.0.0.1:5252/
 python scripts/smoke_reaper.py http://127.0.0.1:5252/
+python scripts/smoke_ma_pair.py http://127.0.0.1:5252/
+python scripts/smoke_mvr_reconcile.py http://127.0.0.1:5252/
 python scripts/smoke_offline_studio.py dist
 ```

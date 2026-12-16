@@ -147,6 +147,11 @@ def run(page, url):
     q('#fe-apply').click()
     expect(q('#dialog')).to_be_hidden()
     exchange()
+    # Accepting one label and one position marks only those fields as operator
+    # edits. The original and every unselected field must still match exactly.
+    assert original['cues'][0]['program'] == original['cues'][1]['program'] == {'origin': 'template'}
+    edited['cues'][0]['program']['fields'] = {'name': 'operator'}
+    edited['cues'][1]['program']['fields'] = {'time': 'operator'}
     assert project() == edited
     reopen(selected)
     count(0)

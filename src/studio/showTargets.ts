@@ -28,7 +28,7 @@ function describe(s: Show, kind: Target['kind'], index: number): Target {
       kind,
       index,
       title: 'Cue ' + callLabel(c, index) + ' · ' + c.name,
-      detail: start + ' · Fade ' + c.fade + ' s',
+      detail: start + ' · Fade ' + Number(c.fade.toFixed(3)) + ' s',
     };
   }
   const f = s.fixtures[index];

@@ -145,7 +145,7 @@ export function openMvrImport(
          <button type="button" id="mi-pick-base" class="box">Compare original MVR…</button>
          <button type="button" id="mi-clear-base" hidden>Remove original</button>
        </span></div>
-       <p id="mi-ancestor">${partial ? 'The incoming rig differs. Choose the original exported MVR to verify the common patch before matching fixtures.' : 'Every fixture UUID, mode and embedded profile matches. Choose the original export to protect local changes made since delivery.'}</p>
+       <p id="mi-ancestor" role="status">${partial ? 'The incoming rig differs. Choose the original exported MVR to verify the common patch before matching fixtures.' : 'Every fixture UUID, mode and embedded profile matches. Choose the original export to protect local changes made since delivery.'}</p>
        <div>${(Object.keys(cadFields) as CadField[]).map((k) => `<label><input type="checkbox" data-cad="${k}" ${cad[k] ? 'checked' : ''}>${cadFields[k]} <b id="mi-count-${k}"></b></label>`).join('')}</div>
        <div class="mi-title"><label id="mi-focus"><input id="mi-reaim" type="checkbox"> Preserve deck hits of unlocked cue focuses on moved heads</label><button type="button" id="mi-find" class="box" hidden>Find unresolved edit</button></div>
     </div>
@@ -638,6 +638,7 @@ export function openMvrImport(
       cadPage = 0;
       cad.decisions.clear();
       el('ancestor').textContent = initial;
+      el('ancestor').classList.remove('mi-alert');
       button('clear-base').hidden = true;
       if (pairs) pairs.clear();
       else refresh();
@@ -653,6 +654,7 @@ export function openMvrImport(
       baseReading = true;
       button('pick-base').disabled = true;
       button('clear-base').hidden = true;
+      el('ancestor').classList.remove('mi-alert');
       el('ancestor').textContent = 'Checking the original rig…';
       if (pairs) pairs.clear();
       else refresh();
@@ -668,10 +670,12 @@ export function openMvrImport(
             : 'Patch matched. The file history is unconfirmed. Verify the original before applying.');
       } catch (error) {
         baseError = errorText(error);
-        if (!controller.signal.aborted && host.isConnected)
+        if (!controller.signal.aborted && host.isConnected) {
+          el('ancestor').classList.add('mi-alert');
           el('ancestor').textContent =
-            'Original rejected · ' + original.name + '. ' + (pairing ? 'Choose the delivered MVR to continue.' :
-            'Retry or remove it for a two-way comparison.');
+            'Original rejected · ' + original.name + ' · ' + baseError +
+            (pairing ? ' Choose the delivered MVR to continue.' : ' Retry or remove it for a two-way comparison.');
+        }
       } finally {
         if (!controller.signal.aborted && host.isConnected) {
           baseReading = false;

@@ -297,8 +297,8 @@ export function cueSheet(s: Show, index: number) {
         ) => `<tr data-cue="${i}" class="${index === i ? 'selected' : ''}"><td>${btn('cue:' + i, 'Play', callLabel(c,i), 'Recall ' + c.name)}</td>
       <td>${input('cue.' + i + '.name', c.name, 'Cue name')}</td>
       <td><button data-act="editCue:${i}" aria-label="Edit look for cue ${esc(callLabel(c, i))} · ${esc(c.name)}" title="Hold this cue and edit its layers in Design"><i style="background:${cueColor(c)}"></i>Edit look · ${c.layers.length} layer${c.layers.length === 1 ? '' : 's'} ${icon('SquarePen', 13)}</button></td>
-      <td>${i ? input('cue.' + i + '.time', c.time, 'Start time', 0, s.duration, 0.001) : '0.00'}</td>
-      <td><div class="tm-cue-field">${input('cue.' + i + '.fade', c.fade, 'Fade', 0, 120, 0.001)}${btn('timing:' + i, 'Rows3', '', c.transition ? 'Edit split timing · I' : 'Cue timing · I', c.transition ? 'tm-split' : '')}</div></td>
+      <td title="${c.time} s">${i ? input('cue.' + i + '.time', Number(c.time.toFixed(3)), 'Start time', 0, s.duration, 0.001) : '0.00'}</td>
+      <td title="${c.fade} s"><div class="tm-cue-field">${input('cue.' + i + '.fade', Number(c.fade.toFixed(3)), 'Fade', 0, 120, 0.001)}${btn('timing:' + i, 'Rows3', '', c.transition ? 'Edit split timing · I' : 'Cue timing · I', c.transition ? 'tm-split' : '')}</div></td>
       <td>${btn('stackEdit:' + i, null, i ? triggerLabel(c.trigger) : 'GO', 'Edit Live trigger', 'box')}</td>
       <td>${Object.keys(c.focus).length} stored${heads ? btn('marks:' + i, 'Spotlight', c.marks ? Object.keys(c.marks).length + ' marks' : '', 'Move in black · ' + c.name, 'box') : ''}
       ${c.tracking ? btn('tracking:'+i,'Rows3',Object.keys(c.tracking).length+' tracked','Review tracking · '+c.name,'box'):''}</td>

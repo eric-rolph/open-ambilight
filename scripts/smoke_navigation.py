@@ -47,10 +47,16 @@ def exercise(page, site, folder):
     def position():
         return sheet.evaluate("el => [el.scrollLeft, el.scrollTop]")
 
+    def export_show():
+        with page.expect_download() as copy:
+            press("Control+s")
+        return json.loads(copy.value.path().read_bytes())
+
     page.goto(site + "?show=nightfall&mix=redrocks&at=42", wait_until="domcontentloaded", timeout=60000)
     q("#top .find-tools").wait_for()
     if q("#play").get_attribute("title").startswith("Pause"):
         q("#play").click()
+    original = export_show()
     find("")
     capture("show-tools")
     expect(q("#sm-overview")).to_contain_text("400 fixtures")
@@ -87,6 +93,13 @@ def exercise(page, site, folder):
     page.set_viewport_size({"width": 1024, "height": 768})
     view("cues")
     expect(q('#sheet [data-cue="22"]')).to_be_in_viewport()
+    start = q('[data-key="cue.1.time"]')
+    assert abs(float(start.input_value()) - original["cues"][1]["time"]) <= 0.0005
+    assert len(start.input_value().partition(".")[2]) <= 3
+    start.focus()
+    start.press("Tab")
+    sheet.focus()
+    assert export_show() == original, "Browsing cue timing changed the saved production"
     cue_position = scroll(180, 433)
     view("patch")
     for _ in range(3):

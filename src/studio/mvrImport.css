@@ -62,7 +62,9 @@ dialog.mi-panel {
   & #mi-cad p {
     margin-block: 3px 8px;
     color: #c1d3da;
+    overflow-wrap: anywhere;
   }
+  & #mi-cad #mi-ancestor.mi-alert { color: #ffc78b; }
   & #mi-cad > div {
     display: flex;
     flex-wrap: wrap;
