@@ -1,4 +1,5 @@
 """Rehearse V4 fixture geometry in Chrome through File exchange, GDTF, MVR and stage."""
+from copy import deepcopy
 from io import BytesIO
 import json
 import math
@@ -146,9 +147,12 @@ def run(page, url):
         q('#sa-apply').click()
     expect(q('#dialog')).to_be_hidden()
     exchange()
-    changed = project()
-    assert changed['cues'][11]['focus'].pop(before['fixtures'][4]['id']) == {'pan': 90, 'tilt': 60}
-    assert changed == before
+    # The proposal must change only this aim and its field-level source.
+    expected = deepcopy(before)
+    cue = expected['cues'][11]
+    cue['focus'][before['fixtures'][4]['id']] = {'pan': 90, 'tilt': 60}
+    cue['program'].setdefault('fields', {})['focus'] = 'assistant'
+    assert project() == expected
     page.keyboard.press('Escape')
     q('button[data-act=undo]').click()
     exchange()
