@@ -167,7 +167,7 @@ export function controlPatch(s: Show) {
   };
 }
 
-const wireRoles = {
+export const wireRoles = {
   head: ['pan', 'panFine', 'tilt', 'tiltFine', 'dimmer', 'red', 'green', 'blue'],
   rgb: ['red', 'green', 'blue'],
   rgbw: ['red', 'green', 'blue', 'white'],
@@ -199,7 +199,7 @@ function genericChannels(row: PatchRow) {
   return channels;
 }
 
-function customChannels(row: PatchRow) {
+export function customChannels(row: PatchRow) {
   const custom = row.custom!;
   const { mode, optics, fineOffsets, wheels } = custom;
   const options = touringChart(mode)?.options;
