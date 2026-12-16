@@ -224,7 +224,7 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
         warnings.push(label + ' unavailable. ' + error(e));
       }
     };
-    const targets = attempt('Cue lists', () => scanEosTargets(bytes));
+    const targets = attempt('Cue lists', () => scanEosTargets(bytes, s));
     const levels = attempt('Intensity looks', () => scanEosLevels(bytes));
     if (!targets && !levels?.looks.length) {
       try {

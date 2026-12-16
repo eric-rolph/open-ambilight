@@ -412,7 +412,7 @@ export function openFileExchange(
         ) +
         group(
           'Max · MAXPAT',
-          'Inspect patches or exchange editable mapping controls through Signals. ' +
+          'Edit saved numbers and patch layout, or exchange routing through Signals. ' +
             guide('max-exchange', 'Patch guide'),
           choice('maxpat', 'FolderOpen', 'Open Max patch') +
             btn('signals', 'AudioWaveform', 'Signals', 'Signals', 'box'),
@@ -494,8 +494,10 @@ export function openFileExchange(
       body.innerHTML = `<div class="fe-review">${back()}<div class="fe-heading"><strong>${esc(r.title)}</strong><small>${esc(f.name)}</small></div><div class="fe-status">${esc(r.info)}</div>
       <div class="fe-notes">${notes(r.warnings)}</div>
       <div class="fe-grid"><table><thead><tr><th>Object category</th><th>Count</th></tr></thead><tbody>${tracks.map((t) => `<tr><td>${esc(t.name)}</td><td>${t.count}</td></tr>`).join('')}</tbody></table></div>
+      <div class="fe-actions">${choice('patch-edit','FolderOpen','Edit patch and compare revisions')}</div>
       ${surface === 'stage' ? `<p>Replace the current signal routes in bypass. The patch itself will not run.</p><div class="fe-actions">${choice('signals', 'AudioWaveform', 'Load routes in Signals', true)}</div>` : surface === 'wall' ? '<p>Use Open in Wall Studio Signals to load these wall routes.</p><a href="./walls.html" target="_blank" rel="noopener">Wall Studio ↗</a>' : ''}</div>`;
       on('back', () => render(3));
+      on('patch-edit', () => void openProjects([f]));
       if (surface === 'stage')
         on('signals', () => {
           dialog.addEventListener('close', () => next('signals', f), { once: true });
@@ -806,6 +808,7 @@ export function openFileExchange(
       dialog.close();
     } catch (e) {
       if (!active() || number !== generation) return;
+      if (!plot && extension(f.name) === 'maxpat') return openProjects([f]);
       body.innerHTML = `<div class="fe-review">${back()}<strong>${esc(f.name)}</strong><p class="fe-error" role="alert">${esc(message(e))}</p></div>`;
       on('back', () => render(plot ? 2 : 0));
     }

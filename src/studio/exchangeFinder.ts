@@ -247,7 +247,7 @@ const paths: Path[] = [
     title: 'Max',
     via: 'MAXPAT',
     open: 'Inspect a patch or review supported signal mappings in bypass.',
-    save: 'Generate a calibration patch in Signals. Arbitrary patch editing stays in Max.',
+    save: 'Edit patch layout and saved scalars, compare nested wiring or generate calibration patches in Signals.',
     tab: 3,
     target: 'maxpat',
     also: 'max msp cycling 74 jitter',

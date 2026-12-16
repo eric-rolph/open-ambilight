@@ -124,6 +124,19 @@ def run(page, base):
     assert report["returnedFile"] == stamp("Changed.xml", changed)
     assert report["differences"] == len(report["issues"]) == 1 and not report["identical"]
     assert all(part in report["issues"][0] for part in ("Side", "Back"))
+    saved = upload("Saved.show", source + b"saved")
+    load("np-returned", saved, upload("Changed.xml", changed))
+    expect(q(".np-result")).to_contain_text("Project bytes changed")
+    review_name, review = save("np-archive")
+    assert review_name.endswith(".native.zip")
+    with ZipFile(BytesIO(review)) as files:
+        assert files.read("backup.show") == saved["buffer"]
+        assert files.read("returned.xml") == changed
+    load("np-open", upload(review_name, review))
+    expect(q(".np-ready")).to_contain_text("Comparison rerun")
+    expect(q(".np-mismatch")).to_contain_text("Cue 1")
+    assert json.loads(save("np-report")[1])["savedProject"] == stamp("Saved.show", saved["buffer"])
+    responsive()
     load("np-sent", upload("Not a sequence.tsv", b"not a sequence"))
     expect(q("#np-status")).to_contain_text("compatible")
     expect(q("#np-report")).to_have_count(0)
@@ -165,6 +178,26 @@ def run(page, base):
     assert save("np-save") == (avc_name, renamed)
     load("np-returned", upload("Effect edit.avc", renamed.replace(b'opacity="0.4"', b'opacity="1"')))
     expect(q(".np-mismatch")).to_contain_text("column 1 / layer 1")
+    q("#np-back").click()
+
+    message = dict(id="obj-1", maxclass="message", text="27", numinlets=2, numoutlets=1,
+                   patching_rect=[15, 35, 42, 22])
+    maxpat = json.dumps(dict(patcher=dict(fileversion=1, boxes=[dict(box=message)], lines=[]))).encode()
+    load("fe-pick", upload("Control.maxpat", maxpat))
+    q("#fe-patch-edit").click()
+    q("#np-mode").select_option("2")
+    q("#np-value").fill("41")
+    q("#np-prepare").click()
+    expect(q(".np-ready")).to_contain_text("2 differences")
+    maxname, edited = save("np-save")
+    assert maxname.endswith(".maxpat")
+    box = json.loads(edited)["patcher"]["boxes"][0]["box"]
+    assert box == dict(message, text="41", patching_rect=[64, 64, 42, 22])
+    load("np-returned", upload("Reverted.maxpat", maxpat))
+    expect(q(".np-mismatch")).to_contain_text("Box obj-1")
+    responsive()
+    q("#np-value").fill("42")
+    expect(q("#np-archive")).to_have_count(0)
     q("#np-back").click()
 
     node = {"name": "Test", "class": {"id": "test", "version": 1},

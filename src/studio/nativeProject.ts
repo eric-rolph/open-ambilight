@@ -2,6 +2,7 @@ import { zipSync, unzipSync, strToU8 } from 'fflate';
 import { inspectExchange, extension, type Review } from './fileExchange';
 import { checkReturn, type ReturnTypeKey } from './nativeReturn';
 import { wireInventory, wireControls, writeWireConstant, writeWireLayout } from './wireProject';
+import { maxInventory, maxControls, writeMaxConstant, writeMaxLayout } from './maxProject';
 import { readResolume } from './resolume';
 import { reviseMvr } from './mvrRevision';
 import { exportPortablePlot } from './portablePlot';
@@ -13,6 +14,11 @@ import { packPair } from './maPairReview';
 import type { Show } from './model';
 
 export const platforms = {
+  maxpat: {
+    title: 'Cycling ’74 Max',
+    accepts: ['maxpat'],
+    how: 'Edit a saved number or reposition boxes and cord bends. Open only trusted patches in Max. Keep dependencies beside the copy and check the result after saving.',
+  },
   wire: {
     title: 'Resolume Wire',
     accepts: ['wire'],
@@ -62,6 +68,7 @@ export const isProject = (f: File) => Object.hasOwn(platforms, extension(f.name)
 export const isBundle = (f: File) => /\.native\.zip$/i.test(f.name);
 const MiB = 1024 * 1024;
 const limits: Record<ReturnTypeKey, number> = {
+  maxpat: 16,
   wire: 16,
   avc: 32,
   xml: 16,
@@ -94,10 +101,20 @@ async function stamp(file: File, data: Uint8Array) {
 export async function inspectProject(file: File) {
   if (!isProject(file)) throw Error('Choose a native project.');
   const kind = extension(file.name) as Kind;
-  bound(file, kind === 'rpp' || kind === 'wire' ? 16 : kind === 'esf3d' ? 64 : kind === 'avc' ? 32 : 256);
+  bound(
+    file,
+    kind === 'rpp' || kind === 'wire' || kind === 'maxpat'
+      ? 16
+      : kind === 'esf3d'
+        ? 64
+        : kind === 'avc'
+          ? 32
+          : 256,
+  );
   const data = new Uint8Array(await file.arrayBuffer());
   const text = new TextDecoder().decode(data.subarray(0, 32));
   let identification = 'Extension only · contents opaque';
+  if (kind === 'maxpat') identification = maxInventory(data).rows.length + ' boxes · Max patch';
   if (kind === 'wire') {
     identification = wireInventory(data).rows.length + ' nodes · Wire patch';
   }
@@ -180,6 +197,34 @@ export async function compareFiles(show: Show, sent: File, returned: File, proje
   };
 }
 
+// A returned project may be opaque. Associate it with its export by explicit
+// operator selection only. Fingerprinting cannot establish their provenance.
+export type ReturnSet = {
+  returned: File;
+  backup?: Project;
+  report: Awaited<ReturnType<typeof compareFiles>> & {
+    savedProject?: Project['source'];
+    sameProjectBytes?: boolean;
+  };
+};
+export async function reviewReturn(show: Show, sent: File, files: File[], p?: Project): Promise<ReturnSet> {
+  const backupFile = p && key(sent) !== p.kind ? files.find((f) => extension(f.name) === p.kind) : undefined;
+  const backup = backupFile ? await inspectProject(backupFile) : undefined;
+  const returned = await objectFile(files.filter((f) => f !== backupFile));
+  const report = await compareFiles(show, sent, returned, p);
+  return {
+    returned,
+    backup,
+    report: backup
+      ? {
+          ...report,
+          savedProject: backup.source,
+          sameProjectBytes: backup.source.sha256 === p!.source.sha256,
+        }
+      : report,
+  };
+}
+
 export type ProjectAction = {
   label: string;
   controls?: { id: string; key: string; type: 'integer' | 'float'; value: number }[];
@@ -187,33 +232,45 @@ export type ProjectAction = {
 };
 export type Handoff = { original: File; actions: ProjectAction[]; info: string; warnings: string[] };
 export async function handoff(show: Show, p: Project, companion?: File): Promise<Handoff> {
-  const own = p.kind === 'esf3d' || p.kind === 'rpp' || p.kind === 'avc' || p.kind === 'wire';
+  const own = p.platform.accepts.includes(p.kind);
   const file = companion ?? (own ? p.file : undefined);
   if (!file || !p.platform.accepts.includes(key(file)) || (isProject(file) && file !== p.file))
     throw Error('Choose an export from the same project.');
   const kind = checkType(file);
-  if (kind === 'wire') {
+  if (kind === 'wire' || kind === 'maxpat') {
+    const max = kind === 'maxpat';
+    const layout = max ? writeMaxLayout : writeWireLayout;
+    const write = max ? writeMaxConstant : writeWireConstant;
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const controls = wireControls(bytes);
-    const { rows, notes } = wireInventory(bytes);
+    const controls = max ? maxControls(bytes) : wireControls(bytes);
+    const inventory = max ? maxInventory(bytes) : wireInventory(bytes);
+    const { rows, notes } = inventory;
+    if ('canEdit' in inventory && !inventory.canEdit)
+      return { original: file, actions: [], info: notes[0], warnings: notes };
     const actions: ProjectAction[] = [
       {
-        label: 'Move graph origin to a 64 px margin',
-        prepare: () => ({ data: writeWireLayout(bytes), summary: 'Updated node layout', notes }),
+        label: max
+          ? 'Move top-level boxes and cord bends to a 64 px margin'
+          : 'Move graph origin to a 64 px margin',
+        prepare: () => ({ data: layout(bytes), summary: 'Updated node layout', notes }),
       },
     ];
     if (controls.length)
       for (const move of [false, true])
         actions.push({
-          label: move ? 'Edit a numeric input and move the graph to 64 px' : 'Edit a numeric input',
+          label: max
+            ? 'Edit a saved scalar' + (move ? ' and move the patch to 64 px' : '')
+            : move
+              ? 'Edit a numeric input and move the graph to 64 px'
+              : 'Edit a numeric input',
           controls,
           prepare: (i, value) => {
             if (i === undefined || !controls[i] || value === undefined || !Number.isFinite(value))
               throw Error('Choose an input and enter a number.');
             const c = controls[i];
-            const edited = writeWireConstant(bytes, c.id, c.key, value);
+            const edited = write(bytes, c.id, c.key, value);
             return {
-              data: move ? writeWireLayout(edited) : edited,
+              data: move ? layout(edited) : edited,
               summary:
                 'Node ' +
                 c.id +
@@ -232,7 +289,7 @@ export async function handoff(show: Show, p: Project, companion?: File): Promise
       original: file,
       actions,
       warnings: notes,
-      info: rows.length + ' nodes · ' + controls.length + ' editable inputs',
+      info: max ? notes[0] : rows.length + ' nodes · ' + controls.length + ' editable inputs',
     };
   }
   if (kind === 'mvr') {
@@ -360,16 +417,41 @@ const instructions = (p: Project) =>
     'Original project and Studio revision. Keep a backup. Review in an offline copy before using.\n' +
       p.platform.how,
   );
-export async function packageProject(p: Project, sent: File) {
+export async function packageProject(p: Project, sent: File, proof?: ReturnSet) {
   const k = checkType(sent);
   if (!p.platform.accepts.includes(k)) throw Error('Incompatible handoff format.');
-  if (p.file.size + sent.size > maximum)
+  if (p.file.size + sent.size + (proof?.returned.size ?? 0) + (proof?.backup?.file.size ?? 0) > maximum)
     throw Error('Over 128 MiB together. Keep the original and download the revision separately.');
   const original = new Uint8Array(await p.file.arrayBuffer()),
     data = new Uint8Array(await sent.arrayBuffer());
   if ((await digest(original)) !== p.source.sha256) throw Error('The native file changed. Start again.');
   const files: Record<string, Uint8Array> = { ['original.' + p.kind]: original, ['studio.' + k]: data };
-  const meta = { format: 'open-ambilight.native/1', source: p.source, sent: await stamp(sent, data) };
+  const meta = {
+    format: proof ? 'open-ambilight.native/2' : 'open-ambilight.native/1',
+    source: p.source,
+    sent: await stamp(sent, data),
+    returned: proof?.report.returnedFile,
+    backup: proof?.backup?.source,
+  };
+  if (proof) {
+    const { returned, backup, report } = proof;
+    const saved = new Uint8Array(await returned.arrayBuffer());
+    if (
+      report.source?.sha256 !== p.source.sha256 ||
+      report.expectedFile.sha256 !== meta.sent.sha256 ||
+      report.returnedFile.sha256 !== (await digest(saved)) ||
+      report.returnedFile.name !== returned.name ||
+      report.savedProject?.sha256 !== backup?.source.sha256
+    )
+      throw Error('Files changed since comparison. Compare the return again.');
+    files['returned.' + checkType(returned)] = saved;
+    if (backup) {
+      const bytes = new Uint8Array(await backup.file.arrayBuffer());
+      if (backup.kind !== p.kind || p.kind === k || (await digest(bytes)) !== backup.source.sha256)
+        throw Error('Check the saved project and compare the return again.');
+      files['backup.' + p.kind] = bytes;
+    }
+  }
   files[manifest] = strToU8(JSON.stringify(meta, null, 2));
   files[readme] = instructions(p);
   if (k === 'tsv') files[bridge] = strToU8(touchBridge(data));
@@ -377,7 +459,7 @@ export async function packageProject(p: Project, sent: File) {
   return zipSync(files, { level: 0 });
 }
 
-// Rehydrate only the known original and revision. Never evaluate code or extract paths.
+// Restore only known files. The result is recomputed from the returned data, never trusted from a manifest.
 export function unpackProject(bytes: Uint8Array) {
   if (bytes.length > 140 * MiB) throw Error('Choose a Studio native ZIP up to 140 MiB.');
   const names = new Set<string>();
@@ -387,8 +469,8 @@ export function unpackProject(bytes: Uint8Array) {
       if (
         names.has(e.name) ||
         (![manifest, readme, bridge].includes(e.name) &&
-          !/^(original|studio)\.[a-z0-9]{2,6}$/.test(e.name)) ||
-        names.size >= 5 ||
+          !/^(original|studio|returned|backup)\.[a-z0-9]{2,6}$/.test(e.name)) ||
+        names.size >= 7 ||
         e.compression !== 0 ||
         e.size !== e.originalSize ||
         (total += e.size) > 140 * MiB ||
@@ -401,13 +483,18 @@ export function unpackProject(bytes: Uint8Array) {
   });
   if (!files[manifest]) throw Error('Missing handoff manifest.');
   const meta = JSON.parse(new TextDecoder().decode(files[manifest]));
-  if (meta?.format !== 'open-ambilight.native/1') throw Error('Unknown handoff version.');
+  const archive = meta?.format === 'open-ambilight.native/2';
+  if (!archive && meta?.format !== 'open-ambilight.native/1') throw Error('Unknown handoff version.');
+  if ((!archive && (meta.returned || meta.backup)) || (archive && !meta.returned))
+    throw Error('Incomplete return manifest.');
   const allowed = new Set([
     manifest,
     readme,
     'original.' + extension(String(meta.source?.name)),
     'studio.' + extension(String(meta.sent?.name)),
   ]);
+  if (archive) allowed.add('returned.' + extension(String(meta.returned.name)));
+  if (meta.backup) allowed.add('backup.' + extension(String(meta.backup.name)));
   if (allowed.has('studio.tsv') || allowed.has('studio.table')) allowed.add(bridge);
   if (names.size !== allowed.size || [...names].some((name) => !allowed.has(name)))
     throw Error('The ZIP contents do not match the handoff manifest.');
@@ -435,7 +522,19 @@ export function unpackProject(bytes: Uint8Array) {
       if (key(sent) === 'tsv') verifyText(bridge, strToU8(touchBridge(files['studio.tsv'])));
       if (key(sent) === 'table')
         verifyText(bridge, strToU8(touchBridge(decodeTouchDat(files['studio.table']))));
-      return { project, sent };
+      const returned = archive ? await restore('returned', meta.returned) : undefined;
+      const backup = meta.backup ? await restore('backup', meta.backup) : undefined;
+      if (returned) {
+        const a = checkType(sent),
+          b = checkType(returned);
+        if (a !== b && !(['table', 'tsv'].includes(a) && ['table', 'tsv'].includes(b)))
+          throw Error('Incompatible return format.');
+        if (backup && (extension(backup.name) !== project.kind || a === project.kind))
+          throw Error('Incompatible saved project.');
+        if (file.size + sent.size + returned.size + (backup?.size ?? 0) > maximum)
+          throw Error('Native handoff exceeds 128 MiB.');
+      }
+      return { project, sent, returned, backup };
     },
   );
 }

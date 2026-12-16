@@ -1,9 +1,8 @@
 import { augmentInventory } from './augmentExchange';
-import { records, spreadsheet, scanDesk } from './deskExchange';
-import { scanEosTargets } from './eosTargets';
-import { scanEosLevels } from './eosLevels';
+import { eosInventory } from './eosReturn';
+import { maxInventory } from './maxProject';
 import { parseMaObjectXml } from './maObjects';
-import { maProgramming } from './maProgramming';
+import { maProgramming, maTimecodeGuards } from './maProgramming';
 import { resolumeInventory } from './resolumeReturn';
 import { wireInventory } from './wireProject';
 import { readPairZip } from './maPairReview';
@@ -20,10 +19,11 @@ export const returnTypes = {
   xml: 'Sequence programming and part attributes, or supported timecode lanes',
   zip: 'Linked grandMA3 sequence programming, parts, Goto labels, track targets and event times',
   avc: 'Resolume decks, columns, clip cells, layers and composition settings',
+  maxpat: 'Max patchers, boxes, connections, layout and saved settings',
   wire: 'Wire nodes, connections, layout and parameter data',
   csv: 'Eos CSV records, including unedited sections',
   esf3d: 'Augment3d root mounts, channel identity and embedded programming bytes',
-  mvr: 'Mount UUIDs, transforms, focus, DMX breaks, profile links and modes',
+  mvr: 'Mount UUIDs, transforms, focus, DMX breaks, profile links, modes, scene geometry and symbol references',
   tsv: 'Table DAT rows and columns, including custom fields',
   table: 'Expanded Table DAT rows and columns, including custom fields',
   rpp: 'Project marker and region numbers, names, flags and times',
@@ -40,6 +40,7 @@ function xml(bytes: Uint8Array): Inventory {
   return {
     scope: 'Supported timecode lanes, end times, event clocks and Goto labels',
     notes,
+    guards: maTimecodeGuards(parsed.object, parsed.tracks),
     rows: parsed.tracks
       .filter((t) => !t.origin)
       .flatMap((t) =>
@@ -64,24 +65,7 @@ function paired(bytes: Uint8Array): Inventory {
 }
 
 function eos(bytes: Uint8Array): Inventory {
-  // Validate known domains before comparing all records. Preserve significant spaces,
-  // accept changes to spreadsheet encoding, quoting and line endings.
-  if (!scanEosTargets(bytes) && !scanEosLevels(bytes)?.looks.length && !scanDesk(bytes).rows)
-    throw Error('Export Eos targets, levels or patch.');
-  const text = spreadsheet(bytes).text;
-  const rows: Row[] = [];
-  for (const row of records(text)) {
-    if (rows.length >= 100000) throw Error('Split the CSV into at most 100,000 records.');
-    rows.push([
-      'Record ' + (rows.length + 1),
-      row.map((cell) =>
-        cell.quoted
-          ? text.slice(cell.fieldStart + 1, cell.fieldEnd - 1).replaceAll('""', '"')
-          : text.slice(cell.fieldStart, cell.fieldEnd),
-      ),
-    ]);
-  }
-  return { scope: returnTypes.csv, rows };
+  return { scope: returnTypes.csv, ...eosInventory(bytes) };
 }
 
 function table(bytes: Uint8Array): Inventory {
@@ -199,6 +183,10 @@ function diff(a: Inventory, b: Inventory, redact = false) {
 }
 
 export function checkReturn(show: Show, kind: ReturnTypeKey, sent: Uint8Array, returned: Uint8Array) {
+  if (kind === 'maxpat') {
+    const source = maxInventory(sent);
+    return diff(source, sent === returned ? source : maxInventory(returned), true);
+  }
   if (kind === 'wire') {
     const source = wireInventory(sent);
     const target = sent === returned ? source : wireInventory(returned);

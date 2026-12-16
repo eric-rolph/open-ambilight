@@ -4,6 +4,8 @@ import type { Show } from './model';
 import { extension } from './fileExchange';
 import {
   compareFiles,
+  reviewReturn,
+  type ReturnSet,
   fresh,
   handoff,
   inspectProject,
@@ -84,9 +86,7 @@ type Options = { active: () => boolean; back: () => void; review: (file: File, r
 
 export function nativePanel(body: HTMLElement, show: Show, initial: File[], options: Options) {
   let project: Awaited<ReturnType<typeof inspectProject>> | undefined;
-  let input: Handoff | undefined,
-    sent: File | undefined,
-    report: Awaited<ReturnType<typeof compareFiles>> | undefined;
+  let input: Handoff | undefined, sent: File | undefined, proof: ReturnSet | undefined;
   let pending: File | undefined,
     error = '',
     summary = '',
@@ -150,7 +150,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     plan = undefined;
     slot = '';
     sent = undefined;
-    report = undefined;
+    proof = undefined;
     summary = '';
     transferNotes = [];
     changes = [];
@@ -162,7 +162,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     action = 0;
     pending = f;
     resetRevision();
-    if (project && (f || ['rpp', 'esf3d', 'avc', 'wire'].includes(project.kind)))
+    if (project && (f || project.platform.accepts.includes(project.kind)))
       input = await handoff(show, project, f);
   }
   function start(files: File[]) {
@@ -176,10 +176,19 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       if (files.length === 1 && isBundle(files[0])) {
         if (files[0].size > 140 * 1024 * 1024) throw Error('Native ZIP exceeds 140 MiB.');
         const restored = await unpackProject(new Uint8Array(await files[0].arrayBuffer()));
-        await compareFiles(show, restored.sent, restored.sent, restored.project);
+        if (restored.returned) {
+          proof = await reviewReturn(
+            show,
+            restored.sent,
+            restored.backup ? [restored.backup, restored.returned] : [restored.returned],
+            restored.project,
+          );
+        } else await compareFiles(show, restored.sent, restored.sent, restored.project);
         project = restored.project;
         sent = restored.sent;
-        summary = 'Reopened handoff · both SHA-256 hashes match the manifest.';
+        summary = proof
+          ? 'Reopened review · file hashes match. Comparison rerun from the archived files.'
+          : 'Reopened handoff · both SHA-256 hashes match the manifest.';
         return;
       }
       const pair = await projectFiles(files);
@@ -189,6 +198,9 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
   }
   function draw() {
     const p = project;
+    const report = proof?.report;
+    const backup = p && sent && extension(sent.name) !== p.kind ? p.kind : undefined;
+    const patch = p?.kind === 'wire' || p?.kind === 'maxpat';
     const canPair = p && p.platform.accepts.some((k) => k !== p.kind);
     const actions = input?.actions ?? [];
     const controls = actions[action]?.controls;
@@ -196,7 +208,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       ? `<div class="np-file">${row(p.file)}</div>
           <details><summary>${esc(p.identification)} · SHA-256</summary><code>${p.source.sha256}</code></details>
           <p>${esc(p.platform.how)}</p>${p.kind === 'toe' ? graphView(graph) : ''}`
-      : '<p>Keep the original with your edits. Choose a project on its own or alongside its export. You can also reopen a Studio native ZIP.</p><div class="np-types"><span>grandMA3 · SHOW</span><span>Spotlight · VWX</span><span>Eos · ESF / ESF3D</span><span>TouchDesigner · TOE</span><span>Resolume · AVC / WIRE</span><span>REAPER · RPP</span></div>';
+      : '<p>Keep the original with your edits. Choose a project on its own or alongside its export. You can also reopen a Studio native ZIP.</p><div class="np-types"><span>grandMA3 · SHOW</span><span>Spotlight · VWX</span><span>Eos · ESF / ESF3D</span><span>TouchDesigner · TOE</span><span>Resolume · AVC / WIRE</span><span>Max · MAXPAT</span><span>REAPER · RPP</span></div>';
     const reviewFile =
       input?.original ??
       (pending && p?.platform.accepts.includes(extension(pending.name)) ? pending : undefined);
@@ -218,14 +230,14 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
        }
          ${p.kind === 'esf3d' ? button('embedded', 'Use embedded scene') : ''}
          ${p.kind === 'toe' ? button('fresh', 'Use Studio cues') : p.platform.accepts.includes('mvr') ? button('fresh', 'New Studio plot') : ''}
-         ${reviewFile && p.kind !== 'wire' ? button('review', p.kind === 'avc' ? 'Edit deck labels' : 'Review in Studio') : ''}</div>
+         ${reviewFile && !patch ? button('review', p.kind === 'avc' ? 'Edit columns and clips' : 'Review in Studio') : ''}</div>
        ${
          input
            ? `<div class="np-file">${row(input.original)}</div><small>${esc(input.info)}</small>
-         ${actions.length ? `<div class="np-line"><select id="np-mode" aria-label="Fields to write">${actions.map((a, i) => `<option value="${i}" ${i === action ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select>${button('prepare', 'Prepare revision', true)}</div>` : '<p>Review this file in Studio to see its available edits.</p>'}
+         ${actions.length ? `<div class="np-line"><select id="np-mode" aria-label="Fields to write">${actions.map((a, i) => `<option value="${i}" ${i === action ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select>${button('prepare', 'Prepare revision', true)}</div>` : patch ? '<p>Inspection only. Resolve the reported issues in the editor before editing.</p>' : '<p>Review this file in Studio to see its available edits.</p>'}
          ${
            controls
-             ? `<div class="np-line"><select id="np-control" aria-label="Wire input">${controls.map((c, i) => `<option value="${i}" ${i === control ? 'selected' : ''}>Node ${esc(c.id)} · ${esc(c.key)} · ${c.type} · ${c.value}</option>`).join('')}</select>
+             ? `<div class="np-line"><select id="np-control" aria-label="${p.kind === 'maxpat' ? 'Saved scalar' : 'Wire input'}">${controls.map((c, i) => `<option value="${i}" ${i === control ? 'selected' : ''}>Node ${esc(c.id)} · ${esc(c.key)} · ${c.type} · ${c.value}</option>`).join('')}</select>
          <input type="number" id="np-value" aria-label="Input value" step="${controls[control].type === 'integer' ? 1 : 'any'}" value="${esc(scalar ?? String(controls[control].value))}"></div>`
              : ''
          }
@@ -238,7 +250,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
          ${notes(transferNotes)}
          ${plan ? labelPanel(plan, slot) : ''}
          ${changes.length ? `<details><summary>Review ${differenceCount(changes.length)}</summary><div class="np-issues">${notes(changes.slice(0, 100))}</div>${changes.length > 100 ? button('diff', 'Download all differences') : ''}</details>` : ''}
-         <div class="fe-actions">${button('save', 'Save revision')}${button('zip', 'Save handoff ZIP', true)}${p.kind === 'wire' ? '' : button('inspect', 'Inspect revision')}</div>
+         <div class="fe-actions">${button('save', 'Save revision')}${button('zip', 'Save handoff ZIP', true)}${patch ? '' : button('inspect', 'Inspect revision')}</div>
          <p>The ZIP contains your original project and the revision. Keep the ZIP private. Review scripts and console commands offline.</p>
          ${
            p.kind === 'toe'
@@ -256,7 +268,9 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         <small>${esc(report.returnedFile.name)} · ${esc(report.scope)}</small>
         ${notes(comparisonNotes(report.notes).slice(0, 20))}${report.notes.length > 20 ? '<small>See the full report for additional notes.</small>' : ''}${report.identical ? '<p>Identical bytes. This could be the same file. A reload cannot be inferred.</p>' : ''}
         ${report.issues.length ? `<div class="np-issues">${notes(report.issues.slice(0, 50))}</div>${report.issues.length > 50 ? '<small>Showing the first 50 differences. Save the full report to review every changed record.</small>' : ''}` : ''}
-        ${button('report', 'Save full report')}</div>`
+        ${report.savedProject ? `<details open><summary>Saved project · ${esc(report.savedProject.name)}</summary><code>${esc(report.savedProject.sha256)}</code><p>${report.sameProjectBytes ? 'Identical to the original project.' : 'Project bytes changed.'} Check that the export came from this copy. The comparison covers the export only.</p></details>` : ''}
+        <div class="fe-actions">${button('report', 'Save full report')}${p ? button('archive', 'Save review ZIP') : ''}</div>
+        ${p ? '<small>Keep this ZIP private. It contains the original, revision, returned file and any paired project. Reopen it here to repeat the comparison.</small>' : ''}</div>`
       : '';
     body.innerHTML = `<div class="fe-review np">
       <div class="fe-heading"><button id="np-back" type="button">${icon('ArrowLeft', 14)} All formats</button>
@@ -267,6 +281,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       ${inputPanel}
       <article><h4>${p ? '03' : '02'} <span>Check a returned export</span></h4>
         <p>Compare the file you sent with a fresh export after reopening in the original app. This checks file contents only.</p>
+        ${backup ? `<p id="np-backup-tip">Select the saved .${backup} alongside the fresh export to keep both in your review.</p>` : ''}
         ${sent ? `<div class="np-file" id="np-sent-row"><span>Sent · ${esc(sent.name)}</span><small>${sizes(sent)}</small></div>` : ''}
         <div class="fe-actions">${button('sent', sent ? 'Change sent file' : 'Choose sent file')}${sent ? button('returned', 'Compare return', true) : ''}</div>
         ${result}</article><div id="np-status" role="status" class="${error ? 'fe-error' : 'fe-status'}">${esc(error || busy)}</div>
@@ -339,7 +354,9 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
           get('status').textContent = '';
           resetRevision();
           get('sent').textContent = 'Choose sent file';
-          for (const el of body.querySelectorAll('.np-ready,.np-result,#np-returned,#np-sent-row'))
+          for (const el of body.querySelectorAll(
+            '.np-ready,.np-result,#np-returned,#np-sent-row,#np-backup-tip',
+          ))
             el.remove();
         };
       }
@@ -438,20 +455,27 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       const pair = extension(sent.name) === 'zip';
       pick(
         'returned',
-        pair
+        (pair
           ? '.zip,.xml'
           : ['tsv', 'table'].includes(extension(sent.name))
             ? '.table,.tsv'
-            : '.' + extension(sent.name),
+            : '.' + extension(sent.name)) + (backup ? ',.' + backup : ''),
         (fs) => {
-          report = undefined;
+          proof = undefined;
           run('Comparing files…', async () => {
-            report = await compareFiles(show, sent!, await objectFile(fs), p);
+            proof = await reviewReturn(show, sent!, fs, p);
           });
         },
-        pair,
+        pair || !!backup,
       );
     }
+    if (p && proof && sent)
+      on('archive', () =>
+        run('Packaging local review…', async () => {
+          const bytes = await packageProject(p, sent!, proof!);
+          if (options.active()) download('Studio-review.native.zip', bytes.slice(), 'application/zip');
+        }),
+      );
     on('report', () => download('Studio-return.json', JSON.stringify(report, null, 2), 'application/json'));
     on('diff', () => download('Studio-revision.json', JSON.stringify(changes, null, 2), 'application/json'));
   }

@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import {
   compareFiles,
+  reviewReturn,
   handoff,
   fresh,
   inspectProject,
@@ -98,6 +99,70 @@ it('rejects disguised or incompatible input and warns about fields outside the s
   expect(result.notes.join(' ')).toMatch(/fractional/);
   expect(result.scopeLimit).toContain('independent evidence');
   await expect(compareFiles(rig, partial, clock)).rejects.toThrow();
+});
+
+it('replays a returned XML comparison and checks both native SHOW backups', async () => {
+  const p = await inspectProject(ma);
+  const backup = file('After.show', 'GMA3\0saved offline project');
+  const changed = file('Export.xml', (await sequence.text()).replace('Intro', 'NEW'));
+  const proof = await reviewReturn(rig, sequence, [changed, backup], p);
+  expect(proof.report).toMatchObject({ differences: 1, sameProjectBytes: false });
+  const data = await packageProject(p, sequence, proof);
+  const restored = await unpackProject(data);
+  const copy = await reviewReturn(
+    rig,
+    restored.sent,
+    [restored.backup!, restored.returned!],
+    restored.project,
+  );
+  expect(copy.report).toEqual(proof.report);
+  for (const field of ['backup.show', 'returned.xml']) {
+    const files = unzipSync(data);
+    files[field][0] ^= 1;
+    await expect(unpackProject(zipSync(files, { level: 0 }))).rejects.toThrow(/SHA-256/);
+  }
+  await expect(packageProject(p, changed, proof)).rejects.toThrow(/changed/);
+  await expect(reviewReturn(rig, sequence, [file('Bad.show', 'not a show'), changed], p)).rejects.toThrow(
+    /header/,
+  );
+  await expect(reviewReturn(rig, sequence, [ma, backup, changed], p)).rejects.toThrow();
+  expect((await reviewReturn(rig, sequence, [ma, sequence], p)).report.sameProjectBytes).toBe(true);
+});
+
+it('supports direct Max graph edits and a self-contained review with no separate project', async () => {
+  const patch = file(
+    'Nested.maxpat',
+    JSON.stringify({
+      patcher: {
+        fileversion: 1,
+        boxes: [
+          {
+            box: {
+              id: 'obj-1',
+              maxclass: 'message',
+              text: '27',
+              numinlets: 2,
+              numoutlets: 1,
+              patching_rect: [20, 40, 52, 22],
+            },
+          },
+        ],
+        lines: [],
+      },
+    }),
+  );
+  const p = await inspectProject(patch);
+  const h = await handoff(rig, p);
+  const sent = revised(patch, h.actions[2].prepare(0, 41).data);
+  const proof = await reviewReturn(rig, sent, [patch], p);
+  expect(proof.report.differences).toBe(2);
+  const restored = await unpackProject(await packageProject(p, sent, proof));
+  expect(restored.backup).toBeUndefined();
+  expect(await restored.returned!.text()).toEqual(await patch.text());
+  expect(JSON.parse(await restored.sent.text()).patcher.boxes[0].box).toMatchObject({
+    text: '41',
+    patching_rect: [64, 64, 52, 22],
+  });
 });
 
 it('protects the original, the revision and generated Text DAT on reopen', async () => {
