@@ -25,6 +25,21 @@ The [local launcher](ai-connections.md) adds **Draft with AI** for open-ended li
 
 AI requests use up to 16 unlocked targets per batch. The assistant previews a result only after all batches pass validation. On long drafts, a numbered range may contain a separate look for each cue. For example, `cue 3-5 arc gold | moon | prism` sets three looks in order. Edit each one by hand. A locked cue retains its position in that list. If 24 steps cannot hold the result, use a smaller target or the Song arc editor.
 
+## Design an editable spatial loop
+
+Start an empty draft. Use one or more lines for new loops on cues that have no recipes yet. For example, try this pair on eight compatible moving heads.
+
+```text
+cue 1 recipe fixtures 1-8 level 10,80,50 bpm 120 axis x wings 2 phase 270
+cue 1 recipe fixtures 1-8 pan -20,20 bpm 30 axis x wings 2 phase 180
+```
+
+On a strip, try `cue 2 recipe fixtures 1.2-1.6 color #ff2200,#0022ff bpm 110 axis x wings 1 phase -90`. Use `cue @1.5` for a custom call number. Choose **level** in percent, **color** as nonblack RGB hex, or **pan**, **tilt** and **zoom** in degrees. Write 2–16 comma-separated steps without spaces. BPM is cycles per minute. Phase distributes from zero to the specified degrees on axis **x**, **y**, **z** or **order**.
+
+With a model connected, ask “On cue 1, design a bold level loop for fixtures 1-8 at 120 bpm across x with 2 wings and 270 degrees phase.” Or replace the step list with **auto** in a request to the model. The assistant can choose the step values within the requested lane. The selected fixtures, cue and timing stay fixed.
+
+Review the group, preset, step values and timing in the proposal. Applying adds a fresh selection and a selective preset for each line. Adjust the new objects in the programmer. Existing recipes, protected layers, locked song sections, tracked values and incompatible fixture assignments can block a proposal. Keep other edits in a separate draft.
+
 ## Pixel design
 
 Open [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint), then **Assistant → Pixel design**. The full song has a fixed 32-cue draft prepared with a local model. It plays without calling a provider. Use the audio menu to compare Nightfall mixes at the current song time. Each mix saves separately.

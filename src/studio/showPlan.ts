@@ -1,4 +1,5 @@
 import { fxCommand } from './fxScore';
+import { addRecipe, recipeContext, recipeLine, recipeSummary } from './recipeAssist';
 import { laserControls } from './fx';
 import { balanceZones, inZone, type BalanceGrade, type BalanceZone } from './balance';
 import { applyBalanceCommand } from './balancePlan';
@@ -617,6 +618,10 @@ function changes(base: Show, next: Show) {
       layerChanges(e, before, cue);
     }
     trackingChanges(e, before, cue);
+    for (const [k, r] of (cue.recipes ?? []).entries()) {
+      if (before?.recipes?.[k]) continue;
+      add(e, 'Add recipe ' + (k+1), null, recipeSummary(next, r));
+    }
     const oldRows = e.fields.length;
     const previewPart = timingChanges(e, before?.transition, cue.transition);
     if (before?.transition?.parts || cue.transition?.parts)
@@ -866,6 +871,8 @@ export function planSetStep(original: Show, command: string): ShowPlan {
 function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap | undefined, batch: boolean): ShowPlan {
   checkSelection(original, pos);
   const lines = planSteps(text);
+  if (lines.some(recipeLine) && (batch || !lines.every(recipeLine)))
+    throw Error('Review new cue recipes in a separate, single-show draft.');
   let show = structuredClone(original);
   let anchor = show.cues[pos.cue];
   let ref = anchor.layers[pos.layer];
@@ -901,6 +908,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
       const palette = libraryCommand(show, resolved, cue, j);
       const step: Step | undefined =
         palette ??
+        (recipeLine(line) ? addRecipe(show, original, line, cue) : undefined) ??
         levelCommand(show, line, cue) ??
         trackingCommand(show, line, cue, selected) ??
         applyBalanceCommand(show, line, cue) ??
@@ -1121,6 +1129,7 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     return true;
   }
   push(levelContext(show, pos.cue));
+  push(recipeContext(show,pos.cue));
   if (first.marks) {
     for (const { label, after } of markReview(show).get(pos.cue)?.slice(0, 8) ?? [])
       if (!push('Current cue ' + label + ' · ' + after)) break;

@@ -1810,6 +1810,53 @@ def _select_hang(data, model, complete, model_error):
     return {"layout": labels.index(response["layout"]) + 1}
 
 
+def _recipe_rules(brief, context):
+    """Bind targets, speed and spread before asking a model to compose the steps."""
+    if not re.search(r"\bcue \S+ recipe fixtures\b|\b(?:level|color|pan|tilt|zoom) loop for fixtures\b", brief, re.I):
+        return
+    if "Previous draft:\n" in context:
+        raise ValueError("Review the existing draft first. Start a separate recipe draft.")
+    if len(brief.splitlines()) > 8:
+        raise ValueError("Use up to eight cue recipe requests per draft.")
+    # Restrict target spelling independently of the candidate values. Never
+    # broaden a named selection to all fixtures as a fallback.
+    cue = r"(current|[1-9]\d{0,2}|@\d{1,5}(?:\.\d{1,3})?)"
+    selectors = r"([a-z0-9.*,-]+)"
+    attr = r"(level|color|pan|tilt|zoom)"
+    spread = r"(\d{1,3}(?:\.\d{1,3})?) axis (order|x|y|z) wings (\d{1,4}) phase (-?\d{1,3}(?:\.\d{1,3})?)"
+    direct = "cue " + cue + " recipe fixtures " + selectors + " " + attr + r" (\S+) bpm " + spread
+    natural = (r"(?:on )?cue " + cue + r",? (?:design|make|create) (?:a )?(?:(?:gentle|bold|slow|fast|bright|warm|cool) )?"
+               + attr + " loop for fixtures " + selectors + r" at (\d{1,3}) bpm across (x|y|z|order)"
+               r" with (\d{1,4}) wings? and (-?\d{1,3})(?: degrees?)? phase[.]?")
+    result = []
+    for raw in brief.lower().splitlines():
+        line = " ".join(raw.split())
+        if match := re.fullmatch(direct, line):
+            target, fixtures, lane, sequence, bpm, axis, wings, phase = match.groups()
+        elif match := re.fullmatch(natural, line):
+            target, lane, fixtures, bpm, axis, wings, phase = match.groups()
+            sequence = "auto"
+        else:
+            raise ValueError("Use cue 1 recipe fixtures 1-8 level auto bpm 120 axis x wings 2 phase 270.")
+        if not 1 <= float(bpm) <= 400 or not 1 <= int(wings) <= 8192 or abs(float(phase)) > 360:
+            raise ValueError("Check recipe tempo, wing count and phase.")
+        selector = r"[1-9]\d{0,3}(?:\.(?:[1-9]\d{0,5}|\*))?"
+        if any(not re.fullmatch("all|" + GROUP + "|" + selector + "(-" + selector + ")?", x)
+               for x in fixtures.split(",")):
+            raise ValueError("Choose fixture numbers, groups or independent cells.")
+        value = {"level": r"(100|[0-9]{1,2})", "color": "#[0-9a-fA-F]{6}", "zoom": r"[0-9]{1,2}",
+                 "pan": "-?[0-9]{1,3}", "tilt": "-?[0-9]{1,2}"}[lane]
+        if sequence == "auto":
+            steps = value + "(," + value + "){1,7}"
+        else:
+            if not re.fullmatch(value + "(," + value + "){1,15}", sequence):
+                raise ValueError("Choose 2–16 comma-separated recipe values.")
+            steps = _literal_pattern(sequence)
+        result.append(_literal_pattern(f"cue {target} recipe fixtures {fixtures} {lane} ") + steps +
+                      _literal_pattern(f" bpm {bpm} axis {axis} wings {wings} phase {phase}"))
+    return result
+
+
 def suggest_plan(data, model, complete, model_error):
     if set(data) != {"task", "brief", "context"} or data["task"] != "plan":
         raise ValueError("Supply only a show summary and the requested edit.")
@@ -1877,6 +1924,7 @@ def suggest_plan(data, model, complete, model_error):
     cue_timing = False
     marking = False
     tracking = False
+    recipe = False
     if balancing:
         pattern, prompt, size = _balance_grammar(data["brief"], data["context"])
         literal, new_bank = None, None
@@ -1885,6 +1933,16 @@ def suggest_plan(data, model, complete, model_error):
         set_rules, prompt = grammar(data["brief"].strip(), data["context"])
         pattern = "^" + choices(*set_rules) + "$"
         size, literal, new_bank = len(set_rules), None, None
+    elif (set_rules := _recipe_rules(data["brief"], data["context"])):
+        recipe = True
+        pattern = "^" + choices(*set_rules) + "$"
+        size, literal, new_bank = len(set_rules), None, None
+        prompt = ("Draft new single-cue recipe loops, one per line in order. Each line below is a constrained "
+                  "command pattern. Keep fixed values exactly. For variable steps compose 2 to 8 distinct "
+                  "values separated by commas without spaces. Match the cue, mood and equipment. "
+                  "Use level 0–100, color #RRGGBB without black, pan −180 to 180, tilt −90 to 90 or zoom 2–60 "
+                  "within available ranges. Never change the cue, fixtures, lane, tempo, axis, wings or phase. "
+                  "Return JSON with a commands array.\n" + "\n".join(set_rules))
     elif (set_rules := tracking_rules(data["brief"], data["context"], _literal_pattern, MAX_ACTIONS, MAX_LINE)):
         tracking = True
         pattern = "^" + choices(*set_rules) + "$"
@@ -1927,7 +1985,7 @@ def suggest_plan(data, model, complete, model_error):
     if not (cue_timing or marking) and re.search(r"\b(frame|framing|blades?|shutters?)\b", data["brief"], re.I):
         prompt += "\n" + FRAME_HELP
     messages = _messages(prompt, data["brief"].strip(), "" if balancing else data["context"].strip(),
-                         include_summary=marking or tracking or (arc and "|" in pattern))
+                         include_summary=recipe or marking or tracking or (arc and "|" in pattern))
     if new_bank:
         messages[-1]["content"] += "\nThe first command must be add, before positioning the new fixtures."
     if "start TEMPLATE" in prompt:
@@ -1962,6 +2020,8 @@ def suggest_plan(data, model, complete, model_error):
         if len(commands) != size or not all(
                 isinstance(c, str) and len(c) <= MAX_LINE and re.fullmatch(rule, c)
                 for rule, c in zip(set_rules, commands)):
+            if recipe:
+                raise model_error("The model changed a recipe target or setting. Review the requested loop.")
             if tracking:
                 raise model_error("The model changed a tracking target, operation or value. Review the requested edit.")
             if marking:
