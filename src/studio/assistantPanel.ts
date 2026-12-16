@@ -19,6 +19,7 @@ import { linkPixels } from './pixelCommands';
 import { pixelOn } from './pixelLook';
 import { pixelRibbon } from './pixelRibbon';
 import { outputPanel, type TraceMusic } from './outputPanel';
+import { motionControls, setupMotion } from './motionAssistant';
 import { pixelControls, setupPixels } from './pixelPanel';
 import './pixelPanel.css';
 import { checkAnchor, historyLimit, rehearsal, type Rehearsal } from './assistantVersions';
@@ -187,6 +188,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
        ${launcher ? `<p>Draft with AI sends your request, timing, musical features and cue settings to ${esc(connectionLabel())}. For rig, layer or FX requests, use Full show AI below.</p>` : ''}
       </details>
     </section>
+    ${motionControls(launcher)}
     ${pixelControls(launcher)}
     <details id="sa-set">
      <summary>${icon('Box', 15)}Set directions <small>Build &amp; adjust in 3D</small></summary>
@@ -703,6 +705,10 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       const fxTime = result.steps.at(-1)?.previewTime;
       if (fxTime !== undefined) {
         at = clamp(fxTime, 0, result.show.duration);
+        if (suggestion?.freezePreview) {
+          playing = sync = false;
+          transport();
+        }
         if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '0';
       }
       if (previous && previous.at < result.show.duration) {
@@ -867,6 +873,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     targets.selectedIndex = selected;
     markTargets();
     pixelDesk.refresh();
+    motionDesk.refresh();
   }
   function selectCell(index: number, extend: boolean) {
     jump(index);
@@ -900,6 +907,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     lightStatus('');
     markTargets();
     pixelDesk.refresh();
+    motionDesk.refresh();
   };
   function meters() {
     const base = plan?.show ?? show;
@@ -953,6 +961,61 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       if (followup) followup.checked = true;
       previewPlan(result, scope.ids.includes(current));
     },
+  });
+  const motion = $<HTMLDetailsElement>('motion');
+  let motionTask: AbortController | undefined;
+  const motionDesk = setupMotion(motion, {
+    state() {
+      const scope = lightChoices[targets.selectedIndex];
+      return { show: plan?.show ?? show, cue: scope?.ids[0] ?? lightIndex,
+        layer: plan?.position.layer ?? pos.layer, multi: (scope?.ids.length ?? 1) > 1,
+        draft: !!plan, pending: !plan && !!lines.value.trim() };
+    },
+    cancel() { motionTask?.abort(); },
+    seek(cue, age) {
+      const base = plan?.show ?? show;
+      if (plan && !proposed) display(true);
+      const end = base.cues[cue + 1]?.time ?? base.duration;
+      at = Math.min(base.cues[cue].time + age, end - .00001);
+      playing = sync = false;
+      refreshIndex(cue);
+      transport();
+    },
+    async preview(where, command, ai) {
+      if (controller) throw Error('Finish or cancel the other draft first.');
+      const previous = lines.value, base = plan?.show ?? show;
+      if (!plan && previous.trim()) throw Error('Preview the editable steps first.');
+      const prefix = 'cue ' + (where.cue + 1) + ' layer ' + (where.layer + 1) + ' ' + where.track + ' ';
+      let step = prefix + command;
+      if (ai) {
+        const disabled = applyBtn.disabled;
+        const task = (controller = lightTask = motionTask = new AbortController());
+        applyBtn.disabled = true;
+        task.signal.addEventListener('abort', () => {
+          controller = lightTask = motionTask = undefined;
+          applyBtn.disabled = disabled;
+        }, { once: true });
+        try {
+          step = await suggestPlan(step, base, { ...where, fixture: -1 }, '', task.signal);
+          if (task.signal.aborted || !dialog.open || previous !== lines.value || base !== (plan?.show ?? show)) return;
+          if (!step.startsWith(prefix) || /[\r\n]/.test(step))
+            throw Error('The suggestion changed the motion target. Try a more specific edit.');
+        } catch (e) {
+          if (task.signal.aborted) return;
+          throw e;
+        } finally { task.abort(); }
+      }
+      const text = [previous.trim(),step].filter(Boolean).join('\n');
+      const result = buildPlan(show,pos,text,map);
+      const scope = lightScopes(result.show, where.cue)[0];
+      setDraft(text, undefined, { first:where.cue, scope, prompt:'', summary:step });
+      if (followup) followup.checked = true;
+      previewPlan(result);
+      motion.scrollIntoView({block:'start'});
+      return step.slice(prefix.length);
+    },
+    undo: () => { recall(drafts, future); motion.scrollIntoView({block:'start'}); },
+    review: () => area.scrollIntoView({block:'start'}),
   });
   async function directLights(ai: boolean, shortcut?: string) {
     if (lightTask) { lightTask.abort(); return; }

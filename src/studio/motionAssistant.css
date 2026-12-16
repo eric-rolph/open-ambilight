@@ -1,0 +1,60 @@
+#sa-motion {
+  border: 1px solid #3d394d;
+  background: #1a1a24;
+  margin: 0 0 12px;
+  border-radius: 8px;
+  padding: 0 11px;
+  scroll-margin-top: 8px;
+  font-size: 12px;
+  color: #dad7ef;
+  font-variant-numeric: tabular-nums;
+}
+#sa-motion summary {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-height: 36px;
+}
+#sa-motion summary svg { color: #b69aff }
+#sa-motion summary small { margin-left: auto; font-weight: 400; color: #beaadb }
+#sa-motion summary::after { content: '＋' }
+#sa-motion[open] summary::after { content: '−' }
+#sa-motion label { display: grid; gap: 4px; min-width: 0; margin-bottom: 8px }
+#sa-motion :is(input,select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: #efedf9;
+  background: #12131b;
+  border: 1px solid #424357;
+  border-radius: 5px;
+  height: 32px;
+  padding: 4px 6px;
+  text-overflow: ellipsis;
+}
+#sa-motion :is(input,select,div,button)[hidden] { display: none }
+#sa-motion .sm-pair {display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px}
+#sa-motion .sa-actions { flex-wrap: wrap; justify-content:flex-start; gap:4px; margin: 6px 0 9px }
+#sa-motion .sa-actions button { padding-inline: 8px }
+#sm-graph {
+  background: #0e1019;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  border-radius: 6px;
+  border: 1px solid #383b53;
+  padding: 0;
+  gap: 0;
+  margin: 2px 0 10px;
+  height: auto;
+  cursor: crosshair;
+  overflow: hidden;
+}
+#sm-graph svg {width: 100%; height:auto; grid-column:1/-1}
+#sm-graph span { white-space: normal; overflow-wrap: anywhere; padding: 5px 8px; color:var(--cyan); text-align:left; font-size:11px; font-weight:500 }
+#sm-graph span:last-child { color: #c0bddb }
+#sm-empty, #sm-status { line-height: 1.5; margin-bottom: 10px; overflow-wrap: anywhere }
+#sm-status { color: var(--cyan) }
+#sm-status.sa-failed { color:#ffc19f }
+#sa-motion :focus-visible {outline: 2px solid #ad8cff; outline-offset: 1px}
