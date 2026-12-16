@@ -1,8 +1,8 @@
 import { cueAt, type Show } from './model';
-import { recordingAnalysis } from './nightfallRecording';
+import { rehearsalInput } from './rehearsalInput';
 import type { TraceMusic } from './outputPanel';
-import { commonRecording, frameViews, pairedFrame, readPixels, type PairedFrame } from './pairedFrames';
-import { playerSignal } from './playerRenderer';
+import { frameViews, pairedFrame, readPixels, type PairedFrame } from './pairedFrames';
+import type { playerSignal } from './playerRenderer';
 import { RehearsalRenderer, type RehearsalCamera, type RehearsalWallMode } from './rehearsalRender';
 import { clock, download, esc, icon, opts, type Icon } from './ui';
 import './frameReview.css';
@@ -10,6 +10,7 @@ import './frameReview.css';
 type Review = {
   original: Show; draft: Show; at: number; music: TraceMusic; name: string; camera: string;
   versions: { name: string; read(): Show }[];
+  seekLabel?: string;
   seek(time: number): void;
 };
 
@@ -61,11 +62,11 @@ const tool = (id: string, symbol: Icon, title: string, label = '') =>
   `<button type="button" id="fr-${id}" title="${title}" aria-label="${title}">${icon(symbol)}${label}</button>`;
 
 /** Two immutable timeline snapshots. Only "Go to frame" moves the Assistant cursor. */
-export function openFrameReview({ original, draft, at, music, name, camera, versions, seek }: Review) {
+export function openFrameReview({ original, draft, at, music, name, camera, versions, seek, seekLabel }: Review) {
   const view = document.createElement('dialog');
   view.className = 'frame-review';
   view.setAttribute('aria-labelledby', 'fr-title');
-  const initial = camera === 'pixels' ? 'pixels' : camera === '1' ? 'side' : camera === '6' ? 'audience' : 'front';
+  const initial = Object.hasOwn(frameViews, camera) ? camera : camera === '1' ? 'side' : camera === '6' ? 'audience' : 'front';
   view.innerHTML = `
     <div class="fr-head">
       <h2 id="fr-title">${icon('Columns2', 18)}Compare frames</h2>
@@ -109,7 +110,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
         <output id="fr-time"></output>
         ${tool('next', 'ArrowRight', 'Forward 25 ms')}${tool('next-beat', 'SkipForward', 'Forward one beat')}
       </div>
-      <button type="button" id="fr-go">Go to frame ${icon('ChevronRight')}</button>
+      <button type="button" id="fr-go">${esc(seekLabel ?? 'Go to frame')} ${icon('ChevronRight')}</button>
     </div>
     <div class="fr-note"><span id="fr-source"></span><span>Timeline stills · No live inputs or external media</span></div>`;
   const get = <T extends HTMLElement = HTMLElement>(id: string) => view.querySelector<T>('#fr-' + id)!;
@@ -197,20 +198,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       const shared = draft.cues.filter(c => c.time <= until);
       cues.replaceChildren(...shared.map((c, i) => new Option((i + 1) + ' · ' + c.name, String(c.time))));
       get('ticks').innerHTML = shared.slice(1).map(c => `<i style="left:${100 * c.time / end}%"></i>`).join('');
-      if (input) {
-        const { sensitivity, bins } = input;
-        const same = [left, draft].every(s => s.beatSha256 === original.beatSha256 && s.duration === original.duration);
-        const kind = same ? input.audio : 'clock';
-        sample = undefined;
-        audio = 'Neutral input';
-        if (kind === 'measured' && commonRecording(left, draft)) {
-          sample = t => recordingAnalysis(t, sensitivity);
-          audio = 'Nightfall analysis';
-        } else if (kind === 'recording' || kind === 'nightfall') {
-          sample = playerSignal({ show: original, mode: 'timeline', audio: kind, sensitivity }, bins ?? new Uint8Array());
-          audio = kind === 'nightfall' ? 'Demo score' : 'Local recording';
-        }
-      }
+      if (input) ({ sample, audio } = rehearsalInput(original, left, draft, input));
       position(time);
     } catch (error) {
       base.selectedIndex = -1;

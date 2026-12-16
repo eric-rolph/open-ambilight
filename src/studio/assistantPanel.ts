@@ -3,6 +3,8 @@ import { resolveSequence } from './executors';
 import { connectionLabel } from './modelConnection';
 import './assistant.css';
 import { isLauncher } from './audio';
+import { openCueBalance } from './cueBalanceDesk';
+import { confirmBalance } from './balanceTargets';
 import { cameraAngles } from './gpu/camera';
 import { clamp, cueAt, uid, type Show } from './model';
 import { cueDuration } from './transition';
@@ -175,6 +177,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       <div class="sa-actions">
         ${button('light-preview', 'Preview', 'Eye', 'class="box" title="Preview locally (' + ctrl + ' + Enter)"')}
         ${launcher ? button('light-ai', 'Draft with AI', 'Sparkles', 'class="box"') : ''}
+        ${button('balance', 'Balance cues', 'Sun', 'title="Compare and adjust screen brightness across cues"')}
         ${button('light-review', 'Review', undefined, 'hidden')}
       </div>
       <div id="sa-light-status" role="status"></div>
@@ -1117,6 +1120,40 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     action('light-ai').onclick = () => directLights(true);
     $('light-options').onchange = () => lightTask?.abort();
   }
+  action('balance').onclick = () => {
+    if (controller) return lightStatus('Finish or cancel the other draft first.',true);
+    if (!plan && lines.value.trim()) return lightStatus('Preview or clear the current steps first.',true);
+    const initial = plan, base = plan?.show ?? show, previous = lines.value;
+    const selection = lightChoices[targets.selectedIndex]?.ids.map(i => i+1);
+    if (!selection?.length) return lightStatus('Select a cue to measure.',true);
+    const allowed = (key: string) => !!$('light-options').querySelector('input[value="'+key+'"]:checked');
+    const current = () => {
+      if (!dialog.open || plan !== initial || previous !== lines.value || controller)
+        throw Error('The working draft changed. Close Balance cues and measure again.');
+    };
+    playing = sync = false;
+    stamp = 0;
+    transport();
+    openCueBalance({
+      base, original:show, selection, music, meters:meters(),
+      ai: launcher ? { style:$<HTMLSelectElement>('light-style').value as ArcStyle,
+        brief:lightWords.value.trim(), level:allowed('level'), palette:allowed('palette') } : undefined,
+      validate(rows) {
+        current();
+        const edited = rows.filter(r => r.line), ids = edited.map(r => r.cue-1);
+        const text = [previous.trimEnd(), ...edited.map(r => r.line)].filter(Boolean).join('\n');
+        const checked = planSteps(pos,text);
+        confirmBalance(base, checked.show, rows);
+        return { show:checked.show, stage() {
+          current();
+          const summary = edited.map(r => 'Cue '+r.cue+' '+r.delta.toFixed(2)+' pt').join(' · ');
+          setDraft(text,undefined,{ prompt:'', scope:{label:'Balanced cues',ids}, first:ids[0], summary });
+          if (followup) followup.checked = true;
+          previewPlan(checked);
+        }};
+      },
+    });
+  };
   lightWords.oninput = () => { lightTask?.abort(); lightStatus(''); };
   lightWords.onkeydown = e => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
