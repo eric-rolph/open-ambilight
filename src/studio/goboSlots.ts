@@ -189,10 +189,10 @@ export function matchingDetent(from: Fixture, to: Fixture, wheel: GoboWheel, tok
   if (mapped) return mapped.value + token.slice(base.length);
 }
 
-// Rehearsal approximations only. These are existing shader masks at fixed
-// orientations, not artwork files or physical rotation/index commands.
+// Original rehearsal approximations with a starting orientation for each
+// insert. These shapes do not contain measured data or manufacturer artwork.
 // A chart name must match explicitly so adding a detent never shifts the art.
-type Mask = { readonly gobo: NonNullable<Fixture['gobo']>; readonly rotation: number };
+type Mask = { readonly gobo: NonNullable<Fixture['gobo']> | 'triangles' | 'squares'; readonly rotation: number };
 const mask = (gobo: Mask['gobo'], degrees = 0): Mask => ({ gobo, rotation: (degrees * Math.PI) / 180 });
 const masks = new Map<string, Mask>([
   ['Open', mask('open')],
@@ -208,10 +208,10 @@ const masks = new Map<string, Mask>([
   ['9 · Mirror ball', mask('dots')],
   ['1 · Dot line', mask('bars', 15)],
   ['2 · Star field', mask('dots', 17)],
-  ['3 · Nested triangle', mask('prism', 30)],
+  ['3 · Nested triangle', mask('triangles', 90)],
   ['4 · Infinite stairs', mask('bars', 42)],
   ['5 · Bread stix', mask('bars', 8)],
-  ['6 · Circle of squares', mask('petals', 12)],
+  ['6 · Circle of squares', mask('squares')],
   ['7 · Nested rings', mask('iris')],
   // Elation Lucius only numbers the slots. These distinct stand-ins show
   // cue changes without claiming a visual match to the installed glass.

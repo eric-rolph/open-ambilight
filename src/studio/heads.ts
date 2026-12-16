@@ -1,5 +1,5 @@
 import type { AudioAnalysisFrame } from '../types';
-import { clamp, type Cue, type Fixture, type Layer, type Venue } from './model';
+import { clamp, patterns, type Cue, type Fixture, type Layer, type Venue } from './model';
 import { aerialPose, isHousePath } from './aerial';
 import type { Motion } from './motion';
 import { blendFraming, type Framing } from './framing';
@@ -10,6 +10,14 @@ import { zoomRange } from './touring';
 import { battenSign } from './fixtureAxis';
 import type { PoseTiming } from './transition';
 import { canAimAt, focusPathFrame, panLimit, pathMover, tiltLimit } from './focusPath';
+
+// Projection readouts may describe physical inserts beyond the generic
+// pattern picker. Keep the extra names out of the show and command schemas.
+export function projectedName(gobo: GoboMask['gobo'] = 'open') {
+  if (gobo === 'triangles') return 'Nested triangle';
+  if (gobo === 'squares') return 'Circle of squares';
+  return patterns[gobo];
+}
 
 export interface Point {
   x: number;
@@ -26,7 +34,7 @@ export interface Aim {
   iris?: number;
   frost?: number;
   framing?: Framing;
-  gobo?: Fixture['gobo'];
+  gobo?: GoboMask['gobo'];
   /** Additional masks on the matched image only. No output attributes. */
   extraGobos?: readonly GoboMask[];
   /** Catalog-qualified positions, independent of simulated artwork. */

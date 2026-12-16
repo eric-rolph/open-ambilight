@@ -1,7 +1,7 @@
-import { lens } from './heads';
+import { lens, projectedName } from './heads';
 import type { Frame } from './engine';
 import { frameArea } from './framing';
-import { patterns, type Show } from './model';
+import type { Show } from './model';
 import type { DetailLane } from './transition';
 import { nameOf } from './timingDesk';
 
@@ -37,7 +37,7 @@ export function readTimingProbe(show: Show, index: number, frame: Frame, black: 
       case 'framing':
         return 'Frame ' + percent(aim.framing ? frameArea(aim.framing) : 1) + ' open';
       case 'gobo':
-        return 'Gobo · ' + patterns[aim.gobo ?? 'open'];
+        return 'Gobo · ' + projectedName(aim.gobo);
       case 'zoom':
         return 'Zoom ' + degrees(aim.zoom ?? lens(fixture));
       case 'iris':

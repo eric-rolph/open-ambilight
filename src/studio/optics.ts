@@ -142,11 +142,25 @@ function pattern(g: Ctx, gobo: Aim['gobo'], clip = false) {
       g.moveTo(r, 0);
       g.arc(0, 0, r, 0, tau);
     }
-    if (clip) g.clip('evenodd');
-    else g.fill('evenodd');
-    return;
-  }
-  if (gobo === 'bars') {
+  } else if (gobo === 'triangles') {
+    // Vertex radius is twice the distance from a side to the centre.
+    for (const r of [.12, .27, .435, .585, .75, .9]) {
+      g.moveTo(r, 0);
+      g.lineTo(-.5*r, Math.sqrt(3)/2*r);
+      g.lineTo(-.5*r, -Math.sqrt(3)/2*r);
+      g.closePath();
+    }
+  } else if (gobo === 'squares') {
+    for (let i = 0; i < 12; i++) {
+      const a = i*tau/12;
+      const x = Math.cos(a), y = Math.sin(a);
+      g.moveTo(.547*x+.118*y, .547*y-.118*x);
+      g.lineTo(.783*x+.118*y, .783*y-.118*x);
+      g.lineTo(.783*x-.118*y, .783*y+.118*x);
+      g.lineTo(.547*x-.118*y, .547*y+.118*x);
+      g.closePath();
+    }
+  } else if (gobo === 'bars') {
     const pitch = tau / 22;
     for (let i = -3; i <= 3; i++) {
       const h = Math.sqrt(1 - (i * pitch) ** 2);
@@ -175,7 +189,10 @@ function pattern(g: Ctx, gobo: Aim['gobo'], clip = false) {
     g.moveTo(.10, 0);
     g.arc(0, 0, .10, 0, tau);
   }
-  if (clip) g.clip();
+  if (gobo === 'iris' || gobo === 'triangles') {
+    if (clip) g.clip('evenodd');
+    else g.fill('evenodd');
+  } else if (clip) g.clip();
   else g.fill();
 }
 

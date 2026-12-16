@@ -5,7 +5,8 @@ import { equipment, matchedPose } from '../equipment';
 import { makeExecutor } from '../executorDesign';
 import { PlaybackRack } from '../executorRuntime';
 import { goboSlots, goboWheels, isPrism } from '../goboSlots';
-import { validateShow } from '../model';
+import { patterns, validateShow } from '../model';
+import { projectedName } from '../heads';
 import { buildPatch, encodeDmx } from '../patch';
 import { applyPersonality } from '../personalities';
 import { createShow, fixture, makeLayer } from '../presets';
@@ -27,7 +28,7 @@ describe('Matched stationary wheel preview', () => {
         const aim = matchedPose(f, input, spec);
         if (slot.label === 'Open') expect(aim.gobo).toBeUndefined();
         else {
-          expect(['iris', 'prism', 'bars', 'dots', 'petals']).toContain(aim.gobo);
+          expect(['iris', 'prism', 'bars', 'dots', 'petals', 'triangles', 'squares']).toContain(aim.gobo);
           expect(aim.rotation).toBe(matchedPose(f, { ...input, rotation: 8 }, spec).rotation);
           expect(Number.isFinite(aim.rotation)).toBe(true);
         }
@@ -36,6 +37,19 @@ describe('Matched stationary wheel preview', () => {
       }
     }
     expect(positions).toBe(128);
+  });
+
+  it.each(['rivale-42','rivale-65'])('previews the named geometry on %s without adding generic command choices', mode => {
+    const f = lamp(mode), spec = equipment(f);
+    for (const [slot, gobo, label] of [[3,'triangles','Nested triangle'], [6,'squares','Circle of squares']] as const) {
+      const selected = { pan:0, tilt:0, indexedGobo:mode+':'+slot+'@forward25', fixedGobo:mode+':1' };
+      const start = matchedPose(f,selected,spec,0), turn = matchedPose(f,selected,spec,1);
+      expect(start.gobo).toBe(gobo);
+      expect(projectedName(start.gobo)).toBe(label);
+      expect(start.extraGobos?.[0].gobo).toBe('iris');
+      expect(turn.rotation! - start.rotation!).toBeCloseTo(Math.PI/2);
+      expect(patterns).not.toHaveProperty(gobo);
+    }
   });
 
   it('prepares patched values once and never infers glass from another mode or an invalid map', () => {

@@ -1,8 +1,8 @@
 import { dialog, icon, esc, pad, opts, type Icon } from './ui';
-import { groups, roles, patterns, type Show } from './model';
+import { groups, roles, type Show } from './model';
 import { markable, markLanes } from './marks';
 import { cameraAngles } from './gpu/camera';
-import { lens } from './heads';
+import { lens, projectedName } from './heads';
 import type { Frame } from './engine';
 import { frameArea } from './framing';
 
@@ -131,7 +131,7 @@ export function readMarkProbe(show: Show, i: number, frame: Frame, black: boolea
   out.title =
     f.name +
     ' · ' +
-    patterns[aim.gobo ?? 'open'] +
+    projectedName(aim.gobo) +
     ' · Frost ' +
     Math.round(100 * (aim.frost ?? 0)) +
     '% · Frame ' +

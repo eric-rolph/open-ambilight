@@ -89,12 +89,21 @@ float maskLight(vec4 wheel,vec3 point,float depth,float softness){
     if(wheel.w<1.5) l=sin(17.*r);
     else if(wheel.w<2.5) l=cos(22.*spot.x);
     else if(wheel.w<3.5) l=.21-length(fract(spot*2.65+.5)-.5);
-    else {
-        float sector=wheel.w<4.5? .78539816 : 1.256637;
+    else if(wheel.w>5.5 && wheel.w<6.5) {
+        // Equilateral outlines defined by their distance from three sides.
+        float q=max(-spot.x,.5*spot.x+.8660254*abs(spot.y));
+        l=.0375-min(min(abs(q-.0975),abs(q-.255)),abs(q-.4125));
+    } else {
+        bool squares=wheel.w>6.5;
+        float sector=squares ? .52359878 : (wheel.w<4.5? .78539816 : 1.256637);
         float angle=mod(atan(spot.y,spot.x+.000001)+.5*sector,sector)-.5*sector;
-        vec2 p=vec2(r*cos(angle)-.53,r*sin(angle));
-        p.y*=wheel.w<4.5 ? 3.1:1.1;
-        l=max(.345-length(p),.10-r);
+        vec2 p=vec2(r*cos(angle),r*sin(angle));
+        if(squares) l=.118-max(abs(p.x-.665),abs(p.y));
+        else {
+            p.x-=.53;
+            p.y*=wheel.w<4.5 ? 3.1:1.1;
+            l=max(.345-length(p),.10-r);
+        }
     }
     float edge=wheel.w<2.5?.10:.023;
     float mask=smoothstep(-edge-softness*.27,edge+softness*.27,l);

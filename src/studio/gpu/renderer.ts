@@ -27,7 +27,7 @@ import postFS from './post.frag?raw';
 import finishFS from './finish.frag?raw';
 
 type GL = WebGL2RenderingContext;
-const pattern = { open: 0, iris: 1, bars: 2, dots: 3, petals: 4, prism: 5 };
+const pattern = { open: 0, iris: 1, bars: 2, dots: 3, petals: 4, prism: 5, triangles: 6, squares: 7 };
 
 // Keep measured falloff, additional masks and blade clipping off the common path.
 // Only compile and allocate specialized batches if the rig uses them.
