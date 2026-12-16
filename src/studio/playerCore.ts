@@ -90,6 +90,11 @@ export class PlayerCore {
       this.stack.tick(0, this.show.bpm); // Prime beat countdowns before the first GO.
     } else if (this.show.take?.length) this.take = new PlaybackRack();
     this.engine.prepare(this.show.fixtures);
+    // Loading a detached show starts a fresh output history. The encoder treats
+    // any aim on a muted unit as a previously held live pose, including in the
+    // first dark frame. Render skips muted drives for this snapshot's lifetime.
+    // Keep the stage model's preview poses separate.
+    for (const f of this.show.fixtures) if (!f.enabled) this.output.aim.delete(f.id);
     for (const [id, rgb] of this.output.rgb) this.dark.rgb.set(id, new Uint8Array(rgb.length));
   }
 
