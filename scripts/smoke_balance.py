@@ -1,5 +1,6 @@
 """Exercise cue balance, transfer review and offline persistence in muted Chrome."""
 
+import copy
 import csv
 import io
 import json
@@ -17,6 +18,10 @@ if out:
 
 desktop = {"width": 1440, "height": 910}
 trim = {"gain": 0.24, "saturation": 1, "hue": 0}
+
+
+def operator_balance(cue):
+    cue.setdefault("program", {}).setdefault("fields", {})["balance"] = "operator"
 
 
 def check_meter(text):
@@ -130,7 +135,20 @@ with sync_playwright() as pw:
     corrected = json.loads(get(b("download"), "Balance-corrected.show.json"))
     assert "balance" not in original["cues"][16]
     original["cues"][16]["balance"] = {"pixels": trim}
+    operator_balance(original["cues"][16])
     assert corrected == original, "Trim modified unrelated programming"
+    # Explicit removal is also operator-owned. Undo restores both the grade
+    # and the provenance, including every unrelated cue and playback.
+    b("reset").click()
+    reset = copy.deepcopy(corrected)
+    del reset["cues"][16]["balance"]
+    assert json.loads(get(b("download"))) == reset
+    b("undo").click()
+    assert json.loads(get(b("download"))) == corrected
+    b("redo").click()
+    assert json.loads(get(b("download"))) == reset
+    b("undo").click()
+    assert json.loads(get(b("download"))) == corrected
     print(
         "Cue 17: pixel gain 24%, unchanged levels and tint on all 192 heads", flush=True
     )
@@ -169,10 +187,15 @@ with sync_playwright() as pw:
     one("[data-bmz=heads]").click()
     number("n-gain", 65)
     draft = json.loads(get(b("download")))
-    bank = next(x for x in draft["executors"] if x["slot"] == 4)
-    assert bank["steps"][1].pop("balance") == {"heads": {**trim, "gain": 0.65}}
-    assert draft == corrected, "A step change leaked into other looks"
+    expected = copy.deepcopy(corrected)
+    bank = next(x for x in expected["executors"] if x["slot"] == 4)
+    step = bank["steps"][1]
+    assert "balance" not in step
+    step["balance"] = {"heads": {**trim, "gain": 0.65}}
+    operator_balance(step)
+    assert draft == expected, "A step change leaked into other looks"
     b("undo").click()
+    assert json.loads(get(b("download"))) == corrected
     b("bank").select_option("0")
     b("cue").select_option("16")
     one("[data-bmz=pixels]").click()
@@ -247,13 +270,16 @@ with sync_playwright() as pw:
             if key == "prism":
                 snap(name + "-drop")
             count = 0
-            for cue in data["cues"]:
+            expected = copy.deepcopy(baseline)
+            for i, cue in enumerate(data["cues"]):
                 if "all" in cue.get("balance", {}):
                     count += 1
-                    assert cue["balance"].pop("all")["gain"] == 1
-                    if not cue["balance"]:
-                        del cue["balance"]
-            assert count >= 15 and data == baseline, "Story touched other programming"
+                    grade = cue["balance"]["all"]
+                    assert set(grade) == {"gain", "hue", "saturation"} and grade["gain"] == 1
+                    target = expected["cues"][i]
+                    target.setdefault("balance", {})["all"] = grade
+                    operator_balance(target)
+            assert count >= 15 and data == expected, "Story touched other programming"
             b("undo").click()
             assert json.loads(get(b("download"))) == baseline
         b("redo").click()

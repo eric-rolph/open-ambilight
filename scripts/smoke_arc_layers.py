@@ -3,6 +3,7 @@
 Run with python scripts/smoke_arc_layers.py [Studio URL].
 """
 
+import copy
 import json
 from pathlib import Path
 import sys
@@ -60,10 +61,17 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     arc("layers").click()
     layer = one('[data-arc-layer="0"]')
     layer.click()
-    assert export(cm("download"))["cues"][8]["layers"][0]["keepColor"]
+    kept = export(cm("download"))
+    expected = copy.deepcopy(original)
+    row = expected["cues"][8]["layers"][0]
+    row["keepColor"] = True
+    row.setdefault("program", {}).setdefault("fields", {})["keepColor"] = "operator"
+    assert kept == expected
     cm("undo").click()
     expect(cm("save")).to_be_disabled()
+    assert export(cm("download")) == original
     cm("redo").click()
+    assert export(cm("download")) == kept
     arc("lock").click()
     arc("scope").select_option("all")
     arc("layer-target").select_option("lead")
@@ -87,6 +95,8 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     edited = export(cm("download"))
     assert edited["cues"][0]["layers"][0]["colors"][0] == "#ef2d64"
     assert edited["cues"][0]["layers"][0]["keepColor"]
+    fields = edited["cues"][0]["layers"][0]["program"]["fields"]
+    assert fields["colors"] == fields["keepColor"] == "operator"
     assert edited["cues"][0]["arc"] == original["cues"][0]["arc"]
     cm("close").click()
     expect(arc("graph")).to_have_count(0)
@@ -147,6 +157,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     locked = set_file()
     pinned = locked["items"][index]["show"]["cues"][focus]
     assert pinned["arc"]["palette"] == "jade" and pinned["arc"]["locked"]
+    assert pinned["program"]["fields"]["arc.locked"] == "operator"
     sl("undo").click()
     assert set_file() == source
     sl("redo").click()
@@ -186,6 +197,8 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     assert first["name"] == "Headline"
     assert first["show"]["cues"][0]["arc"]["level"] == 57
     assert first["show"]["cues"][0]["layers"][0]["keepColor"]
+    assert first["show"]["cues"][0]["program"]["fields"]["arc.level"] == "assistant"
+    assert first["show"]["cues"][0]["layers"][0]["program"]["fields"]["keepColor"] == "operator"
     assert result["items"][index]["show"]["cues"][focus] == pinned
     sl("undo").click()
     assert set_file() == locked
@@ -199,11 +212,27 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     arc("level-num").blur()
     cm("save").click()
     expect(arc("graph")).to_have_count(0)
-    # A prior generated cue may carry a reason. Reverting a manual level here
-    # returns to the original identity because the explicit rose edit removed it.
-    expect(sl("apply")).to_be_disabled()
-    sl("discard").click()
+    # Restoring 57 by hand transfers authorship from the assistant. This is
+    # a real edit even though the numeric value matches the previous cue.
+    expect(sl("apply")).to_be_enabled()
+    sl("apply").click()
+    claimed = copy.deepcopy(result)
+    claimed["items"][0]["show"]["cues"][0]["program"]["fields"]["arc.level"] = "operator"
+    assert set_file() == claimed
+    sl("undo").click()
     assert set_file() == result
+    sl("redo").click()
+    assert set_file() == claimed
+    sl("ai").click()
+    one("#sl-steps").fill("song 1 name Changed\nsong 1 cue 1 arc level 45")
+    sl("review").click()
+    expect(one("#sl-note")).to_contain_text("Protected arc.level")
+    assert set_file() == claimed, "Blocked ownership should reject the complete draft"
+    one("#sl-steps").fill("song 1 name Rehearsal")
+    sl("review").click()
+    expect(sl("apply")).to_be_enabled()
+    sl("discard").click()
+    assert set_file() == claimed
     page.set_viewport_size({"width": 390, "height": 844})
     sl("arc").click()
     arc("layers").click()

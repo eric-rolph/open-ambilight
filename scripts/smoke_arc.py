@@ -27,10 +27,18 @@ if out:
     out.mkdir(parents=True, exist_ok=True)
 
 
+def manual(cue, *keys):
+    fields = cue.setdefault("program", {}).setdefault("fields", {})
+    for key in keys:
+        fields["arc." + key] = "operator"
+
+
 def alter(show, i, **patch):
     """Manual edits remove stale direction text but leave the programmed layers intact."""
     a = show["cues"][i]["arc"]
-    if any(a[k] != v for k, v in patch.items()):
+    changed = [k for k, v in patch.items() if a.get(k) != v]
+    if changed:
+        manual(show["cues"][i], *changed)
         a.pop("reason", None)
         a.update(patch)
 
@@ -217,6 +225,7 @@ def exercise(browser, strip):
     )
     arc("lock").click()
     expected["cues"][8]["arc"]["locked"] = True
+    manual(expected["cues"][8], "locked")
     pressed(arc("lock"))
     for field in ("level", "motion", "width", "palette", "shape", "reset"):
         expect(arc(field)).to_be_disabled()
@@ -313,16 +322,21 @@ def exercise(browser, strip):
     locked = copy.deepcopy(ramped)
     for c in locked["cues"][6:11]:
         c["arc"]["locked"] = True
+        manual(c, "locked")
     assert draft() == locked
     arc("protect").click()
     expect(arc("count")).to_have_text("5 / 5 editable")
-    unlocked = copy.deepcopy(ramped)
-    unlocked["cues"][8]["arc"].pop("locked")
+    # Unlock removes the value. Ownership of that removal survives.
+    unlocked = copy.deepcopy(locked)
+    for c in unlocked["cues"][6:11]:
+        c["arc"].pop("locked")
     assert draft() == unlocked
     arc("event").select_option("8")
     arc("lock").click()
     pressed(arc("lock"))
-    assert draft() == ramped
+    relocked = copy.deepcopy(unlocked)
+    relocked["cues"][8]["arc"]["locked"] = True
+    assert draft() == relocked
     arc("lock").click()
     pressed(arc("lock"), False)
     expect(arc("level-num")).to_be_enabled()
@@ -330,7 +344,7 @@ def exercise(browser, strip):
     cm("undo").click()
     saved = download(cm("download"), "show.json")
     final = json.loads(saved)
-    assert final == ramped
+    assert final == relocked
     print(
         name, "time-based ramp, individual and group locks, undo / redo OK", flush=True
     )
@@ -355,7 +369,14 @@ def exercise(browser, strip):
     arc("adjust").click()
     arc("reset").click()
     reset = copy.deepcopy(final)
-    reset["cues"][6].pop("arc")
+    cue = reset["cues"][6]
+    previous = cue.pop("arc")
+    neutral = dict(level=100, motion=100, width=100, palette="source", shape="steady")
+    manual(cue, *(key for key, value in neutral.items() if previous[key] != value))
+    assert draft() == reset
+    cm("undo").click()
+    assert draft() == final
+    cm("redo").click()
     assert draft() == reset
     expect(arc("palette")).to_have_value("source")
     arc("music").click()
@@ -366,7 +387,12 @@ def exercise(browser, strip):
     load_arc(raw)
     expect(arc("warning")).to_be_hidden()
     expect(arc("width-num")).to_have_value("15")
+    # Arc maps carry looks, not ownership. Re-importing the selected look is
+    # an explicit operator action, including any fields reset to neutral above.
+    final["cues"][6]["program"] = copy.deepcopy(cue["program"])
     assert draft() == final, "Arc round trip lost timing, locks or source layer data"
+    saved = download(cm("download"), "restored.show.json")
+    assert json.loads(saved) == final
     pressed(cm("listen"), False)
     print(name, "cue sheet, whole show, reset and selected arc import OK", flush=True)
 
