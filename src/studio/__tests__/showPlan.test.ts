@@ -4,6 +4,7 @@ import { History } from '../history';
 import { validateShow } from '../model';
 import { buildPatch } from '../patch';
 import { createShow } from '../presets';
+import { fieldSource, setKept } from '../programFields';
 import { activeRoles, builtIn, demoMap, initialDirection, stageMap } from '../score';
 import { buildPlan, planContext, planSteps, suggestPlan } from '../showPlan';
 
@@ -13,6 +14,36 @@ const first = { cue: 0, layer: 0, fixture: -1 };
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Show assistant preview and approval', () => {
+  it('records assistant sources on the reviewed cue, layer and stored playback without mutating the show', () => {
+    const show = createShow('arena');
+    show.cues[0].layers[0].program = { fields: { speed: 'operator' } };
+    const original = structuredClone(show);
+    const draft = buildPlan(show, first, 'cue 1 fade 0.37\ncue 1 layer 1 zoom 18\nexecutor 2 cue 1').show;
+    const cue = draft.cues[0];
+    expect(fieldSource(cue, 'fade')).toBe('assistant');
+    expect(fieldSource(cue.layers[0], 'zoom')).toBe('assistant');
+    expect(fieldSource(cue.layers[0], 'speed')).toBe('operator');
+    expect(fieldSource(cue.layers[0], 'gobo')).toBeUndefined();
+    expect(fieldSource(draft.executors![0].steps[0].layers[0], 'zoom')).toBe('assistant');
+    expect(show).toEqual(original);
+    const fresh = buildPlan(show, first, 'start arena\ncue 1 fade 0.37').show;
+    expect(fieldSource(fresh.cues[0], 'fade')).toBe('assistant');
+  });
+  it('retains saved fields when rescoring and refuses explicit edits until released', () => {
+    const show = createShow('arena');
+    const layer = show.cues[0].layers[0];
+    layer.zoom = 9;
+    layer.program = { fields: { zoom: 'operator' } };
+    expect(planContext(show, first)).toContain('layer.zoom');
+    expect(() => buildPlan(show, first, 'cue 1 layer 1 zoom 18')).toThrow(/Protected zoom/);
+    const result = buildPlan(show, first, 'rescore nocturne').show;
+    const saved = result.cues[0].layers.find((l) => l.id === layer.id)!;
+    expect(saved.zoom).toBe(9);
+    expect(fieldSource(saved, 'zoom')).toBe('operator');
+    setKept(layer, 'zoom', false);
+    const changed = buildPlan(show, first, 'cue 1 layer 1 zoom 18').show;
+    expect(fieldSource(changed.cues[0].layers[0], 'zoom')).toBe('assistant');
+  });
   it('reviews only the changed blades on a multi-layer edit without copying the first frame', () => {
     const source = createShow();
     const s = buildPlan(source, first, 'cue 1 layer 1 frame trapezoid\ncue 2 layer 1 frame diamond').show;
@@ -273,7 +304,9 @@ describe('Show assistant preview and approval', () => {
     expect(plan.show.cues[1].name).toBe('Pulse');
     expect(plan.show.cues[2].id).toBe(show.cues[1].id);
     expect(plan.show.cues[2].layers[0].name).toBe('Halo');
-    expect(plan.show.cues[2].layers[2]).toEqual({ ...show.cues[1].layers[1], name: 'Original' });
+    expect(plan.show.cues[2].layers[2]).toEqual({
+      ...show.cues[1].layers[1], name: 'Original', program: { fields: { name: 'assistant' } },
+    });
   });
 
   it.each([
@@ -422,7 +455,7 @@ describe('Show assistant score and timing', () => {
     expect(plan.steps[0].detail).toContain('Analyzed song');
     for (const [i, { layers, ...metadata }] of plan.show.cues.entries()) {
       const { layers: old, ...before } = show.cues[i];
-      expect(metadata).toEqual(before);
+      expect(metadata).toEqual({ ...before, program: { fields: { layers: 'assistant' } } });
       expect(layers.every((l) => old.every((o) => o.id !== l.id))).toBe(true);
     }
     expect(plan.show.cues.map((c) => c.layers[0].colors)).not.toEqual(
@@ -454,7 +487,10 @@ describe('Show assistant score and timing', () => {
     expect(tail.show.duration).toBe(180);
     expect(tail.show.cues).toEqual(show.cues);
     expect(stretched.show.cues).toEqual(
-      show.cues.map((c) => ({ ...c, time: c.time * 1.5, fade: c.fade * 1.5 })),
+      show.cues.map((c, i) => i === 0 ? c : ({
+        ...c, time: c.time * 1.5, fade: c.fade * 1.5,
+        program: { fields: { time: 'assistant', fade: 'assistant' } },
+      })),
     );
     expect(() => buildPlan(show, here, 'retime 3600')).toThrow(/fade/i);
     expect(show.duration).toBe(120);

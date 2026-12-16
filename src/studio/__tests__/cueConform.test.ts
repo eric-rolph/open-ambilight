@@ -2,6 +2,7 @@ import { it, expect } from 'vitest';
 import { createShow } from '../presets';
 import { validateShow } from '../model';
 import { buildPlan } from '../showPlan';
+import { attributed } from './attributed';
 import { productionNightfall } from '../nightfallRig';
 import { conformCues, conformSteps, type Lane } from '../cueConform';
 import { makeFx } from '../fx';
@@ -82,7 +83,7 @@ it('reviews exact timings in the Assistant and supports bounded cue shifts', () 
   const s = example(),
     { show } = conformCues(s, edits, lanes);
   const plan = buildPlan(s, here, conformSteps(s, show, lanes)!);
-  expect(plan.show).toEqual(show);
+  expect(plan.show).toEqual(attributed(s, show));
   expect(JSON.stringify(plan.changes)).toContain('Clock marker');
   expect(buildPlan(s, here, 'conform 2-3 shift -80ms with fx').show.cues.map((c) => c.time)).toEqual([
     0, 9.92, 19.92,
@@ -109,7 +110,7 @@ it('splits dense crossing edits into valid ordered Assistant steps on the 400-fi
     const steps = conformSteps(a, b, lanes)!;
     expect(steps.split('\n').length).toBeGreaterThan(1);
     const draft = buildPlan(a, here, steps).show;
-    expect(draft.cues).toEqual(b.cues);
+    expect(draft.cues).toEqual(attributed(a, b).cues);
     expect(draft.fixtures).toEqual(s.fixtures);
     draft.effects!.forEach((fx, i) => {
       for (const key of ['start', 'duration', 'fadeIn', 'fadeOut'] as const)

@@ -5,7 +5,8 @@ import { inks } from './revision';
 import { creative, cueEdit, dropPassage, matchingCues, parseCueTrigger } from './cueCommands';
 import { sceneNames } from './score';
 import { maxSetItems, validateSet, type SetItem, type SetList } from './setlist';
-import { buildPlan, maxCommand, maxSteps, planSteps } from './showPlan';
+import { planSetStep, maxCommand, maxSteps, planSteps } from './showPlan';
+import { recordEdits } from './programFields';
 
 const key = (s: string) => s.trim().toLowerCase();
 const quote = (s: string) => '“' + s + '”';
@@ -112,7 +113,7 @@ function describe(items: SetItem[], positions: number[]) {
 }
 
 export type SetMoment = { song: string; cue: number };
-function editList(list: SetList, line: string, moments: Map<string, SetMoment>): string {
+function editList(list: SetList, line: string, moments: Map<string, SetMoment>, bases: Map<string, Show>): string {
   if (/[;\u0000-\u001f]/.test(line)) throw Error('Use one set list edit per line.');
   const rename = /^set\s*list\s+(?:name|rename)\s+(.+)$/i.exec(line);
   if (rename) {
@@ -150,6 +151,8 @@ function editList(list: SetList, line: string, moments: Map<string, SetMoment>):
       name: duplicate[1] ? label(duplicate[1]) : item.name.slice(0, 251) + ' copy',
     };
     items.splice(first + 1, 0, copy);
+    const baseline = bases.get(item.id);
+    if (baseline) bases.set(copy.id, baseline);
     validateSet(list);
     items[first + 1] = structuredClone(copy);
     return summary + ' → duplicate at ' + (first + 2) + ' · ' + copy.name;
@@ -204,7 +207,8 @@ function editList(list: SetList, line: string, moments: Map<string, SetMoment>):
           continue;
         }
       }
-      const plan = buildPlan(song.show, { cue: 0, layer: 0, fixture: -1 }, command);
+      const plan = planSetStep(song.show, command);
+      if (!bases.has(song.id)) bases.set(song.id, song.show);
       song.show = plan.show;
       for (const change of plan.changes) {
         if (change.type === 'cue' && change.cue !== undefined) {
@@ -262,14 +266,21 @@ export function buildSetPlan(
 ): { list: SetList; steps: string[]; moments: SetMoment[] } {
   const lines = planSteps(text);
   const moments = new Map<string, SetMoment>();
+  const bases = new Map<string, Show>();
   const list = structuredClone(validateSet(base));
   const steps = lines.map((line, i) => {
     try {
-      return editList(list, line, moments);
+      return editList(list, line, moments, bases);
     } catch (error) {
       throw Error('Step ' + (i + 1) + ' · ' + (error instanceof Error ? error.message : 'Check the edit.'));
     }
   });
+  // A set command can undo a prior line. Credit only the net changes.
+  for (const item of list.items) {
+    const start = bases.get(item.id);
+    if (!start) continue;
+    recordEdits(start, item.show, 'assistant');
+  }
   validateSet(list);
   const review = reviewSetChanges(base, list, [...moments.values()]);
   if (review.unchanged) throw Error('These steps leave the set list unchanged.');

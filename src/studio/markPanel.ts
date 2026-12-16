@@ -9,6 +9,8 @@ import { assessMarks, planMarks, markLanes, markable, type Mark, type MarkPlan }
 import { draftMark, editMarks } from './markCommands';
 import { stackMargins } from './markReports';
 import { suggestMark } from './showPlan';
+import { guardProgram } from './programming';
+import { recordEdits, type Author } from './programFields';
 import { markView, modes } from './markView';
 import { schedule, banks, seconds, numbers, type Bank } from './markChart';
 import './motionPanel.css';
@@ -67,6 +69,7 @@ export function openMarks(
   let draft = source,
     bypass = stripMarks(source),
     i = index;
+  let suggestion: string | undefined;
   let compare: 'draft' | 'original' | 'bypass' = 'draft';
   const before: Show[] = [],
     after: Show[] = [];
@@ -348,6 +351,7 @@ export function openMarks(
     );
     inspect(focus !== undefined && sel.includes(focus) ? focus : sel[0]);
     if (resetCommand) {
+      suggestion = undefined;
       put('mk-command', '');
       write('mk-feedback', '');
     }
@@ -386,18 +390,20 @@ export function openMarks(
     sync();
     status('Select a bank to edit it. Drag a travel bar to reschedule.');
   }
-  function update(next: Show, summary: string, keep = true) {
+  function update(next: Show, summary: string, author: Author = 'operator') {
     if (next === draft) {
       status('No change to the selected marks.');
       return;
     }
+    recordEdits(draft, next, author);
+    if (author !== 'operator') guardProgram(draft, next);
     before.push(draft);
     if (before.length > 32) before.shift();
     after.length = 0;
     draft = next;
     bypass = stripMarks(next);
     view('draft');
-    refresh(i, keep ? sel : undefined, watch);
+    refresh(i, sel, watch);
     status(summary + ' · Review the draft before applying.');
   }
   function undo(redo = false) {
@@ -415,10 +421,10 @@ export function openMarks(
   function checkSelection() {
     if (val('mk-range').replace(/\s/g, '') !== scope()) throw Error('Correct your fixture selection first.');
   }
-  function command(text: string) {
+  function command(text: string, author: Author = 'operator') {
     checkSelection();
     if (text.split(/\s/)[0] !== scope()) throw Error('Keep the same fixture numbers as the selection.');
-    update(editMarks(draft, [i], text), 'Cue ' + pad(i + 1) + ' updated');
+    update(editMarks(draft, [i], text), 'Cue ' + pad(i + 1) + ' updated', author);
   }
   async function ask() {
     if (job) {
@@ -450,8 +456,9 @@ export function openMarks(
         }
       } else result = draftMark(brief, scope());
       if (req.signal.aborted) return;
-      editMarks(draft, [i], result);
+      guardProgram(draft, editMarks(draft, [i], result));
       put('mk-command', result);
+      suggestion = val('mk-command');
       write('mk-feedback', label + ' · Edit or preview this command.');
       status('Command ready. Preview it to update the draft.');
     } finally {
@@ -587,7 +594,8 @@ export function openMarks(
     void ask().catch(fail);
   });
   bind('mk-run', () => {
-    command(val('mk-command'));
+    const text = val('mk-command');
+    command(text, text === suggestion ? 'assistant' : 'operator');
     write('mk-feedback', 'Preview updated. Choose Bypass to compare without marks.');
   });
   for (const id of ['mk-command', 'mk-brief'])

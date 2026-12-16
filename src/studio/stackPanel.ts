@@ -6,6 +6,7 @@ import { btn, byId, clock, cueColor, dialog, esc, icon, opts, pad } from './ui';
 import { isLauncher } from './audio';
 import { suggestPlan, timingSummary } from './showPlan';
 import { applyStackDraft } from './stackDraft';
+import { recordEdits } from './programFields';
 import { markReview } from './markReview';
 import './stack.css';
 
@@ -215,6 +216,7 @@ export function openStackEditor(
   <div class="ce-foot"><button id="ce-reset">${icon('RotateCcw')}Reset draft</button><span role="status" id="ce-feedback"></span>
   <button class="box" id="ce-apply">Save</button><button class="primary" id="ce-run">${icon('Play')}Save & rehearse</button></div>`;
   const count = draft.cues.length;
+  let suggestion: string | undefined;
   const now = () => draft.cues[idx];
   const row = (i: number) => q('list').children[i] as HTMLElement;
   const describe = (c: Cue) => JSON.stringify([c.trigger, c.name, c.fade, c.notes, c.transition, c.marks]);
@@ -347,13 +349,15 @@ export function openStackEditor(
     if (!name.trim()) throw Error('Enter a cue name.');
     if (!Number.isFinite(fade) || fade < 0 || fade > 120) throw Error('Fade must be 0–120 s.');
     const replan = marks.size > 0 && (c.fade !== fade || JSON.stringify(c.trigger) !== JSON.stringify(t));
+    const prior = { ...c };
     Object.assign(c, { name, fade, notes: field('notes').value });
+    if (t) c.trigger = t;
+    else delete c.trigger;
+    recordEdits({ cues: [prior] }, { cues: [c] }, 'operator');
     if (replan) {
       marks = markReview(draft);
       timingDetails();
     }
-    if (t) c.trigger = t;
-    else delete c.trigger;
     const el = row(idx);
     el.title = rowTitle(c, true, ordinals);
     el.querySelector('span')!.textContent = c.name;
@@ -399,7 +403,9 @@ export function openStackEditor(
   }
   button('design').onclick = () =>
     attempt(() => {
-      draft = designStack(draft, field('recipe').value);
+      const designed = designStack(draft, field('recipe').value);
+      recordEdits(draft, designed, 'operator');
+      draft = designed;
       all();
     });
   button('copy').onclick = () =>
@@ -411,13 +417,16 @@ export function openStackEditor(
       const t = now().trigger;
       for (let j = a - 1; j < b; j++) {
         const c = draft.cues[j];
+        const prior = { ...c };
         c.fade = now().fade;
         if (j && t) c.trigger = { ...t };
         else delete c.trigger;
+        recordEdits({ cues: [prior] }, { cues: [c] }, 'operator');
       }
       all();
     });
   button('example').onclick = () => {
+    suggestion = undefined;
     q('result').textContent = 'Choose Preview edits to try the example.';
     field('lines').value =
       count === 2
@@ -431,7 +440,8 @@ export function openStackEditor(
   };
   button('review').onclick = () =>
     attempt(() => {
-      const result = applyStackDraft(draft, idx, field('lines').value);
+      const text = field('lines').value;
+      const result = applyStackDraft(draft, idx, text, text.trim() === suggestion ? 'assistant' : 'operator');
       draft = result.show;
       all(result.index);
       const warning = [...marks.values()].some((rows) => rows.some((m) => m.warning));
@@ -450,8 +460,9 @@ export function openStackEditor(
       try {
         const lines = await suggestPlan(brief, draft, { cue: idx, fixture: -1, layer: 0 }, '', signal);
         if (rev !== revision || brief !== field('lines').value || signal.aborted) return;
-        applyStackDraft(draft, idx, lines);
+        applyStackDraft(draft, idx, lines, 'assistant');
         field('lines').value = lines;
+        suggestion = field('lines').value.trim();
         q('result').textContent = 'Review these proposed commands, then preview edits.';
       } catch (e) {
         if (!signal.aborted) report(e);

@@ -8,6 +8,8 @@ import { validateSet, type SetItem, type SetList } from './setlist';
 import type { buildSetPlan, SetMoment } from './setlistPlan';
 import { decodeScoreAudio } from './setlistScore';
 import { attached } from './audioIdentity';
+import { recordEdits } from './programFields';
+import { guardProgram } from './programming';
 
 export type ArcBatchOptions = {
   mode: 'browser' | 'ai';
@@ -109,6 +111,8 @@ export async function buildArcBatch(
         item.show = composeArc(source, meters, ids, style);
       }
       signal.throwIfAborted();
+      recordEdits(source, item.show, mode === 'ai' ? 'assistant' : 'director');
+      guardProgram(source, item.show);
       const changed = ids.filter((j) => !equalArc(source.cues[j].arc, item.show.cues[j].arc));
       for (const cue of changed) moments.push({ song: item.id, cue });
       const locked = source.cues.length - ids.length;

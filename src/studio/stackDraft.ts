@@ -2,12 +2,19 @@ import { applyCueCommand } from './cueCommands';
 import { markLine } from './markCommands';
 import { validateShow, type Show } from './model';
 import { planSteps } from './showPlan';
+import { recordEdits, type Author } from './programFields';
+import { guardProgram } from './programming';
 
 // The selector boundary must match cueCommands.selector exactly. A verb
 // inside a quoted name or an operator note is data, never another command.
 const allowed = /^cues?\s+(?:"[^"]+"|[^"\s]+)\s+(trigger|fade|timing|mark|rename|note)\s+.+$/i;
 
-export function applyStackDraft(original: Show, active: number, text: string): { show: Show; index: number } {
+export function applyStackDraft(
+  original: Show,
+  active: number,
+  text: string,
+  author: Author = 'operator',
+): { show: Show; index: number } {
   if (!Number.isInteger(active) || !original.cues[active]) throw Error('Select a cue in the stack.');
   const lines = planSteps(text);
   const show = structuredClone(original);
@@ -32,5 +39,7 @@ export function applyStackDraft(original: Show, active: number, text: string): {
       );
     }
   }
+  recordEdits(original, show, author);
+  if (author !== 'operator') guardProgram(original, show);
   return { show: validateShow(show), index };
 }

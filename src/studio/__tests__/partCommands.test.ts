@@ -5,6 +5,7 @@ import { draftTiming } from '../timingEnglish';
 import { timingBrief } from '../timingDesk';
 import { buildPlan, timingSummary, planContext } from '../showPlan';
 import { applyStackDraft } from '../stackDraft';
+import { attributed } from './attributed';
 import { cueDuration } from '../transition';
 import { scoreParts } from '../partScore';
 import { validateShow } from '../model';
@@ -27,8 +28,8 @@ describe('Multipart cues through the timing editor, Show Assistant and stack', (
     const expected = editTiming(s, [1, 2], lines.join('\n'));
     const text = lines.map((line) => 'cue 2-3 timing ' + line).join('\n');
     const plan = buildPlan(s, pos, text);
-    expect(plan.show).toEqual(expected);
-    expect(applyStackDraft(s, pos.cue, text).show).toEqual(expected);
+    expect(plan.show).toEqual(attributed(s, expected));
+    expect(applyStackDraft(s, pos.cue, text).show).toEqual(attributed(s, expected, 'operator'));
     expect(validateShow(expected)).toBe(expected);
     expect(s).toEqual(snapshot);
     const a = expected.cues[1],
@@ -173,7 +174,7 @@ describe('Multipart cues through the timing editor, Show Assistant and stack', (
       expect(editTiming(a, [1], 'part score\npart 1 time 0 1').cues[1].transition?.parts?.[0].duration).toBe(
         1,
       );
-      expect(buildPlan(a, pos, 'cue 2-3 timing part score').show).toEqual(b);
+      expect(buildPlan(a, pos, 'cue 2-3 timing part score').show).toEqual(attributed(a, b));
     },
   );
 

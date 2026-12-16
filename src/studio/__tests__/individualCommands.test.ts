@@ -4,6 +4,7 @@ import { editTiming } from '../timingPlan';
 import { draftTiming } from '../timingEnglish';
 import { buildPlan, timingSummary, planContext } from '../showPlan';
 import { applyStackDraft } from '../stackDraft';
+import { attributed } from './attributed';
 import { detailLanes } from '../transition';
 import { fanTime } from '../individualTime';
 import { scoreIndividual } from '../individualScore';
@@ -29,8 +30,8 @@ describe('Individual cue timing commands', () => {
     const plan = buildPlan(s, pos, text);
     const stack = applyStackDraft(s, pos.cue, text);
     const expected = editTiming(s, [1, 2], body.join('\n'));
-    expect(plan.show).toEqual(expected);
-    expect(stack.show).toEqual(expected);
+    expect(plan.show).toEqual(attributed(s, expected));
+    expect(stack.show).toEqual(attributed(s, expected, 'operator'));
     const a = expected.cues[1].transition!.individual!,
       b = expected.cues[2].transition!.individual!;
     const id = s.fixtures[0].id;

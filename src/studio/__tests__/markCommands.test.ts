@@ -8,6 +8,7 @@ import { createShow } from '../presets';
 import { validateShow } from '../model';
 import { buildPlan, planContext, suggestMark } from '../showPlan';
 import { applyStackDraft } from '../stackDraft';
+import { attributed } from './attributed';
 import { assistantExamples } from '../assistantExamples';
 
 function setup() {
@@ -31,8 +32,8 @@ describe('Move in black across Show Assistant, Live stack and the mark desk', ()
     const next = editMarks(show, [3], text);
     const full = 'cue 4 mark ' + text;
     const plan = buildPlan(show, pos, full);
-    expect(plan.show).toEqual(next);
-    expect(applyStackDraft(show, 3, full).show).toEqual(next);
+    expect(plan.show).toEqual(attributed(show, next));
+    expect(applyStackDraft(show, 3, full).show).toEqual(attributed(show, next, 'operator'));
     expect(validateShow(next)).toBe(next);
     expect(show).toEqual(snapshot);
     expect(Object.keys(next.cues[3].marks!)).toHaveLength(2);
@@ -76,7 +77,7 @@ describe('Move in black across Show Assistant, Live stack and the mark desk', ()
       .map((suffix) => 'cue current mark ' + (first + 1) + ' ' + suffix)
       .join('\n');
     const next = buildPlan(start, pos, edit).show;
-    expect(next).toEqual(applyStackDraft(start, 3, edit).show);
+    expect(next).toEqual(applyStackDraft(start, 3, edit, 'assistant').show);
     expect(next.cues[3].marks![id]).toEqual({
       mode: 'defined',
       from: start.cues[1].id,
@@ -124,8 +125,8 @@ describe('Move in black across Show Assistant, Live stack and the mark desk', ()
       ],
     ]) {
       const expected = editMarks(show, [3], suffix);
-      expect(buildPlan(show, pos, request).show).toEqual(expected);
-      expect(applyStackDraft(show, 3, request).show).toEqual(expected);
+      expect(buildPlan(show, pos, request).show).toEqual(attributed(show, expected));
+      expect(applyStackDraft(show, 3, request).show).toEqual(attributed(show, expected, 'operator'));
       expect(planMarks(expected).every((p) => p.status === 'ready')).toBe(true);
     }
     expect(markLine('Move selected fixtures in black for cue 4 over 2 seconds', first + 1)).toBe(
@@ -276,5 +277,7 @@ describe('Selected mark assistant', () => {
       request.mockResolvedValueOnce(Response.json({ commands }));
       await expect(ask()).rejects.toThrow();
     }
+    marked.cues[3].program = { fields: { marks: 'operator' } };
+    await expect(ask()).rejects.toThrow(/Protected marks/);
   });
 });

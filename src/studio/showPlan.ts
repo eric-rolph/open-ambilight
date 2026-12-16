@@ -54,6 +54,8 @@ import { frameDescription } from './framing';
 import { arcPalettes, arcShapes, neutralArc } from './arcLook';
 import { pixelLabels, pixelLooks, pixelOn, pixelTitle, type PixelLook } from './pixelLook';
 import { alterArc, arcOf } from './arcPlan';
+import { guardProgram, rebuildLayers } from './programming';
+import { fieldKept, cueKeys, layerKeys, recordEdits } from './programFields';
 
 export type Step = {
   executor?: number;
@@ -126,17 +128,19 @@ function rescore(show: Show, name: string, map?: SongMap): Step {
       locked++;
       return cue;
     }
-    if (cue.arc && cue.arc.palette !== 'source') recolor.push(i);
-    pins += cue.layers.filter((l) => l.keepColor).length;
+    if (cue.arc && cue.arc.palette !== 'source' && !fieldKept(cue, 'arc.palette')) recolor.push(i);
+    pins += cue.layers.filter((l) =>
+      fieldKept(l, 'colors') || (l.keepColor && !l.program?.released?.includes('colors')),
+    ).length;
     const fresh = orchestrate(m, concept, { ...initialDirection, style }, groups, prior);
-    return { ...cue, layers: fresh.layers };
+    return { ...cue, layers: rebuildLayers(cue, fresh.layers, 'assistant') };
   });
   if (locked === show.cues.length) throw Error('All cues are locked. Use arc unlock before rescoring.');
   // Reveal the fresh orchestrated colors without discarding the hand-tuned
   // envelope, level or movement on the existing song timeline.
   if (recolor.length) show.cues = alterArc(show, recolor, { palette: 'source' }).cues;
   return {
-    title: locked ? 'Replace unlocked cues’ layers' : 'Replace every cue’s layers',
+    title: 'Rescore around protected edits',
     detail:
       styles[style] +
       ' · ' +
@@ -144,7 +148,7 @@ function rescore(show: Show, name: string, map?: SongMap): Step {
       (recolor.length
         ? ' · Reset arc palette to Source on ' + recolor.length + (recolor.length === 1 ? ' cue' : ' cues')
         : '') +
-      (pins ? ' · Replaces ' + pins + ' pinned layer' + (pins === 1 ? '' : 's') : '') +
+      (pins ? ' · Kept ' + pins + ' layer color' + (pins === 1 ? '' : 's') : '') +
       (locked ? ' · skipped ' + locked + ' locked cue' + (locked === 1 ? '' : 's') : ''),
   };
 }
@@ -851,6 +855,15 @@ function checkSelection(show: Show, pos: PlanPosition) {
 }
 export class UnchangedPlan extends Error {}
 export function buildPlan(original: Show, pos: PlanPosition, text: string, map?: SongMap): ShowPlan {
+  return planEdits(original, pos, text, map, false);
+}
+
+/** Set lists attribute the net edits once after all steps, including reversals. */
+export function planSetStep(original: Show, command: string): ShowPlan {
+  return planEdits(original, { cue: 0, layer: 0, fixture: -1 }, command, undefined, true);
+}
+
+function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap | undefined, batch: boolean): ShowPlan {
   checkSelection(original, pos);
   const lines = planSteps(text);
   let show = structuredClone(original);
@@ -925,8 +938,14 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
     }
   });
   detachEdits(show);
+  // Store the reviewed authorship on the draft itself. The same plan feeds
+  // previews, the rehearsal shelf and set lists as well as the main editor.
+  if (!batch) recordEdits(replaces ? { cues: [] } : original, show, 'assistant');
   validateShow(show);
-  if (!replaces) guardProtectedTracking(original,show);
+  if (!replaces) {
+    guardProtectedTracking(original, show);
+    guardProgram(original, show);
+  }
   if (checkMotion.size) {
     const inactive = (show.executors ?? [])
       .filter((x) => !x.motion)
@@ -1038,6 +1057,11 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
       : '';
   rows.push('Fixture groups ' + groups.join(' / '));
   rows.push(equipmentBrief(inventory(show.fixtures),focus));
+  const saved = [
+    ...cueKeys.filter((k) => fieldKept(first, k)),
+    ...layerKeys.filter((k) => fieldKept(first.layers[pos.layer], k)).map((k) => 'layer.' + k),
+  ];
+  if (saved.length) rows.push('Preserve on current cue and selected layer: ' + saved.join(', ') + '.');
   rows.push(...trackingContext(show,pos.cue,pos.fixture));
   if (focus && first.transition?.individual && Object.hasOwn(first.transition.individual, focus.id)) {
     const windows = first.transition.individual[focus.id];
@@ -1324,7 +1348,7 @@ export async function suggestMark(
   if (line.includes('\n') || !line.startsWith(prefix + scope + ' '))
     throw Error('The model changed the selected mark target.');
   const suffix = line.slice(prefix.length);
-  editMarks(show, [target], suffix);
+  guardProgram(show, editMarks(show, [target], suffix));
   return suffix;
 }
 

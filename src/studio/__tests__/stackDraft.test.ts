@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { createShow } from '../presets';
 import { applyStackDraft } from '../stackDraft';
+import { attributed } from './attributed';
 
 describe('Live stack draft', () => {
+  it('preserves protected timing in a stack proposal and keeps later manual edits independent', () => {
+    const base = createShow();
+    base.cues[1].program = { fields: { notes: 'operator' } };
+    const prior = structuredClone(base);
+    expect(() => applyStackDraft(base, 1, 'cue 2 fade 0.37\ncue 2 note New text', 'assistant'))
+      .toThrow(/Protected notes/);
+    expect(base).toEqual(prior);
+    const proposed = applyStackDraft(base, 1, 'cue 2 fade 0.37', 'assistant').show;
+    const revised = applyStackDraft(proposed, 1, 'cue 2 note Manual change').show;
+    expect(revised.cues[1].program?.fields).toEqual({ fade: 'assistant', notes: 'operator' });
+    expect(() => applyStackDraft(revised, 1, 'cue 2 note New text', 'assistant')).toThrow(/Protected notes/);
+  });
   it('edits only the four permitted fields, keeps current fixed and focuses the first match', () => {
     const s = createShow();
     s.bpm = 120;
@@ -24,7 +37,7 @@ describe('Live stack draft', () => {
     expected.cues[1].name = 'Front wash';
     expected.cues[1].notes = 'Wait for GO';
     for (const i of [0, 1, 2]) expected.cues[i].fade = 0.5;
-    expect(show).toEqual(expected);
+    expect(show).toEqual(attributed(s, expected, 'operator'));
     expect(show.cues[3].trigger).not.toBe(show.cues[4].trigger);
     expect(show.cues[0].layers).not.toBe(s.cues[0].layers);
   });

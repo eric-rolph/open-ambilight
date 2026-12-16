@@ -34,6 +34,36 @@ function set() {
 }
 
 describe('Set list planning', () => {
+  it('attributes palette edits to the assistant across cue and playback links and refuses protected edits atomically', () => {
+    const base = set();
+    const command = 'song all palette "North Sea" color #abcdef';
+    const protectedLayer = base.items[2].show.executors![0].steps[0].layers[0];
+    protectedLayer.program = { pinned: ['colors'] };
+    const saved = structuredClone(base);
+    expect(() => buildSetPlan(base, command)).toThrow(/Song 3.*Protected colors/);
+    expect(base).toEqual(saved);
+    delete protectedLayer.program;
+    const draft = buildSetPlan(base, command);
+    for (const { show } of draft.list.items) {
+      expect(show.cues[0].layers[0].program?.fields?.colors).toBe('assistant');
+      expect(show.executors![0].steps[0].layers[0].program?.fields?.colors).toBe('assistant');
+    }
+  });
+  it('credits only net changes in one set list draft', () => {
+    const base = set();
+    const cue = base.items[0].show.cues[0];
+    cue.fade = 0.6;
+    cue.program = { fields: { fade: 'director' } };
+    const undo = 'song 1 cue 1 fade 0.37\nsong 1 cue 1 fade 0.6';
+    expect(() => buildSetPlan(base, undo)).toThrow(/unchanged/);
+    const { list, moments } = buildSetPlan(base, undo + '\nsong 1 cue 2 fade 0.37');
+    expect(list.items[0].show.cues[0]).toEqual(cue);
+    expect(moments).toEqual([{ song: base.items[0].id, cue: 1 }]);
+    expect(list.items[0].show.cues[1].program?.fields?.fade).toBe('assistant');
+    const duplicate = buildSetPlan(base, 'song 1 cue 1 fade 0.37\nsong 1 duplicate\nsong 1 cue 1 fade 0.6');
+    expect(duplicate.list.items[0].show.cues[0].program).toEqual(cue.program);
+    expect(duplicate.list.items[1].show.cues[0].program?.fields?.fade).toBe('assistant');
+  });
   it('drafts stack rules for matching sections and leaves the set transport and saved shows alone', () => {
     const base = set();
     base.items[1].show.cues[3].name = 'Spoken bridge';
@@ -46,7 +76,9 @@ describe('Set list planning', () => {
       expect(list.items[i].show.take).toEqual(base.items[i].show.take);
       expect(list.items[i].end).toBe(base.items[i].end);
     }
-    expect(buildSetPlan(list, 'song 1,3 cue 4 trigger go').list).toEqual(base);
+    const restored = structuredClone(base);
+    for (const i of [0, 2]) restored.items[i].show.cues[3].program = { fields: { trigger: 'assistant' } };
+    expect(buildSetPlan(list, 'song 1,3 cue 4 trigger go').list).toEqual(restored);
     const draft = buildSetPlan(base, 'song 2 cue 2-3 trigger time 3.5\nsong 3 cue 4 trigger follow 0');
     expect(draft.moments).toHaveLength(3);
     expect(base).toEqual(prior);

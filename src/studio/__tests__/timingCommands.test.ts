@@ -3,6 +3,7 @@ import { applyCueCommand } from '../cueCommands';
 import { createShow } from '../presets';
 import { buildPlan, timingSummary } from '../showPlan';
 import { applyStackDraft } from '../stackDraft';
+import { attributed } from './attributed';
 import { editTiming } from '../timingPlan';
 
 const here = { cue: 2, layer: 0, fixture: -1 };
@@ -30,8 +31,8 @@ describe('Cue timing commands', () => {
       'fade 4 beats',
     );
     expected = editTiming(expected, [2], 'group wings 30.1234 100');
-    expect(plan.show).toEqual(expected);
-    expect(stack.show).toEqual(expected);
+    expect(plan.show).toEqual(attributed(base, expected));
+    expect(stack.show).toEqual(attributed(base, expected, 'operator'));
     expect(stack.index).toBe(1);
     expect(base).toEqual(snapshot);
     expect(plan.position.cue).toBe(2);
@@ -86,7 +87,7 @@ describe('Cue timing commands', () => {
     expect(reset.changes[0].fields).toEqual([
       { label: 'Timing · Color', before: '40%–90% · out', after: '—' },
     ]);
-    expect(reset.show).toEqual(base);
+    expect(reset.show).toEqual(attributed(edit.show, base));
     const long = buildPlan(base, here, 'cue 2 timing fade 120 seconds');
     expect(long.steps[0].previewTime).toBeLessThan(base.cues[2].time);
   });

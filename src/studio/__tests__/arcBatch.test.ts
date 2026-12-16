@@ -118,6 +118,7 @@ describe('Set list Song arc scoring', () => {
     const [first, second] = plan.list.items;
     expect(first.show.cues[0].arc?.level).toBe(0);
     expect(first.show.cues[1].arc!.level).toBeGreaterThan(0);
+    expect(first.show.cues[0].program?.fields?.['arc.level']).toBe('director');
     expect(first.show.cues[1].layers).toEqual(prior.items[0].show.cues[1].layers);
     expect(first.show.cues[2]).toEqual(prior.items[0].show.cues[2]);
     expect(second.show.beatOffset).toBe(0.25);
@@ -175,6 +176,7 @@ describe('Set list Song arc scoring', () => {
   it('sends the measured cue context to local AI, excluding private notes and locked targets', async () => {
     const base = set(item());
     base.items[0].name = 'Private track title';
+    base.items[0].show.cues[0].program = { fields: { 'arc.motion': 'operator' } };
     base.items[0].show.cues[1].arc = { ...neutralArc(), locked: true };
     vi.mocked(measureDemo).mockResolvedValue(readings);
     vi.mocked(localRequest).mockResolvedValue({
@@ -201,6 +203,10 @@ describe('Set list Song arc scoring', () => {
     expect(draft.steps[0]).toMatch(/Local AI.*Restraint.*Leave a space/);
     expect(draft.moments.map((m) => m.cue)).toEqual([0, 2]);
     expect(draft.list.items[0].show.cues[2].arc?.motion).toBe(30);
+    expect(draft.list.items[0].show.cues[2].program?.fields?.['arc.motion']).toBe('assistant');
+    const opening = draft.list.items[0].show.cues[0];
+    expect(opening.arc?.motion).toBe(neutralArc().motion);
+    expect(opening.program?.fields).toMatchObject({ 'arc.motion': 'operator', 'arc.palette': 'assistant' });
   });
 
   it('rejects the whole draft if a later local AI response is invalid', async () => {
