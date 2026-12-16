@@ -6,6 +6,43 @@ Start with [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/?sho
 
 In Studio, press **Ctrl+K** or **Cmd+K**, choose the **Open** folder in Show assistant, and select the returned `.versions.json`. Click the first name. Pause the preview, then use the selector under the stage to hear or see the other look at the same position. Check **Original**, **Proposed**, **Output check** and the warnings. Edit any step or adjust the motion key. **Apply changes** makes one undoable edit. **Cancel** leaves the show alone.
 
+## Inspect a wheel through a cue change
+
+Call `inspect_optics` before choosing a gobo or prism, again while the cue is fading and once more after the following cue starts. This runs offline without `--render`. To inspect the first moving head at 31 seconds in Nightfall Showcase, use these arguments.
+
+```json
+{ "fixture": 1, "time": 31 }
+```
+
+The tool compares the source or `against` on the left with the source or `id` on the right. The fixture number refers to the left side by default. For a newly added fixture use `"fixtureSide": "after"`. The other side follows the fixture's persistent ID. A missing side is `null`.
+
+1. Look up the snapshot's `menu` in `menus` by `number`. Match each wheel by `key`. No verified mapping means Studio cannot program that control in this mode.
+2. Use the listed `slot` in a `propose_edit` command. Slot 0 opens the wheel. The chart's `byte` is the selector at rest. A drive can use a different selector for rotation. The `selector` and individual byte slots are one-based positions within the fixture. The `bytes` show actual simulated universe and channel addresses.
+3. For numbered nonzero slots with a drive, append `@index0` through `@index100`, `@forward1` through `@forward100` or `@reverse1` through `@reverse100`. A stepped drive also accepts `@stepforward35` or `@stepreverse35` with speeds from 1 to 100. Speeds are percentages. Use a listed macro only on explicit request, without rotation.
+4. Preserve protected instructions. `origin` traces tracking to the cue that wrote it. A null value releases tracking to the patch. A `recipe` can take precedence. Compare `requested`, `resolved` and `readback` to see the target, the sampled pose and the value decoded from simulated DMX. A matched value can be quantized. A held value uses the patch. Inspect the reason for disabled, unknown or different values.
+
+Try two separate `propose_edit` calls with the revision from `inspect_show`. Give each call a distinct name.
+
+```json
+{
+  "revision": "<source revision>",
+  "name": "Preview pattern",
+  "lines": ["cue 7 fixture 1 gobo dots only"]
+}
+```
+
+```json
+{
+  "revision": "<source revision>",
+  "name": "Rotating triangle",
+  "lines": ["cue 7 fixture 1 indexedgobo 3@forward35 only"]
+}
+```
+
+For each version, pass its returned `id` to `inspect_optics` with fixture 1 at 31 seconds. The generic dots pattern changes no wheel bytes. On the Showcase's Rivale Extended profile the rotating gobo changes universe 1 channels 32–34 to 34, 168 and 180. Check the same addresses with `compare_output` at 30, 31 and 39 seconds. The cue-only change ends when the next cue restores the previous setting. Use `track` in place of `only` for a carried instruction. Check the next source and its protection before extending a look.
+
+`changes` counts changed bytes only at comparable addresses. Review rerouted, incompatible, added and removed mappings separately. Generic masks are preview effects. `projectedMasks` shows the matched wheel approximations with rotation in radians. A dark fixture can have active wheel settings. A software readback cannot verify the installed glass, measured speed, live playbacks or actual equipment response.
+
 ## See the stage before revising
 
 Add `"--render"` to the server arguments to enable **render_comparison** and **propose_look**. This requires an installed Google Chrome and WebGL 2 for venue views. The server starts a fresh headless browser for each request, runs the Studio renderer offline and closes the browser. Use a trusted client. The returned pictures and show details can become part of its conversation with a model provider. Omit the flag to keep visual rendering unavailable.
@@ -100,6 +137,7 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `inspect_show` | Get the source revision, capability totals, patch, draft IDs and up to 64 representative cues. |
 | `inspect_cue` | Read a numbered cue, protected edits, inherited tracking, timing and rig limits. Include a layer for motion keys and focus paths. Matching Nightfall cues include stem peaks. |
 | `inspect_fixtures` | Page through fixture profiles, held and mapped slots, cells, controls, position and addresses. |
+| `inspect_optics` | Inspect one fixture at one time. Compare [wheel slots, sources, simulated DMX and readback](#inspect-a-wheel-through-a-cue-change) by fixture identity. |
 | `inspect_production` | Page through musical evidence, preflight checks, scenery, simulated effects, palettes and playbacks. Estimates are labeled. |
 | `command_guide` | Look up the [Studio command language](show-assistant.md#command-reference) by topic. Use the returned topic list for patching, tracking, pixel design, choreography, simulated effects and other edits. |
 | `propose_edit` | Give the returned revision and a unique name. Choose one lighting direction, a whole-song style or an array of exact steps. Use an optional starting cue, layer and fixture or continue a parent. |
@@ -110,7 +148,7 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `export_review` | With `--out`, export selected draft IDs as one Studio review file. |
 | `discard_draft` | Free an in-memory slot. Saved files remain intact. |
 
-Numbers start at 1. Times are seconds within both shows. There are 12 in-memory slots, 24 commands per version including the parent, and 240 characters per command. Supply `id` to inspect a draft. The next page starts at `nextStart`. Clients can also request the `rehearse_alternatives` prompt and the `ambilight://studio/commands` resource.
+Cue and fixture numbers start at 1. Times are seconds within both shows. There are 12 in-memory slots, 24 commands per version including the parent, and 240 characters per command. Supply `id` to inspect a draft. The next page starts at `nextStart`. Clients can also request the `rehearse_alternatives` prompt and the `ambilight://studio/commands` resource.
 
 For example, use `propose_edit` with the current revision from `inspect_show` and replace the placeholder below.
 

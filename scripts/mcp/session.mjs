@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, statSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { createJiti } from 'jiti';
 
 const jiti = createJiti(import.meta.url);
@@ -10,6 +11,8 @@ const studio = name => jiti('../../src/studio/' + name + '.ts');
 const { agentLabel, agentOverview, agentCue, agentFixtures } = studio('agentInspect');
 const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('agentDraft');
 const { agentImpact } = studio('agentImpact');
+const { compareWheels } = studio('wheelEvidence');
+const { cueDuration } = studio('transition');
 const { arcPalettes, neutralArc } = studio('arcLook');
 const { confirmBalance } = studio('balanceTargets');
 const { transferSource, exportVersions, importVersions, packetLimit } = studio('assistantVersions');
@@ -67,6 +70,50 @@ function catalog(show, plan, { section, start, count }) {
 
 export const diagnostic = message => agentLabel(message, 900);
 export const palettes = Object.keys(arcPalettes);
+
+// The same catalog ID can correspond to multiple revisions. Only share menus
+// whose compiled mappings match. Re-match by raw ID before redacting labels.
+function optics(before, after, fixture, fixtureSide, time) {
+  const target = (fixtureSide === 'after' ? after : before).fixtures[fixture - 1];
+  if (!Number.isInteger(fixture) || !target)
+    throw Error('Choose a fixture on the ' + fixtureSide + ' side. Use fixtureSide after for new fixtures.');
+  const pair = compareWheels(before, after, target.id, time);
+  const menus = [];
+  function snapshot(show, source) {
+    if (!source) return null;
+    const cue = show.cues[source.cue - 1];
+    const result = {
+      fixture: source.fixture, id: agentLabel(source.id, 128), name: agentLabel(source.name),
+      catalog: source.catalog, enabled: source.enabled, lit: source.lit, cue: source.cue,
+      start: cue.time, end: show.cues[source.cue]?.time ?? show.duration, transitionSeconds: cueDuration(cue),
+      preview: source.preview, visibleMask: source.visibleMask, previewOrigin: source.previewOrigin,
+      previewRecipe: source.previewRecipe, matchedPreview: source.matchedPreview, projectedMasks: source.projectedMasks,
+    };
+    if (!source.wheels.length) return { ...result, wheels: [], note: 'No verified wheel mapping in this fixture mode.' };
+    const chart = source.wheels.map(({ key, name, selector, role, drive, stepped, slots }) =>
+      ({ key, name, selector, role, drive, stepped, slots }));
+    const existing = menus.find(m => m.catalog === source.catalog && isDeepStrictEqual(m.wheels, chart));
+    const menu = existing?.number ?? menus.push({ number: menus.length + 1, catalog: source.catalog, wheels: chart });
+    const wheels = source.wheels.map(w => {
+      const { key, origin, recipe, patched, requested, resolved, readback, bytes, status, reason } = w;
+      // Never place a name, raw selector byte or user-supplied ID in a command.
+      const position = w.slots.find(s => !s.macro && s.slot !== '0' && s.value !== requested?.split('@')[0]);
+      const example = source.enabled && position && !recipe && !origin?.protectedOnRegeneration && status !== 'unknown'
+        ? 'cue ' + source.cue + ' fixture ' + source.fixture + ' ' + key.toLowerCase() + ' ' +
+          position.slot + (w.drive ? '@forward35' : '') + ' only' : undefined;
+      return { key, origin, recipe, patched, requested, resolved, readback, bytes, status, reason, example };
+    });
+    return { ...result, menu, wheels };
+  }
+  return {
+    scope: pair.scope, time: pair.time, audio: pair.audio,
+    before: snapshot(before, pair.before), after: snapshot(after, pair.after), changes: pair.changes, menus,
+    syntax: 'Join menu to menus.number and key to wheels.key. Use propose_edit with a listed slot. Slot 0 opens. ' +
+      'Drive counts motion bytes. Only numbered nonzero slots with a drive accept @index0–100, @forward1–100 or @reverse1–100. ' +
+      'Stepped drives also accept @stepforward1–100 or @stepreverse1–100. Use macros only on explicit request. ' +
+      'Generic gobo patterns are preview only. Examples show syntax. Preserve protected moves and check subsequent cues.',
+  };
+}
 
 export async function openSession({ show, out, versions }) {
   const readShow = () => read(show, 16 * 1024 * 1024);
@@ -126,6 +173,12 @@ export async function openSession({ show, out, versions }) {
     },
     cue({ id, cue, layer }) { return agentCue(id ? find(id).plan.show : base, cue, layer); },
     fixtures({ id, start, count }) { return agentFixtures(id ? find(id).plan.show : base, start, count); },
+    optics({ id, against, time, fixture, fixtureSide = 'before' }) {
+      const left = against ? find(against).plan.show : base;
+      const right = id ? find(id).plan.show : base;
+      return { revision, left: against ?? 'source', right: id ?? 'source',
+        ...optics(left, right, fixture, fixtureSide, time) };
+    },
     catalog(args) {
       const plan = args.id && find(args.id).plan;
       return catalog(plan?.show ?? base, plan, args);

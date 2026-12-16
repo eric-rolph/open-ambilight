@@ -40,7 +40,7 @@ test('real stdio client rehearses Nightfall, compares channel results and reopen
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), [
     'command_guide', 'compare_output', 'discard_draft', 'export_review', 'inspect_cue', 'inspect_fixtures',
-    'inspect_production', 'inspect_show', 'propose_edit', 'review_changes',
+    'inspect_optics', 'inspect_production', 'inspect_show', 'propose_edit', 'review_changes',
   ]);
   const guide = await client.readResource({ uri: 'ambilight://studio/commands' });
   assert.match(guide.contents[0].text, /rescore STYLE/);
@@ -118,6 +118,123 @@ test('plain language, follow-ups, protected targets and whole-song composition u
   await call('inspect_fixtures', { count: 26 }, /invalid/i);
 });
 
+test('wheel rehearsal separates preview patterns from encoded slots and follows the restored source', async t => {
+  const { client, call } = await connect(t);
+  const { tools } = await client.listTools();
+  assert.equal(tools.find(x => x.name === 'inspect_optics').annotations.readOnlyHint, true);
+  const { revision } = await call('inspect_show');
+  const guide = (await call('command_guide', { topic: 'optics' })).reference;
+  // Keep the Nightfall rehearsal examples in the client resource executable.
+  const [target, previewEdit, wheelEdit] = Array.from(guide.matchAll(/```json\n([\s\S]+?)\n```/g), m => JSON.parse(m[1]));
+  const inspect = (args = {}) => call('inspect_optics', { ...target, ...args });
+  const source = await inspect();
+  assert.deepEqual(source.before, source.after);
+  assert.equal(source.revision, revision);
+  assert.equal(source.audio, 'measured');
+  assert.equal(source.before.catalog, 'rivale-65');
+  assert.equal(source.before.cue, 7);
+  assert.ok(source.before.start < target.time && target.time < source.before.end);
+  assert.equal(source.menus.length, 1);
+  const chart = source.menus.find(m => m.number === source.before.menu);
+  const indexed = chart.wheels.find(w => w.key === 'indexedGobo');
+  assert.equal(indexed.selector, 32);
+  assert.equal(indexed.drive, 2);
+  assert.equal(indexed.stepped, false);
+  assert.match(indexed.slots.find(s => s.slot === '3').label, /Nested triangle/);
+  assert.equal(chart.wheels.find(w => w.key === 'fixedGobo').drive, 0);
+  assert.equal((await call('inspect_show')).drafts.length, 0);
+
+  const preview = await call('propose_edit', { ...previewEdit, revision });
+  const simulated = await inspect({ id: preview.id });
+  assert.equal(simulated.after.preview, 'dots');
+  assert.equal(simulated.changes.find(x => x.key === 'gobo').status, 'preview');
+  assert.ok(simulated.changes.every(x => x.changedBytes === 0));
+  const compare = (id) => call('compare_output', { id, fixture: 1, times: [30, 31, 39] });
+  assert.deepEqual((await compare(preview.id)).samples.map(s => s.changed), [0, 0, 0]);
+
+  const physical = await call('propose_edit', { ...wheelEdit, revision });
+  const result = await inspect({ id: physical.id, against: preview.id });
+  assert.equal(result.left, preview.id);
+  assert.equal(result.right, physical.id);
+  assert.equal(result.before.preview, 'dots');
+  const wheel = (r, key = 'indexedGobo') => r.after.wheels.find(w => w.key === key);
+  const reading = wheel(result);
+  assert.equal(reading.status, 'matched');
+  assert.equal(reading.origin.owner, 'assistant');
+  assert.equal(reading.origin.cue, 7);
+  assert.equal(reading.requested, 'rivale-65:3@forward35');
+  assert.equal(reading.resolved, reading.requested);
+  assert.equal(reading.readback, reading.requested);
+  assert.ok(result.after.projectedMasks.some(mask => mask.wheel === 'indexedGobo' && mask.value === reading.requested));
+  assert.equal(result.changes.find(x => x.key === reading.key).changedBytes, 3);
+  const addresses = reading.bytes.map(x => [x.universe, x.channel, x.value]);
+  assert.deepEqual(addresses, [[1, 32, 34], [1, 33, 168], [1, 34, 180]]);
+  const wire = await compare(physical.id);
+  assert.deepEqual(wire.samples.map(s => s.changed), [0, 3, 0]);
+  assert.deepEqual(wire.samples[1].channels.filter(x => x.before.value !== x.after.value)
+    .map(x => [x.universe, x.channel, x.after.value]), addresses);
+  const restored = wheel(await inspect({ id: physical.id, time: 39 }));
+  assert.equal(restored.origin.kind, 'restore');
+  assert.equal(restored.status, 'held');
+  assert.equal(restored.readback, 'rivale-65:0');
+  const carry = await call('propose_edit', { revision, name: 'Carry', lines: [
+    'cue 7 fixture 1 indexedgobo 3@forward35 track',
+    'cue 7 fixture 97 indexedgobo 2@stepreverse37 only',
+    'cue 7 fixture 169 prism1 macro16 only',
+  ] });
+  const inherited = wheel(await inspect({ id: carry.id, time: 39 }));
+  assert.equal(inherited.origin.cue, 7);
+  assert.ok(inherited.origin.inherited);
+  assert.equal(inherited.readback, reading.readback);
+  const stepped = await inspect({ id: carry.id, fixture: 97 });
+  assert.ok(stepped.menus[0].wheels.find(w => w.key === 'indexedGobo').stepped);
+  assert.equal(wheel(stepped).readback, 'vl3600-54:2@stepreverse37');
+  const macro = await inspect({ id: carry.id, fixture: 169 });
+  assert.equal(macro.menus[0].wheels.find(w => w.key === 'prism1').slots.filter(s => s.macro).length, 16);
+  assert.equal(wheel(macro, 'prism1').readback, 'lucius-68:macro16');
+  assert.equal(wheel(macro, 'prism1').bytes[0].value, 252);
+
+  for (const [line, error] of [
+    ['1 fixedgobo 4@forward1', /rotation drive/i],
+    ['1 indexedgobo 0@forward1', /position/i],
+    ['1 indexedgobo 2@stepreverse37', /position/i],
+    ['1 indexedgobo 3@forward101', /position/i],
+    ['169 prism1 macro16@forward30', /prism position/i],
+  ]) await call('propose_edit', { revision, name: 'Invalid', lines: ['cue 7 fixture ' + line + ' only'] }, error);
+  for (const args of [{ time: -1 }, { fixture: 0 }, { fixture: 1.5 }, { fixtureSide: 'bad' }, { slot: 32 }])
+    await call('inspect_optics', { ...target, ...args }, /invalid|unrecognized/i);
+  await call('inspect_optics', { ...target, time: 182.72 }, /inside/);
+  await call('inspect_optics', { ...target, fixture: 401 }, /fixture/i);
+  assert.equal((await call('inspect_show')).drafts.length, 3);
+  const layered = await call('propose_edit', { revision, name: 'Add static texture', parent: physical.id,
+    lines: ['cue 7 fixture 1 fixedgobo 4 only'] });
+  const stacked = await inspect({ id: layered.id, against: physical.id });
+  assert.deepEqual(stacked.after.projectedMasks.map(x => x.wheel).sort(), ['fixedGobo', 'indexedGobo']);
+  assert.equal(stacked.changes.find(x => x.key === 'fixedGobo').changedBytes, 1);
+  assert.equal(wheel(stacked).readback, reading.readback);
+  const swap = await call('propose_edit', { revision, name: 'Change mode', lines: ['fixtures 2 swap rivale-42'] });
+  const replacement = await inspect({ id: swap.id, fixture: 2 });
+  assert.equal(replacement.menus.length, 2);
+  assert.notEqual(replacement.before.menu, replacement.after.menu);
+  assert.equal(replacement.after.enabled, false);
+  assert.ok(replacement.after.wheels.every(x => x.status === 'disabled' && !x.example));
+  assert.ok(replacement.changes.some(x => x.status === 'incompatible'));
+  const patch = await call('propose_edit', { revision, name: 'Repatch', lines: ['fixtures 2 patch 200 1'] });
+  const rerouted = await inspect({ id: patch.id, fixture: 2 });
+  assert.ok(rerouted.changes.some(x => x.status === 'rerouted'));
+  assert.ok(wheel(rerouted).bytes.every(x => x.universe === 200));
+  const removal = await call('propose_edit', { revision, name: 'Remove first', lines: ['fixtures 1 remove'] });
+  const missing = await inspect({ id: removal.id });
+  assert.equal(missing.after, null);
+  assert.ok(missing.changes.some(x => x.status === 'removed'));
+  const moved = await inspect({ id: removal.id, fixture: 2 });
+  assert.equal(moved.after.fixture, 1);
+  assert.equal(moved.before.id, moved.after.id);
+  assert.deepEqual(await inspect({ id: removal.id, fixtureSide: 'after' }), moved);
+  await call('discard_draft', { id: removal.id });
+  await call('inspect_optics', { ...target, against: removal.id }, /discarded/);
+});
+
 test('studio source, custom rig, locked fields, stale file rejection and writable boundary', async t => {
   const dir = temp(t), file = join(dir, 'home.show.json');
   const jiti = createJiti(import.meta.url);
@@ -133,6 +250,13 @@ test('studio source, custom rig, locked fields, stale file rejection and writabl
   const { call } = await connect(t, '--show', file, '--out', dir);
   const { revision, rig } = await call('inspect_show');
   assert.equal(rig.pixels, 120);
+  const optics = await call('inspect_optics', { fixture: 1, time: 1 });
+  assert.equal(optics.audio, 'neutral');
+  assert.deepEqual(optics.menus, []);
+  assert.deepEqual(optics.after.wheels, []);
+  assert.match(optics.after.note, /no verified/i);
+  assert.doesNotMatch(JSON.stringify(optics), /confidential/);
+  await call('propose_edit', { revision, name: 'No wheel', lines: ['cue 1 fixture 1 indexedgobo 2 only'] }, /slot/i);
   await call('propose_edit', { revision, name: 'Protected', lines: ['cue 1 layer 1 level 5%'] }, /protected/i);
   const redacted = await call('propose_edit', { revision, name: 'Public', lines: [
     'cue 1 note replace', 'fixtures 1 name New', 'fixtures 1 circuit New',
@@ -142,6 +266,9 @@ test('studio source, custom rig, locked fields, stale file rejection and writabl
   assert.ok(details.changes.filter(c => c.before === '[hidden]').length >= 3);
 
   const parent = await call('propose_edit', { revision, name: 'Add', lines: ['add 1 spot wings'] });
+  const added = await call('inspect_optics', { id: parent.id, time: 1, fixture: 2, fixtureSide: 'after' });
+  assert.equal(added.before, null);
+  assert.equal(added.after.fixture, 2);
   const child = await call('propose_edit', { revision, name: 'Rename', parent: parent.id, lines: ['show name Different'] });
   const compared = await call('compare_output', { id: child.id, against: parent.id, times: [.5], fixture: 2 });
   assert.deepEqual(compared.fixture, { before: 2, after: 2 });
