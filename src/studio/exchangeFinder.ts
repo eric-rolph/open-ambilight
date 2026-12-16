@@ -310,7 +310,10 @@ export function exchangeFinder(root: HTMLElement, render: (tab: number) => void,
   shelf.hidden = true;
   root.querySelector('#fe-body')!.before(shelf);
   const body = root.querySelector<HTMLElement>('#fe-body')!;
+  let selectedTab: HTMLElement | null = null;
   function clear() {
+    selectedTab?.setAttribute('aria-pressed', 'true');
+    selectedTab = null;
     input.value = '';
     body.hidden = false;
     shelf.hidden = true;
@@ -336,6 +339,11 @@ export function exchangeFinder(root: HTMLElement, render: (tab: number) => void,
       return;
     }
     const items = findExchange(input.value);
+    // Search spans the whole exchange library. Restore the tab when results close.
+    if (shelf.hidden) {
+      selectedTab = root.querySelector('.fe-tabs [aria-pressed="true"]');
+      selectedTab?.setAttribute('aria-pressed', 'false');
+    }
     shelf.hidden = false;
     body.hidden = true;
     shelf.innerHTML = `<div class="ef-heading"><span role="status">${items.length ? items.length + ' exchange ' + (items.length === 1 ? 'route' : 'routes') : 'No matching format'}</span><button type="button">Show all</button></div>`;

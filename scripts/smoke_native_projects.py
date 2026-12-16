@@ -7,10 +7,10 @@ the isolated browser's temporary download folder. Never run generated scripts.
 """
 import ast
 import base64
-from hashlib import sha256
-from io import BytesIO
 import json
 import sys
+from hashlib import sha256
+from io import BytesIO
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
@@ -18,11 +18,11 @@ from playwright.sync_api import expect, sync_playwright
 
 
 def upload(name, data):
-    return dict(name=name, mimeType="application/octet-stream", buffer=data)
+    return {"name": name, "mimeType": "application/octet-stream", "buffer": data}
 
 
 def stamp(name, data):
-    return dict(name=name, size=len(data), sha256=sha256(data).hexdigest())
+    return {"name": name, "size": len(data), "sha256": sha256(data).hexdigest()}
 
 
 def run(page, base):
@@ -50,7 +50,7 @@ def run(page, base):
 
     def responsive():
         for width, height in [(320, 625), (390, 844), (768, 900), (1440, 920)]:
-            page.set_viewport_size(dict(width=width, height=height))
+            page.set_viewport_size({"width": width, "height": height})
             for selector in ("#dialog", "#fe", "#fe-body", ".np", ".np article", ".fe-foot"):
                 sizes = q(selector).evaluate_all("nodes => nodes.map(n=>[n.scrollWidth,n.clientWidth])")
                 assert sizes and all(a <= b + 1 for a, b in sizes), (width, selector, sizes)
@@ -232,9 +232,9 @@ def run(page, base):
         assert final.read("studio.avc") == latest[1] and final.read("original.avc") == avc
     q("#np-back").click()
 
-    message = dict(id="obj-1", maxclass="message", text="27", numinlets=2, numoutlets=1,
-                   patching_rect=[15, 35, 42, 22])
-    maxpat = json.dumps(dict(patcher=dict(fileversion=1, boxes=[dict(box=message)], lines=[]))).encode()
+    message = {"id": "obj-1", "maxclass": "message", "text": "27", "numinlets": 2, "numoutlets": 1,
+                   "patching_rect": [15, 35, 42, 22]}
+    maxpat = json.dumps({"patcher": {"fileversion": 1, "boxes": [{"box": message}], "lines": []}}).encode()
     load("fe-pick", upload("Control.maxpat", maxpat))
     q("#fe-patch-edit").click()
     q("#np-mode").select_option("2")
@@ -283,17 +283,17 @@ def run(page, base):
     load("np-open", upload("Scenes.toe", toe))
     expect(q("#np-inventory")).to_be_attached()
     q(".np-graph summary").first.click()
-    inventory = dict(schema="open-ambilight/touch-graph/1", inputSHA256=sha256(toe).hexdigest(),
-                     summary=dict(operators=1), applicationOpened=False, runtimeVerified=False,
-                     operators=[dict(path="/project1/mask", type="TOP:constant", exports=[],
-                                     editableLiterals=["alpha"],
-                                     parameters=[dict(name="alpha", flags=0, sha256="b"*64)])])
+    inventory = {"schema": "open-ambilight/touch-graph/1", "inputSHA256": sha256(toe).hexdigest(),
+                     "summary": {"operators": 1}, "applicationOpened": False, "runtimeVerified": False,
+                     "operators": [{"path": "/project1/mask", "type": "TOP:constant", "exports": [],
+                                     "editableLiterals": ["alpha"],
+                                     "parameters": [{"name": "alpha", "flags": 0, "sha256": "b"*64}]}]}
     load("np-inventory", upload("Inventory.json", json.dumps(inventory).encode()))
     q("#np-decimal").fill("0.625")
     _, plan_bytes = save("np-plan")
     plan = json.loads(plan_bytes)
-    assert plan == dict(schema="open-ambilight/touch-literal/1", inputSHA256=sha256(toe).hexdigest(),
-                        operator="/project1/mask", parameter="alpha", value="0.625", recordSHA256="b"*64)
+    assert plan == {"schema": "open-ambilight/touch-literal/1", "inputSHA256": sha256(toe).hexdigest(),
+                        "operator": "/project1/mask", "parameter": "alpha", "value": "0.625", "recordSHA256": "b"*64}
     expect(q("#np-plan-instructions")).to_be_visible()
     responsive()
     q("#np-decimal").fill("-0.5")

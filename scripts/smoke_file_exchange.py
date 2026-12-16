@@ -1,12 +1,12 @@
 """Local or deployed Chrome rehearsal. All inputs come from this demo, no vendor files or hardware."""
-from io import BytesIO
+import json
 import re
 import sys
-from zipfile import ZipFile, ZIP_DEFLATED
+from io import BytesIO
 from xml.etree import ElementTree as ET
-import json
+from zipfile import ZIP_DEFLATED, ZipFile
 
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import expect, sync_playwright
 
 base = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5284/').rstrip('/') + '/'
 if not __debug__:
@@ -21,8 +21,8 @@ def run(page):
         with page.expect_download() as pending:
             q('#fe-' + button).click()
         result = pending.value
-        return dict(name=result.suggested_filename, mimeType='application/octet-stream',
-                    buffer=result.path().read_bytes())
+        return {'name': result.suggested_filename, 'mimeType': 'application/octet-stream',
+                    'buffer': result.path().read_bytes()}
 
     def exchange():
         if q('#dialog[open]').count():
@@ -39,7 +39,7 @@ def run(page):
     expect(q('#fe-limit')).to_contain_text('696')
     expect(q('.fe-summary')).to_contain_text('400 fixtures · 101 universes · 21 set pieces · 32 cues')
     for width in [320, 390, 1280, 1440]:
-        page.set_viewport_size(dict(width=width, height=920))
+        page.set_viewport_size({'width': width, 'height': 920})
         for tab in [1, 2, 3, 0]:
             q(f'[data-fe-tab="{tab}"]').click()
             assert q('#fe').evaluate('el => el.scrollWidth <= el.clientWidth + 1'), (width, tab)
@@ -112,7 +112,7 @@ def run(page):
     exchange()
     review(svg)
     expect(q('#fe-diff')).to_contain_text('400 matched · 0 changed')
-    review(dict(name='plot.vwx', mimeType='application/octet-stream', buffer=b'unsupported'))
+    review({'name': 'plot.vwx', 'mimeType': 'application/octet-stream', 'buffer': b'unsupported'})
     expect(q('.np')).to_contain_text('Vectorworks Spotlight')
     expect(q('.np')).to_contain_text('Extension only')
     expect(q('#np-attach')).to_contain_text('Pair MVR')
@@ -165,7 +165,7 @@ def run(page):
     review(cad)
     expect(q('#mi-summary')).to_contain_text('400 verified fixtures · 1 to update · 2 edits excluded')
     for width in [320, 390, 1280, 1440]:
-        page.set_viewport_size(dict(width=width, height=920))
+        page.set_viewport_size({'width': width, 'height': 920})
         assert q('#mi-body').evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
     q('#mi-compare').click()
     expect(q('#mc-state')).to_contain_text('1 repatched · 1 moved · 1 reoriented')
@@ -208,8 +208,8 @@ def run(page):
     assert download('mvr')['buffer'] == plot['buffer']
     # A separate conventional desk exercise. Verify round trip and reject wrapped addresses.
     q('[data-fe-tab="1"]').click()
-    asc = dict(name='desk.asc', mimeType='text/plain',
-               buffer=b'Ident 3:0\r\nPatch 1 1<1@HFF 2<513@100\r\nCue 1\r\nUp 1\r\nChan 1@H80 2@HFF\r\nEnddata\r\n')
+    asc = {'name': 'desk.asc', 'mimeType': 'text/plain',
+               'buffer': b'Ident 3:0\r\nPatch 1 1<1@HFF 2<513@100\r\nCue 1\r\nUp 1\r\nChan 1@H80 2@HFF\r\nEnddata\r\n'}
     review({**asc, 'buffer': asc['buffer'].replace(b'<513', b'<-513')})
     expect(q('.fe-error')).to_be_visible()
     expect(q('#fe-apply')).to_have_count(0)
