@@ -26,6 +26,7 @@ export function auditionControls(scoreChoice: string, practice = false) {
         <figure><figcaption id="mi-proposed-label">Proposed</figcaption><canvas id="mi-after" aria-label="Revised cue"></canvas></figure>
       </div>
       <p id="mi-delta"></p>
+      <details id="mi-beam" hidden></details>
       <details id="mi-channels"></details>
       <div id="mi-dependencies" hidden></div>
       ${scoreChoice}

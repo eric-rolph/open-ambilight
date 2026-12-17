@@ -1,3 +1,4 @@
+import { beamPanel, type BeamTransfer } from './cadBeamPanel';
 import type { Frame } from './engine';
 import type { Show } from './model';
 import type { CadCue } from './mvrCadChoreography';
@@ -17,7 +18,7 @@ import { buildPatch, encodeDmx } from './patch';
 
 type Plot = (before: Frame, after: Frame, owners?: ChannelOwners) => void;
 type Recall = ReturnType<typeof sampleCadCue>;
-type View = { after: Show; row: CadCue; highlight?: string; draw: Plot };
+type View = { transfer?: BeamTransfer; after: Show; row: CadCue; highlight?: string; draw: Plot };
 export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, signal: AbortSignal) {
   const find = <T extends HTMLElement = HTMLElement>(name: string) => host.querySelector<T>('#mi-' + name)!;
   const play = find<HTMLButtonElement>('play');
@@ -54,9 +55,12 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       ? [sample?.motorBefore ?? pair?.a.motor, sample?.motorAfter ?? pair?.b.motor]
       : [sample?.before ?? pair?.a.frame, sample?.after ?? pair?.b.frame];
   }
+  const beams = beamPanel(host, before, () => draw(selection));
+  let transferPair: ChannelOwners | undefined;
+  const effectiveOwners = () => selection ?? transferPair;
   function plot() {
     const [a, b] = frames();
-    if (a && b) view?.draw(a, b, selection);
+    if (a && b) view?.draw(a, b, effectiveOwners());
   }
   function labelAim() {
     find('aim-note').textContent = motor()
@@ -72,11 +76,12 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     const [a, b] = frames();
     if (!a || !b) return;
     const id = view.highlight;
-    find('highlight').hidden = !!owners;
+    transferPair = beams.draw(view, a, b, motor(), pending || playing);
+    find('highlight').hidden = !!effectiveOwners();
     const visible = stage.draw({
       after: view.after, a, b, at: sample?.at ?? pair!.a.age,
       isolated: view.row.slot !== undefined, motorAim: motor(),
-      owners: owners ?? (id ? { before: id, after: id } : undefined),
+      owners: effectiveOwners() ?? (id ? { before: id, after: id } : undefined),
     });
     if (!visible) plot();
   }
@@ -127,6 +132,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   function stop() {
     playing = false;
     stage.busy(pending);
+    beams.busy(pending);
     clearTimeout(timer);
     play.textContent = 'Play cue';
     play.setAttribute('aria-pressed', 'false');
@@ -142,6 +148,8 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     sample = undefined;
     pair = undefined;
     stage.clear();
+    transferPair = undefined;
+    beams.clear();
     serial++;
     channels.clear();
     loop.pending();
@@ -209,6 +217,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     }
     if (!playing) channels.clear();
     stage.busy(true);
+    beams.busy(true);
     pending = true;
     step.disabled = true;
     last = performance.now();
@@ -313,6 +322,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     if (!worker && !pending) return;
     playing = true;
     stage.busy(true);
+    beams.busy(true);
     serial++;
     channels.clear('Pause rehearsal to inspect the current frame.');
     play.textContent = 'Pause';

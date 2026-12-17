@@ -1,0 +1,393 @@
+import { activeBeamTransfers, aimHoldIssue } from './cadAimHold';
+import { beamRig, beamSpot, deckAim, type BeamSpot } from './cadBeam';
+import type { CadAdaptation } from './cadAdapt';
+import type { CadCue } from './mvrCadChoreography';
+import type { Frame } from './engine';
+import type { Show } from './model';
+import { attributeLabel, type Attribute } from './tracking';
+import { callNumber } from './callNumbers';
+import './cadBeam.css';
+
+type Point = { x: number; depth: number };
+export type BeamTransfer = {
+  plans: ReadonlyMap<string, CadAdaptation>;
+  routed: Show;
+  edit: (source: string, index: number, to: string, point?: Point) => void;
+};
+type Comparison = { transfer?: BeamTransfer; row: CadCue; after: Show };
+type Pair = ReturnType<typeof activeBeamTransfers>[number];
+const violet = '#c4acff',
+  mint = '#58ebce',
+  gold = '#ffcc72';
+const template = `<summary>Beam positions <span id="mi-beam-summary"></span></summary>
+<div class="bm-head"><select id="mi-beam-pair" aria-label="Transferred fixture pair"></select>
+<button type="button" id="mi-beam-fit" class="box" aria-pressed="false">Zoom to beams</button>
+<output id="mi-beam-distance"></output></div>
+<div class="bm-body">
+<div>
+<div class="bm-stage"><canvas width="1050" height="620" id="mi-beam-deck" aria-label="Top view of the deck. Use X and depth to place a mark."></canvas></div>
+<div class="bm-legend"><span id="mi-beam-corner"></span><span>Audience ↓</span><span id="mi-beam-size"></span></div>
+</div>
+<div class="bm-side">
+<div id="mi-beam-from"></div><div id="mi-beam-to"></div>
+<div id="mi-beam-status"></div>
+<button class="box" id="mi-beam-setup" type="button">Rehearse with DMX aim</button>
+<div id="mi-beam-editor">
+<div class="bm-fields">
+<label>X from left (m)<input id="mi-beam-x" type="number" step="any" min="0" inputmode="decimal"></label>
+<label>Depth (m)<input id="mi-beam-depth" type="number" step="any" min="0" inputmode="decimal"></label>
+<button id="mi-beam-match" type="button" class="box">Match original</button></div>
+<small id="mi-beam-angles"></small>
+<div class="bm-actions">
+<button type="button" id="mi-beam-hold">Hold for this cue</button>
+<button type="button" id="mi-beam-remove" class="box">Release target</button></div>
+</div>
+</div>
+</div>
+<small id="mi-beam-note">Estimated beam axes and envelopes before channel rounding. Check fades, obstructions and actual focus on site.</small>`;
+
+function describe(spot: BeamSpot) {
+  if (!spot.hit) return spot.state + (spot.note ? ' · ' + spot.note : '');
+  return (
+    `${spot.hit.x.toFixed(2)}, ${spot.hit.depth.toFixed(2)} m` +
+    (spot.diameter !== undefined ? ` · Ø ${spot.diameter.toFixed(2)} m` : '') +
+    (spot.clipped ? ' · clipped' : '')
+  );
+}
+type Area = { left: number; front: number; width: number; depth: number };
+function fitBeams(width: number, depth: number, a: BeamSpot, b: BeamSpot): Area {
+  if (!a.hit || !b.hit) return { left: 0, front: 0, width, depth };
+  const margin = 1.4 * Math.max(0.25, a.ellipse?.length ?? 0, b.ellipse?.length ?? 0);
+  const zoom = Math.max(
+    1,
+    Math.min(
+      10,
+      width / (Math.abs(a.hit.x - b.hit.x) + margin),
+      depth / (Math.abs(a.hit.depth - b.hit.depth) + margin),
+    ),
+  );
+  const center = (x: number, y: number, size: number) =>
+    Math.max(0, Math.min((x + y - size / zoom) / 2, size - size / zoom));
+  return {
+    left: center(a.hit.x, b.hit.x, width),
+    front: center(a.hit.depth, b.hit.depth, depth),
+    width: width / zoom,
+    depth: depth / zoom,
+  };
+}
+function drawPlan(
+  canvas: HTMLCanvasElement,
+  { width, depth, left, front }: Area,
+  a: BeamSpot,
+  b: BeamSpot,
+  mark?: Point,
+) {
+  const g = canvas.getContext('2d')!;
+  const w = canvas.width,
+    h = canvas.height;
+  const sx = w / width,
+    sy = h / depth;
+  g.clearRect(0, 0, w, h);
+  const xy = (p: Point) => [(p.x - left) * sx, h - (p.depth - front) * sy] as const;
+  function line(x: number, y: number, u: number, v: number) {
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(u, v);
+    g.stroke();
+  }
+  const pitch = Math.max(0.1, Math.ceil(Math.max(width, depth) / 10) / 2);
+  g.lineWidth = 2;
+  g.strokeStyle = '#252c3c';
+  for (let i = Math.ceil(left / pitch) * pitch; i < left + width; i += pitch) {
+    const x = (i - left) * sx;
+    line(x, 0, x, h);
+  }
+  for (let i = Math.ceil(front / pitch) * pitch; i < front + depth; i += pitch) {
+    const y = h - (i - front) * sy;
+    line(0, y, w, y);
+  }
+  function envelope({ ellipse: e }: BeamSpot, color: string) {
+    if (!e) return;
+    const [x, y] = xy(e);
+    g.strokeStyle = color;
+    g.lineWidth = 3;
+    g.fillStyle = color + '23';
+    g.beginPath();
+    g.ellipse(x, y, (e.length * sx) / 2, (e.width * sy) / 2, -e.angle, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  }
+  envelope(a, violet);
+  envelope(b, mint);
+  if (a.hit && b.hit) {
+    g.setLineDash([8, 6]);
+    g.strokeStyle = '#f0f0fb';
+    g.lineWidth = 3;
+    line(...xy(a.hit), ...xy(b.hit));
+    g.setLineDash([]);
+  }
+  if (a.hit) {
+    g.strokeStyle = violet;
+    g.lineWidth = 6;
+    g.beginPath();
+    g.arc(...xy(a.hit), 17, 0, Math.PI * 2);
+    g.stroke();
+  }
+  if (b.hit) {
+    g.fillStyle = mint;
+    g.save();
+    g.translate(...xy(b.hit));
+    g.rotate(Math.PI / 4);
+    g.fillRect(-7, -7, 14, 14);
+    g.restore();
+  }
+  if (mark) {
+    const [x, y] = xy(mark);
+    g.strokeStyle = gold;
+    g.lineWidth = 4;
+    for (const i of [-1, 1]) {
+      line(x + 25 * i, y, x + 39 * i, y);
+      line(x, y + 25 * i, x, y + 39 * i);
+    }
+  }
+}
+
+export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
+  const get = <T extends HTMLElement = HTMLElement>(id: string) => host.querySelector<T>('#mi-' + id)!;
+  const root = get<HTMLDetailsElement>('beam');
+  root.innerHTML = template;
+  const el = <T extends HTMLElement = HTMLElement>(id: string) => get<T>('beam-' + id);
+  const button = (id: string) => el<HTMLButtonElement>(id);
+  const pick = el<HTMLSelectElement>('pair'),
+    canvas = el<HTMLCanvasElement>('deck');
+  const x = el<HTMLInputElement>('x'),
+    depth = el<HTMLInputElement>('depth');
+  const virtual = get<HTMLInputElement>('virtual'),
+    aim = get<HTMLSelectElement>('aim');
+  let zoom = false,
+    area: Area;
+  let view: Comparison | undefined,
+    pairs: Pair[] = [],
+    chosen: Pair | undefined,
+    priorKey = '';
+  let previous: ReturnType<typeof beamRig> | undefined, next: ReturnType<typeof beamRig> | undefined;
+  let data: { a: BeamSpot; b: BeamSpot; motor: boolean } | undefined;
+  let locked = false,
+    eligible = false,
+    issue: string | undefined;
+  const key = (p: Pair) => JSON.stringify([p.source, p.to]);
+  function point() {
+    return { x: x.valueAsNumber, depth: depth.valueAsNumber };
+  }
+  function setMark(p?: Point) {
+    x.value = p ? String(+p.x.toFixed(5)) : '';
+    depth.value = p ? String(+p.depth.toFixed(5)) : '';
+  }
+  function saved() {
+    return chosen && view?.row.slot === undefined
+      ? view?.transfer?.plans
+          .get(chosen.source)
+          ?.holds?.find((h) => h.to === chosen!.to && h.index === view!.row.index)
+      : undefined;
+  }
+  function choose() {
+    chosen = pairs[pick.selectedIndex];
+    if (!chosen || !view?.transfer) return;
+    priorKey = key(chosen);
+    issue =
+      view.row.slot === undefined
+        ? aimHoldIssue(view.transfer.routed, chosen.source, view.row.index, chosen.to)
+        : 'Playback steps are available for comparison only.';
+    setMark(saved());
+    el('summary').textContent =
+      chosen.attributes.map((attr) => attributeLabel(attr as Attribute)).join(' · ') +
+      (saved() ? ' · Target held' : '');
+  }
+  function initialize(v: Comparison) {
+    view = v;
+    if (!v.transfer) return;
+    const { row, after, transfer } = v;
+    pairs = activeBeamTransfers(transfer.routed, transfer.plans, row.index, row.slot);
+    pick.replaceChildren(
+      ...pairs.map(
+        (p) =>
+          new Option(
+            (before.fixtures.find((f) => f.id === p.source)?.name ?? p.source) +
+              ' → ' +
+              (after.fixtures.find((f) => f.id === p.to)?.name ?? p.to),
+            key(p),
+          ),
+      ),
+    );
+    if (pairs.some((p) => key(p) === priorKey)) pick.value = priorKey;
+    const { width, depth: d } = after.venue;
+    x.max = String(width);
+    depth.max = String(d);
+    canvas.width = Math.max(1, Math.min(1050, Math.round((2100 * width) / d)));
+    canvas.height = Math.max(1, Math.min(2100, Math.round((1050 * d) / width)));
+    el('size').textContent = `${+width.toFixed(2)} × ${+d.toFixed(2)} m`;
+    choose();
+  }
+  function paint() {
+    if (!data || !view || !chosen || !next || root.hidden || !root.open) return;
+    const { a, b, motor } = data;
+    const { width, depth: d } = view.after.venue;
+    const target = saved(),
+      rehearse = motor && virtual.checked;
+    const step = view.row.slot !== undefined;
+    const number = step ? '' : String(callNumber(before.cues[view.row.index], view.row.index));
+    const both = a.hit && b.hit;
+    el('from').textContent = '○ Original   ' + describe(a);
+    el('to').textContent = '◆ Receiver   ' + describe(b);
+    el('distance').textContent =
+      a.hit && b.hit
+        ? Math.hypot(a.hit.x - b.hit.x, a.hit.depth - b.hit.depth).toFixed(2) + ' m apart'
+        : !virtual.checked
+          ? 'Muted preview'
+          : motor
+            ? 'Check aim'
+            : 'Design aim';
+    button('setup').hidden = rehearse;
+    button('setup').disabled = locked;
+    const message = !rehearse
+      ? 'Switch to motor targets and enable virtual replacements to check the transfer.'
+      : (issue ??
+        (!both
+          ? 'Choose a frame with a single visible beam from each fixture on the deck.'
+          : locked
+            ? 'Pause to set a position.'
+            : target
+              ? `Cue ${number} · Target held at ${target.x.toFixed(3)}, ${target.depth.toFixed(3)} m. Check the fade.`
+              : `Cue ${number} · Pick a point on the deck or match the original. Tracking resumes at the next cue.`));
+    el('status').textContent = message;
+    eligible = !locked && rehearse && !issue && !!both;
+    el('editor').hidden = !rehearse || (!target && (!both || !!issue));
+    x.disabled = depth.disabled = button('match').disabled = !eligible;
+    button('remove').hidden = !target;
+    button('remove').disabled = locked;
+    button('hold').textContent = target ? 'Update target' : 'Hold for this cue';
+    let mark: Point | undefined,
+      hint = '';
+    const p = point();
+    if (eligible && Number.isFinite(p.x) && Number.isFinite(p.depth)) {
+      try {
+        const angles = deckAim(next, chosen.to, p);
+        mark = p;
+        hint = `Pan ${angles.pan.toFixed(2)}°  ·  Tilt ${angles.tilt.toFixed(2)}°`;
+      } catch (e) {
+        hint = e instanceof Error ? e.message : 'Check this position.';
+      }
+    }
+    const same = target && Math.hypot(target.x - p.x, target.depth - p.depth) < 0.00001;
+    button('hold').disabled = !mark || !!same;
+    el('angles').textContent = hint;
+    canvas.classList.toggle('aimable', eligible);
+    const fit = fitBeams(width, d, a, b);
+    const close = zoom && fit.width < width;
+    area = close ? fit : { left: 0, front: 0, width, depth: d };
+    button('fit').disabled = !zoom && fit.width === width;
+    button('fit').setAttribute('aria-pressed', String(zoom));
+    button('fit').textContent = zoom ? 'Full deck' : 'Zoom to beams';
+    el('corner').textContent = close
+      ? `Origin  ${area.left.toFixed(2)}, ${area.front.toFixed(2)} m`
+      : 'Front left · 0, 0';
+    el('size').textContent = `${+area.width.toFixed(2)} × ${+area.depth.toFixed(2)} m`;
+    drawPlan(canvas, area, a, b, same ? undefined : mark);
+  }
+  function commit(remove: boolean) {
+    if (
+      !chosen ||
+      !view?.transfer ||
+      locked ||
+      !data ||
+      !root.open ||
+      root.hidden ||
+      button(remove ? 'remove' : 'hold').disabled
+    )
+      return;
+    try {
+      view.transfer.edit(chosen.source, view.row.index, chosen.to, remove ? undefined : point());
+    } catch (e) {
+      el('status').textContent = e instanceof Error ? e.message : 'Prepare the revision again.';
+    }
+  }
+  function drag(e: PointerEvent) {
+    if (!eligible || !view || !canvas.hasPointerCapture(e.pointerId)) return;
+    const r = canvas.getBoundingClientRect();
+    const clip = (n: number) => Math.max(0, Math.min(1, n));
+    setMark({
+      x: area.left + clip((e.clientX - r.left) / r.width) * area.width,
+      depth: area.front + clip((r.bottom - e.clientY) / r.height) * area.depth,
+    });
+    paint();
+  }
+  canvas.onpointerdown = (e) => {
+    if (!eligible || e.button !== 0 || !e.isPrimary) return;
+    canvas.setPointerCapture(e.pointerId);
+    drag(e);
+  };
+  canvas.onpointermove = drag;
+  pick.onchange = () => {
+    choose();
+    redraw();
+  };
+  button('fit').onclick = () => {
+    zoom = !zoom;
+    paint();
+  };
+  button('match').onclick = () => {
+    if (eligible) {
+      setMark(data?.a.hit);
+      paint();
+    }
+  };
+  button('hold').onclick = () => commit(false);
+  button('remove').onclick = () => commit(true);
+  button('setup').onclick = () => {
+    aim.value = 'motor';
+    aim.dispatchEvent(new Event('change'));
+    if (!virtual.checked) {
+      virtual.checked = true;
+      virtual.dispatchEvent(new Event('change'));
+    }
+  };
+  x.oninput = depth.oninput = paint;
+  root.ontoggle = redraw;
+  return {
+    clear() {
+      data = undefined;
+      eligible = false;
+      root.hidden = true;
+      view = undefined;
+      chosen = undefined;
+      next = undefined;
+      el('distance').textContent = '';
+      button('hold').disabled = button('remove').disabled = true;
+    },
+    busy(b: boolean) {
+      if (locked !== b) {
+        locked = b;
+        paint();
+      }
+    },
+    draw(v: Comparison, a: Frame, b: Frame, motor: boolean, busy: boolean) {
+      if (!v.transfer) {
+        root.hidden = true;
+        return;
+      }
+      if (view !== v) initialize(v);
+      root.hidden = !chosen;
+      if (chosen && root.open && root.hasAttribute('data-jump')) {
+        root.removeAttribute('data-jump');
+        root.scrollIntoView({ block: 'center' });
+      }
+      locked = busy;
+      if (!chosen || !root.open) return;
+      previous ??= beamRig(before);
+      if (!next || next.show !== v.after) next = beamRig(v.after);
+      data = { a: beamSpot(previous, chosen.source, a), b: beamSpot(next, chosen.to, b), motor };
+      paint();
+      return { before: chosen.source, after: chosen.to };
+    },
+  };
+}

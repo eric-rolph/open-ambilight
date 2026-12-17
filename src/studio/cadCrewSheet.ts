@@ -6,7 +6,7 @@ import { esc } from './escapeHtml';
 type Request = ReturnType<typeof equipmentRequest>;
 export function crewSheet(title: string, report: Request) {
   const pages = report.requests
-    .map(({ receiver: r, source, passages }, i) => {
+    .map(({ receiver: r, source, passages, deckTargetsM }, i) => {
       const { x, height, depth } = r.positionM;
       const rows = passages
         .map((p) => {
@@ -25,6 +25,10 @@ export function crewSheet(title: string, report: Request) {
     <h2>Transferred programming</h2>
     <table><thead><tr><th>Passage</th><th>Attribute</th><th>Instruction</th><th>Selector</th></tr></thead>
     <tbody>${rows}</tbody></table>
+    ${deckTargetsM?.length ? `<h2>Beam targets · verify on deck</h2>
+    <p>Held for the named cue only. Check focus and the transition into the next cue.</p>
+    <table><thead><tr><th>Cue</th><th>X from left</th><th>Depth from front</th></tr></thead>
+    <tbody>${deckTargetsM.map(t => `<tr><td>${esc(t.cue)}</td><td>${t.x.toFixed(3)} m</td><td>${t.depth.toFixed(3)} m</td></tr>`).join('')}</tbody></table>` : ''}
     <footer><b>Planning only · Output muted</b><p>${esc(report.review)}</p></footer>
     <small class="ref">Fixture ID · ${esc(r.id)}</small>
    </article>`;

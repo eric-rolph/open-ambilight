@@ -1,3 +1,4 @@
+import { firstBeamCue } from './cadAimHold';
 import { mountModeReview } from './cadModeReview';
 import { mountCadMarkReview } from './cadMarkReview';
 import { openSectionDesk } from './sectionDesk';
@@ -94,6 +95,7 @@ export const productionControls = `<details id="mi-production" hidden>
     <div class="mi-title"><strong id="mi-decision"></strong><small>Choose a cue to compare its lighting</small></div>
     <div id="mi-ribbon" role="group" aria-label="Score by cue"></div>
     <small id="mi-proof"></small>
+    <button type="button" id="mi-beam-jump" class="box" hidden>Compare beam positions</button>
     <button type="button" id="mi-spare-sheet" class="box" hidden>View crew sheet</button>
     <button type="button" id="mi-spare-report" class="box" hidden>Save request JSON</button>
     <div id="mi-mark-impact" hidden></div>
@@ -329,6 +331,8 @@ export function productionPanel(
         detail.textContent = destinations.length
           ? transfer.routes.length + ' assignments → ' + destinations.join(', ')
           : 'Shared optics limited on this fixture';
+        if (transfer.holds?.length) detail.textContent += ' · ' + transfer.holds.length +
+          (transfer.holds.length === 1 ? ' beam target' : ' beam targets');
         li.firstElementChild!.append(document.createElement('br'), detail);
         li.append(edit);
       }
@@ -486,6 +490,20 @@ export function productionPanel(
       (review.planned.size ? ' · ' + review.planned.size + (review.planned.size === 1 ? ' extra fixture' : ' extra fixtures') : '');
     find('scoreboard').hidden = false;
     button('spare-report').hidden = button('spare-sheet').hidden = !review.planned.size;
+    const jump = button('beam-jump');
+    const first = firstBeamCue(review.routed, adaptations);
+    jump.hidden = first === undefined;
+    jump.onclick = () => {
+      if (request || !review || first === undefined) return;
+      simulate.checked = true;
+      updateRehearsal();
+      const aim = find<HTMLSelectElement>('aim');
+      aim.value = 'motor';
+      aim.dispatchEvent(new Event('change'));
+      find('beam').setAttribute('data-jump', '');
+      find<HTMLDetailsElement>('beam').open = true;
+      inspect(first);
+    };
     const handoff = (sheet: boolean) => {
       if (!review || !cad || !review.planned.size || request) return;
       try {
@@ -648,7 +666,7 @@ export function productionPanel(
     if (asking) cancelSuggestion();
     find('reply').textContent = '';
   };
-  function run(ask: boolean) {
+  function run(ask: boolean, revision?: Map<string, CadAdaptation>) {
     if (!cad || request) return;
     const analysis = music();
     let sections = parts;
@@ -668,8 +686,9 @@ export function productionPanel(
       find('reply').textContent = 'Describe the lighting you want.';
       return;
     }
-    if (!ask) clear();
-    else find('reply').textContent = 'Requesting a style…';
+    if (ask) find('reply').textContent = 'Requesting a style…';
+    else if (!revision) clear();
+    else status.textContent = 'Rechecking beam targets and cue ownership…';
     asking = ask;
     const job = (request = new AbortController());
     const valid = () =>
@@ -718,10 +737,17 @@ export function productionPanel(
                 '. Adjust the style or prepare the revision.');
           } else {
             const next = data.review;
-            for (const i of next.changed) {
-              if (originalLooks.has(next.show.cues[i].id)) held.add(i);
+            const retained = new Set([...next.changed].filter(i => originalLooks.has(next.show.cues[i].id)));
+            const compiled = chooseProductionCues(next, retained);
+            // Keep the previous draft intact until the new aim, rig and score pass together.
+            if (revision) {
+              adaptations.clear();
+              for (const [key, plan] of revision) adaptations.set(key, plan);
+              renderPicks();
             }
-            proposed = chooseProductionCues(next, held);
+            held.clear();
+            for (const i of retained) held.add(i);
+            proposed = compiled;
             review = next;
             renderDecision();
           }
@@ -735,7 +761,7 @@ export function productionPanel(
         show: source,
         active: activeFixtureIds(original),
         choices,
-        adaptations,
+        adaptations: revision ?? adaptations,
         style: parts ? '' : score.value,
         sections: parts,
         music: analysis,
@@ -844,6 +870,17 @@ export function productionPanel(
     selected,
     get review() {
       return review;
+    },
+    get transfers(): ReadonlyMap<string, CadAdaptation> { return adaptations; },
+    editAim(source: string, index: number, to: string, point?: {x: number; depth: number}) {
+      const plan = adaptations.get(source);
+      if (!plan || !cad || !review || !proposed || request) throw Error('Prepare the revision first.');
+      const { holds = [], ...base } = plan;
+      const targets = holds.filter(h => h.index !== index || h.to !== to);
+      if (point) targets.push({index, to, x: point.x, depth: point.depth});
+      const next = new Map(adaptations);
+      next.set(source, targets.length ? {...base, holds: targets} : base);
+      run(false, next);
     },
     get rehearsal() {
       return rehearsal;

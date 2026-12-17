@@ -76,6 +76,9 @@ export function openAdaptation(
  <b>${esc(f.name)} · ${esc(f.personality!.name)}</b></div><span aria-hidden="true">→</span><div>
  <small>REPLACEMENT · ${p.channels.length} SLOTS</small><b>${esc(p.name)} · ${esc(p.mode)}</b></div></div>
  <div id="mi-spare"></div>
+ ${prior?.holds?.length ? `<div class="adapt-limit"><label><input type="checkbox" id="mi-release-holds"><span>
+ <b>Release ${prior.holds.length} saved beam ${prior.holds.length === 1 ? 'target' : 'targets'}</b>
+ <small>Keep unchecked to recalculate focus for the new position. Release targets before changing receivers.</small></span></label></div>` : ''}
  ${
    needs.length
      ? `<section><div class="adapt-line"><h3>Reassign ${needs.length} ${needs.length === 1 ? 'passage' : 'passages'}</h3>
@@ -271,6 +274,8 @@ export function openAdaptation(
           const plan: CadAdaptation = {
             key,
             ...(spare ? { spare } : {}),
+            ...(prior?.holds?.length && !body.querySelector<HTMLInputElement>('#mi-release-holds')?.checked
+              ? { holds: prior.holds } : {}),
             routes: needs.map(({ attribute, first, playback }, i) => ({
               attribute,
               first,

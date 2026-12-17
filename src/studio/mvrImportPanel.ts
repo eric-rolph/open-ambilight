@@ -346,6 +346,9 @@ export function openMvrImport(
       }
       preview.show({
         after: next,
+        transfer: production.review?.receivers.size ? {
+          plans: production.transfers, routed: production.review.routed, edit: production.editAim,
+        } : undefined,
         row,
         highlight,
         draw(before, after, owners) {

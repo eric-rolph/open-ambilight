@@ -54,6 +54,10 @@ export function equipmentRequest(
         };
       });
     const { universe, start, x, height, depth } = spare;
+    const targets = decision.holds?.filter(h => h.to === receiver.id).map(h => ({
+      cue: String(callNumber(cad.cues[h.index], h.index)),
+      x: h.x, depth: h.depth,
+    }));
     requests.push({
       source: { id, name: source.name },
       receiver: {
@@ -68,6 +72,7 @@ export function equipmentRequest(
         positionM: { x, height, depth },
       },
       passages,
+      ...(targets?.length ? { deckTargetsM: targets } : {}),
     });
   }
   return {

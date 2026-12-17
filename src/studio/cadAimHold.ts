@@ -20,6 +20,16 @@ type Passage = { source: string; to: string; attributes: string[] };
 const axes = ['pan', 'tilt'] as const;
 const optics = ['zoom', 'gobo', ...goboWheels, ...nativeLanes] as const;
 
+export function firstBeamCue(equipment: Show, plans: Plans): number | undefined {
+  const starts = new Set<number>();
+  for (const plan of plans.values()) {
+    for (const r of plan.routes) {
+      if (r.playback === undefined && optics.some(a => a === r.attribute)) starts.add(r.first - 1);
+    }
+  }
+  return [...starts].sort((a,b) => a-b).find(i => activeBeamTransfers(equipment, plans, i).length);
+}
+
 export function assertAimHold(value: unknown): asserts value is AimHold {
   const p = value as AimHold;
   if (
