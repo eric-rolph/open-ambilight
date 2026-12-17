@@ -218,8 +218,9 @@ export class DemoWallSource {
       }
     }
     if (screen) {
-      // Colour and level remain editable on each authored Screen layer.
-      [frame.ink, frame.flare] = screen.colors;
+      // The dedicated video edit supplies the palette. Keep intentional
+      // screen overrides, the level and the demo's original spectral foils.
+      if (!list || fieldKept(screen, 'colors')) [frame.ink, frame.flare] = screen.colors;
       frame.gain *= screen.level;
     }
     // Custom panels have independent faders applied by the vertex pass.
@@ -252,6 +253,8 @@ export class DemoWallSource {
     if (!flashes) frame.photo = undefined;
     // Native pixels have already passed through the stage preview. Only process a procedural frame once.
     const display = !native && process ? process(frame, power) : frame;
+    if (screen && !list && !fieldKept(screen, 'colors') && !screen.program?.fields?.colors &&
+        display.ink === frame.ink && display.flare === frame.flare) display.authoredScreen = true;
     return { frame: display, arena, project: !!list && list === saved };
   }
 }

@@ -10,7 +10,7 @@ import { whoElseShow } from '../studio/whoElse';
 import { bindWall } from '../studio/projectWall';
 import { DemoWallSource, projectWallFrame } from './demo';
 import { panelPlot } from './panelPlot';
-import { arrange, wallFrame, type Score } from './score';
+import { arrange, lookPresets, stockPalette, wallFrame, type Score } from './score';
 
 const edit = (): Score => ({
   format: 'open-ambilight/walls-1',
@@ -40,6 +40,13 @@ function sideScreens() {
 }
 
 describe('wall score on the stage', () => {
+  it('recognizes only original color pairs for the selected generator, regardless of pins or timing', () => {
+    for (const cut of [...lookPresets(), ...arrange(), ...arrange('scenic'), ...arrange('original')]) {
+      expect(stockPalette({ ...cut, ink: cut.ink.toUpperCase() })).toBe(true);
+      expect(stockPalette({ ...cut, flare: '#ffffff' })).toBe(false);
+    }
+    expect(stockPalette({ ...lookPresets()[15], look: 11 })).toBe(false);
+  });
   it('uses measured levels only for the linked recording and rejects a detached edit', () => {
     const custom = sideScreens(), at = arrange()[2].time;
     const source = new DemoWallSource(), score = edit();
@@ -130,7 +137,19 @@ describe('wall score on the stage', () => {
     const source = new DemoWallSource();
     expect(source.sample(s, 0, false)).toBeUndefined();
     expect(source.sample(s, 30.6, false)).toBeUndefined();
-    expect(source.sample(s, 51.5, false)?.frame.look).toBe(14);
+    const read = () => source.sample(s, 51.5, false)!.frame;
+    const shot = s.wallScore.score.scenes[0];
+    expect(read()).toMatchObject({ look: 14, ink: shot.ink, flare: shot.flare });
+    const screen = s.cues.findLast(c => c.time <= 51.5)!.layers.find(l => l.name.startsWith('Screen · '))!;
+    screen.program = { pinned: ['colors'] };
+    expect(read()).toMatchObject({ ink: screen.colors[0], flare: screen.colors[1] });
+    expect(read().authoredScreen).toBeUndefined();
+    delete screen.program;
+    s.name = 'Who Else Did You Tell';
+    delete s.wallScore;
+    expect(read().authoredScreen).toBe(true);
+    expect(source.sample(s, 51.5, false, undefined, undefined,
+      f => ({ ...f, ink: '#334455' }))!.frame.authoredScreen).toBeUndefined();
   });
 
   it('preserves a renamed touring or arena score, giving temporary previews and explicit pixels precedence', () => {

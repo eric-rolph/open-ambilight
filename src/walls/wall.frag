@@ -13,6 +13,7 @@ uniform vec2 patternWeight;
 uniform int look, maskMode, mesh, composite, fitMode;
 uniform vec4 photo; // age, random seed, type and gain
 uniform vec3 ink, flare, stems;
+uniform bool customPalette;
 uniform sampler2D media;
 uniform vec4 wallSize;
 const float tau = 6.2831853;
@@ -45,6 +46,11 @@ float stars(vec2 p,float scale) {
     float n=hash(floor(g));
     return smoothstep(.925,1.,n)*exp(-dot(q,q)*95.);
 }
+// The authored films use a warm glint. Re-coloured films pick up their
+// highlights from the operator's flare, including neutral silver and white.
+vec3 glintColor(vec3 stock) {
+    return customPalette ? mix(flare,vec3(1.),.58) : stock;
+}
 vec3 sky(vec2 p,float t) {
     float cloud=terrain(p*vec2(2.6,5.)+vec2(.04*t,-.1));
     return ink*(.025+.64*cloud*cloud)+(.6*stars(p,99.)+.25*stars(p+.2,210.))*smoothstep(-.07,.29,p.y);
@@ -65,7 +71,7 @@ vec3 horizon(vec2 p,float t,vec3 m) {
     c+=flare*((.7+rays)*exp(-rim*8.)+2.2*exp(-rim*(32.-18.*rays)));
     c=mix(c,ink*(.04+.18*cloud+.18*r),1.-smoothstep(sun-.002,sun,r));
     c+=(.6*flare+.4)*line(rim,.003)*2.4;
-    c+=vec3(1,.85,.66)*exp(-30.*length(d-vec2(-sun*.8,-sun*.6)))*(1.+m.z);
+    c+=glintColor(vec3(1,.85,.66))*exp(-30.*length(d-vec2(-sun*.8,-sun*.6)))*(1.+m.z);
     for(int i=0;i<4;i++) {
         float k=float(i),x=q.x*(2.+detail*2.)+t*(.022+.034*k);
         float h=abs(p.x)*(.44-.056*k)+.36*(terrain(vec2(x,9.*k+7.))-.49)-.045-.041*k;
@@ -114,7 +120,7 @@ vec3 dust(vec2 p,float t,vec3 m) {
         float wave=exp(-abs(y)*(9.+3.*k));
         vec3 tint=mix(ink,flare,smoothstep(-.7,.7,sin(4.*p.x+t*.45+2.*k)));
         c+=tint*wave*(.09+dotLight*(.35+3.6*n*n)*(1.+.65*m.x));
-        c+=vec3(1.,.88,.62)*wave*line(y,.001)*n;
+        c+=glintColor(vec3(1.,.88,.62))*wave*line(y,.001)*n;
     }
     return c;
 }
@@ -134,7 +140,7 @@ vec3 gravity(vec2 p,float t,vec3 m) {
     c+=ink*.5*exp(-4.*abs(r-rs));
     c*=smoothstep(rs-.004,rs+.006,r);
     c+=mix(flare,vec3(1.),.32)*line(r-rs,.003)*2.;
-    c+=vec3(1.,.88,.63)*exp(-abs(p.y+.032)*64.-abs(p.x)*3.)*(1.1+m.x);
+    c+=glintColor(vec3(1.,.88,.63))*exp(-abs(p.y+.032)*64.-abs(p.x)*3.)*(1.1+m.x);
     return c;
 }
 vec3 skyline(vec2 p,float t,vec3 m){
@@ -144,7 +150,7 @@ vec3 skyline(vec2 p,float t,vec3 m){
     vec3 c=sky(p,t)+flare*exp(-q.y*3.6-abs(q.x)*1.4)*1.7;
     float moon=length(q-vec2(.23,.439))-.168;
     c+=flare*exp(-8.*abs(moon));
-    c+=vec3(1.,.76,.5)*(1.-smoothstep(-.002,.002,moon));
+    c+=glintColor(vec3(1.,.76,.5))*(1.-smoothstep(-.002,.002,moon));
     for(int i=0;i<5;i++) {
         float k=float(i), x=(q.x+t*(.008+.006*k))*(24.-3.8*k);
         float id=floor(x), seed=hash(vec2(id,k));
@@ -310,6 +316,17 @@ vec3 blades(vec2 p,float t,vec3 m,float px){
     }
     return c;
 }
+// Keep the travelling refraction and the contrast between neighbouring
+// facets. An explicit pair replaces the spectrum, never just tints it.
+vec3 foil(float phase,float facet,float spectralWeight){
+    if(customPalette){
+        float wave=.5+.5*cos(tau*phase);
+        float band=smoothstep(.24,.76,mix(facet,wave,spectralWeight));
+        return mix(ink,flare,band)*(.82+.18*abs(2.*wave-1.));
+    }
+    vec3 spectrum=.5+.5*cos(tau*(phase+vec3(0.,.66,.33)));
+    return mix(mix(ink,flare,facet),spectrum*spectrum,spectralWeight);
+}
 vec3 prism(vec2 p,float t,vec3 m,float px){
     // Nested facets split into a spectrum. The four corner vanishing
     // points move together, keeping the central silhouette legible.
@@ -323,8 +340,7 @@ vec3 prism(vec2 p,float t,vec3 m,float px){
     float u=dist*k-t*.5-.16*m.x;
     float edge=stripe(u)/k;
     float facet=.5+.5*cos(9.*(q.x-q.y)+t*tau/4.);
-    vec3 spectrum=.5+.5*cos(tau*(dist*.84-t/16.+vec3(0.,.66,.33)));
-    vec3 hue=mix(mix(ink,flare,facet),spectrum*spectrum,.66);
+    vec3 hue=foil(dist*.84-t/16.,facet,.66);
     float w=.011+.029*facet+.014*m.y;
     vec3 c=hue*(1.32*stroke(edge,w,px)+.45*exp(-edge*29.));
     c+=hot(hue)*stroke(edge-w,.004,px)*(.42+.68*facet);
@@ -468,8 +484,7 @@ vec3 crown(vec2 p,float t,vec3 m,float px){
         float gate=smoothstep(inner,inner+.05,r);
         float metal=stroke(r,outer,px)*gate;
         float gleam=pow(.5+.5*cos(4.*tau*spin+cycle*4.+sin(f*tau)),5.);
-        vec3 rainbow=.5+.5*cos(tau*(spin+r*.7-cycle/tau+vec3(0.,.66,.33)));
-        vec3 tint=mix(mix(ink,flare,twist),rainbow*rainbow,.72);
+        vec3 tint=foil(spin+r*.7-cycle/tau,twist,.72);
         vec3 face=tint*(.11+.4*twist+.68*gleam)+hot(tint)*(.23*gleam);
         c=mix(c,face,metal);
         c+=gate*(tint*(.29*exp(-bevel*31.)+.79*stroke(bevel,.006,px))+

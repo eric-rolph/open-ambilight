@@ -2,7 +2,7 @@ import { attributes, Pass } from '../studio/gpu/gl';
 import type { PanelPlot } from './panelPlot';
 import type { Venue } from '../studio/model';
 import type { Camera } from '../studio/gpu/camera';
-import type { wallFrame } from './score';
+import { stockPalette, type wallFrame } from './score';
 import { festivalFace, study, wall } from './rig';
 import vertex from './wall.vert?raw';
 import fragment from './wall.frag?raw';
@@ -15,6 +15,7 @@ export type Frame = Omit<ReturnType<typeof wallFrame>, 'photo'> & {
   patterns?: [number,number]; weights?: [number,number];
   rgb?: { width: number; height: number; data: Uint8Array<ArrayBuffer> };
   plot?: PanelPlot;
+  authoredScreen?: boolean;
 };
 
 const feed = `out vec2 vUV;
@@ -50,6 +51,7 @@ export class Display {
     };
     color('ink', f.ink);
     color('flare', f.flare);
+    p.int('customPalette', f.authoredScreen || stockPalette(f) ? 0 : 1);
     gl.uniform3fv(p.u('stems'), f.stems);
     p.float('seconds', f.seconds);
     p.float('beats', f.beats);

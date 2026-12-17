@@ -109,14 +109,28 @@ export function arrange(style: 'patterns' | 'scenic' | 'original' = 'patterns'):
     };
   });
 }
+const duplexColors = { look: 14, ink: '#1affd2', flare: '#ff6128' };
 export function lookPresets() {
   const patterns = arrange();
   const duplex: Scene = {
-    ...patterns[0], name: 'Duplex', look: 14, ink: '#1affd2', flare: '#ff6128',
+    ...patterns[0], name: 'Duplex', ...duplexColors,
     speed: 100, amount: 88, detail: 65, gain: 85,
   };
   const all = [...arrange('scenic'), ...arrange('original'), ...patterns, duplex];
   return looks.map((_, i) => all.find(s => s.look === i)!);
+}
+
+// Existing files have no "factory" flag. Recognize every stock pair for
+// this particular look, including alternate takes and legacy reels. A gain,
+// timing or pin edit must never change the palette treatment.
+const stockPairs = [
+  ...sections.map(([, , look, ink, flare]) => ({ look, ink, flare })),
+  ...[...original, ...graphics].map(([look, ink, flare]) => ({ look, ink, flare })),
+  duplexColors,
+];
+export function stockPalette({ look, ink, flare }: Pick<Scene, 'look' | 'ink' | 'flare'>) {
+  const a = ink.toLowerCase(), b = flare.toLowerCase();
+  return stockPairs.some(s => look === s.look && a === s.ink && b === s.flare);
 }
 
 export function sceneAt(scenes: Scene[], t: number) {
