@@ -19,9 +19,11 @@ import { createPiece, fitPiece, origin, pieceNames, triangles, validateSet, type
 import { exportDXF, exportGLB, exportOBJ, importCAD, maxCadBytes } from './scenicCad';
 import { importGroundPlan } from './scenicGround';
 import { wireFixtureDxf } from './dxfFixturePanel';
+import { applyKineticField, exportKineticPsn, kineticHoistMarkup, wireWallSurfaces } from './wallSurfacePanel';
+import type { WallSurface } from './wallSurfaces';
 import { dragged, drawPlot, views, type Plot, type View } from './scenicPlot';
 
-type Edit = { set: SetPiece[]; selected: number; fixtures: Show['fixtures'] };
+type Edit = { set: SetPiece[]; selected: number; fixtures: Show['fixtures']; wallSurfaces?: WallSurface[] };
 type Drag = {
   id: number;
   start: Edit;
@@ -56,6 +58,7 @@ export function openSetEditor(
     fixtures: show.fixtures,
     set: show.set ?? [],
     selected: first >= 0 ? first : (show.set?.length ?? 0) - 1,
+    ...(show.wallSurfaces !== undefined ? { wallSurfaces: structuredClone(show.wallSurfaces) } : {}),
   };
   const past: Edit[] = [],
     future: Edit[] = [];
@@ -71,6 +74,7 @@ export function openSetEditor(
     fixtures: from.fixtures,
     scenic: $('scenic').checked,
     set: from.set,
+    ...(from.wallSurfaces !== undefined ? { wallSurfaces: from.wallSurfaces } : {}),
   });
   const fixtureMap = (from = edit) => new Map(from.fixtures.map((f) => [f.id, f]));
   const current = () => edit.set[edit.selected];
@@ -137,7 +141,7 @@ export function openSetEditor(
     draft,
     () => edit.selected,
     (s, i, id) => {
-      replace({ fixtures: s.fixtures, set: s.set ?? [], selected: i });
+      replace({ ...edit, fixtures: s.fixtures, set: s.set ?? [], selected: i });
       if (id) {
         mounts.focus(id);
         redraw();
@@ -149,6 +153,12 @@ export function openSetEditor(
   const refreshFixtureDxf = wireFixtureDxf(
     draft,
     (fixtures) => replace({ ...edit, fixtures }),
+    message,
+    listen.signal,
+  );
+  const refreshWalls = wireWallSurfaces(
+    draft,
+    (wallSurfaces) => replace({ ...edit, wallSurfaces }, edit, true),
     message,
     listen.signal,
   );
@@ -174,6 +184,7 @@ export function openSetEditor(
     const p = current();
     mounts.refresh();
     refreshFixtureDxf();
+    refreshWalls();
     $('guides').setAttribute('aria-pressed', String(!guides.hasAttribute('hidden')));
     $('undo').disabled = !past.length;
     $('redo').disabled = !future.length;
@@ -215,7 +226,8 @@ export function openSetEditor(
        )
        .join('')}</div>
      <label class="sc-flex">Anchor<select ${p.hung ? 'disabled title="Detach lights before changing the anchor"' : ''} data-sc="fixture" class="sc-fill"><option value="-1">Venue</option>
-       ${missing ? '<option selected disabled>Missing fixture · choose anchor</option>' : ''}${options}</select></label>`;
+       ${missing ? '<option selected disabled>Missing fixture · choose anchor</option>' : ''}${options}</select></label>
+     ${kineticHoistMarkup(p, draft())}`;
   }
   function render(keepFields = false) {
     controls(keepFields);
@@ -235,7 +247,7 @@ export function openSetEditor(
   const modify = (piece: SetPiece, from = edit): Edit => {
     const set = from.set.with(from.selected, piece);
     validateSet(set, show.venue);
-    return { selected: from.selected, set, fixtures: moveHung(draft(from), set).fixtures };
+    return { ...from, set, fixtures: moveHung(draft(from), set).fixtures };
   };
   function add(p: SetPiece) {
     detail = false;
@@ -345,7 +357,18 @@ export function openSetEditor(
   dialog.addEventListener(
     'click',
     (event) => {
-      const id = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-sc]')?.dataset.sc;
+      const target = event.target as HTMLElement;
+      const knAct = target.closest<HTMLButtonElement>('[data-kn-act]')?.dataset.knAct;
+      if (knAct === 'psn' && !drag) {
+        try {
+          exportKineticPsn(draft());
+          message('Exported PosiStageNet (PSN) tracker snapshot.');
+        } catch (e) {
+          message(e, true);
+        }
+        return;
+      }
+      const id = target.closest<HTMLButtonElement>('button[data-sc]')?.dataset.sc;
       if (!id || drag) return;
       try {
         click(id);
@@ -365,6 +388,10 @@ export function openSetEditor(
         if (mounts.change(input.dataset.sc || '')) {
           redraw();
           return;
+        }
+        const knField = input.dataset.kn;
+        if (knField && p) {
+          return replace(modify(applyKineticField(p, knField, input.value)), edit, knField !== 'motion');
         }
         if (key) return replace(modify({ ...p, [key]: input.valueAsNumber }), edit, true);
         switch (input.dataset.sc) {

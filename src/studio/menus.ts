@@ -3,6 +3,7 @@ import { configureStudy, studyModes } from './rockPatch';
 import { buildPatch } from './patch';
 import { isStudy } from './rockPlots';
 import { isVenueStudy, roomOf, venueNotes } from './venueStudies';
+import { headlineNotes, isHeadlineRig } from './headlineRigs';
 import { type Show, type Layer, type Fixture, summarize, groups, effects, kinds } from './model';
 import { schemes, harmony, hue, type Rule } from './harmony';
 import { createShow, palettes, templates } from './presets';
@@ -131,12 +132,15 @@ export function music(a: StudioAudio, matchedNightfall: boolean) {
   dialog.className = 'audio-menu';
 }
 export function venue(s: Show) {
+  const sky = s.venue.sky ?? 'night';
+  const twilight = s.venue.twilight ?? (sky === 'golden' ? 1 : sky === 'sunset' ? 0.68 : sky === 'dusk' ? 0.35 : 0);
   open(
     'Venue settings',
     `<div class="trio">${(['width', 'height', 'depth'] as const).map((k) => field(k[0].toUpperCase() + k.slice(1) + ' (m)', input('venue.' + k, s.venue[k], k, 1, 1000))).join('')}</div>
-    ${field('Background', select('venue.backdrop', { stage: 'Stage', rock: 'Canyon walls', black: 'Black box' }, s.venue.backdrop ?? 'stage', 'Background'))}
+    <div class="pair">${field('Background', select('venue.backdrop', { stage: 'Stage', rock: 'Canyon walls', black: 'Black box' }, s.venue.backdrop ?? 'stage', 'Background'))}${field('Outdoor sky', select('venue.sky', { night: 'Starry night', dusk: 'Blue-hour dusk', sunset: 'Canyon sunset', golden: 'Golden hour' }, sky, 'Outdoor sky'))}</div>
+    ${range('venue.twilight', twilight, 'Sky twilight fill')}
     <label class="check"><input type="checkbox" data-key="scenic" ${s.scenic ? 'checked' : ''}> Show arena scenery and audience</label>
-    <p>These dimensions set the coordinate scale for the stage, plot and MVR exchange. Scenery only appears in the 3D preview.</p>
+    <p>These dimensions set the coordinate scale for the stage, plot and MVR exchange. Scenery and sky twilight only appear in the 3D preview.</p>
     ${submit('close', 'Done')}`,
   );
 }
@@ -200,6 +204,11 @@ export function newShow() {
     ['arena', 'Music2', 'Arena', '48 fixtures'],
     ['amphitheatre', 'Triangle', 'Outdoor festival', '400 fixtures'],
     ['blank', 'Plus', 'Empty venue', 'Build your plot'],
+    ['rr_transparent', 'Sparkles', 'Red Rocks · V8T + Beams', 'Transparent LED · 0.6° Cobra'],
+    ['rr_bass_arch', 'Zap', 'Red Rocks · Bass Arch', 'Curved arch · Pyro + Strobes'],
+    ['rr_sandstone_jam', 'Sun', 'Red Rocks · Sandstone Jam', 'Golden hour · Zero LED wall'],
+    ['arena_kinetic', 'Layers', 'Arena · Kinetic Pods', '6 robotic hoists · MegaPointe'],
+    ['festival_halo_holo', 'CircleDot', 'Festival · Halo + HOLO', 'Orbit ring · 80% gauze + 360°'],
     ['redrocks', 'Triangle', 'Red Rocks', 'Canyon · 400 lights'],
     ['sydney', 'Music2', 'Sydney Opera House', 'Concert Hall · 16 pods'],
     ['orlando', 'Box', 'Kia Center', 'Orlando · End stage'],
@@ -221,7 +230,7 @@ export function newShow() {
   function light() {
     const slot = dialog.querySelector<HTMLElement>('#study-modes')!;
     const key = list.value;
-    slot.hidden = !isStudy(key) && !isVenueStudy(key);
+    slot.hidden = !isStudy(key) && !isVenueStudy(key) && !isHeadlineRig(key);
     slot.innerHTML = isStudy(key)
       ? field(
           'Fixture package',
@@ -235,7 +244,14 @@ export function newShow() {
         `<p aria-live="polite" id="package-summary"></p>
         <p>House paths are visual only. DMX holds focus. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/red-rocks.md" target="_blank" rel="noopener">Study notes & sources ↗</a></p>`
       : '';
-    if (isVenueStudy(key)) {
+    if (isHeadlineRig(key)) {
+      const show = createShow(key);
+      const patch = buildPatch(show.fixtures);
+      const walls = show.wallSurfaces?.length ?? 0;
+      const kinetic = show.set?.filter((p) => p.kinetic).length ?? 0;
+      slot.innerHTML = `<p aria-live="polite" id="package-summary">Commercial headline plot · ${show.fixtures.length} touring fixtures · ${patch.universes.length} universes · ${walls} LED ${walls === 1 ? 'surface' : 'surfaces'}${kinetic ? ' · ' + kinetic + ' kinetic ' + (kinetic === 1 ? 'hoist' : 'hoists') : ''}</p>
+        <p>${esc(headlineNotes[key])}</p>`;
+    } else if (isVenueStudy(key)) {
       const room = roomOf(key);
       const house = room + '-house';
       slot.innerHTML = field('Production', select('venuePackage', {

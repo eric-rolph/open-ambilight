@@ -399,6 +399,7 @@ export class Renderer {
     now: number,
     surface?: SurfaceDraw,
     reference?: LightReference,
+    wallMedia?: TexImageSource,
   ) {
     const gl = this.gl;
     const v = show.venue;
@@ -541,6 +542,7 @@ export class Renderer {
       wallColors = layerColors.map((hex) => hexToRgb(hex).map((ch) => (ch / 255) ** 2)) as [number[], number[], number[]];
       wallEnergy = clamp(((r + g + b) / (3 * denom)) * 2.4 + 0.18, 0.12, 1);
       (this.wallSurfaces ??= new WallSurfacesRenderer(gl)).prepare(liveShow, kinetic);
+      this.wallSurfaces.uploadMedia(wallMedia);
       this.wallSurfaces.drawOpaque(liveShow, c, w, h, airTime, wallColors, wallEnergy);
     }
     if (!black && surface) surface(gl, c, w, h);
@@ -616,8 +618,18 @@ export class Renderer {
     resolve.float('uRoom', settings.room);
     resolve.float('uLightScale', targets.scale);
     resolve.float('uReflection', settings.reflection);
-    const twilight =
+    const baseTwilight =
       v.twilight ?? (v.sky === 'golden' ? 1 : v.sky === 'sunset' ? 0.68 : v.sky === 'dusk' ? 0.35 : 0);
+    let twilight = baseTwilight;
+    if (liveShow.cues.length) {
+      const idx = cueAt(liveShow.cues, airTime);
+      const curr = liveShow.cues[idx];
+      const prev = idx > 0 ? liveShow.cues[idx - 1] : undefined;
+      const toTw = curr?.twilight ?? baseTwilight;
+      const fromTw = prev?.twilight ?? baseTwilight;
+      const fadeMix = curr && curr.fade > 0 ? clamp((airTime - curr.time) / curr.fade) : 1;
+      twilight = prev ? fromTw + (toTw - fromTw) * fadeMix : toTw;
+    }
     resolve.float('uTwilight', twilight);
     gl.uniform3f(resolve.u('uAmbient'), ...ambient);
     const spill = 3 / (255 * denom);

@@ -218,6 +218,7 @@ const workspace = new WorkspaceLayout(root);
 const scene = new Stage(byId<HTMLCanvasElement>('scene'), () => {
   dirty = true;
 });
+scene.gpu.wallMedia = () => media.source ?? wallReceiver.source;
 const graphics = new PreviewPanel(scene, () => {
   dirty = true;
 });
@@ -1965,9 +1966,22 @@ function update(el: HTMLInputElement, final: boolean) {
         if (value === 'inherit') delete active()[k];
         else if (k === 'zoom') active().zoom = +value;
         else active().gobo = value;
+      } else if (k === 'panSpin' || k === 'tiltSpin') {
+        if (Math.abs(+value) < 0.01) delete active()[k];
+        else active()[k] = +value;
       } else Object.assign(active(), { [k]: value });
       if (k === 'effect' && value === 'rainbow') editedColor(cue(), active());
       break;
+    case 'strobe': {
+      const l = active();
+      if (k === 'mode') {
+        if (value === 'open') delete l.strobe;
+        else l.strobe = { mode: value, rate: l.strobe?.rate || 12, duty: l.strobe?.duty ?? 0.28, tube: l.strobe?.tube ?? 0.85 };
+      } else if (l.strobe) {
+        (l.strobe as unknown as Record<string, number>)[k] = +value;
+      }
+      break;
+    }
     case 'color':
       active().colors[+k] = value;
       editedColor(cue(), active());
@@ -2029,7 +2043,18 @@ function update(el: HTMLInputElement, final: boolean) {
       s.name = value;
       break;
     case 'venue':
-      Object.assign(s.venue, { [k]: value });
+      if (k === 'sky') {
+        s.venue.sky = value;
+        const preset = value === 'golden' ? 1 : value === 'sunset' ? 0.68 : value === 'dusk' ? 0.35 : 0;
+        s.venue.twilight = preset;
+        const tw = dialog.querySelector<HTMLInputElement>('[data-key="venue.twilight"]');
+        if (tw) {
+          tw.value = String(preset);
+          tw.style.setProperty('--pct', preset * 100 + '%');
+          const out = tw.parentElement?.querySelector('output');
+          if (out) out.textContent = Math.round(preset * 100) + '%';
+        }
+      } else Object.assign(s.venue, { [k]: value });
       break;
     case 'scenic':
       s.scenic = value;
@@ -4151,6 +4176,10 @@ async function act(action: string, reviewed?: Director) {
       toast(s.name + ' · ' + s.cues.length + ' editable cues');
       return;
     }
+    case 'headline':
+      notLive();
+      if (!isHeadlineRig(v)) throw Error('Choose a valid headline rig.');
+      return location.assign(`./?show=${v}&at=${v === 'rr_sandstone_jam' ? 15 : 46}${v !== 'arena_kinetic' ? '&house=1' : ''}`);
     case 'paletteDemo':
       notLive();
       return location.assign('./?show=palettes&at=45.3');

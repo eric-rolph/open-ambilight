@@ -1016,7 +1016,9 @@ function buildRrSandstoneJam(): Show {
   const cues: Cue[] = names.map((name, i) => {
     const pal = pals[i];
     const peak = i === 3 || i === 6;
-    return makeCue(b.id, i, name, times[i], [0, 3, 2, 0.6, 4, 2, 0.8][i], headlineNotes.rr_sandstone_jam, [
+    const cueTwilights = [0.92, 0.72, 0.52, 0.34, 0.16, 0.08, 0.02];
+    return {
+      ...makeCue(b.id, i, name, times[i], [0, 3, 2, 0.6, 4, 2, 0.8][i], headlineNotes.rr_sandstone_jam, [
       makeLayer(`${b.id}-c${i}-l1`, 'Rivale curved aerials & breakup', 'truss', pal, {
         effect: peak ? 'fan' : 'mirror',
         movement: peak ? 'canopy' : i === 4 ? 'pendulum' : 'wave',
@@ -1059,7 +1061,9 @@ function buildRrSandstoneJam(): Show {
         level: peak ? 0.94 : i === 2 || i === 5 ? 0.52 : 0.16,
         signal: peak ? 'kickOnset' : 'off',
       }),
-    ]);
+    ]),
+      twilight: cueTwilights[i],
+    };
   });
 
   return validateShow({

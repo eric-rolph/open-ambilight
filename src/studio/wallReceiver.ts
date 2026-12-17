@@ -17,6 +17,10 @@ export class WallReceiver {
   get live() {
     return !!this.bitmap;
   }
+  /** Latest live Wall Studio ImageBitmap for GPU LED-surface texturing. */
+  get source(): ImageBitmap | undefined {
+    return this.bitmap;
+  }
 
   open() {
     if (this.child && !this.child.closed && this.port) {

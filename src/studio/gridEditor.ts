@@ -6,7 +6,19 @@ const pick = new WeakMap<HTMLElement, number>();
 const coords = ['x', 'y', 'z'] as const;
 const params = ['phase', 'delay', 'fade'] as const;
 const captions = { phase: 'Phase °', delay: 'Delay s', fade: 'Fade s' };
-const axes = { order: 'Selection order', x: 'X · horizontal', y: 'Y · vertical', z: 'Z · depth' };
+const axes = {
+  order: 'Selection order',
+  x: 'X · horizontal',
+  y: 'Y · vertical',
+  z: 'Z · depth',
+  radial: 'Radial · center-out',
+};
+const styles = {
+  linear: 'Linear',
+  mirror: 'Mirror',
+  bounce: 'Bounce',
+  shuffle: 'Shuffle',
+};
 const id = (p: GridPoint) => JSON.stringify([p.id, p.cell]);
 const round = (n: number) => Number(n.toFixed(3));
 const title = (v: ReturnType<typeof distribute>[number] | undefined) =>
@@ -44,6 +56,10 @@ export function drawGrid(
       ([key, label]) => `<option value="${key}" ${key === spread.axis ? 'selected' : ''}>${label}</option>`,
     )
     .join('');
+  const curStyle = spread.style ?? 'linear';
+  const styleOpts = Object.entries(styles)
+    .map(([key, label]) => `<option value="${key}" ${key === curStyle ? 'selected' : ''}>${label}</option>`)
+    .join('');
   const pair = (key: (typeof params)[number]) => {
     const [a, b] = spread[key];
     const [lo, hi] = key === 'phase' ? [-360, 360] : [0, 120];
@@ -51,6 +67,8 @@ export function drawGrid(
   };
   root.innerHTML = `<div role="alert" class="sg-error"></div>
     <div class="sg-bar"><select data-grid="axis" aria-label="Spread axis">${cols}</select>
+      <select data-grid="style" aria-label="MAtricks style">${styleOpts}</select>
+      ${curStyle === 'shuffle' ? `<label>Seed${field('seed', 'Shuffle seed', spread.seed ?? 0, 0, 65535)}</label>` : ''}
       <span>${active.size} / ${points.length} active</span></div>
     ${
       point
@@ -76,6 +94,19 @@ export function drawGrid(
     try {
       const next = structuredClone(spread);
       next.axis = input('axis').value as Spread['axis'];
+      const chosenStyle = input('style').value as NonNullable<Spread['style']>;
+      if (chosenStyle === 'linear') {
+        delete next.style;
+        delete next.seed;
+      } else {
+        next.style = chosenStyle;
+        if (chosenStyle === 'shuffle') {
+          const seedEl = root.querySelector<HTMLInputElement>('[data-grid="seed"]');
+          next.seed = seedEl ? Math.max(0, Math.min(65535, Math.round(seedEl.valueAsNumber || 0))) : (next.seed ?? 0);
+        } else {
+          delete next.seed;
+        }
+      }
       for (const k of ['every', 'offset', 'block', 'wings'] as const) next[k] = value(k);
       for (const k of params) {
         next[k] = [value(k + '0'), value(k + '1')];
@@ -119,6 +150,8 @@ export function drawGrid(
     };
   }
   input('axis').onchange = () => save();
+  input('style').onchange = () => save();
+  if (root.querySelector('[data-grid="seed"]')) listen('seed');
   for (const k of ['every', 'offset', 'block', 'wings']) listen(k);
   for (const k of params) for (const i of [0, 1]) listen(k + i);
   const action = (k: string) => root.querySelector<HTMLButtonElement>('[data-sg="' + k + '"]')!;

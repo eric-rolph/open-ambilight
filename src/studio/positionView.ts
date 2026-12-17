@@ -5,6 +5,7 @@ import { icon, esc, opts, type Icon } from './ui';
 import { views } from './scenicPlot';
 import { isLauncher } from './audio';
 import { fixtureDxfPanel } from './dxfFixturePanel';
+import { wallSurfacesMarkup } from './wallSurfacePanel';
 export const tools = {
   box: 'Box',
   panel: 'RectangleHorizontal',
@@ -102,6 +103,7 @@ export function positionView(show: Show) {
        <select aria-label="Export format" data-sc="format">${opts({ obj: 'OBJ', dxf: 'DXF', glb: 'GLB' }, 'obj')}</select>
        ${button('export', 'Download', 'Export set')}</div>
    </details>
+   ${wallSurfacesMarkup(show)}
    ${fixtureDxfPanel()}
   </section>
   <form data-sc="direction" class="sc-flex">${icon('Sparkles', 18)}

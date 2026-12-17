@@ -62,6 +62,13 @@ const cueExamples: Command[] = [
   ['paletteDemo', 'Aperture', 'Palettes', 'Edit shared colors', '', 'demo palette'],
   ['effectsExample', 'Play', 'Sky bloom', 'FX and set', '', 'demo effect 400'],
 ];
+const headlineExamples: Command[] = [
+  ['headline:rr_transparent', 'Sparkles', 'Red Rocks · Transparent V8T + Beams', 'ROE Vanish V8T · 0.6° Cobras · FOH lasers', '', 'red rocks transparent v8t martin garrix of the trees cobra jdc1 imag'],
+  ['headline:rr_bass_arch', 'Zap', 'Red Rocks · Curved Bass Arch + Pyro', 'Curved arch · Diamond pods · Pyro + Cryo', '', 'red rocks subtronics excision zeds dead curved arch pyro flame co2 strike m'],
+  ['headline:rr_sandstone_jam', 'Sun', 'Red Rocks · Sandstone Jam & Blinders', 'Golden hour sky · Zero LED wall · Tungsten', '', 'red rocks goose billy strings griz golden hour sunset sandstone molefay portman'],
+  ['headline:arena_kinetic', 'Layers', 'Arena · Kinetic Robotic Pods', '6 motorized truss pods · LED faces · Atomic', '', 'arena justice hyperdrama phish kuroda kinetic hoist motorized pods megapointers'],
+  ['headline:festival_halo_holo', 'CircleDot', 'Festival · Halo Ring + HOLO Mesh', 'Orbiting Halo · 80% HOLO gauze · 360° lasers', '', 'festival tame impala halo eric prydz holo anyma transparent gauze ring lasers'],
+];
 const liveExamples: Command[] = [
   ['routesDemo', 'Radio', 'Festival network', 'Trace five controller routes', '', 'demo ports split mirror dmx nodes'],
   ['tourDemo', 'ArrowRight', 'Rig tour', '88 to 400 fixtures', '', 'demo clone'],
@@ -329,6 +336,7 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Practice shows',
     items: [
+      ...headlineExamples,
       ...performances,
       guideCommand,
       ...musicExamples,

@@ -126,6 +126,8 @@ const OPAQUE_FS = `
 in vec3 vNormal;
 in vec2 vUV;
 in vec3 vWorld;
+uniform sampler2D uMedia;
+uniform int uHasMedia;
 uniform float uTime, uEnergy, uBrightness;
 uniform int uPattern;
 uniform vec3 uC0, uC1, uC2;
@@ -133,11 +135,13 @@ layout(location=0) out vec4 base;
 layout(location=1) out vec4 geometry;
 ${COMMON_PATTERN}
 void main() {
-  vec3 col = wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 1.35;
+  vec3 raw = uHasMedia == 1
+    ? pow(texture(uMedia, vUV).rgb, vec3(2.0)) * uBrightness * 1.45
+    : wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 1.35;
   // Subtle LED cabinet seam micro-grid
   vec2 tile = abs(fract(vUV * vec2(16., 8.)) - 0.5);
   float seam = 1. - 0.08 * smoothstep(0.47, 0.5, max(tile.x, tile.y));
-  base = vec4(clamp(sqrt(max(col * seam, 0.)), 0., 1.), 1.);
+  base = vec4(clamp(sqrt(max(raw * seam, 0.)), 0., 1.), 1.);
   geometry = vec4(normalize(vNormal) * 0.5 + 0.5, 10. / 255.);
 }
 `;
@@ -147,6 +151,8 @@ in vec3 vNormal;
 in vec2 vUV;
 in vec3 vWorld;
 uniform sampler2D uDepth;
+uniform sampler2D uMedia;
+uniform int uHasMedia;
 uniform float uTime, uEnergy, uBrightness, uTransparency, uExposure;
 uniform int uPattern;
 uniform vec3 uC0, uC1, uC2;
@@ -156,13 +162,16 @@ void main() {
   float sceneZ = viewDepth(texture(uDepth, gl_FragCoord.xy / uResolution).r);
   float fragZ = dot(vWorld - uEye, uForward);
   if (fragZ > sceneZ + 0.02) discard;
-  vec3 col = wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 1.35;
+  vec3 col = uHasMedia == 1
+    ? pow(texture(uMedia, vUV).rgb, vec3(2.0)) * uBrightness * 1.55
+    : wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 1.35;
   // Physical V8T / HOLO blow-through LED pitch louvers (horizontal scan bars + open gaps)
   float louver = 0.72 + 0.28 * smoothstep(0.15, 0.45, abs(fract(vUV.y * 96.) - 0.5));
   float opacity = (1. - uTransparency) * louver;
   float luma = max(col.r, max(col.g, col.b));
   // Transparent LEDs glow brightly where lit and stay near-invisible where dark (true blow-through!)
-  float alpha = clamp(opacity * (0.14 + 0.86 * smoothstep(0.02, 0.45, luma)), 0., 0.94);
+  float floorAlpha = uHasMedia == 1 ? 0.04 : 0.14;
+  float alpha = clamp(opacity * (floorAlpha + (1. - floorAlpha) * smoothstep(0.02, 0.42, luma)), 0., 0.94);
   vec3 lit = sqrt(clamp(col * exp2(uExposure) * 0.55, 0., 1.));
   pixel = vec4(lit * alpha, alpha);
 }
@@ -181,10 +190,39 @@ export class WallSurfacesRenderer {
   private transparentPass: Pass;
   private meshes: SurfaceMesh[] = [];
   private cacheKey = '';
+  private mediaTex: WebGLTexture | null = null;
+  private hasMedia = false;
 
   constructor(private gl: GL) {
     this.opaquePass = new Pass(gl, 'LED Surfaces Opaque', VS, OPAQUE_FS);
     this.transparentPass = new Pass(gl, 'LED Surfaces Transparent', VS, TRANSPARENT_FS);
+    this.mediaTex = gl.createTexture();
+    if (this.mediaTex) {
+      gl.bindTexture(gl.TEXTURE_2D, this.mediaTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+  }
+
+  /** Stream a live video, ImageBitmap, or canvas frame into GPU texture memory for program LED surfaces. */
+  uploadMedia(source?: TexImageSource) {
+    if (!source || !this.mediaTex) {
+      this.hasMedia = false;
+      return;
+    }
+    const gl = this.gl;
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, this.mediaTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      this.hasMedia = true;
+    } catch {
+      this.hasMedia = false;
+    }
   }
 
   private clearMeshes() {
@@ -242,6 +280,7 @@ export class WallSurfacesRenderer {
     gl.uniform3f(pass.u('uC0'), colors[0][0], colors[0][1], colors[0][2]);
     gl.uniform3f(pass.u('uC1'), colors[1][0], colors[1][1], colors[1][2]);
     gl.uniform3f(pass.u('uC2'), colors[2][0], colors[2][1], colors[2][2]);
+    if (this.mediaTex) pass.texture('uMedia', 1, this.mediaTex);
     if (transparent) {
       pass.float('uExposure', exposure);
       if (depthTex) pass.texture('uDepth', 0, depthTex);
@@ -250,6 +289,8 @@ export class WallSurfacesRenderer {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
     for (const m of items) {
+      const useMedia = this.hasMedia && (m.surface.role === 'program' || m.surface.role === 'fascia');
+      pass.int('uHasMedia', useMedia ? 1 : 0);
       pass.float('uBrightness', m.surface.brightness ?? 1.0);
       pass.int('uPattern', PATTERN_ID[m.surface.pattern ?? 'inherit']);
       if (transparent) pass.float('uTransparency', m.surface.transparency);
@@ -290,6 +331,10 @@ export class WallSurfacesRenderer {
 
   destroy() {
     this.clearMeshes();
+    if (this.mediaTex) {
+      this.gl.deleteTexture(this.mediaTex);
+      this.mediaTex = null;
+    }
     this.opaquePass.destroy();
     this.transparentPass.destroy();
   }

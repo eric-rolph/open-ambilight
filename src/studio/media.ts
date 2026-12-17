@@ -117,6 +117,12 @@ export class MediaDeck {
   get video() {
     return !!this.surface?.clip;
   }
+  /** Live video frame or image canvas for direct GPU LED-surface texturing (never persisted). */
+  get source(): TexImageSource | undefined {
+    const clip = this.surface?.clip?.element;
+    if (clip && clip.readyState >= 2 && clip.videoWidth > 0) return clip;
+    return this.surface?.context.canvas;
+  }
 
   async open(file: File): Promise<void> {
     this.pending?.abort();

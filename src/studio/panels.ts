@@ -5,6 +5,7 @@ import { feedName, physicalBank } from './pixelLook';
 import { sourceFeeds } from './tourPixels';
 import { hasRates, rateAxes, motorTargets, zoomTravel, canLimitZoom, fullSweep, type MotorRates } from './fixtureRates';
 import { beamInspector } from './beamInspector';
+import { strobeModes } from './strobe';
 import { colorInspector, colorStyle } from './arcLayers';
 import './inspectorTools.css';
 import {
@@ -128,14 +129,18 @@ export function layerPanel(
       ${l.effect !== 'solid' ? range('layer.speed', l.speed, 'Speed', 4, '×', 0, 0.05) + range('layer.spread', l.spread, 'Spread') : ''}
       <div class="labelrow">Blend mode ${select('layer.blend', blends, l.blend, 'Blend mode')}</div>
     </div>
-    <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom || l.focusDistance !== undefined || l.iris !== undefined || l.frost !== undefined || l.framing ? 'open' : ''}>
+    <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom || l.strobe || l.panSpin || l.tiltSpin || l.focusDistance !== undefined || l.iris !== undefined || l.frost !== undefined || l.framing ? 'open' : ''}>
       <summary>${icon('Spotlight')} Movement & optics</summary>
       <div class="props">
         <small>${l.focusPath?.active ? 'Focus path is active. Disable it in Focus paths to use regular movement.' : 'House paths preview audience beams. DMX holds the rig focus.'}</small>
         ${field('Path', select('layer.movement', moves, l.movement ?? 'auto', 'Movement path'))}
         ${range('layer.travel', l.travel ?? 0.65, 'Travel')}
         ${range('layer.phase', l.phase ?? 0.55, 'Phase spread')}
-        <div class="pair">${field('Pattern', select('layer.gobo', { inherit: 'Use rig', ...patterns }, l.gobo ?? 'inherit', 'Preview gobo'))}${field('Beam angle', select('layer.zoom', { inherit: 'Use rig', 3: '3° · Beam', 6: '6°', 10: '10°', 15: '15°', 20: '20°', 30: '30°', 45: '45°', 60: '60° · Wash', ...(l.zoom ? { [l.zoom]: l.zoom + '°' } : {}) }, l.zoom ?? 'inherit', 'Zoom angle'))}</div>
+        <div class="pair">${field('Pattern', select('layer.gobo', { inherit: 'Use rig', ...patterns }, l.gobo ?? 'inherit', 'Preview gobo'))}${field('Beam angle', select('layer.zoom', { inherit: 'Use rig', ...(l.zoom ? { [l.zoom]: l.zoom + '°' } : {}), 0.5: '0.5° · Laser', 0.6: '0.6° · Cobra', 1.5: '1.5° · Pencil', 3: '3° · Beam', 6: '6°', 10: '10°', 15: '15°', 20: '20°', 30: '30°', 45: '45°', 60: '60° · Wash' }, l.zoom ?? 'inherit', 'Zoom angle'))}</div>
+        ${field('Strobe / Shutter', select('strobe.mode', strobeModes, l.strobe?.mode ?? 'open', 'Strobe mode'))}
+        ${l.strobe && l.strobe.mode !== 'open' ? `${range('strobe.rate', l.strobe.rate, 'Strobe rate', 25, ' Hz', 0.5, 0.5)}${range('strobe.duty', l.strobe.duty ?? 0.28, 'Pulse width', 0.95, '%', 0.04, 0.02)}${range('strobe.tube', l.strobe.tube ?? 0.85, 'Hybrid strobe tube')}` : ''}
+        ${range('layer.panSpin', l.panSpin ?? 0, '360° pan spin', 1, '%', -1, 0.05)}
+        ${range('layer.tiltSpin', l.tiltSpin ?? 0, '360° tilt spin', 1, '%', -1, 0.05)}
         ${beamInspector(fixtures, l)}
         <small>Patterns are visual guides. Physical wheels use the reviewed channel map.</small>
       </div>

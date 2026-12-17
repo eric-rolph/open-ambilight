@@ -129,9 +129,13 @@ export function openProjection(
       isProj = tab === 'projectors';
     const selected = isArt() ? 'Node' : isZone ? 'Area' : isProj ? 'Projector' : 'Key point';
     const min = isZone ? 0 : isArt() ? 2 : 1;
+    const presetNames: Record<string, string> = {
+      line: 'Line', arc: 'Arc', wings: 'Wings', ring: 'Ring', foh: 'FOH', towers: 'Towers', floor: 'Floor', canopy: 'Canopy',
+      diamond: 'Diamond', wave: 'Wave', star: 'Star', hexagon: 'Hexagon', tunnelRing: 'Tunnel', curtain: 'Curtain', grid: 'Grid',
+    };
     const presets = (keys: string[]) =>
       '<div class="pj-tools">' +
-      keys.map((k) => button('preset-' + k, k[0].toUpperCase() + k.slice(1))).join('') +
+      keys.map((k) => button('preset-' + k, presetNames[k] ?? k[0].toUpperCase() + k.slice(1))).join('') +
       '</div>';
     const fields = p
       ? `${isZone || isProj ? `<label>Name<input id="pj-name" maxlength="80" value="${esc(names[index])}"></label>` : ''}
@@ -148,14 +152,14 @@ export function openProjection(
       : units('x', 'Across · m', p.x, w, 0, isZone ? 1 - zone.w : 1) +
         units('y', 'Below grid · m', p.y, h, 0, isZone ? 1 - zone.h : 1)
   }
-  ${isProj ? units('z', 'Upstage · m', proj.z, l) + units('phase', 'Phase %', proj.phase, 100) : ''}
+  ${isProj ? units('z', 'Upstage · m', proj.z, l, -1, 1) + units('phase', 'Phase %', proj.phase, 100) : ''}
   ${isZone ? units('z', 'Upstage · m', zone.z, l, -1, 1 - zone.d) + units('w', 'Width · m', zone.w, w, 0.001, 1 - zone.x) + units('h', 'Height · m', zone.h, h, 0.001, 1 - zone.y) + units('d', 'Depth · m', zone.d, l, 0.001, 1 - zone.z) : ''}
   </div>`
       : '<p>Add an area to include it in the review.</p>';
     $('edit').innerHTML =
       `<div class="pj-tools"><strong>${selected} ${n ? index + 1 + ' / ' + n : ''}</strong><span class="pj-spacer"></span>${button('add', '+ Add', undefined, n >= (isProj ? 32 : 24)) + button('delete', 'Remove', undefined, n <= min)}</div>
   ${n ? `<select id="pj-selected" aria-label="${selected}">${options(names, index)}</select>` : ''}
-  ${isProj ? presets(['line', 'arc', 'wings']) : isArt() ? presets(['diamond', 'wave', 'star']) : ''}
+  ${isProj ? presets(['line', 'arc', 'wings', 'ring', 'foh', 'towers', 'floor', 'canopy']) : isArt() ? presets(['diamond', 'wave', 'star', 'hexagon', 'tunnelRing', 'curtain', 'grid']) : ''}
   ${isArt() ? ildPanel() : ''}
   ${fields}
   ${isArt() ? `<label><input type="checkbox" id="pj-closed" ${d.closed ? 'checked' : ''}> Join last to first</label>${units('radius', 'Artwork size %', d.radius, 200, 0.01, 0.5)}` : ''}
@@ -315,7 +319,7 @@ export function openProjection(
     obj.x = clip(p.x, 0, 'w' in obj ? 1 - obj.w : 1);
     if (!overhead()) obj.y = clip(p.y, 0, 'h' in obj ? 1 - obj.h : 1);
     else if ('d' in obj) obj.z = clip(1 - p.y * 2 - obj.d / 2, -1, 1 - obj.d);
-    else if ('z' in obj) obj.z = clip(1 - p.y * 2);
+    else if ('z' in obj) obj.z = clip(1 - p.y * 2, -1, 1);
     else d.depth = 1 - p.y * 2;
     draw();
   };

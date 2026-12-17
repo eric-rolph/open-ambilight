@@ -301,6 +301,8 @@ export interface Cue {
   live?: LiveReading;
   /** Optional kinetic hoist/truss target poses keyed by SetPiece ID (rehearsal only). */
   kinetic?: Record<string, KineticPose>;
+  /** Optional per-cue outdoor sky twilight override (0 = pitch night, 1 = golden hour). */
+  twilight?: number;
   id: string;
   name: string;
   time: number;
@@ -566,6 +568,8 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     validatePixelTracks(c);
     if (c.live !== undefined) validateLiveReading(c.live);
     if (c.kinetic !== undefined) validateCueKinetic(c.kinetic, pieceIds);
+    if (c.twilight !== undefined && !numberIn(c.twilight, 0, 1))
+      throw Error('Set cue sky twilight from 0 to 1 on cue ' + (i + 1) + '.');
     if (
       c.phraseFamily !== undefined &&
       (!Number.isSafeInteger(c.phraseFamily) || c.phraseFamily < 0 || c.phraseFamily > 65535)

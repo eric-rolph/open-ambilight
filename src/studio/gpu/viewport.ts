@@ -8,6 +8,7 @@ import type { Viewpoint } from './camera';
  * magnifier, plotting, and recovery from GPU or driver loss. No readbacks. */
 export class Viewport {
   surface?: SurfaceDraw;
+  wallMedia?: () => TexImageSource | undefined;
   readonly settings = preferences();
   readonly layer = document.createElement('canvas');
   readonly marker = document.createElement('div');
@@ -120,7 +121,7 @@ export class Viewport {
         this.renderer.prepare(show.fixtures, coords, matrixPixels);
         this.stale = false;
       }
-      this.renderer.draw(show, frame, black, pose, this.settings, w, h, dpr, fog, now, this.surface);
+      this.renderer.draw(show, frame, black, pose, this.settings, w, h, dpr, fog, now, this.surface, undefined, this.wallMedia?.());
       if (!this.visible) {
         this.pointer.style.opacity = '0';
         this.layer.hidden = false;
