@@ -1,0 +1,309 @@
+dialog#section-desk {
+  color-scheme: dark;
+  --hint: #b3b5cb;
+  --primary: #bea6ff;
+  --edge: #3a3b50;
+  width: min(828px, 96vw);
+  max-width: 96vw;
+  max-height: 94dvh;
+  overflow: hidden;
+  margin: auto;
+  padding: 0;
+  background: #161720;
+  color: #f5f4ff;
+  border: 1px solid #47485b;
+  border-radius: 14px;
+  box-shadow: 0 28px 90px #04040cbb;
+  font:
+    13px/1.45 Inter,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  &[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  &::backdrop {
+    background: #070811d0;
+  }
+  & :is(header, footer, .ss-intro, .ss-tools, .ss-ai > div) {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  & :is(header, footer) {
+    background: #1c1d28;
+    padding: 14px 20px;
+    gap: 14px;
+  }
+  & header {
+    border-bottom: 1px solid var(--edge);
+  }
+  & footer {
+    border-top: 1px solid var(--edge);
+    color: #8eece1;
+    flex-wrap: wrap;
+  }
+  & :is(h2, h3, p) {
+    margin: 0;
+  }
+  & :is(h2, h3) {
+    font-weight: 620;
+    letter-spacing: -0.03em;
+    line-height: 1.4;
+  }
+  & h2 {
+    font-size: 21px;
+  }
+  & h3 {
+    font-size: 17px;
+  }
+  & :is(p, small, #ss-time) {
+    font-size: 12px;
+    color: var(--hint);
+  }
+  & p {
+    line-height: 1.55;
+  }
+  & :is(button, select, textarea) {
+    font: inherit;
+    min-height: 34px;
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid #42445a;
+    border-radius: 7px;
+    background: #22232f;
+    color: inherit;
+    padding: 6px 10px;
+    margin: 0;
+  }
+  & button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    line-height: 1.3;
+    font-weight: 540;
+  }
+  & button:hover:enabled {
+    border-color: #ad97fc;
+    background-color: #302b47;
+  }
+  & button:disabled {
+    opacity: 0.46;
+    cursor: default;
+  }
+  & :focus-visible {
+    outline: 2px solid #88ede1;
+    outline-offset: 1px;
+  }
+  & select {
+    display: block;
+    appearance: auto;
+    background: #14151e;
+    width: 100%;
+    text-overflow: ellipsis;
+  }
+  & label {
+    display: block;
+    font-weight: 570;
+    font-size: 12px;
+    color: #d5d2e9;
+    margin-bottom: 4px;
+  }
+  & .ss-tools {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  & .ss-content {
+    overflow: auto;
+    padding: 16px 20px 20px;
+    scrollbar-width: thin;
+  }
+  & .ss-intro {
+    gap: 20px;
+  }
+  & .ss-ai {
+    margin-top: 14px;
+    border-top: 1px solid var(--edge);
+    padding-top: 11px;
+  }
+  & .ss-ai label {
+    display: inline;
+    margin-right: 8px;
+  }
+  & .ss-ai > div {
+    margin-top: 6px;
+  }
+  & textarea {
+    flex: 1;
+    height: auto;
+    min-height: 56px;
+    resize: vertical;
+    background: #11131a;
+  }
+  & #ss-strip {
+    margin: 18px 0 14px;
+    display: flex;
+    gap: 3px;
+    height: 24px;
+  }
+  & #ss-strip button {
+    padding: 0;
+    min-width: 5px;
+    flex-basis: 0;
+    min-height: 16px;
+    border-radius: 3px;
+    border: none;
+  }
+  & #ss-strip button[aria-pressed='true'] {
+    box-shadow: 0 0 0 2px #fff;
+  }
+  & .ss-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 18px;
+  }
+  & #ss-parts {
+    max-height: clamp(335px, 42vh, 425px);
+    padding: 3px;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  & #ss-parts button {
+    display: grid;
+    text-align: left;
+    grid-template-columns: 7px minmax(0, 1fr) auto;
+    gap: 12px;
+    width: 100%;
+    background: transparent;
+    border: 1px solid transparent;
+    padding: 8px 10px;
+    justify-items: start;
+    margin-bottom: 2px;
+  }
+  & #ss-parts button:hover {
+    background: #232531;
+  }
+  & #ss-parts button[aria-pressed='true'] {
+    background: #302943;
+    border-color: #7864a3;
+  }
+  & #ss-parts i {
+    height: 100%;
+    width: 7px;
+    border-radius: 4px;
+  }
+  & #ss-parts b {
+    font-weight: 570;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & #ss-parts small {
+    display: block;
+    margin-top: 4px;
+    font-size: 11px;
+  }
+  & #ss-parts strong {
+    color: #cbb5ff;
+    font-size: 12px;
+    font-weight: 550;
+  }
+  & .ss-edit {
+    display: block;
+    min-width: 0;
+    padding: 16px;
+    background: #1c1e29;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+  }
+  & .ss-edit .ss-tools,
+  & .ss-edit label,
+  & #ss-explain {
+    margin-top: 12px;
+  }
+  & #ss-meters {
+    margin: 12px 0;
+    display: grid;
+    gap: 3px;
+    font-size: 11px;
+    color: var(--hint);
+  }
+  & #ss-meters div {
+    display: grid;
+    grid-template-columns: 62px 1fr 36px;
+    align-items: center;
+    gap: 7px;
+  }
+  & #ss-meters div > :last-child {
+    text-align: right;
+  }
+  & meter {
+    width: 100%;
+    height: 11px;
+    accent-color: #92ded7;
+  }
+  & meter::-webkit-meter-bar {
+    background: #37394d;
+    border: 0;
+  }
+  & meter::-webkit-meter-optimum-value {
+    background: linear-gradient(90deg, #8c78f8, #91e4ef);
+  }
+  & #ss-status {
+    flex: 1 1 185px;
+    overflow-wrap: anywhere;
+  }
+  & .ss-error {
+    color: #ffb49c;
+  }
+  & #ss-stage {
+    color: #170e2e;
+    background: var(--primary);
+    border-color: var(--primary);
+    font-weight: 630;
+  }
+  & #ss-stage:hover:enabled {
+    background: #dccaff;
+  }
+  @media (max-width: 740px) {
+    & .ss-intro {
+      flex-wrap: wrap;
+      gap: 9px;
+    }
+    & .ss-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+    & #ss-parts {
+      max-height: 128px;
+    }
+    & :is(header, footer, .ss-content) {
+      padding: 10px 12px;
+    }
+    & footer {
+      gap: 7px;
+    }
+    & button {
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    & .ss-tools {
+      flex-shrink: 1;
+    }
+    & .ss-edit {
+      padding: 11px;
+    }
+    & .ss-ai > div {
+      align-items: stretch;
+    }
+    & textarea { min-height: 86px; }
+    & #ss-ask {
+      max-width: 82px;
+    }
+  }
+}

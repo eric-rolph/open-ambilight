@@ -9,6 +9,8 @@ import { parseModeLine, type ModeChoice } from './modeLimits';
 import { openModeDesk } from './modeDesk';
 import { verifyModeDraft } from './modeSelection';
 import { openArtistRequest } from './artistRequest';
+import { openSectionDesk } from './sectionDesk';
+import { parseSections, sectionCommand, type Passage } from './sectionScore';
 import { openDesignDesk } from './designDesk';
 import { readDesignStep } from './designCommands';
 import { openColorDesk } from './colorDesk';
@@ -198,6 +200,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       <div class="sa-actions">
         ${button('light-preview', 'Preview', 'Eye', 'class="box" title="Preview locally (' + ctrl + ' + Enter)"')}
         ${launcher ? button('light-ai', 'Draft with AI', 'Sparkles', 'class="box"') : ''}
+        ${button('sections','Score by section','AudioLines','title="Set a different lighting style for each part of the song"')}
         ${button('artist', 'Artist profiles', 'Sparkles', 'title="Preview selected preferences from your library or a file"')}
         ${button('design', 'Pixels & optics', 'Grid3x3', 'title="Combine patterns, colors, gobos and prisms on a cue"')}
         ${button('optics', 'Fixture optics', 'Aperture', 'title="Inspect gobos, prisms and encoded wheel positions"')}
@@ -646,7 +649,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
        }
        ${changed('palette') ? '<p class="sa-notice">Palette edits propagate to linked cue and playback layers. Unlinking keeps the current values.</p>' : ''}
        ${changed('set') ? '<p class="sa-notice">Set pieces use metres. Position is the center or, for attached pieces, the offset from a fixture.</p>' : ''}
-       <ol>${result.steps.map((step, i) => `<li><span>${i + 1}</span><div><b>${esc(step.title)}</b><p>${esc(step.detail)}</p>${readDesignStep(step.line)?`<button type="button" class="box" data-design-step="${i}">${icon('Grid3x3',14)} Edit pixels &amp; optics</button>`:''}</div><button type="button" data-edit-step="${i}" aria-label="Edit step ${i + 1}">${icon('PencilRuler', 14)}</button></li>`).join('')}</ol>
+       <ol>${result.steps.map((step, i) => `<li><span>${i + 1}</span><div><b>${esc(step.title)}</b><p>${esc(step.detail)}</p>${/^rescore\s+sections\b/i.test(step.line)?`<button type="button" class="box" data-section-step="${i}">Edit sections</button>`:''}${readDesignStep(step.line)?`<button type="button" class="box" data-design-step="${i}">${icon('Grid3x3',14)} Edit pixels &amp; optics</button>`:''}</div><button type="button" data-edit-step="${i}" aria-label="Edit step ${i + 1}">${icon('PencilRuler', 14)}</button></li>`).join('')}</ol>
        <p class="sa-counts">${result.universes} universes · ${result.pixels.toLocaleString()} pixels${muted ? ' · ' + muted + ' muted' : ''}</p>
        ${result.steps.some((s) => /\b(canopy|lattice|rake|zipper|search(lights)?|wavefront|flyout|opening fan|scissors|side sweep|tilt wave|fly out|rescore)\b/i.test(s.line)) ? '<p class="sa-notice">House movements steer the preview only. DMX holds the programmed focus.</p>' : ''}
        ${changed('fx') ? '<p class="sa-notice">Visual FX stay on the stage preview and cue sheets. No hardware commands.</p>' : ''}
@@ -751,6 +754,8 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       };
       if (revision) action('mode-review').onclick = () => compareModes(revision);
       action('revise').onclick = () => edit();
+      area.querySelectorAll<HTMLButtonElement>('[data-section-step]').forEach(b=>
+        b.onclick=()=>editSections(Number(b.dataset.sectionStep)));
       area.querySelectorAll<HTMLButtonElement>('[data-design-step]').forEach(b=>
         b.onclick=()=>editDesign(Number(b.dataset.designStep)));
       area
@@ -1003,6 +1008,59 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   const targets = $<HTMLSelectElement>('target');
   let lightChoices: LightScope[] = [];
   let lightIndex = pos.cue;
+  function editSections(index?:number) {
+    if(controller || (!plan && lines.value.trim())) return lightStatus('Preview or clear the working draft first.',true);
+    const initial=plan, previous=lines.value, generation=editGeneration;
+    const current=()=>dialog.open && lines.isConnected && !controller && previous===lines.value &&
+      initial===plan && generation===editGeneration && (!sourceCurrent || sourceCurrent());
+    try {
+      if(!current())throw Error('Reopen the Assistant to review the current show.');
+      const steps=previous.split('\n').map(s=>s.trim()).filter(Boolean);
+      const i=index??steps.length;
+      const base=index===undefined?initial?.show??show:i===0?show:planSteps(pos,steps.slice(0,i).join('\n')).show;
+      const parts=index===undefined?undefined:parseSections(steps[i],base.cues.length);
+      if(index!==undefined && !parts)throw Error('Select a section score step.');
+      const prepare=(selection:Passage[])=>{
+        const revised=steps.slice();
+        revised.splice(i,index===undefined?0:1,sectionCommand(selection,base.cues.length));
+        const text=revised.join('\n');
+        return {text, checked:planSteps(pos,text)};
+      };
+      playing=sync=false;
+      stamp=0;
+      transport();
+      openSectionDesk({
+        base,parts,current,map:i && initial?.replaces?undefined:map,
+        brief:lightWords.value,index:lightChoices[targets.selectedIndex]?.ids[0]??lightIndex,
+        compare(selection,row){
+          const {checked}=prepare(selection);
+          const start=row.from, end=row.to;
+          openFrameReview({original:initial?.show??show,draft:checked.show,source:show,
+            at:start+Math.min((end-start)*.4,.82),name:'Section score',music,camera:camera.value,
+            versions:[],seekLabel:'Back to sections',seek(){},
+            guidance:row.title+' · Compare this passage at the same point in the song.',
+            passage:{label:'Loop section',start,end}});
+        },
+        stage(selection,cue){
+          const {text,checked}=prepare(selection);
+          if (!current())throw Error('The project changed. Reopen Score by section.');
+          setDraft(text);
+          if(followup)followup.checked=true;
+          previewPlan(checked);
+          if(plan===checked){
+            const next=checked.show, first=next.cues[cue]?cue:checked.position.cue;
+            selectLighting(first);
+            const t=next.cues[first].time;
+            seekOutput(true,t+Math.min(.65,((next.cues[first+1]?.time??next.duration)-t)*.5));
+          }
+        },
+      });
+    } catch(e){lightStatus(e instanceof Error?e.message:String(e),true)}
+  }
+  action('sections').onclick=()=>{
+    const i=plan?.steps.findLastIndex(s=>/^rescore\s+sections\b/i.test(s.line))??-1;
+    editSections(i>=0?i:undefined);
+  };
   function editDesign(index?:number) {
     if(controller || (!plan && lines.value.trim())) return lightStatus('Finish or preview the current draft first.',true);
     const initial=plan, previous=lines.value, generation=editGeneration;

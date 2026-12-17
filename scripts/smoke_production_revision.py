@@ -31,6 +31,13 @@ def operator_edits(source):
                              column=7, label='Cobalt crossfade')
     wall['fade'] = 0.87
     wall['program'].setdefault('fields', {}).update(pixels='operator', videoCall='operator', fade='operator')
+    # The second head needs a dark interval before the pulse. The scratch
+    # levels can be rescored, whereas the mark itself must survive the edit.
+    for part in wall['layers']:
+        part['level'] = 0
+    show['cues'][2]['marks'] = {
+        show['fixtures'][1]['id']: dict(mode='early', delay=.1, duration=1, settle=.2, lanes=['pan', 'tilt'])
+    }
     return show
 
 
@@ -148,8 +155,21 @@ def run(page, base, local_model=False):
         if not q('#mi-production').evaluate('e => e.open'):
             q('#mi-production summary').first.click()
         q('#mi-unit').select_option(index=0)
-        q('#mi-mode').select_option('rivale-42')
+        compare = q('#mi-mode-review > details > summary')
+        compare.click()
+        q('#mi-mode-search').fill('rivale-42')
+        expect(q('#mi-mode-review [data-mode-key]')).to_have_count(1)
+        mode = q('[data-mode-key="rivale-42"]')
+        expect(mode).to_have_attribute('data-fit', 'true')
+        mode.locator('summary').click()
+        expect(mode).to_contain_text('Lower precision ·')
+        mode.locator('[data-mode-choice]').click()
+        expect(q('#mi-mode')).to_have_value('rivale-42')
+        expect(q('#mi-mode-status')).to_have_attribute('data-state', 'caution')
+        expect(q('#mi-mode-status')).to_contain_text('Lower precision')
+        compare.click()
         q('#mi-add-mode').click()
+        expect(q('#mi-mode-status')).to_contain_text('Staged')
         q('#mi-score').select_option('prism')
         expect(q('#mi-apply')).to_be_disabled()
         prepare()
@@ -166,6 +186,29 @@ def run(page, base, local_model=False):
         assert len(prompts) == 1
         prepare()
         print('PASS one local model suggestion, inspected context, edited style, explicit approval required.')
+    q('#mi-sections').click()
+    rows = q('#ss-parts button')
+    expect(rows).to_have_count(16)
+    q('#ss-fill').click()
+    rows.nth(2).click()
+    expect(q('#ss-end')).to_have_value('7')
+    q('#ss-style').select_option('keep')
+    expect(q('#ss-status')).to_contain_text('31 of 32')
+    q('#ss-stage').click()
+    expect(q('#mi-score')).to_have_value('sections')
+    expect(q('#mi-apply')).to_be_disabled()
+    prepare(31)
+    q('#mi-sections').click()
+    rows.nth(2).click()
+    expect(q('#ss-style')).to_have_value('keep')
+    q('#ss-close').click()
+    expect(q('#mi-apply')).to_be_enabled()
+    cues = q('#mi-ribbon button')
+    expect(cues.nth(6)).to_have_attribute('title', re.compile('Unchanged score$'))
+    cues.nth(6).click()
+    expect(q('#mi-keep')).to_be_hidden()
+    expect(cues.nth(7)).to_have_attribute('title', re.compile('Rescored$'))
+    print('PASS replacement fit and optical precision, 16 sections, selected drop kept on reopen.')
     q('#mi-score').select_option('nocturne')
     expect(q('#mi-apply')).to_be_disabled()
     q('#mi-score').select_option('prism')
@@ -173,11 +216,22 @@ def run(page, base, local_model=False):
     prepare()
     for width in (320, 390, 768, 1440):
         page.set_viewport_size(dict(width=width, height=920))
-        for element in ('#mi-body', '#mi-production', '#mi-picks', '#mi-picks li'):
+        for element in ('#mi-body', '#mi-production', '#mi-picks', '#mi-picks li', '.mi-scoring',
+                        '#mi-mode-review', '#mi-mark-impact'):
             assert q(element).evaluate('e=>e.scrollWidth<=e.clientWidth+1'), (width, element)
-    q('#mi-ribbon button').nth(1).click()
+    expect(q('[data-mark-status]')).to_contain_text('1 changed · 1 needs review')
+    expect(q('.mi-mark-list')).to_contain_text('Still lit in the previous cue')
+    q('[data-mark-target]').click()
+    expect(cues.nth(2)).to_have_attribute('aria-current', 'true')
+    q('#mi-keep').check()
+    expect(q('[data-mark-status]')).to_contain_text('1 changed · 1 needs review')
+    expect(q('#mi-diff-label')).to_contain_text('1 move timing')
+    q('#mi-keep').uncheck()
+    q('[data-mark-prev]').click()
+    expect(cues.nth(1)).to_have_attribute('aria-current', 'true')
     expect(q('#mi-before')).to_be_visible()
     q('#mi-keep').check()
+    expect(q('#mi-mark-impact')).to_be_hidden()
     expect(q('#mi-ready')).to_contain_text('31 cues rescored')
     expect(q('#mi-apply')).to_be_enabled()
     q('#mi-score').select_option('nocturne')
@@ -185,6 +239,8 @@ def run(page, base, local_model=False):
     prepare(31)
     expect(q('#mi-keep')).to_be_checked()
     q('#mi-keep').uncheck()
+    expect(q('[data-mark-status]')).to_contain_text('1 changed · 1 needs review')
+    print('PASS keeping the destination still warns, keeping the dark source restores the move.')
     expect(q('#mi-ready')).to_contain_text('32 cues rescored')
     q('#dialog footer [data-act=close]').click()
     expect(q('#dialog')).to_be_hidden()

@@ -81,7 +81,7 @@ export function nightfallGuide(time: number | undefined, paused: boolean, monito
         initialLayout: 'pair',
         name: mix.name,
         guidance: lesson.hint,
-        passage: comparison.passage,
+        passage: { ...comparison.passage, openStudy: true },
         versions: [],
         music: Object.assign(async () => ({ audio: 'measured' as const, sensitivity: 1 }), { monitor }),
         seekLabel: 'Open B here',

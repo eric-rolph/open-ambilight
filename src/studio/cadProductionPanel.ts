@@ -1,6 +1,11 @@
-import { cadAlternatives } from './cadReplacements';
+import { mountModeReview } from './cadModeReview';
+import { mountCadMarkReview } from './cadMarkReview';
+import { openSectionDesk } from './sectionDesk';
+import type { Passage } from './sectionScore';
+import { cadAlternatives, cadReplacements } from './cadReplacements';
 import {
   chooseProductionCues,
+  productionChanges,
   readScoreStyle,
   activeFixtureIds,
   virtualReplacements,
@@ -52,6 +57,7 @@ export const productionControls = `<details id="mi-production" hidden>
     <label>Replacement mode<select id="mi-mode"></select></label>
     <button type="button" class="box" id="mi-add-mode">Add replacement</button>
   </div>
+  <div id="mi-mode-review" hidden></div>
   <ul id="mi-picks" hidden></ul>
   <div id="mi-mute" hidden>Replacements keep their address and start muted. Check channel resolution and optics before enabling output.</div>
   <div class="mi-scoring">
@@ -60,6 +66,7 @@ export const productionControls = `<details id="mi-production" hidden>
     )
       .map(([k, v]) => `<option value="${k}">${v}</option>`)
       .join('')}</select></label>
+    <button type="button" class="box" id="mi-sections">Score by section</button>
     <button type="button" id="mi-prepare" class="box" disabled>Prepare revision</button>
     <button type="button" id="mi-clear" hidden>Reset options</button>
   </div>
@@ -74,6 +81,7 @@ export const productionControls = `<details id="mi-production" hidden>
     <div class="mi-title"><strong id="mi-decision"></strong><small>Choose a cue to compare its lighting</small></div>
     <div id="mi-ribbon" role="group" aria-label="Score by cue"></div>
     <small id="mi-proof"></small>
+    <div id="mi-mark-impact" hidden></div>
   </div>
 </details>`;
 
@@ -122,6 +130,14 @@ export function productionPanel(
     picks = find('picks'),
     ribbon = find('ribbon'),
     look = find('look');
+  const moves = mountCadMarkReview(find('mark-impact'), inspect);
+  const modeReview = mountModeReview(find('mode-review'), (key) => {
+    mode.value = key;
+    mode.dispatchEvent(new Event('change'));
+    mode.focus();
+  });
+  const sectionButton = button('sections');
+  let parts: Passage[] | undefined;
   const keep = find<HTMLInputElement>('keep');
   const simulate = find<HTMLInputElement>('virtual');
   let rehearsal: Show | undefined;
@@ -150,6 +166,7 @@ export function productionPanel(
   const originalLooks = new Set<string>();
   const required = new Map<string, string>();
   const labels = new Map<string, string>();
+  let changes: ProductionReview['changes'] = [];
   let review: ProductionReview | undefined, proposed: Show | undefined, cad: Show | undefined;
   let request: AbortController | undefined,
     initialized = false;
@@ -187,6 +204,10 @@ export function productionPanel(
     clear();
     refresh();
   }
+  function refreshModes() {
+    find('mode-review').hidden = !cad;
+    if (cad && initialized) modeReview.update(cad, unit.value, choices, mode.value, required.has(unit.value));
+  }
   function unitOptions() {
     const f = (cad ?? original).fixtures[unit.selectedIndex];
     const alternatives = f ? cadAlternatives(f) : [];
@@ -201,6 +222,7 @@ export function productionPanel(
       : choices.has(f?.id)
         ? 'Change replacement'
         : 'Add replacement';
+    refreshModes();
   }
   function renderPicks() {
     const items: HTMLElement[] = [];
@@ -235,7 +257,9 @@ export function productionPanel(
   function listFixtures() {
     const selected = unit.value;
     unit.replaceChildren(
-      ...(cad ?? original).fixtures.map((f, i) => new Option(i + 1 + ' · ' + f.name + ' / ' + unitTitle(f), f.id)),
+      ...(cad ?? original).fixtures.map(
+        (f, i) => new Option(i + 1 + ' · ' + f.name + ' / ' + unitTitle(f), f.id),
+      ),
     );
     if (selected) unit.value = selected;
     if (unit.selectedIndex < 0) unit.selectedIndex = 0;
@@ -249,6 +273,7 @@ export function productionPanel(
   unit.onchange = unitOptions;
   mode.onchange = () => {
     add.disabled = !mode.value || choices.get(unit.value) === mode.value;
+    refreshModes();
   };
   add.onclick = () => {
     if (!unit.value || !mode.value || required.has(unit.value)) return;
@@ -257,7 +282,43 @@ export function productionPanel(
     renderPicks();
     changed();
   };
-  score.onchange = changed;
+  function resetSections() {
+    parts = undefined;
+    score.querySelector('option[value="sections"]')?.remove();
+    sectionButton.textContent = 'Score by section';
+  }
+  score.onchange = () => {
+    if (score.value !== 'sections') resetSections();
+    changed();
+  };
+  sectionButton.onclick = () => {
+    if (!cad || request) return;
+    const source = cad;
+    try {
+      const equipment = cadReplacements(source, choices);
+      const base = virtualReplacements(activeFixtureIds(original), equipment, new Set(choices.keys()));
+      openSectionDesk({
+        base,
+        parts,
+        map: music(),
+        index: 0,
+        brief: brief.value,
+        cad: true,
+        current: () => !signal.aborted && source === cad && !request && !!host.closest('dialog')?.open,
+        stage(selection) {
+          parts = selection;
+          let option = score.querySelector<HTMLOptionElement>('option[value="sections"]');
+          if (!option) score.add((option = new Option('', 'sections')));
+          option.textContent = 'Custom · ' + parts.length + ' sections';
+          score.value = 'sections';
+          sectionButton.textContent = 'Edit sections';
+          changed();
+        },
+      });
+    } catch (e) {
+      error(e);
+    }
+  };
   button('clear').onclick = () => {
     for (const id of choices.keys())
       if (!required.has(id)) {
@@ -265,6 +326,7 @@ export function productionPanel(
         labels.delete(id);
       }
     originalLooks.clear();
+    resetSections();
     score.value = '';
     renderPicks();
     changed();
@@ -273,6 +335,12 @@ export function productionPanel(
   function renderDecision() {
     if (!review || !proposed) return;
     updateRehearsal();
+    changes = productionChanges(review, proposed);
+    const retargeted = review.pickups.filter(
+      ({ source, target }) =>
+        held.has(target) && !held.has(source) && proposed!.cues[source] !== review!.show.cues[source],
+    ).length;
+    moves.update(review.equipment, proposed);
     const n = review.changed.size - held.size,
       count = choices.size;
     const label =
@@ -293,7 +361,10 @@ export function productionPanel(
       review.retained.length +
       ' cues with protected programming · ' +
       held.size +
-      ' original looks selected';
+      ' original looks selected' +
+      (retargeted
+        ? ' · Updated pickup colors in ' + retargeted + (retargeted === 1 ? ' earlier cue' : ' earlier cues')
+        : '');
     ribbon.replaceChildren(
       ...proposed.cues.map((cue, i) => {
         const b = document.createElement('button');
@@ -327,8 +398,17 @@ export function productionPanel(
     find('kept').textContent = retained?.fields
       ? retained.fields + ' protected fields retained'
       : 'Timing retained';
-    const fields = review.changes.filter((c) => c.cue === index).flatMap((c) => c.fields);
-    find('diff-label').textContent = fields.length + ' proposed edits' + (keep.checked ? ' · excluded' : '');
+    const edits = changes
+      .filter((c) => c.cue === index)
+      .flatMap((c) => c.fields)
+      .filter((f) => !f.label.startsWith('Mark · '));
+    const timing = moves.fields(index);
+    const fields = [...edits, ...timing];
+    find('diff-label').textContent =
+      edits.length +
+      ' proposed edits' +
+      (keep.checked ? ' excluded' : '') +
+      (timing.length ? ' · ' + timing.length + ' move timing changes in current draft' : '');
     find('fields').innerHTML =
       (fields.length
         ? '<div class="mi-column-head"><span>Parameter</span><span>Original</span><span>Rescored</span></div>'
@@ -432,6 +512,7 @@ export function productionPanel(
             if (!valid()) return;
             const style = readScoreStyle(reply);
             if (score.value !== style) clearReview();
+            resetSections();
             score.value = style;
             find('reply').textContent =
               'Suggested ' + styles[style] + '. Adjust the style or prepare the revision.';
@@ -454,7 +535,8 @@ export function productionPanel(
         show: source,
         active: activeFixtureIds(original),
         choices,
-        style: score.value,
+        style: parts ? '' : score.value,
+        sections: parts,
         music: music(),
         suggest: ask,
       } satisfies Request);
@@ -509,7 +591,12 @@ export function productionPanel(
       return !!request || (needsReview() && !review);
     },
     get hasManualProposal() {
-      return !!(request || score.value || originalLooks.size || [...choices.keys()].some(id => !required.has(id)));
+      return !!(
+        request ||
+        score.value ||
+        originalLooks.size ||
+        [...choices.keys()].some((id) => !required.has(id))
+      );
     },
     get hasChanges() {
       return !!review && !!(choices.size || review.changed.size > held.size);
@@ -520,11 +607,15 @@ export function productionPanel(
       const previous = (cad ?? original).fixtures;
       cad = source;
       const current = (cad ?? original).fixtures;
-      if (initialized && (previous.length !== current.length ||
-        previous.some((f, i) => current[i].id !== f.id || current[i].name !== f.name)))
+      if (
+        initialized &&
+        (previous.length !== current.length ||
+          previous.some((f, i) => current[i].id !== f.id || current[i].name !== f.name))
+      )
         listFixtures();
-      else if (initialized && previous[index]?.dmxChannel !== current[index]?.dmxChannel)
-        unitOptions();
+      else if (initialized && previous[index]?.dmxChannel !== current[index]?.dmxChannel) unitOptions();
+      else refreshModes();
+      sectionButton.disabled = !cad || !!request;
       prepare.disabled = !cad || !!request || !(choices.size || score.value) || !!review;
       suggest.disabled = !cad || (!!request && !asking);
       button('clear').hidden = !needsReview() && !originalLooks.size;

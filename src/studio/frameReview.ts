@@ -23,7 +23,7 @@ type Review = {
   originalLabel?: string;
   initialLayout?: 'pair' | 'split';
   guidance?: string;
-  passage?: { label: string; start: number; end: number };
+  passage?: { label: string; start: number; end: number; openStudy?: boolean };
   source?: Show;
   initialWall?: RehearsalWallMode;
   inspected?: { music: Awaited<ReturnType<TraceMusic>>; start?: number };
@@ -168,7 +168,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
   if (guidance) {
     base.disabled = !versions.length;
   }
-  if (guidance && passage) {
+  if (guidance && passage && passage.openStudy) {
     get('go').title = 'Open ' + name + ' at this frame, including any locally saved edits';
     get('close').title = 'Back to guide';
   }
