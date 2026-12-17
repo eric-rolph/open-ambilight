@@ -1,5 +1,15 @@
 import type { Colors } from './model';
 
+// Persist the opt-in origin on the look, including after version replay and
+// native show reload. The message never identifies an artist or example.
+export const artistReason = 'Artist direction applied. To try another preference, start with the unpersonalized version.';
+
+// Editing one parameter invalidates the old explanation. Keep the provenance
+// of a personalized look so another pass cannot stack the numeric adjustments.
+export function clearArcExplanation(arc: ArcLook) {
+  if (arc.reason !== artistReason) delete arc.reason;
+}
+
 export type ArcPalette =
   | 'source'
   | 'ember'

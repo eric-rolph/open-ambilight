@@ -25,6 +25,8 @@ export type Proposal = {
   backing?: 'contrast' | 'follow' | ArcLook['palette'];
   pixelLevel?: number;
   effect?: Sim;
+  // Preference edits to a look must not recolor simulated clips.
+  effectLight?: ArcLook;
   peak: number;
   reason: string;
   motif: Motif;
@@ -215,12 +217,13 @@ export function compileProduction(
         const clip = makeFx(k, d.peak, end, s.bpm, Math.min(end - d.peak, beat * (k === 'fog' ? 8 : 4)));
         clip.name = 'Production · ' + (i + 1) + ' · ' + k;
         clip.seed = (37 + 641 * i) % 65536;
+        const fx = d.effectLight ? scoreArc(c,compatibleArc(d.effectLight,rig)) : light;
         clip.color =
-          (arcColors(light.palette) ?? c.layers.findLast((l) => l.enabled)?.colors)?.[1] ?? clip.color;
-        clip.intensity = Math.min(clip.intensity, light.level / 100);
+          (arcColors(fx.palette) ?? c.layers.findLast((l) => l.enabled)?.colors)?.[1] ?? clip.color;
+        clip.intensity = Math.min(clip.intensity, fx.level / 100);
         if (k === 'laser') {
           clip.pattern = d.motif === 'star' ? 'braid' : d.motif === 'wave' ? 'wave' : 'tunnel';
-          clip.phrasing = light.shape === 'strike' ? 'fold' : 'trade';
+          clip.phrasing = fx.shape === 'strike' ? 'fold' : 'trade';
           if (!vector) vector = d;
         }
         added.push(clip);
