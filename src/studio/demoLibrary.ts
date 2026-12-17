@@ -45,7 +45,7 @@ export const mixes = {
   touring: { name: 'Touring', create: () => productionNightfall() },
   voices: { name: 'Three Voices', create: threeVoices },
   counterpoint: { name: 'Counterpoint', create: counterpoint },
-  redrocks: { name: 'Red Rocks', create: () => productionNightfall(false, 'redrocks') },
+  redrocks: { name: 'Red Rocks', create: () => nightfallShowcase('redrocks') },
   stems: { name: 'Stem mix', create: () => nightfallRecordingShow('amphitheatre', 'concert', true) },
   generic: { name: 'Generic rig', create: nightfallAtRedRocks },
   concert: { name: 'Encore', create: () => nightfallRecordingShow('amphitheatre', 'concert', false) },
@@ -133,7 +133,7 @@ export const lessons: Lesson[] = [
     title: 'Watch from row 36',
     at: 32,
     panel: 'seat',
-    hint: 'Move through 70 modeled audience rows to check sightlines and beam angles at Red Rocks.',
+    hint: 'View Showcase from 70 modeled audience rows on USGS terrain. Check the view from a seat or the full bowl.',
   },
   {
     mix: 'touring',

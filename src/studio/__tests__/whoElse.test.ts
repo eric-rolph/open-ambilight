@@ -31,6 +31,23 @@ describe('Who Else Did You Tell', () => {
     expect(sampleChoreography(rail('Door opens'), 2.5).level).toBeGreaterThan(0.9);
     expect(sampleChoreography(rail('Bare kick'), 1).level).toBe(1);
   });
+  it('trades sides at the syncopation and unifies the two voices for the last hook', () => {
+    function voices(name: string, at: number) {
+      return ['left', 'right'].map(side => {
+        const layer = cue(name).layers.find(l => l.name === 'Voice · ' + side)!;
+        expect(layer.mask).toHaveLength(8);
+        for (const id of layer.mask!) {
+          expect(show.fixtures.find(f => f.id === id)!.x < .5).toBe(side === 'left');
+        }
+        return sampleChoreography(layer, at).level! > .8;
+      });
+    }
+    expect(voices('Who else?', 0)).toEqual([true, false]);
+    expect(voices('Who else?', 2.5)).toEqual([false, true]);
+    expect(voices('Second disclosure', 0)).toEqual([false, true]);
+    expect(voices('We · open the house', 0)).toEqual([true, true]);
+    expect(voices('We · open the house', 2.5)).toEqual([true, true]);
+  });
   it('keeps the rehearsal effects timed, sparse and confined to the correct banks', () => {
     const fog = show.effects!.filter((e) => e.kind === 'fog');
     expect(fog).toHaveLength(2);

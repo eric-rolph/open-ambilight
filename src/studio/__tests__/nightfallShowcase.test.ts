@@ -75,6 +75,22 @@ describe('Nightfall · Showcase', () => {
     expect(moves.size).toBe(4);
   });
 
+  it('gives each drop a separate editable mirrored outline and keeps the first build free of those masks', () => {
+    const shapes = ['Ice arch', 'Violet scissors', 'Ember columns', 'Prism crown'];
+    [7, 12, 23, 28].forEach((n, i) => {
+      const pair = cue(n).layers.filter(l => l.name.startsWith(shapes[i]));
+      expect(pair).toHaveLength(2);
+      const [a,b] = pair.map(l => l.focusPath!.keys);
+      expect(a).toHaveLength(5);
+      a.forEach((point, j) => {
+        expect(point.x + b[j].x).toBeCloseTo(1);
+        expect(point.time).toBe(b[j].time);
+      });
+      expect(new Set(pair.flatMap(l => l.mask)).size).toBe(pair[0].mask!.length * 2);
+    });
+    for (const n of [3,4,5]) expect(cue(n).layers.some(l => l.name.startsWith('Negative space'))).toBe(false);
+  });
+
   it('lights the intro and build seams, keeping space before the drops and after the last note', () => {
     const engine = new ShowEngine();
     engine.prepare(show.fixtures);

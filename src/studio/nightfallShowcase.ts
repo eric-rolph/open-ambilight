@@ -1,6 +1,6 @@
 import { type Cue, type Layer, type Show, validateShow } from './model';
 import { makeLayer } from './presets';
-import { inventory, layerUnits } from './equipment';
+import { equipment, inventory, layerUnits } from './equipment';
 import { banks, bankFixtures, productionNightfall } from './nightfallRig';
 import { setPixelTrack, type PixelLook } from './pixelLook';
 
@@ -33,8 +33,8 @@ type Note = [beat: number, level: number, zoom?: number];
 
 // Build ordinary editable cue data once. Keep the touring study, its wheel
 // tracking and the recorded music grid independent of the featured arrangement.
-export function nightfallShowcase(): Show {
-  const show = productionNightfall();
+export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): Show {
+  const show = productionNightfall(false, venue);
   const rig = inventory(show.fixtures);
   const [overhead, towers, , deck] = banks.map(bank => bankFixtures(show, bank));
   const lenses = [...overhead, ...towers, ...deck].map(f => f.id);
@@ -223,6 +223,68 @@ export function nightfallShowcase(): Show {
   apron(28, 28, 'orbit', 'rainbow', 93, 100, 3);
   apron(29, 30, 'facets', 'gold', 68, 50, 3);
   apron(31, 31, 'silk', 'moon', 21, 25, 2);
+  // One scenic outline per drop. Let the dark bank return between attacks
+  // so the back wall can carry the tune without bleaching the foreground.
+  type Aim = [offset: number, y: number, depth: number];
+  function pair(n: number, name: string, units: typeof deck, ink: string, route: Aim[], notes: Note[]) {
+    const c = cue(n), length = cue(n + 1).time - c.time;
+    const minZoom = Math.max(...units.map(f => equipment(f).range![0]));
+    for (const side of [-1, 1]) {
+      const mask = units.filter(f => (f.x - .5) * side > 0).map(f => f.id);
+      add(c, name + (side < 0 ? ' · left' : ' · right'), mask, ink, {
+        blend: 'normal', movement: 'hold', iris: .98, frost: .015, zoom: Math.max(minZoom, 5),
+        focusPath: { active: true, keys: route.map(([x, y, depth], i) => ({
+          time: length * i / (route.length - 1), x: .5 + side * x, y, depth, curve: 'smooth',
+        })) },
+        choreography: envelope(notes.map(([at, level, zoom]) => [at, level, Math.max(minZoom, zoom ?? 5)]), true),
+      });
+    }
+  }
+  function shade(n: number, units: typeof deck, notes: Note[]) {
+    add(cue(n), 'Negative space · dimmer', units.map(f => f.id), '#000000',
+      { blend: 'normal', choreography: envelope(notes, true) });
+  }
+  const upstage = overhead.slice(48);
+  // Leave the first downbeat at full width, then expose the wall's vanishing point.
+  const center = overhead.slice(0, 48).filter(f => Math.abs(f.x - .5) < .13);
+  for (const n of [7, 28]) shade(n, center, [[0,0],[1.42,0],[2.4,.48],[3.5,.48],[4,0]]);
+  const edges = deck.filter(f => Math.abs(f.x - .5) > .22);
+  const spires = deck.filter(f => Math.abs(f.x - .5) < .19);
+  shade(7, [...upstage, ...towers, ...deck], [[0,.05],[1.42,.09],[2.3,.84],[3.55,.75],[4,.05]]);
+  pair(7, 'Ice arch', edges, '#39eeff',
+    [[.39,.05,.58],[.14,.08,.46],[.27,.1,.64],[.09,.05,.52],[.39,.05,.58]],
+    [[0,1,7],[1,.43,4],[2,.95,5],[3.6,.54,4],[4,1,7]]);
+  shade(12, [...towers, ...deck], [[0,.55],[1,.9],[2.5,.28],[4,.55]]);
+  pair(12, 'Violet scissors', upstage.filter(f => Math.abs(f.x - .5) > .19), '#a038ff',
+    [[-.22,.97,.26],[.32,.97,.35],[.02,.98,.15],[-.32,.97,.25],[.27,.98,.26]],
+    [[0,1,5],[1.8,.35,4],[2,1,6],[2.8,.72,4],[4,1,5]]);
+  shade(23, [...towers, ...upstage], [[0,.05],[1.42,.08],[2.5,.85],[3.5,.58],[4,.05]]);
+  pair(23, 'Ember columns', spires, '#ff3910',
+    [[.04,.08,.49],[.4,.08,.38],[.18,.06,.51],[.25,.09,.39],[.07,.06,.32]],
+    [[0,1,7],[1.5,.52,4],[2,1,5],[2.8,.45,4],[3.5,.88,6],[4,1,7]]);
+  shade(28, [...upstage, ...towers], [[0,.2],[1.8,.86],[3.8,.22],[6,.8],[8,.2]]);
+  pair(28, 'Prism crown', edges, '#22ffbb',
+    [[-.18,.12,.42],[.32,.08,.54],[.39,.24,.44],[.06,.03,.49],[-.18,.12,.42]],
+    [[0,1,5],[1,.28,4],[1.5,.98,6],[3,.4,4],[4,1,5]]);
+
+  // Echo the opening build on the offbeats of the instrumental passages.
+  // Keep the center open for the picture. Close it only at phrase endings.
+  for (const [n, , ink, echo] of answers) {
+    if (n === 27) continue; // isolate the pickup before the final spectrum
+    const close = [10, 15, 26, 29].includes(n);
+    const inner: Aim = [close ? -.08 : .14, .08, .46];
+    const outer: Aim = [.37, .14, .38];
+    const route = n % 2 ? [inner, outer, inner] : [outer, inner, outer];
+    pair(n, 'Offbeat folds', close ? spires : edges, n % 2 ? echo : ink, route,
+      [[0,.48,4],[.5,1,6],[1.3,.56,4],[2.3,.4,4],[2.5,1,7],[3.5,.72,5],[4,.48,4]]);
+  }
+  // Keep the three numbered release banks first. Operators and stored
+  // assistant instructions can still address e.g. cue 7 layer 2 directly.
+  for (const [n] of arrivals) {
+    const layers = cue(n).layers;
+    const start = layers.findIndex(l => l.name.startsWith('Release · '));
+    layers.unshift(...layers.splice(start, 3));
+  }
   return validateShow(show);
 }
 

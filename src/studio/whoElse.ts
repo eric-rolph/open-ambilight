@@ -388,6 +388,19 @@ export function whoElseShow(): Show {
       );
     }
   }
+  // The two sides trade the opening kick and the answer on 3-and. On
+  // “we” both halves take the same breath. Keep the existing lamp IDs.
+  function voices(n: number, i: number, color: Colors, move: Move) {
+    return [0, 1].map(side => {
+      const first = n === 92 || (i + side + (n === 56 ? 1 : 0)) % 2 === 0;
+      const ids = pipes.filter(id => (show.fixtures.find(f => f.id === id)!.x < .5 ? 0 : 1) === side);
+      const a = first ? 1 : .12, b = !first || n === 92 ? 1 : .12;
+      const layer = beams(ids, color, move, n === 92 ? 4 : 5, .98);
+      layer.name = 'Voice · ' + (side ? 'right' : 'left');
+      layer.choreography = gain([[0,a],[.76,a*.62],[2.32,a*.4],[2.5,b],[3.2,b*.64],[3.84,b*.3],[4,a]], true);
+      return layer;
+    });
+  }
   function chorus(n: number, looks: Look[]) {
     const names =
       n === 28
@@ -413,6 +426,7 @@ export function whoElseShow(): Show {
             ];
     looks.forEach(([colors, high, low, pattern], i) => {
       const full = n === 92;
+      const [call, reply] = voices(n, i, colors, high);
       cue(
         bar(n + i),
         names[i],
@@ -420,14 +434,15 @@ export function whoElseShow(): Show {
         full
           ? 'The pronoun changes to “we”. Spread the answer over the audience.'
           : 'Answer the title phrase with alternating silhouettes. Keep the screen moving between attacks.',
-        beams(pipes, colors, high, full ? 4 : 5, 0.98, 12),
-        beams(deck, colors[1], low, 5, 0.9, 8, 0.34),
+        call,
+        beams(deck, colors[1], low, 5, full ? .88 : .66, 8, 0.34),
         beams(towers, colors[0], i % 2 ? 'circle' : 'cross', 4, 0.75, 12),
         face(colors, 0.57),
         panel(colors, pattern, 0.82, 1.6),
         rails(colors),
         ...(full ? [beams(crown, colors[2], 'canopy', 4, 0.91, 16, 0.23)] : []),
         ...(i % 4 === 0 ? [strobe()] : [paint('Sidelights', 'ambient', colors, 0.66, 'pixels')]),
+        reply,
       );
     });
     glassEcho(n + 7);
@@ -514,6 +529,8 @@ export function whoElseShow(): Show {
   ];
   dialogue.forEach(([time, name], i) => {
     const answer = i % 2;
+    const duration = (dialogue[i + 1]?.[0] ?? bar(72)) - time;
+    const side = answer ? 1 : -1;
     cue(
       time,
       name,
@@ -530,6 +547,16 @@ export function whoElseShow(): Show {
         'pulse',
         { movement: 'hold', zoom: 4, speed: 0.62 },
       ),
+      paint('Doorway · ' + (answer ? 'right' : 'left'),
+        bank('Truss 4 ', j => Math.abs(j - (answer ? 18 : 5)) <= 2),
+        answer ? amber : blue, .84, 'solid', {
+          movement: 'hold', zoom: 4,
+          focusPath: { active: true, keys: [.36, .19, .16].map((x, k) => ({
+            time: duration * k / 2, x: .5 + side * x, y: .98, depth: .48, curve: 'smooth',
+          })) },
+          choreography: gain([[0,.16],[duration * .27 / beat,1],[duration * .74 / beat,.5],[duration / beat,0]]),
+        }),
+
     );
   });
   groove(
@@ -635,10 +662,12 @@ export function whoElseShow(): Show {
     'Us',
     0.045,
     'Take the final answer from the stage all the way out into the house.',
-    beams(pipes, flare, 'canopy', 4, 1, 16),
-    beams(crown, white, 'search', 4, 0.91),
+    { ...beams(pipes, flare, 'canopy', 4, 1, 16),
+      choreography: gain([[0,1],[.65,.94],[1.46,.26],[3.88,.19],[4,1],[5,.6],[8,.92]]) },
+    { ...beams(crown, ice, 'search', 4, .86),
+      choreography: gain([[0,1],[.7,.14],[2.35,.12],[2.5,1],[3.6,.1],[4,1]], true) },
     beams(deck, pink, 'flyout', 4, 0.95),
-    panel(prism, 'rainbow', 0.81, 1.37),
+    panel(flare, 'mirror', 0.66, 1.37),
     rails(flare),
     strobe(),
     face(alarm),
