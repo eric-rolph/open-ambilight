@@ -11,7 +11,7 @@ import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
 import { localEffect, motionTable, project, samples, type Maps, type Motion } from './motion';
 import { activeLyrics, tintLyric } from './lyrics';
 import { overlayPickup, type Pickup } from './followRoute';
-import { blendPose, followAxes, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
+import { blendPose, followAxes, HeadDrive, rankHeads, targetPose, lens, type Aim, type ZoomSample } from './heads';
 import { beamDefaults, fitBeam } from './beamControl';
 import { equipment, matchedPose, type Equipment } from './equipment';
 import { trackedAxis, motorPose, battenSign } from './fixtureAxis';
@@ -961,6 +961,7 @@ export class ShowEngine {
       };
       let preview = pose(true),
         physical = pose(false);
+      let motionOverride = false;
       const { maps } = this.spatial.get(f.id)!;
       const dest = this.mixBuffer;
       if (timing) {
@@ -1031,6 +1032,7 @@ export class ShowEngine {
             mixExecutor(dest, rgb.length, frame.blend, this.stepImage, this.back, incoming, 0);
           } else mixExecutor(dest, rgb.length, frame.blend, this.front, this.back, to, from);
           if (frame.motion && rank && preview && physical) {
+            motionOverride = true;
             // Resolve both paths against their own lower-priority targets.
             // The final motor drive runs once, after all motion faders.
             const move = (base: Aim, visual: boolean) => {
@@ -1122,6 +1124,7 @@ export class ShowEngine {
         // keyframes. A color override cannot make a walking target lag.
         // A rotated batten's tilt drives world pan.
         const base = cue.tracking && !fading && !pickup && layers.baseTracking?.get(f.id);
+        let zoom: ZoomSample | undefined;
         if (base) {
           const pan = goal.pan === base.pan ? instruction(cue, f.id, 'pan')?.keys : undefined;
           const tilt = goal.tilt === base.tilt ? instruction(cue, f.id, 'tilt')?.keys : undefined;
@@ -1130,13 +1133,31 @@ export class ShowEngine {
             else followAxes(preview, pan, tilt);
             followAxes(goal, pan, tilt);
           }
+          // An operator or executor can take ownership at the exact same
+          // angle. Releasing it must start a new run of the recorded move.
+          if (
+            base.zoom !== undefined &&
+            goal.zoom === base.zoom &&
+            manual?.zoom === undefined &&
+            !motionOverride &&
+            !owners?.some((c) => c.attr === 'zoom')
+          ) {
+            const keys = instruction(cue, f.id, 'zoom')?.keys;
+            const range = keys && this.fittings.get(f.id)?.range;
+            if (keys && range && base.zoom >= range[0] && base.zoom <= range[1])
+              zoom = { keys, age: cueAge, target: base.zoom, span: range[1] - range[0] };
+          }
         }
-        const visual = this.drives.get(f.id)!.update(preview, p.motionTime);
+        const visual = this.drives.get(f.id)!.update(
+          preview,
+          p.motionTime,
+          preview.zoom === goal.zoom ? zoom : undefined,
+        );
         if (probe) {
           probe.goal = samplePose(goal);
           probe.pickup = !!pickup;
         }
-        const motors = this.outputDrives.get(f.id)!.update(goal, p.motionTime);
+        const motors = this.outputDrives.get(f.id)!.update(goal, p.motionTime, zoom);
         this.outputAim.set(f.id, motors);
         // Inspect the output drive AFTER damping. Never send the audience flyout
         // back to the drive or apply a second round of preview smoothing to it.

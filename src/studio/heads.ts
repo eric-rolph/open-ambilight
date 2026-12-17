@@ -9,6 +9,7 @@ import { beamDefaults } from './beamControl';
 import { zoomRange } from './touring';
 import { battenSign } from './fixtureAxis';
 import type { PoseTiming } from './transition';
+import type { TrackingKey } from './trackingKeys';
 import { canAimAt, focusPathFrame, panLimit, pathMover, tiltLimit } from './focusPath';
 
 // Projection readouts may describe physical inserts beyond the generic
@@ -568,6 +569,10 @@ export function blendPose(
   return result;
 }
 
+// A live lens sample, shared by the preview and output drives. The array
+// identity changes on a new cue or edit. Never attach it to a saved pose.
+export type ZoomSample = { keys: readonly TrackingKey[]; age: number; target: number; span: number };
+
 // A bounded critically damped response approximates the yoke's inertia without
 // allowing a large frame delta to teleport a head. Paused inspection remains exact.
 export class HeadDrive {
@@ -576,12 +581,15 @@ export class HeadDrive {
   private clock?: number;
   private priorPanPath?: object;
   private priorTiltPath?: object;
+  private priorZoom?: ZoomSample;
   private priorPan = 0;
   private priorTilt = 0;
   constructor(private position: Aim) {}
 
-  update(goal: Aim, now: number | undefined) {
+  update(goal: Aim, now: number | undefined, zoom?: ZoomSample) {
     const prior = this.clock;
+    const previousZoom = this.priorZoom;
+    this.priorZoom = zoom;
     this.clock = now;
     // Follow the velocity of a continuous recorded move. Damping against
     // zero velocity trails a walking performer even at constant speed.
@@ -609,8 +617,30 @@ export class HeadDrive {
     let { pan, tilt } = old;
     let { panRate, tiltRate } = this;
     const next = { ...goal };
-    if (old.zoom !== undefined && goal.zoom !== undefined)
-      next.zoom = old.zoom + (goal.zoom - old.zoom) * (1 - Math.exp(-dt * 11));
+    if (old.zoom !== undefined && goal.zoom !== undefined) {
+      const response = 1 - Math.exp(-dt * 11);
+      const error = goal.zoom - old.zoom;
+      next.zoom = old.zoom + error * response;
+      if (
+        continuous &&
+        zoom &&
+        zoom.keys === previousZoom?.keys &&
+        zoom.age > previousZoom.age &&
+        zoom.age - previousZoom.age <= 0.1
+      ) {
+        // A recorded lens move already describes the trajectory. Damp the
+        // residual error, not the trajectory itself. Cuts and excessive
+        // steps keep the ordinary response. Never pass the target or move
+        // farther than the existing full-range step response permits.
+        const travel = zoom.target - previousZoom.target;
+        const limit = zoom.span * response;
+        if (travel * error > 0 && Math.abs(travel) <= limit) {
+          const step = error * response + travel * (1 - response);
+          const bound = Math.min(Math.abs(error), limit);
+          next.zoom = old.zoom + clamp(step, -bound, bound);
+        }
+      }
+    }
     while (dt > 0) {
       const h = Math.min(dt, 1 / 120);
       const ap =
