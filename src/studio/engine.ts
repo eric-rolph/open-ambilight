@@ -1129,6 +1129,7 @@ export class ShowEngine {
         }
         if (show.equipmentPreview || f.matchedPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!, time);
         const goal = motorPose(f, physical);
+        if (p.probe?.zoomTargets) p.probe.zoomTargets[ordinal] = goal.zoom ?? NaN;
         // Follow only axes whose final motor targets still match the
         // keyframes. A color override cannot make a walking target lag.
         // A rotated batten's tilt drives world pan.

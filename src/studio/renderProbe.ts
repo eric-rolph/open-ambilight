@@ -17,6 +17,9 @@ export type MixStep = {
   pose?:Aim;
 };
 export type RenderProbe = ClaimTrace & {
+  /** Optional whole-rig audit. Physical targets by fixture ordinal before
+   * the motor drive. NaN means release to the encoder's narrow endpoint. */
+  zoomTargets?: Float64Array;
   fixture:string;
   fade:FadeProbe;
   timing?:{position:number;beam:number;detail?:PoseTiming};
