@@ -39,7 +39,7 @@ import { defaults } from '../studio/gpu/quality';
 import { recordingAnalysis } from '../studio/nightfallRecording';
 import track from '../studio/nightfall-extended.mp3?url';
 import { raster } from './rig';
-import { arrange, firstPattern, lookPresets, wallFlashes, flashes, sceneAt, wallFrame, looks, levels, type Score, type Scene } from './score';
+import { arrange, enterFade, firstPattern, lookPresets, wallFlashes, flashes, sceneAt, transitionAt, wallFrame, looks, levels, type Score, type Scene } from './score';
 import { Display, type Frame } from './display';
 import { createDeck } from './deck';
 import { mountStudioReturn } from './studioReturn';
@@ -49,7 +49,7 @@ import { openEdit, effectsFor } from './playback';
 import { analyze, analysisAt, venue, demo } from './music';
 import { maxStudyBytes, readStudy, withStudy } from '../studio/stemStudy';
 import { draft, explain, recut, type Pace, type Track, type Brief } from './director';
-import { insert, retime, endOf, saveList, cmx } from './edl';
+import { checkBoundary, insert, movedShot, removeCut, retime, endOf, saveList, cmx } from './edl';
 import { maxTimeline, writeTimeline } from './interchange';
 import { rateControls, reviewTimeline } from './timelineReview';
 import { laserPatterns } from '../studio/fx';
@@ -424,7 +424,7 @@ function run(gl: WebGL2RenderingContext) {
         refresh();
       });
     const span = endOf(score.scenes, i, length) - item.time;
-    seek(item.time + Math.min(span * 0.45, song.paused && i && item.transition !== 'cut' ? 0.5 : 0.001));
+    seek(item.time + Math.min(span * 0.45, song.paused ? enterFade(score.scenes, i, length) || 0.001 : 0.001));
   }
   const number = (n: number) => String(n + 1).padStart(2, '0');
   function list() {
@@ -523,7 +523,11 @@ function run(gl: WebGL2RenderingContext) {
     });
   }
   function update(fields: Partial<Scene>) {
-    edit(() => Object.assign(score.scenes[scene], fields, { pinned: true }));
+    edit(() => {
+      const next = { ...score.scenes[scene], ...fields, pinned: true };
+      checkBoundary(score.scenes, scene, next);
+      score.scenes[scene] = next;
+    });
   }
   function generate(single = false) {
     attempt(() => {
@@ -587,7 +591,8 @@ function run(gl: WebGL2RenderingContext) {
     }, true);
   el('removeCue').onclick = () =>
     edit(() => {
-      if (scene) score.scenes.splice(scene, 1);
+      if (score.scenes[scene].pinned && !confirm('Unpin and delete this cue?')) return;
+      score.scenes = removeCut(score.scenes, scene, true);
     }, true);
   input('start').onchange = () =>
     edit(() => {
@@ -643,9 +648,14 @@ function run(gl: WebGL2RenderingContext) {
     input('retry').disabled = !scripted || pinned;
     input('draft').disabled = !scripted || score.scenes.every((c) => c.pinned);
     input('start').value = String(+item.time.toFixed(3));
-    input('start').disabled = input('removeCue').disabled = scene === 0;
+    const locked = !!score.scenes[scene - 1]?.pinned;
+    input('start').disabled = input('removeCue').disabled = scene === 0 || locked;
+    input('removeCue').title = locked ? 'Unpin the previous cue to change its ending.' : 'Extend the previous cue through this one';
+    input('split').disabled = scripted && pinned;
+    input('split').title = scripted && pinned ? 'Unpin this cue to split it.' : 'Split at the playhead';
     input('inPoint').value = String(+(item.inPoint ?? 0).toFixed(3));
-    select('transition').value = item.transition ?? ([2, 3, 6, 7].includes(scene) ? 'cut' : 'dip');
+    select('transition').value = transitionAt(item, scene);
+    select('transition').disabled = scene === 0;
     select('laser').value = item.laser ?? 'score';
     input('reverse').checked = item.reverse ?? item.name === 'Firebreak';
     el('cueName').textContent = number(scene) + ' · ' + item.name;
@@ -778,8 +788,11 @@ function run(gl: WebGL2RenderingContext) {
   el('reset').onclick = () =>
     edit(() => {
       const s = score.scenes[scene];
-      const first = session.first[sceneAt(session.first, s.time)];
-      score.scenes[scene] = { ...first, time: s.time, name: s.name };
+      const i = sceneAt(session.first, s.time);
+      const first = movedShot(session.first[i], i, scene);
+      const next = { ...first, time: s.time, name: s.name, pinned: s.pinned };
+      checkBoundary(score.scenes, scene, next);
+      score.scenes[scene] = next;
     });
   select('fit').onchange = () =>
     edit(() => {
@@ -961,6 +974,7 @@ function run(gl: WebGL2RenderingContext) {
           next = await reviewTimeline(file.name, text, music.hash, length, deck.items().length, exportRate());
       } else next = await openEdit(file, music.hash, length);
       if (target !== session || !next) return;
+      if (score.scenes.some((s) => s.pinned) && !confirm('Replace this score including its pinned cues?')) return;
       song.pause();
       if (external) enable(false);
       deck.clear();

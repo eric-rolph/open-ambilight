@@ -16,7 +16,7 @@ export type Scene = {
   slot?: number;
   inPoint?: number;
   pinned?: boolean;
-  transition?: 'cut' | 'dip';
+  transition?: 'cut' | 'dip' | 'hit';
   laser?: 'score' | 'off' | (typeof laserPatterns)[number];
   name: string;
   time: number;
@@ -85,7 +85,7 @@ export function validateWallData(x: Omit<Score, 'format'>, duration: number, str
       (s.reverse !== undefined && typeof s.reverse !== 'boolean') ||
       (s.generated !== undefined && typeof s.generated !== 'boolean') ||
       (s.pinned !== undefined && typeof s.pinned !== 'boolean') ||
-      (s.transition !== undefined && !['cut', 'dip'].includes(s.transition)) ||
+      (s.transition !== undefined && !['cut', 'dip', 'hit'].includes(s.transition)) ||
       (s.laser !== undefined && !laserChoices.includes(s.laser))
     )
       throw Error('Check wall cut ' + (i + 1) + ' and its time, look and source.');

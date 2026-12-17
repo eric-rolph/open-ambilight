@@ -62,6 +62,27 @@ def run(page):
         page.select_option('#seat', index=i)
     page.check('#mesh')
     page.click('#feed')
+    # Splitting the opening shot moves the fourth shot to fifth place.
+    # It must still hit on the beat, with its pin, and Rise must still dip.
+    page.click('#directTab')
+    q('#scenes button').nth(3).click()
+    expect(q('#transition')).to_have_value('hit')
+    page.click('#pin')
+    q('#seek').fill('6')
+    expect(q('#cueName')).to_contain_text('Dusk')
+    page.click('#split')
+    expect(q('#scenes button')).to_have_count(10)
+    q('#scenes button').nth(2).click()
+    expect(q('#transition')).to_have_value('dip')
+    q('#scenes button').nth(4).click()
+    expect(q('#cueName')).to_contain_text('Ultraviolet')
+    expect(q('#transition')).to_have_value('hit')
+    expect(q('#pin')).to_have_attribute('aria-pressed', 'true')
+    expect(q('#split')).to_be_disabled()
+    page.click('#undo')
+    page.click('#undo')
+    expect(q('#scenes button')).to_have_count(9)
+    expect(q('#pin')).to_have_attribute('aria-pressed', 'false')
     for i in range(9):
         q('#scenes button').nth(i).click()
         expect(q('#heading')).to_contain_text(f'{i+1:02} ·')
@@ -151,6 +172,15 @@ def run(page):
         assert 'test.webm' not in str(data) and data['scenes'][0]['amount'] == 23
         assert data['blend']==2 and data['fit']==2 and data['scenes'][2]['power']==48
         page.click('#reset')
+
+        def replace_pinned(dialog):
+            if dialog.type == 'confirm' and dialog.message == 'Replace this score including its pinned cues?':
+                dialog.accept()
+            else:
+                faults.append('Unexpected dialog: ' + dialog.message)
+                dialog.dismiss()
+
+        page.once('dialog', replace_pinned)
         q('#score').set_input_files(path)
         expect(q('#amount')).to_have_value('23')
         expect(q('#mix')).to_be_disabled()
@@ -168,7 +198,7 @@ def run(page):
         assert page.evaluate('document.body.scrollWidth <= innerWidth'), width
     assert not faults, faults
     assert not unexpected, unexpected
-    print('Passed 3D inspection, nine sections, sixteen looks, flash cues, beat takes, cancelled bar takes, fallback, image and video orientation, cut, playback, score reload, invalid file, responsive layout and request isolation.')
+    print('Passed 3D inspection, nine sections, pinned transitions over split and undo, sixteen looks, flash cues, beat takes, cancelled bar takes, fallback, image and video orientation, cut, playback, score reload, invalid file, responsive layout and request isolation.')
 
 
 with sync_playwright() as pw:

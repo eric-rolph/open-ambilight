@@ -145,10 +145,14 @@ export function exitFade(previous: Scene, next: Scene) {
   return next.transition === 'cut' ? 0 : Math.min(next.look === 1 ? 0.24 : 0.5, (next.time - previous.time) / 2);
 }
 // The original nine-shot sequence opens immediately on its four releases.
-// An explicit edit always overrides that legacy behavior.
+// A hit fades the previous shot to black, then opens at full brightness.
+// A cut skips both fades. Only an omitted transition uses the legacy order.
+export function transitionAt(scene: Scene, i: number) {
+  return scene.transition ?? (i === 0 ? 'cut' : [2, 3, 6, 7].includes(i) ? 'hit' : 'dip');
+}
 export function enterFade(scenes: Scene[], i: number, duration: number): number {
   const scene = scenes[i];
-  if (!i || scene.transition === 'cut' || (scene.transition !== 'dip' && [2, 3, 6, 7].includes(i))) return 0;
+  if (!i || transitionAt(scene, i) !== 'dip') return 0;
   return Math.min(0.5, ((scenes[i + 1]?.time ?? duration) - scene.time) / 2);
 }
 export function wallFrame(

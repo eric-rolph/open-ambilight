@@ -1,20 +1,50 @@
 import { fps, formatCode, framesPerDay, parseCode, type Rate } from '../studio/timecode';
 import { limit, readWallList } from './scoreData';
 import { recordingHash, recordingLength } from '../studio/nightfallRecording';
-import { lookPresets, loadScore, looks, sceneAt, type Scene, type Score } from './score';
+import { exitFade, lookPresets, loadScore, looks, sceneAt, transitionAt, type Scene, type Score } from './score';
 
 // Record out is exclusive and always equals the next record in. Keeping the
 // first cut at zero makes a seek a pure lookup without replaying prior edits.
 export { limit };
 export const endOf = (cuts: Scene[], i: number, length: number) => cuts[i + 1]?.time ?? length;
 export const sourceTime = (cut: Scene, t: number) => (cut.inPoint ?? 0) + Math.max(0, t - cut.time);
-const minimum = 0.1;
+// The original timeline uses index-dependent entrances. Resolve only the
+// defaults that would change after an insert/delete, including pinned shots.
+// Never turn a hit into a cut: that would also remove its neighbour's exit.
+export function movedShot(scene: Scene, from: number, to: number): Scene {
+  const transition = transitionAt(scene, from);
+  return transition === transitionAt(scene, to) ? scene : { ...scene, transition };
+}
+export function spliceEdges(before: Scene[], after: Scene[]) {
+  const old = new Map(before.map((s, i) => [s.time, i]));
+  return after.map((s, i) => {
+    const from = old.get(s.time);
+    return from === undefined ? s : movedShot(s, from, i);
+  });
+}
+
+// A manual edit may change its own pinned shot. Changes to the preceding
+// pinned shot's out point or dip length need an explicit release first.
+export function checkBoundary(cuts: Scene[], i: number, next?: Scene) {
+  const prev = cuts[i - 1];
+  if (prev?.pinned && (!next || next.time !== cuts[i].time || exitFade(prev, next) !== exitFade(prev, cuts[i])))
+    throw Error('Cue ' + i + ' is pinned. Unpin it before changing its ending.');
+}
+export function removeCut(cuts: Scene[], i: number, release = false) {
+  if (!i || !cuts[i]) throw Error('The opening shot starts at zero.');
+  if (cuts[i].pinned && !release) throw Error('This shot is pinned. Unpin it before deleting it.');
+  checkBoundary(cuts, i);
+  return spliceEdges(cuts, cuts.filter((_, j) => j !== i));
+}
+
+// Permit exact decimal tenths despite floating-point subtraction.
+const minimum = 0.1 - 1e-10;
 export function insert(cuts: Scene[], t: number, duration: number, take?: Scene): Scene[] {
   if (!Number.isFinite(t) || t < 0 || t >= duration) throw Error('Choose a time inside the song.');
   const index = sceneAt(cuts, t),
     previous = cuts[index];
   const replace = t - previous.time < 0.001;
-  if (take && previous.pinned) throw Error('This cue is pinned. Unpin it to record here.');
+  if (previous.pinned) throw Error('This cue is pinned. Unpin it to split or record here.');
   if (replace && !take) throw Error('There is already a cut here.');
   if (
     !replace &&
@@ -32,14 +62,17 @@ export function insert(cuts: Scene[], t: number, duration: number, take?: Scene)
         pinned: true,
       };
   if ((item.inPoint ?? 0) > 86400) throw Error('Move the source in point earlier before splitting.');
+  if (replace) checkBoundary(cuts, index, item);
   const next = cuts.slice();
   next.splice(index + (replace ? 0 : 1), replace ? 1 : 0, item);
-  return next;
+  return replace ? next : spliceEdges(cuts, next);
 }
 export function retime(cuts: Scene[], i: number, t: number, length: number) {
-  if (!i || !Number.isFinite(t) || t < cuts[i - 1].time + minimum || t > endOf(cuts, i, length) - minimum)
+  if (!i || !cuts[i] || !Number.isFinite(t) || t < cuts[i - 1].time + minimum || t > endOf(cuts, i, length) - minimum)
     throw Error('The cut needs 0.1 s of space on each side.');
-  cuts[i] = { ...cuts[i], time: t, pinned: true };
+  const next = { ...cuts[i], time: t, pinned: true };
+  checkBoundary(cuts, i, next);
+  cuts[i] = next;
 }
 
 // Identical recordings can decode to slightly different sample counts in

@@ -1,6 +1,6 @@
 import { type SongMap, type Scene as Role } from '../studio/songScan';
-import { arrange, firstPattern, lookPresets, nightMap, type Scene } from './score';
-import { endOf, limit } from './edl';
+import { arrange, exitFade, firstPattern, lookPresets, nightMap, type Scene } from './score';
+import { endOf, limit, spliceEdges } from './edl';
 import { paintArc } from '../studio/arcDesign';
 import { arcColors } from '../studio/arcLook';
 
@@ -238,6 +238,14 @@ export function draft(
       if (prev && prev.slot === score.slot) score.inPoint = (prev.inPoint ?? 0) + score.time - prev.time;
       if ((score.inPoint ?? 0) > 86400) score.inPoint = 0;
     }
+    // The incoming transition and look set the previous shot's exit.
+    // Repaint freely unless doing so would rewrite those protected frames.
+    const prev = cuts[i - 1];
+    if (prev?.pinned && exitFade(prev, score) !== exitFade(prev, old)) {
+      if (old.transition === 'cut') score.transition = 'cut';
+      else if (score.transition === 'cut') score.transition = 'hit';
+      if (exitFade(prev, score) !== exitFade(prev, old)) score.look = old.look;
+    }
     plan.push(score);
     lastSlot = score.slot ?? 0;
   }
@@ -318,10 +326,12 @@ export function recut(cuts: Scene[], map: SongMap, pace: Pace) {
       if (selected.length >= count) break;
       if (selected.some((t) => Math.abs(t - c.time) < min)) continue;
       selected.push(c.time);
-      extras.push({ ...cue, time: c.time, name: c.name, generated: true });
+      // A new subdivision has its own edge. Inheriting an anchor's
+      // release would make a second identical timing pass change the list.
+      extras.push({ ...cue, time: c.time, name: c.name, generated: true, transition: 'cut' });
     }
   }
-  return [...anchors, ...extras].sort((a, b) => a.time - b.time);
+  return spliceEdges(cuts, [...anchors, ...extras].sort((a, b) => a.time - b.time));
 }
 
 // Reproducible example of the exact same pass available in the editor.
