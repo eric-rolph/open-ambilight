@@ -125,6 +125,20 @@ To compare other options, use **Adapt equipment and score → Compare modes → 
 
 On the Nightfall rehearsal, replacing the first profile with a wash leaves no wheel for *Smoke rings*. Inspect the 42-channel mode on the original product instead. **Add replacement** stages the choice. After **Prepare revision**, go to **Preview impact** and enable **Rehearse replacement fixtures virtually**. [Inspect DMX channels](#trace-a-channel-through-the-revision) shows the pattern for cue 1 moving from U1.035 to U1.024 with the same value of 24. The fixture is muted on application even after virtual rehearsal.
 
+## Move an effect to another fixture
+
+When a profile is replaced by a wash, you can use the wash for color and let a nearby profile project the pattern. A new position changes where the beam lands. Check focus and the shape of the look in rehearsal.
+
+1. In **Match fixtures**, select **Keep Studio · skip this unit** for the incompatible head. Confirm keeping the unmatched Studio fixture. After resolving the other rows, **Adapt on Studio mount** tries the incoming factory mode at the retained position and address. To try a mode independently, use **Compare modes → Inspect → Adapt programming**.
+2. Assign each affected passage. **Suggest nearest** fills empty assignments by mount distance. The menu shows the fixture's start address. The line below shows the specific mapped control, such as a gobo selector. A release travels with the pattern. **Edit transfer** lets you change one passage without accepting a new score.
+3. Expand the shared settings and review every limitation. Other heads keep their layer programming. The replacement preview omits unsupported controls and limits zoom to its modeled range. Check travel, color, beam, mounting and power separately. Studio retains the existing electrical worksheet values.
+4. **Stage replacement**, optionally change the score, then **Prepare revision**. In **Preview impact**, rehearse virtually and inspect the new control's address on both sides of each release. **Apply production** mutes the changed and receiving heads. One undo restores the previous show.
+5. **Save CAD review** includes editable assignments with the production choices. To resume, use the same show, returned drawing and original. Studio regenerates the transfer and requires fresh preparation. A review cannot arm output.
+
+This path requires eligible single-cell factory modes. It stops if an unsupported shared layer setting is protected or no free compatible receiver exists. Check scoped timing, playback ownership, marks, recipes, calibration and accessories before changing those relationships.
+
+Run `python scripts/smoke_cad_adapt.py http://127.0.0.1:5264/ --evidence path/to/folder` against a local preview to reproduce the Nightfall test. It saves the practice show, original and modified MVRs, editable review, muted result, channel exports and comparison captures. All output remains virtual.
+
 ## Combine equipment changes and a new lighting score
 
 After resolving the drawing fields in **CAD revision**, open **Adapt equipment and score**. This step is optional unless you accepted a new mode from the drawing. In that case, prepare the revision to validate the change against the whole show.
