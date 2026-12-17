@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
+import { fileProbe } from '../studio/fileProbe';
+import type { Stage } from '../studio/stage';
 import { PairedWalls } from '../studio/cadStageRenderer';
 import { neutralArc } from '../studio/arcLook';
 import { neutralGrade } from '../studio/balance';
@@ -8,7 +11,7 @@ import { nightfallRecordingShow } from '../studio/nightfallRecording';
 import { createShow, fixture } from '../studio/presets';
 import { whoElseShow } from '../studio/whoElse';
 import { bindWall } from '../studio/projectWall';
-import { DemoWallSource, projectWallFrame } from './demo';
+import { DemoWall, DemoWallSource, projectWallFrame } from './demo';
 import { panelPlot } from './panelPlot';
 import { arrange, lookPresets, stockPalette, wallFrame, type Score } from './score';
 
@@ -63,6 +66,58 @@ describe('wall score on the stage', () => {
     expect(source.sample(custom, at, false)?.frame.photo).toBeUndefined();
     expect(source.sample({ ...custom, duration: 90 }, at, true)).toBeUndefined();
     expect(source.sample({ ...custom, beatSha256: 'a'.repeat(64) }, at, true)).toBeUndefined();
+  });
+
+  it('drives the monitor and the stage from the same measured file bands without changing the patch', () => {
+    const show = sideScreens(), score = show.wallScore!.score, pixels = frame(show);
+    const before = structuredClone([score, pixels]);
+    const gpu = { layer: new EventTarget(), surface: undefined };
+    const wall = new DemoWall({ gpu } as unknown as Stage);
+    const rate = 48000;
+    const pcm = Float32Array.from({ length: rate * 3 }, (_, i) => {
+      const t = i / rate;
+      const hz = t >= .5 && t < .8 ? 93.75 : t >= 1.5 && t < 1.8 ? 7500 : t >= 2.5 ? 1500 : 0;
+      return .2 * Math.sin(2 * Math.PI * hz * t);
+    });
+    const probe = fileProbe({
+      sampleRate: rate, duration: pcm.length / rate, length: pcm.length, numberOfChannels: 1,
+      getChannelData: () => pcm,
+      copyFromChannel: (dest, _, start = 0) => dest.set(pcm.subarray(start, start + dest.length)),
+      copyToChannel: () => { throw Error('Unexpected write to the recording'); },
+    }, show.bpm, show.beatOffset!, 1);
+    for (const t of [.25, .5, 1.5, 2.5, .5]) {
+      const audio = probe(t), monitor = projectWallFrame(show, score, t, audio);
+      expect(monitor.stems).toEqual([audio.kickOnset, audio.bass, Math.max(audio.mid, audio.treble)]);
+      if (t === .25) expect(monitor.stems).toEqual([0, 0, 0]);
+      if (t === .5) expect(monitor.stems[0]).toBeGreaterThan(.9);
+      if (t === 1.5) expect(monitor.stems[2]).toBeGreaterThan(Math.max(audio.bass, audio.mid));
+      if (t === 2.5) expect(monitor.stems[2]).toBeGreaterThan(Math.max(audio.bass, audio.treble));
+      const seen = vi.fn(f => f);
+      wall.attach(show, t, false, undefined, pixels, seen, audio);
+      expect(seen.mock.calls[0][0]).toMatchObject({
+        stems: monitor.stems, beats: monitor.beats, amount: monitor.amount, photo: undefined,
+      });
+      wall.detach();
+    }
+    expect([score, pixels]).toEqual(before);
+  });
+
+  it('isolates the custom spectrum from other songs, stale links and the measured Nightfall score', () => {
+    const show = sideScreens(), draft = edit(), at = arrange()[2].time;
+    const audio = { ...EMPTY_AUDIO_ANALYSIS, active: true, bass: .5, kickOnset: 1, mid: .7, treble: .2 };
+    const view = (s: Show, a = audio) => projectWallFrame(s, draft, at, a);
+    expect(view({ ...show, wallScore: undefined }).stems).toEqual([1, .5, .7]);
+    expect(view({ ...show, wallScore: undefined, beatSha256: undefined }).stems).toEqual([0, 0, 0]);
+    expect(view({ ...show, beatSha256: 'b'.repeat(64) }).stems).toEqual([0, 0, 0]);
+    expect(view({ ...show, duration: 80 }).stems).toEqual([0, 0, 0]);
+    expect(view(show, { ...audio, active: false }).stems).toEqual([0, 0, 0]);
+    expect(view(show, { ...audio, bass: -1, kickOnset: 2, mid: NaN }).stems).toEqual([1, 0, .2]);
+    expect(view(show).photo).toBeUndefined();
+    expect(projectWallFrame(show, draft, at).stems).toEqual([0, 0, 0]);
+    const night = nightfallRecordingShow();
+    night.wallScore = bindWall(night, draft);
+    night.name = 'Touring edition';
+    expect(view(night)).toEqual(wallFrame(draft.scenes, at));
   });
 
   it('maps a single image over rotated screens, gaps and depth, retaining crop through fader changes', () => {
