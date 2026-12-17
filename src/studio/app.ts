@@ -146,6 +146,7 @@ import { ProfileDesk, reviewOutput } from './profileDesk';
 import './production.css';
 import { LiveLooks } from './playbacks';
 import { LiveProgrammer } from './liveProgrammer';
+import { WallReceiver } from './wallReceiver';
 import { MediaDeck } from './media';
 const looks = new LiveLooks();
 const manualDesk = new LiveProgrammer();
@@ -155,6 +156,10 @@ const media = new MediaDeck(
     dirty = true;
   },
 );
+const wallReceiver = new WallReceiver((stateChanged) => {
+  dirty = true;
+  if (stateChanged) status();
+});
 const profileDesk = new ProfileDesk();
 let editNumber = 0;
 let mvrSource: File | undefined;
@@ -760,6 +765,7 @@ function openSignals() {
   if (innerWidth <= 860) root.dataset.drawer = 'right';
 }
 function resetScene() {
+  wallReceiver.stop();
   releaseManual();
   leaveSignals();
   signalsBypassed = false;
@@ -1070,7 +1076,7 @@ function status() {
   byId('status').innerHTML =
     `<div class="row">${btn('patch', 'Box', s.fixtures.length + (s.fixtures.length === 1 ? ' fixture' : ' fixtures'), 'Open patch')}<span>${patch.pixels.toLocaleString()} ${patch.pixels === 1 ? 'pixel' : 'pixels'}</span>
     <span>${patch.universes.length} ${patch.universes.length === 1 ? 'universe' : 'universes'}</span>${!patch.valid ? btn('patch', 'CircleHelp', 'Check patch', patch.errors[0], 'warn') : ''}</div>
-    <div class="row">${media.active ? btn('media', 'Clapperboard', 'Media', 'Pixel mapping', 'active') : ''}${btn('workspace', 'LayoutGrid', 'Layout', 'Workspace layout (Shift+W)', 'ws-open', 'aria-keyshortcuts="Shift+W"')}<span id="sync"></span><span id="saving">${run ? 'Temporary set controls' : !history.saved ? 'Save failed' : director ? 'Director draft · unsaved' : example ? 'Example autosave' : 'Local autosave'}</span>${btn('files', 'FileText', 'Paperwork', 'Import, export and print')}</div>`;
+    <div class="row">${wallReceiver.connected ? btn('media', 'Clapperboard', wallReceiver.live ? 'Wall preview' : 'Wall Studio', 'Pixel mapping · disconnect or reopen Wall Studio', 'active') : media.active ? btn('media', 'Clapperboard', 'Media', 'Pixel mapping', 'active') : ''}${btn('workspace', 'LayoutGrid', 'Layout', 'Workspace layout (Shift+W)', 'ws-open', 'aria-keyshortcuts="Shift+W"')}<span id="sync"></span><span id="saving">${run ? 'Temporary set controls' : !history.saved ? 'Save failed' : director ? 'Director draft · unsaved' : example ? 'Example autosave' : 'Local autosave'}</span>${btn('files', 'FileText', 'Paperwork', 'Import, export and print')}</div>`;
 }
 function render() {
   if (signals && mode !== 'live') leaveSignals();
@@ -1468,6 +1474,7 @@ function load(type: string, accept: string, supplied?: File, revisionOnly = fals
       }
       if (type === 'media') {
         await media.open(f);
+        wallReceiver.stop();
         dirty = true;
         status();
         toast('Mapping ' + media.title + ' · session only');
@@ -3890,7 +3897,17 @@ async function act(action: string, reviewed?: Director) {
       return;
     }
     case 'media':
-      return menus.mediaMenu(media, s);
+      return menus.mediaMenu(media, s, wallReceiver.connected, graphics.hasWall());
+    case 'wallLink':
+      if (locked() || media.active) throw Error('Clear local media and disconnect output before previewing a wall.');
+      if (graphics.wall === 'off' && graphics.hasWall()) throw Error('Enable the video wall in GPU settings first.');
+      wallReceiver.open();
+      if (dialog.open) dialog.close();
+      return;
+    case 'wallStop':
+      wallReceiver.stop();
+      if (dialog.open) dialog.close();
+      return;
     case 'mediaLoad':
       return load(
         'media',
@@ -5532,13 +5549,20 @@ function tick(now: number) {
       // Apply interactions to a copy handed only to the viewport. Keep engine.frame authoritative.
       const preview = signal?.set.length && !blackout && !comparison
         ? lightPreview.apply(s, frame, signal.set) : frame;
-      if (graphics.wall !== 'off' && graphics.hasWall() && !media.active && !comparison && !director &&
-        !stack && !solo && !blackout && !run && !playbacks.running && !dmx.connected && !strip.connected && !selected &&
-        (audio.recordingHash === recordingHash || (audio.source === 'demo' && originalExample) || concertExample))
+      const canPreviewWall = !media.active && !comparison && !director && !stack && !solo && !blackout &&
+        !run && !playbacks.running && !dmx.connected && !strip.connected && !selected;
+      const useReturn = canPreviewWall && wallReceiver.live && !locked() && !preview.matrixImage;
+      let viewport = preview;
+      if (canPreviewWall && graphics.wall !== 'off' && graphics.hasWall() &&
+        (audio.recordingHash === recordingHash || (audio.source === 'demo' && originalExample) || concertExample)) {
         demoWall.attach(s, t, graphics.wall === 'full', graphics.wallEdit, preview,
+          useReturn ? surface => wallReceiver.surface(surface, s.master * s.levels.center) :
           preview !== frame ? surface => wallPreview(surface, signal!.set, 'center') : undefined);
+      } else if (useReturn && !graphics.hasWall()) {
+        viewport = wallReceiver.panels(preview, s);
+      }
       try {
-        scene.render(demoWall.renderShow(s), preview, selected, blackout, moving ? now : 0);
+        scene.render(demoWall.renderShow(s), viewport, selected, blackout, moving ? now : 0);
       } finally {
         demoWall.detach();
       }
@@ -5790,6 +5814,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', (event) => {
+  wallReceiver.stop();
   stack?.pause();
   playbacks.leave();
   endDirection();

@@ -42,6 +42,7 @@ import { raster } from './rig';
 import { arrange, firstPattern, lookPresets, wallFlashes, flashes, sceneAt, wallFrame, looks, levels, type Score, type Scene } from './score';
 import { Display, type Frame } from './display';
 import { createDeck } from './deck';
+import { mountStudioReturn } from './studioReturn';
 import { mountPublisher } from './sharedGpu';
 import { Session } from './session';
 import { openEdit, effectsFor } from './playback';
@@ -155,6 +156,7 @@ function run(gl: WebGL2RenderingContext) {
     () => session.mode === 'record',
   );
   const publisher = mountPublisher(video, invalidate);
+  const studioReturn = mountStudioReturn(video, invalidate, el('studioReturn'));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let enabled = !reduced.matches,
     manual = -Infinity,
@@ -270,13 +272,16 @@ function run(gl: WebGL2RenderingContext) {
     }
     // Publish the committed mix even when auditioning a different look locally.
     // capture() copies pixels synchronously before its first async encode.
-    if (publisher.ready && signal?.programSet) {
+    const publishing = publisher.ready || studioReturn.ready;
+    if (publishing && signal?.programSet) {
       flat.draw(signal.programSet.length ? wallPreview(baseWall, signal.programSet) : baseWall);
       publisher.capture();
+      void studioReturn.capture();
       if (!stageView) flat.draw(current);
-    } else if (!stageView || publisher.ready) {
+    } else if (!stageView || publishing) {
       flat.draw(current);
       publisher.capture();
+      void studioReturn.capture();
     }
     if (!song.paused || deck.live || age < 0.55 || signal?.listen) invalidate();
   }
@@ -990,6 +995,7 @@ function run(gl: WebGL2RenderingContext) {
     localURL = file ? URL.createObjectURL(file) : '';
     song.src = localURL || track;
     publisher.stop();
+    studioReturn.stop();
     music = next;
     if (signals) el('looksTab').click();
     signalsBypassed = false;

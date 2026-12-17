@@ -34,18 +34,24 @@ export function files() {
     ${item('report', 'Printer', 'Print production packet', 'Plot, fixture list, circuits, cue list and focus notes')}`,
   );
 }
-export function mediaMenu(deck: import('./media').MediaDeck, s: Show) {
+export function mediaMenu(deck: import('./media').MediaDeck, s: Show, linked: boolean, demo: boolean) {
   const targetOptions = Object.fromEntries(
     Object.entries(groups).filter(([g]) => s.fixtures.some((f) => f.group === g)),
   );
   open(
     'Pixel mapping',
-    `<h3>${icon('Clapperboard')} ${esc(deck.title || 'Local image or video')}</h3>
+    `<h3>${icon('Clapperboard')} Live video wall</h3>
+    <p>Mix up to six sources in Wall Studio. Choose <b>Send to stage</b> to preview the program ${demo ? 'on the demo wall during video cues' : 'across matrix fixtures'}. Keep both windows visible. Separate clocks · no audio or hardware output.</p>
+    <div class="row wrap">${linked ? btn('wallStop', 'X', 'Disconnect', 'Restore the programmed wall', 'box') : ''}
+    ${deck.active ? 'Clear local media first.' : demo || s.fixtures.some(f => f.kind === 'matrix' && f.enabled)
+      ? btn('wallLink', 'Clapperboard', linked ? 'Show Wall Studio' : 'Connect Wall Studio', 'Open source mixer in a separate window', 'primary')
+      : 'Add a matrix to preview video here.'}</div>
+    <p><a href="./walls.html" target="_blank" rel="noopener">Open standalone Wall Studio ↗</a> · AI direction, live takes and EDL export</p>
+    <h3>${icon('FolderOpen')} ${esc(deck.title || 'Local image or video')}</h3>
     <p>Map colors to the physical pixel positions in the plot. The image fills the venue. Videos loop silently with the show clock.</p>
     ${field('Map to', select('media.target', { all: 'All fixtures', ...targetOptions }, deck.target, 'Media target'))}
     ${range('media.opacity', deck.opacity, 'Opacity')}
     <p>The source stays in this tab. Reload your file after opening the show again.</p>
-    <p><a href="./walls.html" target="_blank" rel="noopener">Wall Studio · AI video director ↗</a> · Edit cues, rehearse live takes and export EDLs. Preview only.</p>
     <div class="row wrap">${btn('mediaLoad', 'FolderOpen', deck.active ? 'Replace file' : 'Choose file', 'Open local image or video', 'primary')}
     ${deck.video ? btn('mediaRestart', 'RotateCcw', 'Restart', 'Restart video from here', 'box') : ''}
     ${deck.active ? btn('mediaStop', 'X', 'Clear', 'Remove mapping', 'box') : ''}</div>`,

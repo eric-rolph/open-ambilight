@@ -368,3 +368,10 @@ aside { container-type:inline-size }
   #analysis { font-size:10px; max-width:58px }
   .bottom { gap:6px }
 }
+
+#studioReturn:not([hidden]) {
+  display: grid;
+  gap: .4rem;
+  padding-block: .6rem;
+}
+#studioReturn small { line-height: 1.4; }

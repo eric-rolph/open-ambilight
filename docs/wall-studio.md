@@ -76,6 +76,14 @@ Build and serve as below. With Chrome, FFmpeg and Python Playwright installed, r
 4. In **Flashes**, use **Next flash** to audition a marked point. Pick Photographers, Split banks, Iris, Shutter sweep, Strobe bars or Pixel burst to override the pattern for the section. **Fire once** previews a hit. To edit timing, pause and drag the playhead, then **Add at playhead**. Choose a cue from the list to jump to it, then **Remove here**. The flash reset restores that section’s suggested timing, pattern and power where spacing permits. The transport switch mutes the added wall flashes across the song. Other stage effects and source media can still flash.
 5. Save to JSON. Reopen the score and reconnect media explicitly. The file holds scene settings, framing, blend, mask, mix, mesh and flash edits. Files, feed names, addresses, permissions, player state and unrecorded live takes stay out of it. The original score format is accepted with additional flashes disabled for older scenes. The original scenic generator IDs are unchanged.
 
+### Return Program to the main stage
+
+In Design, click the clapperboard beside Layers and choose **Connect Wall Studio**. Keep both windows visible. In Sources, choose the inputs, arrange the shot, press **Take** and then **Send to stage**. Preview changes stay local until a take. Use **Stop stage preview** or close the mixer to restore the stage's own picture. The stage also has **Disconnect** in Pixel mapping. If pop-ups are blocked, allow the separate Wall Studio window.
+
+This is a silent local rehearsal return with independent transport clocks. It transfers at most 30 frames per second and limits the queue to one frame. A background tab can update more slowly. On the demos the stage uses the full wall during video cues. Blackouts, programmed matrix images and dedicated lyric glyphs retain priority. On a custom plot the image spans the enabled matrix fixtures, cropped to the plot aspect, with a 640-pixel maximum sampling edge. For an unobstructed preview, deselect fixtures and leave solo, comparison, output and console control. Local file mapping replaces a return. The program never enters a show file, live output frame or hardware endpoint through this connection.
+
+Run `python scripts/smoke_wall_return.py http://127.0.0.1:5264/` against a local preview to exercise both windows. It uses a synthetic changing camera, compares the rendered stage, checks exported project bytes and verifies recovery after stop and window close.
+
 ### Inputs and playback
 
 Use the [source deck](https://eric-rolph.github.io/open-ambilight/walls.html?panel=sources) to rehearse a switch without interrupting the current wall.
