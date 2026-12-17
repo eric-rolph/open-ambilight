@@ -7,6 +7,7 @@ export const firstPattern = 6;
 export const looks = [
   'Eclipse', 'Arcade', 'Gold dust', 'Gravity', 'Skyline', 'Aurora',
   'Silk', 'Battens', 'Slipstream', 'Rotor', 'Blades', 'Prism',
+  'Umbra', 'Vault', 'Duplex', 'Crown',
 ];
 export type Scene = {
   reverse?: boolean;
@@ -63,7 +64,8 @@ const sections: [number, string, number, string, string][] = [
 ];
 // Each phrase has its own motion rate in multiples of the musical clock.
 // A returning figure echoes the opening during the break and the coda.
-const graphics: [look: number, ink: string, flare: string, speed: number][] = [
+type Graphic = [look: number, ink: string, flare: string, speed: number];
+const original: Graphic[] = [
   [6, '#7037ff', '#ffad52', 50],
   [7, '#a412fc', '#ffb342', 100],
   [8, '#133aff', '#43ffe9', 100],
@@ -73,6 +75,20 @@ const graphics: [look: number, ink: string, flare: string, speed: number][] = [
   [10, '#ff194d', '#ffbc35', 100],
   [11, '#7023ff', '#32fcd6', 100],
   [6, '#4030d1', '#ffa870', 50],
+];
+// One silhouette, three readings. The disc opens over an amber horizon,
+// reflects the piano as a blue sliver, then sets as the final note fades.
+// Old LOOK reels keep their original identity, palette and source tempo.
+const graphics: Graphic[] = [
+  [12, '#5631ff', '#ff9c55', 50],
+  original[1],
+  [13, '#163bff', '#53ffe5', 100],
+  original[3],
+  [12, '#2f43d9', '#83dcff', 25],
+  original[5],
+  original[6],
+  [15, '#932bff', '#49ffdf', 100],
+  [12, '#5120ca', '#ff8e54', 50],
 ];
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 export function levels(t: number, lanes = music) {
@@ -88,7 +104,7 @@ export function levels(t: number, lanes = music) {
 
 // Musical landmarks and palettes are authored. The rhythm and density
 // controls are derived locally from precomputed HTDemucs stems.
-export function arrange(style: 'patterns' | 'scenic' = 'patterns'): Scene[] {
+export function arrange(style: 'patterns' | 'scenic' | 'original' = 'patterns'): Scene[] {
   return sections.map(([n, name, look, ink, flare], index) => {
     const time = n === 0 ? 0 : recordingGrid.offset + n * beat;
     const end = sections[index + 1]?.[0] * beat + recordingGrid.offset || recordingLength;
@@ -102,7 +118,7 @@ export function arrange(style: 'patterns' | 'scenic' = 'patterns'): Scene[] {
     const drums = mean(music.drums),
       bass = mean(music.bass),
       melody = mean(music.other);
-    const graphic = style === 'patterns' && graphics[index];
+    const graphic = style === 'original' ? original[index] : style === 'patterns' && graphics[index];
     return {
       name,
       time,
@@ -120,7 +136,12 @@ export function arrange(style: 'patterns' | 'scenic' = 'patterns'): Scene[] {
   });
 }
 export function lookPresets() {
-  const all = [...arrange('scenic'), ...arrange()];
+  const patterns = arrange();
+  const duplex: Scene = {
+    ...patterns[0], name: 'Duplex', look: 14, ink: '#1affd2', flare: '#ff6128',
+    speed: 100, amount: 88, detail: 65, gain: 85,
+  };
+  const all = [...arrange('scenic'), ...arrange('original'), ...patterns, duplex];
   return looks.map((_, i) => all.find(s => s.look === i)!);
 }
 

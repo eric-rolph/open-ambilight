@@ -2,6 +2,7 @@ import { groups, roles } from '../studio/stageGroups';
 import type { Frame } from '../studio/engine';
 import type { Show } from '../studio/model';
 import { shift } from '../studio/harmony';
+import { looks } from '../walls/score';
 import type { Frame as Wall } from '../walls/display';
 import { panLimit, tiltLimit } from '../studio/focusPath';
 import { zoomRange } from '../studio/touring';
@@ -147,7 +148,7 @@ export function decode(text: string, surface: Surface): Lane[] {
       typeof l.on !== 'boolean' ||
       !key(sources, l.source) ||
       !targetsFor(surface).includes(l.target) ||
-      (l.target === 'composition' && (!numeric(l.patternA, -1, 11) || !numeric(l.patternB, -1, 11))) ||
+      (l.target === 'composition' && (!numeric(l.patternA, -1, looks.length - 1) || !numeric(l.patternB, -1, looks.length - 1))) ||
       !key(zones, l.zone) ||
       (surface === 'wall' && l.zone !== 'all') ||
       !key(shapes, l.shape) ||

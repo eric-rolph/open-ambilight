@@ -6,7 +6,7 @@ import { decodeSession, encodeSession } from './signalSession';
 import { morphPreset, checkedMorph, morphValues, capture } from './morph';
 import { decode, encode, Envelope, LightPreview, route, wallPreview, type Zone } from './routes';
 import { nightfallRecordingShow } from '../studio/nightfallRecording';
-import { arrange, wallFrame } from '../walls/score';
+import { arrange, looks, wallFrame } from '../walls/score';
 
 const groups: Zone[] = ['all', 'truss', 'wings', 'rim'];
 const brief =
@@ -152,7 +152,9 @@ it('blends both pattern weights back into the underlying look without duplicatin
   expect(next.photo).toBe(f.photo);
   expect(next.mix).toBe(20);
   expect(checkedMorph(m, 'wall', ['all'])).toEqual(m);
-  expect(() => decode(encode('wall', [route('x', 'composition', { patternA: 12 })]), 'wall')).toThrow();
+  const layers = [route('x', 'composition', { patternA: 12, patternB: 15 })];
+  expect(decode(encode('wall', layers), 'wall')).toEqual(layers);
+  expect(() => decode(encode('wall', [route('x', 'composition', { patternA: looks.length })]), 'wall')).toThrow();
   expect(() => decode(encode('wall', [route('x', 'gain', { patternA: 3 })]), 'wall')).toThrow();
   const env = new Envelope();
   expect(env.step(route('note', 'gain', { attack: 0 }), 0, 0, false).mix).toBe(1);

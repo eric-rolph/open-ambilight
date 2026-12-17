@@ -6,7 +6,7 @@ import { recordingHash, recordingLength } from '../studio/nightfallRecording';
 import { exposure, type Flash } from '../studio/flashScore';
 import { effectsFor } from './playback';
 import { endOf } from './edl';
-import { arrange, wallFlashes, wallFrame, sceneAt, type Scene, type Score } from './score';
+import { arrange, lookPresets, wallFlashes, wallFrame, sceneAt, type Scene, type Score } from './score';
 import { Display, type Frame } from './display';
 
 type Track = 'recording' | 'original' | 'tell';
@@ -28,42 +28,56 @@ export function demoTrack(s: Show): Track | undefined {
   if (s.name === 'Nightfall' && s.duration === 120 && !s.beatSha256) return 'original';
 }
 
+// Who Else follows the pickup and syncopated rail pattern of the stage score.
+// Duplex answers across the centre. The doorway closes in reverse after “Us”.
+function tellWall(duration: number) {
+  const bpm = 134, beat = 60 / bpm;
+  const bar = (n: number) => .09 + (1 + 4 * n) * beat;
+  const presets = lookPresets();
+  const shot = (n: number, look: number, gain: number, speed = 100, dip = false): Scene => ({
+    ...presets[look],
+    time: n === 0 ? 0 : bar(n),
+    speed: Math.abs(speed), reverse: speed < 0, gain,
+    transition: dip ? 'dip' : 'cut',
+  });
+  const scenes = [
+    // Separate openings for the two voices, four source beats apart.
+    shot(0, 14, 50),
+    { ...shot(0, 14, 57), time: 4.08 },
+    { ...shot(0, 14, 57), time: 7.69, inPoint: 4 * beat },
+    shot(8, 13, 83), shot(12, 13, 82, -100), shot(14.375, 14, 43, 50, true),
+    shot(16, 14, 62, 50), shot(20, 14, 59, -50, true),
+    shot(23, 7, 76), shot(24, 7, 80), shot(27, 7, 89, 200),
+    shot(28, 14, 96), shot(32, 8, 90), shot(36, 14, 85, 200), shot(40, 10, 85),
+    shot(44, 14, 64, -50, true), shot(48, 13, 72, -50, true), shot(52, 7, 85),
+    shot(55, 7, 90, 200), shot(56, 14, 98, -100), shot(60, 9, 88),
+    shot(64, 14, 31, 50), shot(72, 13, 83), shot(74, 13, 83, -100),
+    shot(84, 11, 90), shot(86, 14, 84, 200), shot(88, 14, 84, -100),
+    shot(92, 14, 95), shot(96, 8, 89), shot(100, 15, 98),
+    shot(106, 13, 70, -50, true), shot(108, 14, 50, 50, true),
+  ];
+  const hits: Flash[] = [8, 24, 27, 28, 32, 36, 52, 55, 56, 60, 84, 92, 96, 100, 104].map((n, i) => ({
+    time: bar(n), kind: [28, 56, 92].includes(n) ? 2 : [3, 7, 6][i % 3],
+    strength: [28, 56, 92, 100].includes(n) ? .84 : .63,
+  }));
+  return (t: number) => {
+    const phase = ((t - bar(0)) / beat + 4 + 1e-8) % 4;
+    const kick = t < bar(8) ? 0 : Math.exp(-5 * (phase >= 2.5 ? phase - 2.5 : phase));
+    return wallFrame(scenes, t, hits, duration, [kick, .65 * kick, .28], undefined, bpm);
+  };
+}
+
 function soundtrack(track: Track, s: Show) {
-  const presets = arrange();
+  if (track === 'tell') return tellWall(s.duration);
+  const presets = arrange(track === 'recording' ? 'patterns' : 'original');
   if (track === 'recording') return (t: number) => wallFrame(presets, t);
-  let cuts: Cut[], hits: Flash[];
-  if (track === 'tell') {
-    // The dialogue and title returns follow the authored SoundCloud score.
-    const bar = (n: number) => 0.09 + ((1 + 4 * n) * 60) / 134;
-    cuts = [
-      [0, 5, 41],
-      [bar(8), 1, 68],
-      [bar(24), 3, 78],
-      [bar(28), 2, 89],
-      [bar(36), 5, 46],
-      [bar(52), 1, 72],
-      [bar(56), 6, 93],
-      [bar(64), 4, 32],
-      [bar(80), 3, 65],
-      [bar(84), 7, 93],
-      [bar(91), 2, 84],
-      [bar(100), 6, 89],
-      [bar(112), 5, 0],
-    ];
-    hits = [8, 24, 27, 28, 29, 32, 33, 52, 55, 56, 57, 60, 61, 80, 82, 84, 91, 95, 100, 106].map((n, i) => ({
-      time: bar(n),
-      kind: [28, 56, 91].includes(n) ? 2 : [3, 5, 4][i % 3],
-      strength: 0.85,
-    }));
-  } else {
-    const map = demoMap(s.duration, s.bpm);
-    cuts = map.moments.map((m, i) => [
-      m.time,
-      [0, 5, 1, 3, 3, 2, 7, 4, 1, 1, 6][i],
-      m.scene === 'suspense' ? 0 : 82,
-    ]);
-    hits = wallFlashes(map);
-  }
+  const map = demoMap(s.duration, s.bpm);
+  const cuts: Cut[] = map.moments.map((m, i) => [
+    m.time,
+    [0, 5, 1, 3, 3, 2, 7, 4, 1, 1, 6][i],
+    m.scene === 'suspense' ? 0 : 82,
+  ]);
+  const hits = wallFlashes(map);
   return (t: number) => {
     const i = Math.max(
       0,
@@ -72,7 +86,7 @@ function soundtrack(track: Track, s: Show) {
     const [start, index, level] = cuts[i];
     const scene = presets[index];
     const end = cuts[i + 1]?.[0] ?? s.duration;
-    const beat = ((t - (track === 'tell' ? 0.09 : 0)) * s.bpm) / 60;
+    const beat = (t * s.bpm) / 60;
     const kick = Math.exp(-5 * (beat - Math.floor(beat)));
     return {
       ...scene,
@@ -107,12 +121,8 @@ export class DemoWallSource {
     // Keep the matrix's authored typography, silent cuts and solid-white cue intact.
     const cue = show.cues.findLast((c) => c.time <= t);
     if (!cue || !cue.layers.some((l) => l.level > 0)) return;
-    if (
-      track === 'tell' &&
-      (cue.name === 'White screen' ||
-        !cue.layers.some((l) => l.target === 'center' && l.level && l.name.startsWith('Screen · ')))
-    )
-      return;
+    const screen = track === 'tell' && cue.layers.find(l => l.target === 'center' && l.level && l.name.startsWith('Screen · '));
+    if (track === 'tell' && (cue.name === 'White screen' || !screen)) return;
     const arena = show.fixtures.length === 48;
     const native = output?.matrixImage;
     // Use the emitters themselves on other plots. A generic overlay must
@@ -171,6 +181,11 @@ export class DemoWallSource {
           };
         this.overlay = { ...show, effects: this.preview!.effects };
       }
+    }
+    if (screen) {
+      // Colour and level remain editable on each authored Screen layer.
+      [frame.ink, frame.flare] = screen.colors;
+      frame.gain *= screen.level;
     }
     frame.gain *= show.master * show.levels.center * (arena ? 0.72 : 0.85);
     if (native) {

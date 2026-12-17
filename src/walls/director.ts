@@ -1,5 +1,5 @@
 import { type SongMap, type Scene as Role } from '../studio/songScan';
-import { arrange, firstPattern, nightMap, type Scene } from './score';
+import { arrange, firstPattern, lookPresets, nightMap, type Scene } from './score';
 import { endOf, limit } from './edl';
 import { paintArc } from '../studio/arcDesign';
 import { arcColors } from '../studio/arcLook';
@@ -61,7 +61,12 @@ function examples(cuts: Scene[], map: SongMap, human: boolean): Example[] {
       : [{ cue, human, vector: features(map, cue.time, endOf(cuts, i, map.duration)) }],
   );
 }
-const library = examples(templates, nightMap, false);
+const primary = examples(templates, nightMap, false);
+const library = [
+  ...primary,
+  ...examples(arrange('original'), nightMap, false).filter((e, i) => e.cue.look !== templates[i].look),
+  { ...primary[5], cue: { ...lookPresets()[14], time: templates[5].time } },
+];
 const scenic = examples(arrange('scenic'), nightMap, false);
 const stage: Record<Role, Scene['laser']> = {
   intro: 'off',
@@ -87,7 +92,7 @@ export function explain(map: SongMap, cue: Scene, end: number) {
     .join(' · ');
 }
 
-// A small, local nearest-neighbor model. The nine reference shots supply
+// A small, local nearest-neighbor model. Reference shots supply
 // initial labels. Pinned cues become high-weight examples on the next pass.
 // Compare musical shape, not file names, source order or image URLs.
 export function draft(
@@ -152,7 +157,7 @@ export function draft(
         const d = e.vector.x.reduce((sum, v, k) => sum + (v - f.x[k]) ** 2, 0);
         const learned = e.human && f.scene === e.vector.scene && d < 1.6;
         const repeat = plan.at(-1)?.look === e.cue.look;
-        const preference = brief === 'cinema' ? [0, 4, 5] : brief === 'club' ? [8, 9, 10, 11] : [];
+        const preference = brief === 'cinema' ? [0, 4, 5] : brief === 'club' ? [8, 9, 10, 11, 13, 14, 15] : [];
         const bias = preference.includes(e.cue.look) ? -0.8 : 0;
         const variation = variant ? 0.86 * Math.cos((variant + 1) * (e.cue.look + 1) * 2.17 + i * 1.91) : 0;
         return {

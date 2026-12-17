@@ -289,7 +289,7 @@ export function readCmx(text: string, duration: number): Scene[] {
     const scene = logicalCut(cut);
     if (origin || cut.key || !scene)
       throw Error(
-        'Use a continuous 30 fps non-drop V cut list starting at zero with LOOK0001–LOOK0012 or SLOT0001–SLOT0006 reels.',
+        `Use a continuous 30 fps non-drop V cut list starting at zero with LOOK0001–LOOK${String(looks.length).padStart(4, '0')} or SLOT0001–SLOT0006 reels.`,
       );
     return scene;
   });

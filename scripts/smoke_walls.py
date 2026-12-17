@@ -72,8 +72,9 @@ def run(page):
     for bank in ['#scenicBank', '#graphicsBank']:
         page.click(bank)
         tiles = q('#looks button:visible')
-        expect(tiles).to_have_count(6)
-        for i in range(6):
+        n = 6 if bank == '#scenicBank' else 10
+        expect(tiles).to_have_count(n)
+        for i in range(n):
             tiles.nth(i).click()
             expect(tiles.nth(i)).to_have_attribute('aria-pressed', 'true')
 
@@ -167,7 +168,7 @@ def run(page):
         assert page.evaluate('document.body.scrollWidth <= innerWidth'), width
     assert not faults, faults
     assert not unexpected, unexpected
-    print('Passed 3D inspection, nine sections, twelve looks, flash cues, beat takes, cancelled bar takes, fallback, image and video orientation, cut, playback, score reload, invalid file, responsive layout and request isolation.')
+    print('Passed 3D inspection, nine sections, sixteen looks, flash cues, beat takes, cancelled bar takes, fallback, image and video orientation, cut, playback, score reload, invalid file, responsive layout and request isolation.')
 
 
 with sync_playwright() as pw:

@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
-import { arrange, flashes, looks, levels, loadScore, nightMap, wallFrame, type Score } from './score';
+import { arrange, flashes, looks, levels, lookPresets, loadScore, nightMap, wallFrame, type Score } from './score';
 import { flashNames, scoreFlashes, shutterSweep } from '../studio/flashScore';
 import { festivalFace, festivalNightfall, raster, rehearsal, study, wall } from './rig';
 import { validateSet } from '../studio/scenic';
 import { fxSourceX } from '../studio/fx';
 import type { Stage } from '../studio/stage';
 import { whoElseShow } from '../studio/whoElse';
-import { DemoWall } from './demo';
+import { DemoWall, DemoWallSource } from './demo';
 import { nightfallRecordingShow } from '../studio/nightfallRecording';
 
 it('fits the wall and equipment to the full Nightfall stage without removing the pixel patch', () => {
@@ -155,4 +155,37 @@ it('previews a wall cut without altering the show or leaving an effects override
   const other=whoElseShow();
   wall.attach(other,51.5,true,edit);
   expect(wall.renderShow(other)).toBe(other);
+});
+
+it('preserves the first Nightfall build frame for frame and the amber diamonds while adding new reels', () => {
+  const now = arrange(), prior = arrange('original');
+  for (let i = 19 * 60; i <= 29 * 60; i++) expect(wallFrame(now, i / 60)).toEqual(wallFrame(prior, i / 60));
+  expect(wallFrame(now, 141)).toEqual(wallFrame(prior, 141));
+  expect(lookPresets().map(scene => scene.look)).toEqual(looks.map((_, i) => i));
+  expect([5, 31, 95, 156, 172].map(t => looks[wallFrame(now, t).look]))
+    .toEqual(['Umbra', 'Vault', 'Umbra', 'Crown', 'Umbra']);
+});
+
+it('Who Else answers the two voices in turn, leaves type alone and lands the offbeat and Us', () => {
+  const source = new DemoWallSource(), show = whoElseShow();
+  const sample = (t: number) => source.sample(show, t, true)?.frame;
+  const beat = 60 / 134, bar = (n: number) => .09 + (1 + n * 4) * beat;
+  expect(sample(4.08)!.beats).toBeCloseTo(0);
+  expect(sample(7.69)!.beats).toBeCloseTo(4);
+  expect(sample(4.08)!.ink).not.toEqual(sample(7.69)!.ink);
+  for (const t of [0, 11.4, 30.6, 39.8, 136.8, bar(80), bar(91), bar(112)]) expect(sample(t)).toBeUndefined();
+  expect(looks[sample(bar(8))!.look]).toBe('Vault');
+  expect(looks[sample(bar(28))!.look]).toBe('Duplex');
+  expect(sample(bar(28) + 2 * beat)!.stems[0]).toBeLessThan(.01);
+  expect(sample(bar(28) + 2.5 * beat)!.stems[0]).toBeCloseTo(1);
+  expect(looks[sample(bar(100))!.look]).toBe('Crown');
+  expect(sample(bar(100))!.photo?.kind).toBeDefined();
+  expect(source.sample(show, bar(100), false)!.frame.photo).toBeUndefined();
+  for (let n = 0; n < 112; n++) expect(sample(bar(n))?.photo?.kind).not.toBe(shutterSweep);
+  const screen = show.cues.find(c => c.name === 'Us')!.layers.find(l => l.name.startsWith('Screen · '))!;
+  const gain = sample(bar(100))!.gain;
+  screen.colors[0] = '#771acc';
+  screen.level *= .5;
+  expect(sample(bar(100))!.gain).toBeCloseTo(gain / 2);
+  expect(sample(bar(100))!.ink).toBe('#771acc');
 });

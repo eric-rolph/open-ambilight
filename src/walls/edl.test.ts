@@ -129,17 +129,19 @@ it('reopens every graphic reel, preserving old IDs and rejecting nonexistent loo
   expect(cuts.map(s => looks[s.look])).toEqual(looks);
   const text = cmx(cuts, recordingLength);
   expect(text).toContain('LOOK0012  V');
+  expect(text).toContain('LOOK0016  V');
+  expect(looks.slice(6,12)).toEqual(['Silk', 'Battens', 'Slipstream', 'Rotor', 'Blades', 'Prism']);
   expect(text).not.toContain('LOOK00012');
   const loaded = readCmx(text, recordingLength);
   expect(loaded.map(s => s.look)).toEqual(cuts.map(s => s.look));
   expect(cmx(loaded, recordingLength)).toEqual(text);
-  for (const reel of ['LOOK0000', 'LOOK0013', 'SLOT0007', 'LOOK00012'])
+  for (const reel of ['LOOK0000', 'LOOK0017', 'SLOT0007', 'LOOK00012'])
     expect(() => readCmx(text.replace('LOOK0001', reel), recordingLength)).toThrow();
 });
 
 it('keeps the demo and editor in sync and separates pattern and scenic directions', () => {
   const cuts = initialCuts(nightMap);
-  expect(cuts.map(c => c.look)).toEqual([6, 7, 8, 9, 6, 7, 10, 11, 6]);
+  expect(cuts.map(c => c.look)).toEqual([12, 7, 13, 9, 12, 7, 10, 15, 12]);
   for (const t of [4, 30.28, 46, 102, 121, 154])
     expect(wallFrame(cuts, t)).toMatchObject(wallFrame(arrange(), t));
   expect(draft(cuts, nightMap, 'cinema', 1).every(c => c.look < firstPattern && !c.flash)).toBe(true);

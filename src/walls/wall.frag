@@ -328,6 +328,153 @@ vec3 prism(vec2 p,float t,vec3 m,float px){
     c+=hue*.75*stroke(stripe(u-.37)/k,.004,px);
     return c*smoothstep(.03,.13,dist);
 }
+// Umbra. Refract the horizon through a glass moon. The same silhouette
+// returns over the piano break and sinks away with the final plucks.
+vec3 umbra(vec2 p,float t,vec3 m,float px){
+    float arc=t*tau/32.;
+    float swell=.5-.5*cos(arc);
+    float radius=.197+.084*swell+.025*m.y;
+    float surface=-.185;
+    float dy=p.y-surface;
+    float reflection=1.-step(0.,dy);
+    vec2 q=vec2(p.x,abs(dy)+surface);
+    float ripple=field(vec2(q.x*41.+t*.41,dy*295.-t*1.1))-.5;
+    q+=reflection*ripple*vec2(.16,.045)*(.22+3.*abs(dy));
+    vec2 d=q-vec2(.074*sin(arc),.068+.085*sin(arc));
+    float l=length(d),rim=l-radius;
+    vec2 normal=d/max(.001,l);
+    float phase=dot(normal,vec2(sin(arc),-cos(arc)));
+    float crescent=smoothstep(-.78,.83,phase);
+    float lens=sqrt(max(0.,1.-sq(l/radius)));
+    float body=1.-smoothstep(-px,px,rim);
+    vec2 u=mix(q,d*vec2(-.88,-1.15)*(.46+lens)+vec2(0.,.063),body);
+    vec3 tint=mix(ink,flare,crescent);
+    vec3 c=ink*(.018+.17*exp(-abs(dy)*12.-abs(p.x)*2.));
+    c+=stars(p-vec2(.001*t,0.),46.)*.58*(1.-body)*smoothstep(.0,.26,p.y);
+    c+=tint*(.18+.32*crescent)*exp(-abs(rim)*7.);
+    c=mix(c,.015*ink+(1.-lens)*tint*(.22+.54*crescent),body);
+    // A harp of points sweeps in front of the horizon. Neighboring strands
+    // use the same trajectory and split on the upper melodic line.
+    float bend=.062*sin(u.x*5.-arc*3.)+.057*sin(u.x*2.9+arc*2.);
+    for(int i=0;i<6;i++){
+        float f=float(i)/5.;
+        float wave=u.x*4.+f*1.72+arc*2.;
+        float h=bend+.048*sin(wave)-.085+f*(.082+.06*m.z);
+        float r=abs(u.y-h);
+        float glint=.5+.5*cos(wave*1.25+arc*2.);
+        float band=stroke(r,.002,px)*min(1.,.005/px);
+        float point=stripe(u.x*(27.+detail*33.)+t*.23+3.*f);
+        vec3 silkTint=mix(ink,flare,f);
+        c+=silkTint*(.13+.83*glint)*(.62*band+.068*exp(-r*34.));
+        c+=hot(silkTint)*band*stroke(point,.054,px*32.)*glint;
+    }
+    c+=tint*(.18+.82*crescent)*exp(-abs(rim)*48.);
+    c+=hot(tint)*stroke(rim,.0026+.002*m.z,px)*(.47+.82*crescent);
+    c+=flare*exp(-abs(dy)*42.-abs(p.x)*2.4);
+    c+=hot(flare)*stroke(dy,.002,px)*exp(-sq(p.x)*7.);
+    return c*mix(1.,(.38+.35*ripple)*exp(-2.5*abs(dy)),reflection);
+}
+
+// Vault. Nested, cropped facets race outwards, then flatten into a
+// diamond and fan out over four phrases. The central portal stays open.
+vec3 vault(vec2 p,float t,vec3 m,float px){
+    float cycle=t*tau/64.;
+    float drift=.5-.5*cos(cycle);
+    vec2 origin=vec2(.16*sin(cycle*2.),.055*sin(cycle*3.));
+    vec2 ray=p-origin;
+    float r=length(ray);
+    vec3 c=ink*.06*exp(-r*3.);
+    float lift=.5+.5*sin(cycle*4.);
+    float spread=.11+.17*drift+.024*m.y;
+    for(int i=0;i<8;i++){
+        // Wrap each shell beyond the camera or behind the dark pupil.
+        float u=fract((float(i)+t*.5)/8.);
+        float a=.44*sin(u*5.-cycle*2.)+.78*drift;
+        float z=.063*exp2(4.98*u);
+        vec2 q=abs(turn(a)*ray);
+        float diag=dot(q,vec2(.707107))-z;
+        float cap=max(q.x,q.y)-z*(1.12+.3*lift);
+        float d=max(diag,cap);
+        float major=.5+.5*cos((u*4.+t*.125)*tau);
+        float w=z*(.029+.06*major+.026*m.x);
+        float face=step(cap,diag);
+        float edge=(q.x-q.y)/z;
+        float shine=pow(.5+.5*cos(edge*3.5+u*8.-cycle*4.),6.);
+        float cut=stroke(d,w,px);
+        float fade=smoothstep(.04,.34,u)*(1.-smoothstep(.83,1.,u));
+        float seam=stroke(d-w,.003+.003*m.x,px);
+        float chisel=stroke(d+w*2.,.0017,px)*detail;
+        vec3 tint=mix(ink,flare,.12+.56*face+.24*major);
+        float lobe=clamp(.38+.54*edge*sign(q.x-q.y),0.,1.);
+        c+=fade*(tint*(cut*(.22+.8*shine+.22*face)+.42*chisel+.34*exp(-abs(d)*21.))+
+                hot(tint)*(seam*(.21+.65*major)+.67*shine*cut))*lobe;
+    }
+    float mask=smoothstep(spread*.39,spread,r);
+    return c*mask+ink*exp(-abs(r-spread*.76)*21.)*.16;
+}
+
+// Duplex. Two edge banks trade a travelling impulse. Subdivision lines
+// taper toward a quiet center, with a second, delayed colour in each bank.
+vec3 duplex(vec2 p,float t,vec3 m,float px){
+    float side=step(0.,p.x);
+    float x=abs(p.x);
+    float carrier=t*tau/8.+side*tau*.5;
+    float talk=.5+.5*cos(carrier);
+    float count=13.+floor(16.*detail);
+    float id=floor(x*count);
+    float cell=(id+.5)/count;
+    float d=abs(cell-x);
+    float attack=exp(-sq((cell-(.5+.36*sin(carrier)))*7.));
+    float wave=.5+.5*cos(cell*17.+carrier*2.);
+    float level=.045+.16*wave*wave*talk+.22*attack+.08*m.x;
+    float bloom=abs(p.y-.056*sin(carrier+cell*6.)*(1.-m.y));
+    float y=abs(p.y);
+    vec3 tint=mix(ink,flare,side);
+    vec3 reply=mix(flare,ink,side);
+    float cut=stroke(d,.29/count,px);
+    float bar=stroke(bloom,level,px)*cut;
+    float band=stroke(bloom-level,.005,px)*cut;
+    float gate=smoothstep(.045,.11,x);
+    vec3 c=tint*(bar*(.13+.69*talk+.55*attack)*(.25+.75*stroke(stripe(p.y*28.),.32,px*28.))+
+        .22*exp(-max(0.,bloom-level)*29.-d*60.));
+    c+=hot(tint)*band;
+    c+=reply*cut*(.3+.7*wave)*stroke(bloom-level-.039,.009,px);
+    c+=tint*stroke(y-.424,.002,px)*cut*(.21+attack);
+    c+=mix(tint,hot(tint),attack)*stroke(y,.0025,px);
+    return c*gate;
+}
+
+// Crown. Chromatic foils twist about a ring. Each petal is shaded
+// across its own normal, so a single light runs around the perimeter.
+vec3 crown(vec2 p,float t,vec3 m,float px){
+    float cycle=t*tau/32.;
+    vec2 q=p*vec2(.76+.17*cos(cycle*2.),1.);
+    float r=length(q);
+    float angle=atan(q.y,q.x+.00001)/tau;
+    float petals=6.+2.*floor(detail*4.);
+    float fan=.5-.5*cos(cycle*2.);
+    vec3 c=vec3(0.);
+    for(int i=0;i<3;i++){
+        float k=float(i);
+        float spin=angle+.057*k+.10*sin(cycle*2.-k);
+        float f=spin*petals+k*.07+(r-.3)*(1.7+1.9*fan);
+        float twist=.5+.5*cos(tau*f);
+        float inner=.108+k*.098+.026*m.y;
+        float outer=inner+(.111+.196*fan+.066*m.x)*(.26+.74*twist);
+        float bevel=abs(r-outer);
+        float gate=smoothstep(inner,inner+.05,r);
+        float metal=stroke(r,outer,px)*gate;
+        float gleam=pow(.5+.5*cos(4.*tau*spin+cycle*4.+sin(f*tau)),5.);
+        vec3 rainbow=.5+.5*cos(tau*(spin+r*.7-cycle/tau+vec3(0.,.66,.33)));
+        vec3 tint=mix(mix(ink,flare,twist),rainbow*rainbow,.72);
+        vec3 face=tint*(.11+.4*twist+.68*gleam)+hot(tint)*(.23*gleam);
+        c=mix(c,face,metal);
+        c+=gate*(tint*(.29*exp(-bevel*31.)+.79*stroke(bevel,.006,px))+
+           hot(tint)*stroke(bevel,.002,px)*(.37+gleam));
+    }
+    return c;
+}
+
 vec3 flashLight(vec2 p) {
     float age=photo.x,seed=photo.y;
     vec3 cold=vec3(.84,.94,1.);
@@ -379,7 +526,7 @@ vec3 flashLight(vec2 p) {
     float dt=age-.20*(.5+.5*p.x*sign(sin(seed)+.001));
     return cold*step(0.,dt)*exp(-max(0.,dt-.028)*18.)*(.4+.74*step(.13,fract(p.x*8.)));
 }
-// A loop containing twelve effects can be unrolled into a very expensive
+// A loop containing all effects can be unrolled into a very expensive
 // program by D3D11. Coalesce identical looks and shade each at most once.
 float weightFor(int i){
     return (look==i?max(0.,1.-patternWeight.x-patternWeight.y):0.)
@@ -425,6 +572,10 @@ void main(){
     w=weightFor(9); if(w>0.) color+=w*rotor(p,beats,m,pixel);
     w=weightFor(10); if(w>0.) color+=w*blades(p,beats,m,pixel);
     w=weightFor(11); if(w>0.) color+=w*prism(p,beats,m,pixel);
+    w=weightFor(12); if(w>0.) color+=w*umbra(p,beats,m,pixel);
+    w=weightFor(13); if(w>0.) color+=w*vault(p,beats,m,pixel);
+    w=weightFor(14); if(w>0.) color+=w*duplex(p,beats,m,pixel);
+    w=weightFor(15); if(w>0.) color+=w*crown(p,beats,m,pixel);
     if(sourceMix>0.){
         vec2 ratio=vec2(2./mediaAspect,mediaAspect/2.);
         vec2 q=(uv-.5)*(fitMode==1?max(vec2(1.),ratio):min(vec2(1.),ratio));
