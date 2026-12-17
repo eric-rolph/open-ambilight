@@ -287,7 +287,7 @@ function color(s: string) {
 }
 
 function poseClock(
-  attr: 'pan' | 'tilt' | 'zoom' | 'gobo' | GoboWheel | NativeLane,
+  attr: 'pan' | 'tilt' | 'zoom' | 'iris' | 'frost' | 'gobo' | GoboWheel | NativeLane,
   time: Timing | undefined,
   mix: number,
 ) {
@@ -344,7 +344,7 @@ export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[]
         if (
           attr === 'pan' ||
           attr === 'tilt' ||
-          attr === 'zoom' ||
+          attr === 'zoom' || attr === 'iris' || attr === 'frost' ||
           attr === 'gobo' ||
           isWheel(attr) ||
           isNative(attr)
@@ -406,9 +406,10 @@ function pixelValue(dest: Float64Array, i: number, lane:'level'|'color') {
   return lane === 'level' ? Math.max(dest[i],dest[i+1],dest[i+2])/255 : [dest[i],dest[i+1],dest[i+2]];
 }
 
-function poseValue(aim:Aim, f:Fixture, attr:'pan'|'tilt'|'zoom'|'gobo'|GoboWheel|NativeLane) {
+function poseValue(aim:Aim, f:Fixture, attr:'pan'|'tilt'|'zoom'|'iris'|'frost'|'gobo'|GoboWheel|NativeLane) {
   if (isNative(attr)) return aim.native?.[attr] ?? 0;
   if (isWheel(attr) || attr === 'gobo') return aim[attr] ?? null;
+  if (attr === 'iris' || attr === 'frost') return aim[attr] ?? (attr === 'iris' ? 1 : 0);
   const [axis,sign] = trackedAxis(f,attr,1);
   // Undo the batten's world-axis mapping to report in the programmed axis.
   return sign * (aim[axis] ?? lens(f));
@@ -490,7 +491,7 @@ export function mixClaims(
       if (
         attr === 'pan' ||
         attr === 'tilt' ||
-        attr === 'zoom' ||
+        attr === 'zoom' || attr === 'iris' || attr === 'frost' ||
         attr === 'gobo' ||
         isWheel(attr) ||
         isNative(attr)
@@ -511,6 +512,9 @@ export function mixClaims(
               aim.gobo = (fraction(c, mix) < 0.5 ? (c.from ?? c.to) : (c.to ?? c.from)) as Aim['gobo'];
               aim.rotation = 0;
             }
+          } else if (attr === 'iris' || attr === 'frost') {
+            const start = aim[attr] ?? (attr === 'iris' ? 1 : 0);
+            aim[attr] = start + (numberAt(c, mix) - start) * w;
           } else {
             const [key, target] = trackedAxis(f, attr, numberAt(c, mix));
             const start = aim[key] ?? lens(f);

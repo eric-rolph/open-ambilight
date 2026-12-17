@@ -282,12 +282,15 @@ function protectedInput(c: Cue, f: Fixture, attr: Attribute, covers: Covers) {
         usesLayerColor(c, f, l) && l.choreography?.keys.some(p => p[k === 'level' ? 'level' : 'hue'] !== undefined))
       return 'choreography';
   }
-  if (axis || k === 'zoom') {
-    const { focusPath, motion, lenses: { zoom } } = animationOwners(c, f, covers);
+  if (axis || k === 'zoom' || k === 'iris' || k === 'frost') {
+    const { focusPath, motion, lenses } = animationOwners(c, f, covers);
     if (axis && focusPath && fieldKept(focusPath, 'focusPath')) return 'focusPath';
     if (axis && motion && fieldKept(motion, 'choreography')) return 'choreography';
-    if (k === 'zoom' && zoom && fieldKept(zoom, 'choreography') &&
-        zoom.choreography?.keys.some(p => p.zoom !== undefined)) return 'choreography';
+    if (!axis) {
+      const lens = lenses[k];
+      if (lens && fieldKept(lens, 'choreography') &&
+          lens.choreography?.keys.some(p => p[k] !== undefined)) return 'choreography';
+    }
   }
 }
 

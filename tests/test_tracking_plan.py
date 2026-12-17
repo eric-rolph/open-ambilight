@@ -19,6 +19,38 @@ def request(brief, context=SHOW):
 
 
 class TrackingPlanTests(unittest.TestCase):
+    def test_optical_percentages_are_bound_on_cues_and_playbacks(self):
+        first = "cue 1 fixture 3 gobo iris only"
+        expected = [first, "cue 2 fixture selected iris 78.125% only",
+                    "executor 4 step 2 fixture 2 frost 50% track",
+                    "cue 3 fixtures 6-2 frost 0% to 100% only",
+                    "executor 1 step 3 fixtures 1-3 iris 80% to 25.5% track",
+                    "cue 4 fixture 2 iris release",
+                    "executor 1 step 3 assert fixture 3 frost"]
+        data = request("; ".join(["Cue 2 only, set the selected fixture iris to 78.125 percent",
+                                  "Track fixture 2 frost at 50% from playback 4 step 2",
+                                  *expected[3:]]), SHOW + "\nPrevious draft:\n" + first)
+        complete = Mock(return_value={"commands": expected})
+        self.assertEqual(ai.direct(data, complete=complete), complete.return_value)
+        for i, old, new in [(1, "iris", "level"), (1, "78.125", "78.126"),
+                            (2, "frost", "iris"), (3, "100%", "99%"), (4, "25.5%", "0%")]:
+            wrong = expected.copy()
+            wrong[i] = wrong[i].replace(old, new)
+            with self.subTest(replacement=wrong[i]), self.assertRaises(ai.ModelError):
+                ai.direct(data, complete=Mock(return_value={"commands": wrong}))
+
+    def test_invalid_beam_percentages_never_reach_provider(self):
+        complete = Mock()
+        for line in ["cue 1 fixture 3 iris 85 only", "cue 2 fixture 4 frost 100.001% track",
+                     "cue 2 fixture 4 iris -0% only", "cue 1 fixture 2 frost 62.1234% track",
+                     "cue 3 fixtures 2-5 iris 20% to 110% only",
+                     "executor 1 step 1 fixture 3 frost -30% track",
+                     "cue 1 fixture 3 cells 1-3 iris 50% only",
+                     "cue 1 fixture 3 cell 1 frost release", "cue 1 fixture 3 gobo iris 60% only"]:
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                ai.direct(request(line), complete=complete)
+        complete.assert_not_called()
+
     def test_timing_and_range_grammars_stay_distinct(self):
         from tracking_plan import tracking_rules
         for line in ["cue 1 fixtures 1-3 pan from 10% to 80%", "cue 1 fixtures 1-2 delay pan until 20%"]:

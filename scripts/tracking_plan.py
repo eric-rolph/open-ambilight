@@ -4,7 +4,9 @@ import re
 
 PROMPT = (
     "Return exactly one command per row below, in this order. Preserve each cue, executor, step, fixture, "
-    "cell, attribute, operation, degrees, gobo, physical wheel slot, spin direction, motor percentage and literal hex value. Replace <RGB> with a "
+    "cell, attribute, operation, degrees, gobo, physical wheel slot, spin direction, motor percentage and literal hex value. "
+    "Iris is the percentage open and frost is the amount of diffusion. Keep both percentages exactly. "
+    "Gobo iris selects a pattern, independent of iris travel. Replace <RGB> with a "
     "nonblack six-digit #RRGGBB shade fitting that row's brief. Track carries forward. "
     "Only restores the next cue or step. Release returns control to the underlying look. "
     "Keep range order, both fan endpoints and the word to exactly as given. "
@@ -26,7 +28,9 @@ WHEELS = {"fixedgobo": 10, "indexedgobo": 7, "secondgobo": 7, "prism1": 1, "pris
 MACRO = r"macro(?:[1-9]|1[0-6])"
 MOTOR = r"(?:blade[1-4][ab]|moduleturn)"
 SPIN = r"[1-7]@(?:index(?:0|[1-9][0-9]?|100)|(?:step)?(?:forward|reverse)(?:[1-9][0-9]?|100))"
-ATTR = rf"(?:(?:cell {CELL} )?(?:level|color)|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|secondgobo|prism[12]|{MOTOR})"
+OPTICAL = r"(?:iris|frost)"
+FIXTURE_ATTR = rf"(?:pan|tilt|zoom|{OPTICAL}|gobo|fixedgobo|indexedgobo|secondgobo|prism[12]|{MOTOR})"
+ATTR = rf"(?:(?:cell {CELL} )?(?:level|color)|{FIXTURE_ATTR})"
 PLAYBACK = re.compile(r"\b(?:executor|playback) ([1-9][0-9]?) step ([1-9][0-9]?)\b", re.I)
 OWNERSHIP = re.compile(
     rf"(?:executor|playback) ([1-9][0-9]?) "
@@ -96,6 +100,10 @@ def _parse(line, prior):
     gobo = re.fullmatch(rf"gobo (?:to )?({GOBO})", value)
     if gobo:
         return cue, fixture, "gobo", gobo[1], mode
+    value = re.sub(r"(?<=[0-9]) percent$", "%", value)
+    optical = re.fullmatch(rf"({OPTICAL}) (?:to |at )?({LEVEL})", value)
+    if optical:
+        return cue, fixture, optical[1], optical[2], mode
     motor = re.fullmatch(rf"({MOTOR}) (?:to |at )?(-?{LEVEL})", value)
     if motor:
         return cue, fixture, motor[1], motor[2], mode
@@ -111,7 +119,6 @@ def _parse(line, prior):
         return cue, fixture, wheel[1], wheel[2], mode
     cell = re.fullmatch(rf"(cell {CELL} )(?:(?:at|to) )?(.+)", value)
     prefix, value = cell.groups() if cell else ("", value)
-    value = re.sub(r"(?<=[0-9]) percent$", "%", value)
     dimmer = re.fullmatch(rf"(?:(?:level|intensity|dimmer) (?:at |to )?)?({LEVEL})", value)
     if dimmer:
         return cue, fixture, prefix + "level", dimmer[1], mode
@@ -194,9 +201,9 @@ def _attribute_rule(attr, value, mode, literal):
         if not re.fullmatch(GOBO, value):
             raise ValueError("Choose a supported gobo pattern.")
         rule = value + " " + mode
-    elif attr.endswith("level"):
+    elif attr.endswith("level") or re.fullmatch(OPTICAL, attr):
         if not re.fullmatch(LEVEL, value) or float(value[:-1]) > 100:
-            raise ValueError("Use a level from 0% to 100%.")
+            raise ValueError(f"Use {attr} from 0% to 100%.")
         rule = literal(value).replace(r"\.", "[.]") + " " + mode
     else:
         if not re.fullmatch(rf"(?:{HEX}|{SHADE})", value, re.I) or value == "#000000":
@@ -211,7 +218,7 @@ def _range_rule(line, cues, fixtures, selected, literal):
         rf"(?:cue ({CUE})|(?:executor|playback) ([1-9]\d?) step ([1-9]\d?)) "
         rf"fixtures? ({FIXTURE})(?:-([1-9]\d{{0,3}}))? "
         rf"(?:cells? ({CELL})(?:-({CELL}))? )?"
-        rf"(level|color|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|secondgobo|prism[12]|{MOTOR}) "
+        rf"(level|color|{FIXTURE_ATTR}) "
         r"(?:(\S+)(?: to (\S+))? (track|only)|(release|clear|block))", line.lower())
     if not m or not (m[5] or m[7] or m[10]):
         return
@@ -229,7 +236,7 @@ def _range_rule(line, cues, fixtures, selected, literal):
     size = (abs(start - int(last or start)) + 1) * (abs(int(cell or 1) - int(end or cell or 1)) + 1)
     if size > 8192 or (b and size < 2):
         raise ValueError("Use up to 8,192 targets and at least two for a fan.")
-    if b and field not in (*ANGLES, "level") and not re.fullmatch(MOTOR, field):
+    if b and field not in (*ANGLES, "level") and not re.fullmatch(rf"{MOTOR}|{OPTICAL}", field):
         raise ValueError("Choose a numeric parameter for a fan.")
     prefix = (f"executor {slot} step {step}" if slot else f"cue {cue}") + (
         f" fixtures {first}-{last}" if last else f" fixture {first}")
@@ -260,7 +267,7 @@ def tracking_rules(brief, context, literal, limit, max_line=240):
                          r"\bcue \S+,? (?:track |set )?(?:the )?(?:selected )?fixture\b", words)
     attribute = re.search(r"\bfixture \S+ (?:level|colou?r|intensity|dimmer|(?:at|to) [0-9.]+%)", words)
     if not attribute and re.search(r"\bcue\b", words):
-        attribute = re.search(r"\bfixture \S+ (?:cell|pan|tilt|zoom|blade ?[1-4] ?[ab]|module ?turn|prism ?[12]|(?:circular|linear) prism|(?:(?:fixed|indexed|second) ?)?gobo)\b", words)
+        attribute = re.search(rf"\bfixture \S+ (?:cell|pan|tilt|zoom|{OPTICAL}|blade ?[1-4] ?[ab]|module ?turn|prism ?[12]|(?:circular|linear) prism|(?:(?:fixed|indexed|second) ?)?gobo)\b", words)
     if not rules_edit and not dense and not explicit and not PLAYBACK.search(words) and (
             not attribute or re.search(r"\b(?:timing|mark|snap|delay|fan|part)\b", words)):
         return

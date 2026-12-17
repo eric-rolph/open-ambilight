@@ -304,7 +304,7 @@ export function applyLine(original: Session, input: string): Session {
     if (m[2]) return applyLine(s, 'At ' + m[2]);
   } else if ((m = /^at\s+(?:([a-z]+\d?[ab]?)\s+)?(\S+)$/i.exec(line))) {
     const attr = lanes.find((a) => a.toLowerCase() === (m![1] ?? 'level').toLowerCase());
-    if (!attr || ['iris', 'frost', 'focusDistance'].includes(attr))
+    if (!attr || attr === 'focusDistance')
       throw Error('Use a tracking attribute, or design optical steps under Preset.');
     const raw = m[2].replace(/%$/, '');
     const value =

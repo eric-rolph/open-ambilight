@@ -6,8 +6,8 @@ import type { SpeedMasters } from './speedMasters';
 import type { RecipeLane, RecipeTime } from './transition';
 import { beamControls } from './beamControl';
 
-export type Lane = (typeof attributes)[number] | 'iris' | 'frost' | 'focusDistance';
-export const lanes: readonly Lane[] = [...attributes, 'iris', 'frost', 'focusDistance'];
+export type Lane = (typeof attributes)[number] | 'focusDistance';
+export const lanes: readonly Lane[] = [...attributes, 'focusDistance'];
 export type Value = string | number;
 export type Step = {
   value?: Value;

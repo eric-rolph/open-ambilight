@@ -26,15 +26,15 @@ import {
 } from './tracking';
 
 const command =
-  /^cue\s+(current|[1-9]\d*)\s+fixtures?\s+(selected|[1-9]\d*(?:-[1-9]\d*)?)\s+(?:cells?\s+([1-9]\d{0,5}(?:-[1-9]\d{0,5})?)\s+)?(level|color|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|secondgobo|prism1|prism2|blade[1-4][ab]|moduleturn)\s+(?:(\S+)(?:\s+to\s+(\S+))?\s+(track|only)|(block|release|clear))$/i;
+  /^cue\s+(current|[1-9]\d*)\s+fixtures?\s+(selected|[1-9]\d*(?:-[1-9]\d*)?)\s+(?:cells?\s+([1-9]\d{0,5}(?:-[1-9]\d{0,5})?)\s+)?(level|color|pan|tilt|zoom|iris|frost|gobo|fixedgobo|indexedgobo|secondgobo|prism1|prism2|blade[1-4][ab]|moduleturn)\s+(?:(\S+)(?:\s+to\s+(\S+))?\s+(track|only)|(block|release|clear))$/i;
 function parseValue(field: string, value?: string) {
   if (!value) return;
   if (isNative(field)) {
     if (!/^-?\d{1,3}(?:\.\d{1,3})?%$/.test(value)) throw Error('Use a percentage of native motor travel.');
     return parseFloat(value) / 100;
   }
-  if (field === 'level') {
-    if (!/^\d{1,3}(?:\.\d{1,3})?%$/.test(value)) throw Error('Use a level percentage.');
+  if (field === 'level' || field === 'iris' || field === 'frost') {
+    if (!/^\d{1,3}(?:\.\d{1,3})?%$/.test(value)) throw Error('Use a ' + field + ' percentage.');
     return parseFloat(value) / 100;
   }
   if (field === 'color' || field === 'gobo') return value.toLowerCase();
@@ -213,6 +213,8 @@ export function trackingContext(show: Show, index: number, fixture: number) {
   const allowed = (['pan', 'tilt', 'zoom'] as const)
     .filter((a) => !trackingIssue(f, a))
     .map((a) => a + ' ' + trackingBounds(f, a).join(' to ') + ' degrees');
+  for (const lane of ['iris', 'frost'] as const)
+    if (!trackingIssue(f, lane)) allowed.push(lane + ' 0% to 100%');
   if (!trackingIssue(f, 'gobo')) allowed.push('gobo preview only');
   if (nativeMap(f.personality))
     allowed.push('Native blade1a, blade1b through blade4b 0% to 100%, moduleturn -100% to 100%. Fixture order only. Never infer projected orientation.');

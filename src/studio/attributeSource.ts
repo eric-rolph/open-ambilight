@@ -78,6 +78,16 @@ function lookSource(show: Stack, index: number, f: Fixture, attr: Attribute) {
       contributions.push([layerLabel(show, chosen, point ? 'point' : 'move'), label,
         origin(chosen, field), note].filter(Boolean).join(' · '));
     }
+  } else if (attr === 'iris' || attr === 'frost') {
+    const layer = layers.find(l => l.level && (l[attr] !== undefined ||
+      l.choreography?.keys.some(k => k[attr] !== undefined)));
+    const keys = layer?.choreography?.keys.some(k => k[attr] !== undefined);
+    const pct = (v: number) => +(v * 100).toFixed(2) + '%';
+    title = layer ? 'Beam layer' : 'Fixture default';
+    if (layer) {
+      contributions.push([layerLabel(show, layer, 'beam'), keys ? 'Optical keyframes' : pct(layer[attr]!),
+        origin(layer, keys ? 'choreography' : attr)].join(' · '));
+    } else contributions.push(pct(f[attr] ?? (attr === 'iris' ? 1 : 0)));
   } else if (attr === 'zoom' || attr === 'gobo') {
     const layer = layers.find(l => l.level && (l[attr] !== undefined ||
       (attr === 'zoom' && l.choreography?.keys.some(k => k.zoom !== undefined))));
@@ -153,7 +163,7 @@ export function attributeSource(
   if (playback) {
     notes.push('Live → Track shows competing claims, faders and priority.');
   } else if (!effective) {
-    if (cue.arc && !isWheel(attr) && !isNative(attr) && attr !== 'gobo') {
+    if (cue.arc && !isWheel(attr) && !isNative(attr) && attr !== 'gobo' && attr !== 'iris' && attr !== 'frost') {
       const key = attr === 'zoom' ? 'width' : attr === 'pan' || attr === 'tilt' ? 'motion' : 'level';
       notes.push(['Song arc ' + key + ' ' + cue.arc[key] + '%', origin(cue, 'arc.' + key),
         cue.arc.locked && 'Arc locked'].filter(Boolean).join(' · '));

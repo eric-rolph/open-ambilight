@@ -39,6 +39,7 @@ const banks = {
   light: ['Light', 'Sun'],
   position: ['Position', 'Move'],
   beam: ['Beam', 'Aperture'],
+  aperture: ['Iris & frost', 'Aperture'],
   wheels: ['Wheels', 'Disc3'],
   prisms: ['Prisms', 'Aperture'],
   blades: ['Blades', 'Maximize'],
@@ -50,6 +51,7 @@ function pair(bank: Bank, n: number, blade: NativeLane, second = false): [Attrib
     case 'light': return ['level', 'color'];
     case 'position': return ['pan', 'tilt'];
     case 'beam': return ['zoom', 'gobo'];
+    case 'aperture': return ['iris', 'frost'];
     case 'wheels': return ['fixedGobo', second ? 'secondGobo' : 'indexedGobo'];
     case 'prisms': return ['prism1', 'prism2'];
     case 'blades': return [blade, 'moduleturn'];
@@ -58,6 +60,8 @@ function pair(bank: Bank, n: number, blade: NativeLane, second = false): [Attrib
 }
 const isColor = (attr: Attribute) => attr === 'color' || attr.endsWith(':color');
 const isLevel = (attr: Attribute) => attr === 'level' || attr.endsWith(':level');
+const isAperture = (attr: Attribute) => attr === 'iris' || attr === 'frost';
+const isPercent = (attr: Attribute) => isLevel(attr) || isNative(attr) || isAperture(attr);
 const isAngle = (attr: Attribute) => attr === 'pan' || attr === 'tilt' || attr === 'zoom';
 const lane = (attr: Attribute) => '[data-t-lane="' + attr + '"]';
 type Pattern = keyof typeof patterns;
@@ -94,7 +98,7 @@ function cell(t: Trace | undefined, index: number, attr: Attribute, num: (i: num
             ? 'Release'
             : 'Move';
   const color = isColor(attr) && typeof t?.value === 'string' ? `<i style="background:${esc(t.value)}"></i>` : '';
-  const bar = isLevel(attr) && typeof t?.value === 'number' ? `<b style="width:${t.value * 100}%"></b>` : '';
+  const bar = (isLevel(attr) || isAperture(attr)) && typeof t?.value === 'number' ? `<b style="width:${t.value * 100}%"></b>` : '';
   const name = trackLabel(t, attr);
   const resolved = t?.value == null && fallback ? fallback : name;
   const tip = t ? num(t.index) + ' · ' + describeMove(t, attr).replace(name, resolved) +
@@ -537,16 +541,18 @@ export function openTracking(
       pattern = (active?.value as Pattern | undefined) ?? f.gobo ?? 'open';
       hint = 'Preview only. These patterns leave the physical wheel unchanged.' +
         (show.equipmentPreview ? ' Turn off equipment matching to see them.' : '');
-    } else if (isLevel(attr) || isNative(attr)) {
+    } else if (isPercent(attr)) {
       for (const key of ['fader','percent']) {
         const el = input(key);
         el.min = attr === 'moduleturn' ? '-100' : '0';
-        el.setAttribute('aria-label', (isNative(attr) ? nativeLabel(attr) : 'Level') + ' percent' + (key === 'fader' ? ' slider' : ''));
+        el.setAttribute('aria-label', (isLevel(attr) ? 'Level' : attributeLabel(attr)) + ' percent' + (key === 'fader' ? ' slider' : ''));
       }
       input('fader').value = input('percent').value = String(
-        typeof startValue === 'number' ? +(startValue * 100).toFixed(4) : isNative(attr) ? 0 : 50,
+        typeof startValue === 'number' ? +(startValue * 100).toFixed(4) : attr === 'iris' ? 100 : isNative(attr) || attr === 'frost' ? 0 : 50,
       );
       hint = attr === 'moduleturn' ? '−100% to +100% travel · 0% centered · nominal ±' + nativeMap(f.personality)?.arc + '°'
+        : attr === 'iris' ? '0% minimum aperture · 100% full diameter.'
+        : attr === 'frost' ? '0% clear · 100% maximum diffusion. Indexed filters use the nearest available stop.'
         : isNative(attr) ? '0% open · 100% full travel. The opposite end has its own track.'
         : attr === 'level'
         ? 'Sets fixture brightness before masters. Individual cell moves take precedence.'
@@ -574,7 +580,7 @@ export function openTracking(
       b.disabled = k === 'clear' ? !stored : !!unsupported || (k === 'block' && !active);
     }
     const usesValue = !unsupported && (op === 'only' || op === 'track');
-    const fan = usesValue && (isLevel(attr) || isNative(attr) || isAngle(attr));
+    const fan = usesValue && (isPercent(attr) || isAngle(attr));
     field('range').hidden = !!unsupported && op !== 'clear';
     field('selection').hidden = !multi.checked;
     field('cell-range').hidden = bank !== 'emitters';
@@ -582,7 +588,7 @@ export function openTracking(
     field('fan').querySelector('span')!.textContent = isAngle(attr) ? 'Fan end °' : 'Fan end %';
     field('order').textContent = 'Include the selection. Enter ranges like 1-8, 12 or 8-1.' +
       (fan ? ' Values follow the entered order' + (bank === 'emitters' ? ', cells first.' : '.') : '');
-    field('level').hidden = !(usesValue && (isLevel(attr) || isNative(attr)));
+    field('level').hidden = !(usesValue && (isPercent(attr)));
     field('color').hidden = !(usesValue && isColor(attr));
     field('angle').hidden = !(usesValue && isAngle(attr));
     field('gobo').hidden = !(usesValue && attr === 'gobo');
@@ -637,7 +643,7 @@ export function openTracking(
           throw Error('Choose a whole percent within the index (0–100) or rotation (1–100) range.');
         const rate = input('rate').valueAsNumber;
         const value = !usesValue ? undefined
-          : isLevel(attr) || isNative(attr) ? input('percent').valueAsNumber / 100
+          : isPercent(attr) ? input('percent').valueAsNumber / 100
           : isColor(attr) ? input('hex').value.trim()
           : attr === 'gobo' ? pattern
           : isWheel(attr) ? (spinning && direction !== 'home' && (rate || vl) ? selectedSlot + '@' + direction + rate : selectedSlot)

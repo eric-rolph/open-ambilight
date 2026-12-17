@@ -24,6 +24,8 @@ export type TrackingRow = {
   pan?: Move<number>;
   tilt?: Move<number>;
   zoom?: Move<number>;
+  iris?: Move<number>;
+  frost?: Move<number>;
   gobo?: Move<Gobo>;
   fixedGobo?: Move<string>;
   indexedGobo?: Move<string>;
@@ -38,6 +40,8 @@ export type TrackedLook = CellLook & NativeFrame & {
   pan?: number;
   tilt?: number;
   zoom?: number;
+  iris?: number;
+  frost?: number;
   gobo?: Gobo;
   fixedGobo?: string;
   indexedGobo?: string;
@@ -89,6 +93,9 @@ function valueIssue(attr: Attribute, v: unknown, f?: Fixture) {
   } else if (isWheel(attr)) {
     if (!catalogGobo(attr, v)) return attr === 'prism1' || attr === 'prism2'
       ? 'Choose a documented prism position and speed.' : 'Choose a documented factory gobo position.';
+  } else if (attr === 'iris' || attr === 'frost') {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1)
+      return 'Set ' + attr + ' from 0% to 100%.';
   } else if (attr === 'level' || attr.endsWith(':level')) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1)
       return 'Set a tracked level from 0% to 100%.';
@@ -122,7 +129,8 @@ export function trackingIssue(f: Fixture, attr: Attribute, value?: unknown): str
       return 'Gobo position does not match this factory mode.';
     if (typeof value === 'string' && value.includes('@') && !driveWidth(f.personality!, attr))
       return 'No verified rotation drive for this wheel on the selected profile.';
-  } else if (attr === 'color' || attr === 'pan' || attr === 'tilt' || attr === 'zoom') {
+  } else if (attr === 'color' || attr === 'pan' || attr === 'tilt' || attr === 'zoom' ||
+    attr === 'iris' || attr === 'frost') {
     if (!equipment(f).controls[attr]) return 'No ' + (attr === 'color' ? 'full color' : attr) + ' mapping.';
   }
   if (value !== undefined && value !== null) return valueIssue(attr, value, f);
