@@ -1,4 +1,4 @@
-import { applyDesignCommand } from './designCommands';
+import { applyDesignCommand, type DesignGuard } from './designCommands';
 import {
   blends,
   cueAt,
@@ -525,7 +525,7 @@ export function timingPreview(show: Show, index: number, partNumber?: number) {
   return cue.time + Math.min(duration, available) / 2;
 }
 
-export function applyCueCommand(show: Show, line: string, active: number, layer: number): Result | undefined {
+export function applyCueCommand(show: Show, line: string, active: number, layer: number, guards?: DesignGuard[]): Result | undefined {
   const input = line.trim();
   if (!/^(?:(?:insert|add)\s+)?cues?\b/i.test(input)) return;
   if (/[\x00-\x1f]/.test(input)) throw Error('Use one cue command per line.');
@@ -539,7 +539,7 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
   if (!/^cues?\s+/i.test(input)) throw Error('Try insert cue at 0:30 Lights up.');
   const { selected, action, arc, locking, locked } = cueEdit(show.cues, input, active);
   const design = /^design\s+(.+)$/i.exec(action);
-  if (design) return applyDesignCommand(show,selected,design[1]);
+  if (design) return applyDesignCommand(show, selected, design[1], guards);
   const pixels = /^pixels\s+(.+)$/i.exec(action);
   if (pixels) return pixelCommand(show, selected, pixels[1]);
   if (arc) {

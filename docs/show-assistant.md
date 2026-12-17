@@ -64,6 +64,18 @@ With a model connected, ask “On cue 1, design a bold level loop for fixtures 1
 
 Review the group, preset, step values and timing in the proposal. Applying adds a fresh selection and a selective preset for each line. Adjust the new objects in the programmer. Existing recipes, protected layers, locked song sections, tracked values and incompatible fixture assignments can block a proposal. Keep other edits in a separate draft.
 
+## Pixels and optics
+
+Open **Show assistant → Pixels & optics** to put a pattern and a wheel change on the same cue. For a proposal from a [local assistant](studio-mcp.md#direct-pixels-and-optics-together), choose **Edit pixels & optics** under the numbered design step. Choose the cue within the step to adjust that cue alone.
+
+1. Select **Matrix** or **Strip**. The six thumbnails show the pattern at full level. Choose **Keep pixels** to work on optics alone. Existing shared patterns require explicit permission to change. Fixture bank overrides keep priority.
+2. Choose a backing and level. **Follow lights** changes with the cue. **Contrast** picks a swatch from the cue palette at programming time. **Keep color**, **Keep pattern** and **Keep level** leave individual controls out of the command.
+3. Choose a gobo texture, linear or circular prism, or open wheels. Check how many fixtures will change and where tracking returns. A locked cue, blackout, protected selection or unavailable fixture can prevent the edit. Use **Fixture optics** to pick a specific wheel and insert on individual heads.
+4. Choose **Compare stage**. Editing an existing draft compares that draft with your revision. For a matrix, the comparison starts in Patch view so a video layer cannot hide the pixel changes. Switch back to the show wall to check the complete composition.
+5. **Update preview** or **Add to preview** rebuilds the entire draft. You can still edit other steps. **Apply changes** commits the reviewed draft as one undoable edit.
+
+For example, on Nightfall Showcase try `cue 7 design matrix pattern orbit backing jade pixels 61 optic fan`. The original profile selects 168 compatible fixtures at cue 7. Try **Ripple** with **Gobo texture**, then compare at the same instant. Use **Pixel design** below for speed, detail, musical response and per-bank changes.
+
 ## Pixel design
 
 Open [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint), then **Assistant → Pixel design**. The full song has a fixed 32-cue draft prepared with a local model. It plays without calling a provider. Use the audio menu to compare Nightfall mixes at the current song time. Each mix saves separately.

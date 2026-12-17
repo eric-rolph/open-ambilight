@@ -2,6 +2,8 @@ import { arcPalettes, artistReason } from './arcLook';
 import { arcOf } from './arcPlan';
 import { applyArtistOptics } from './artistOptics';
 import { applyArtistPixels } from './artistPixels';
+import { goboWheels } from './goboSlots';
+import { instruction } from './tracking';
 import type { Show } from './model';
 import { patterns, type PixelKind, type PixelPattern } from './pixelLook';
 import { maxCommand, planSteps } from './planSteps';
@@ -186,9 +188,49 @@ export function applyDesigns(show: Show, requests: ReadonlyMap<number, Design>, 
   return result;
 }
 
-export function applyDesignCommand(show: Show, selected: number[], text: string) {
+export type DesignGuard = (final: Show) => void;
+
+// Bind the preview to the actual cue IDs and wheel instructions, including
+// the following cue. A later delete or move must not strand an insert.
+function designGuard(before: Show, after: Show, requests: ReadonlyMap<number, Design>): DesignGuard {
+  const slots = new Map<number, string | undefined>();
+  const wheels: { i: number; fixture: string; lane: (typeof goboWheels)[number]; value: string }[] = [];
+  const check = new Set<number>();
+  for (const [i, d] of requests) {
+    slots.set(i, after.cues[i].id);
+    if (!d.optic) continue;
+    slots.set(i + 1, after.cues[i + 1]?.id);
+    check.add(i);
+    if (after.cues[i + 1]) check.add(i + 1);
+  }
+  for (const i of check)
+    for (const [fixture, row] of Object.entries(after.cues[i].tracking ?? {}))
+      for (const lane of goboWheels) {
+        const move = row[lane];
+        if (!move || move === instruction(before.cues[i], fixture, lane)) continue;
+        if (JSON.stringify(move) !== JSON.stringify(instruction(before.cues[i], fixture, lane)))
+          wheels.push({ i, fixture, lane, value: JSON.stringify(move) });
+      }
+  return (final) => {
+    for (const [i, id] of slots)
+      if (final.cues[i]?.id !== id)
+        throw Error(
+          'Cue ' +
+            (i + 1) +
+            ' moved or disappeared. Edit the timeline before programming pixels, optics and restores.',
+        );
+    for (const { i, fixture, lane, value } of wheels)
+      if (JSON.stringify(instruction(final.cues[i], fixture, lane)) !== value)
+        throw Error(
+          'A later step changed the wheel or restore at cue ' + (i + 1) + '. Revise the design step first.',
+        );
+  };
+}
+
+export function applyDesignCommand(show: Show, selected: number[], text: string, guards?: DesignGuard[]) {
   const { requests, artist } = unpack(selected, text);
   const { show: next, reviews } = applyDesigns(show, requests, artist);
+  guards?.push(designGuard(show, next, requests));
   show.cues = next.cues;
   const count = [...requests.values()].filter((d) => d.surface).length;
   const applied = reviews.reduce((n, r) => n + r.applied, 0);

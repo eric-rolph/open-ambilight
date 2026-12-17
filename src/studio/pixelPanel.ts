@@ -29,6 +29,21 @@ const sample = {
     Math.floor(j / (2*w)) / (h-1) - .5 : 2 * (Math.floor(j/2) % w) / (w-1) - 1),
   footprint: 1 / h,
 };
+export const drawPattern = (canvas: HTMLCanvasElement, brush: ReturnType<typeof pixelBrush>) => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const bytes = new Uint8Array(w*h*3);
+    paintPixels(bytes, sample, brush);
+    const image = ctx.createImageData(w,h);
+    for (let n=0, j=0; n<bytes.length; n+=3, j+=4) {
+      image.data[j]=bytes[n];
+      image.data[j+1]=bytes[n+1];
+      image.data[j+2]=bytes[n+2];
+      image.data[j+3]=255;
+    }
+    ctx.putImageData(image,0,0);
+  };
+
 const command = (id: string, label: string) => `<button type="button" id="sa-px-${id}">${label}</button>`;
 export function pixelControls(launcher: boolean) {
   return `<div id="sa-px-desk" hidden>
@@ -92,21 +107,6 @@ export function setupPixels(launcher: boolean, host: Host) {
     label.querySelector('span')!.textContent = 'Keep exact · ' + ranges.filter(k => exact[k] !== undefined)
       .map(k => pixelLabels[k]+' '+exact[k]+(k === 'level' || k === 'response' ? '%' : '')).join(' · ');
   }
-  const draw = (canvas: HTMLCanvasElement, brush: ReturnType<typeof pixelBrush>) => {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const bytes = new Uint8Array(w*h*3);
-    paintPixels(bytes, sample, brush);
-    const image = ctx.createImageData(w,h);
-    for (let n=0, j=0; n<bytes.length; n+=3, j+=4) {
-      image.data[j]=bytes[n];
-      image.data[j+1]=bytes[n+1];
-      image.data[j+2]=bytes[n+2];
-      image.data[j+3]=255;
-    }
-    ctx.putImageData(image,0,0);
-  };
-
   function status(message = '', failed = false) {
     el('message').textContent = message;
     el('message').classList.toggle('sa-failed', failed);
@@ -117,7 +117,7 @@ export function setupPixels(launcher: boolean, host: Host) {
     if (!cue) return;
     cards.forEach((button, i) => {
       const look = { ...p, level: 100, pattern: selectors[i] };
-      draw(button.querySelector('canvas')!, pixelBrush(cue, look, 1.5, EMPTY_AUDIO_ANALYSIS));
+      drawPattern(button.querySelector('canvas')!, pixelBrush(cue, look, 1.5, EMPTY_AUDIO_ANALYSIS));
     });
   }
   const meter = (k: typeof ranges[number]) => {
@@ -165,7 +165,7 @@ export function setupPixels(launcher: boolean, host: Host) {
         button.innerHTML = `<canvas width="${w}" height="${h}" aria-hidden="true"></canvas>
           <span>${label(k)}</span><small>${look ? patterns[look.pattern] : 'Layers'}</small>
           <output>${look ? look.level + '%' : '—'}</output>`;
-        if (look) draw(button.querySelector('canvas')!,pixelBrush(cue,{...look,level:100},1.5,EMPTY_AUDIO_ANALYSIS));
+        if (look) drawPattern(button.querySelector('canvas')!,pixelBrush(cue,{...look,level:100},1.5,EMPTY_AUDIO_ANALYSIS));
         button.onclick = () => {
           stop(); chosen = k; refresh();
           el('tracks').querySelector<HTMLButtonElement>(`[data-px-track="${k}"]`)?.focus({preventScroll:true});

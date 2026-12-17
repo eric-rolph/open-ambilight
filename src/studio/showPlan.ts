@@ -45,6 +45,7 @@ import {
 import type { SongMap, Moment, Scene } from './songScan';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
+import type { DesignGuard } from './designCommands';
 import { applyCueCommand, timingPreview } from './cueCommands';
 import { cueDuration, detailLanes, lanes, type DetailLane, type Transition, type Window } from './transition';
 import { partBrief } from './timingPlan';
@@ -996,6 +997,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
   let focus: Cue | undefined, layer: Layer | undefined, fixture: Fixture | undefined;
   // Resolve the relevant objects as each line runs, then warn against the
   // final draft. Later commands can replace a slot, unlink or enable motion.
+  const designGuards:DesignGuard[]=[];
   const checkMotion = new Map<number, { master?: string; playback?: string }>();
   const substitutions = new Map<string, string>();
   const selectedId = original.fixtures[pos.fixture]?.id;
@@ -1037,7 +1039,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
         productionCommand(show, line, cue) ??
         fxCommand(show, line, cue, replaces ? undefined : map) ??
         applyRigCommand(show, line, substitutions) ??
-        applyCueCommand(show, line, cue, j);
+        applyCueCommand(show, line, cue, j, designGuards);
       if (!step) throw Error('Unknown command. Choose a recipe to see the syntax.');
       bindIds?.(show, i, firstNew);
       const masterEdit =
@@ -1067,6 +1069,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
     }
   });
   detachEdits(show);
+  for(const verify of designGuards) verify(show);
   // Store the reviewed authorship on the draft itself. The same plan feeds
   // previews, the rehearsal shelf and set lists as well as the main editor.
   if (!batch) recordEdits(replaces ? { cues: [] } : original, show, 'assistant');

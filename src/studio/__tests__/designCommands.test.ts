@@ -267,3 +267,14 @@ it('does not mark an unchanged shared surface as personalized', () => {
   applyDesignCommand(original, [0], 'artist strip replace pattern silk');
   expect(original.cues[0].arc?.reason).not.toEqual(artistReason);
 });
+
+it('refuses to strand a wheel, shift an edited cue or lose the generated restore in a later step', () => {
+  const show = nightfallShowcase();
+  for (const lines of [
+    ['cue 32 design optic fan', 'cue 2 remove'],
+    ['cue 7 design optic fan', 'cue 8 remove'],
+    ['cue 7 design optic fan', 'cue 8 fixture 1 prism2 1@forward20 only'],
+  ])
+    expect(() => agentDraft(show, { lines }, 'seed')).toThrow(/moved|restore|wheel|reserved/);
+  expect(() => agentDraft(show, { lines: ['cue 2 remove', 'cue 6 design optic fan'] }, 'seed')).not.toThrow();
+});

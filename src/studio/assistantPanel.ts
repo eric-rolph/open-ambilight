@@ -8,6 +8,8 @@ import { isLauncher } from './audio';
 import { parseModeLine, type ModeChoice } from './modeLimits';
 import { openModeDesk } from './modeDesk';
 import { verifyModeDraft } from './modeSelection';
+import { openDesignDesk } from './designDesk';
+import { readDesignStep } from './designCommands';
 import { openColorDesk } from './colorDesk';
 import { confirmColor } from './colorProposal';
 import { openCueBalance } from './cueBalanceDesk';
@@ -195,6 +197,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       <div class="sa-actions">
         ${button('light-preview', 'Preview', 'Eye', 'class="box" title="Preview locally (' + ctrl + ' + Enter)"')}
         ${launcher ? button('light-ai', 'Draft with AI', 'Sparkles', 'class="box"') : ''}
+        ${button('design', 'Pixels & optics', 'Grid3x3', 'title="Combine patterns, colors, gobos and prisms on a cue"')}
         ${button('optics', 'Fixture optics', 'Aperture', 'title="Inspect gobos, prisms and encoded wheel positions"')}
         ${button('modes', 'Compare modes', 'Cable', 'title="Compare channel maps, cue programming and stage output"')}
         ${button('colors', 'Audition colors', 'Paintbrush', 'title="Compare palettes on the current cue from several cameras"')}
@@ -641,7 +644,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
        }
        ${changed('palette') ? '<p class="sa-notice">Palette edits propagate to linked cue and playback layers. Unlinking keeps the current values.</p>' : ''}
        ${changed('set') ? '<p class="sa-notice">Set pieces use metres. Position is the center or, for attached pieces, the offset from a fixture.</p>' : ''}
-       <ol>${result.steps.map((step, i) => `<li><span>${i + 1}</span><div><b>${esc(step.title)}</b><p>${esc(step.detail)}</p></div><button type="button" data-edit-step="${i}" aria-label="Edit step ${i + 1}">${icon('PencilRuler', 14)}</button></li>`).join('')}</ol>
+       <ol>${result.steps.map((step, i) => `<li><span>${i + 1}</span><div><b>${esc(step.title)}</b><p>${esc(step.detail)}</p>${readDesignStep(step.line)?`<button type="button" class="box" data-design-step="${i}">${icon('Grid3x3',14)} Edit pixels &amp; optics</button>`:''}</div><button type="button" data-edit-step="${i}" aria-label="Edit step ${i + 1}">${icon('PencilRuler', 14)}</button></li>`).join('')}</ol>
        <p class="sa-counts">${result.universes} universes · ${result.pixels.toLocaleString()} pixels${muted ? ' · ' + muted + ' muted' : ''}</p>
        ${result.steps.some((s) => /\b(canopy|lattice|rake|zipper|search(lights)?|wavefront|flyout|opening fan|scissors|side sweep|tilt wave|fly out|rescore)\b/i.test(s.line)) ? '<p class="sa-notice">House movements steer the preview only. DMX holds the programmed focus.</p>' : ''}
        ${changed('fx') ? '<p class="sa-notice">Visual FX stay on the stage preview and cue sheets. No hardware commands.</p>' : ''}
@@ -746,6 +749,8 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       };
       if (revision) action('mode-review').onclick = () => compareModes(revision);
       action('revise').onclick = () => edit();
+      area.querySelectorAll<HTMLButtonElement>('[data-design-step]').forEach(b=>
+        b.onclick=()=>editDesign(Number(b.dataset.designStep)));
       area
         .querySelectorAll<HTMLButtonElement>('[data-edit-step]')
         .forEach((b, i) => (b.onclick = () => edit(i)));
@@ -995,6 +1000,46 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   const targets = $<HTMLSelectElement>('target');
   let lightChoices: LightScope[] = [];
   let lightIndex = pos.cue;
+  function editDesign(index?:number) {
+    if(controller || (!plan && lines.value.trim())) return lightStatus('Finish or preview the current draft first.',true);
+    const initial=plan, previous=lines.value, generation=editGeneration;
+    const checkCurrent=()=>{
+      if(!dialog.open || controller || previous!==lines.value || initial!==plan || generation!==editGeneration ||
+         (sourceCurrent && !sourceCurrent())) throw Error('The project changed. Open Pixels & optics again.');
+    };
+    try {
+      checkCurrent();
+      const steps=previous.split('\n').map(s=>s.trim()).filter(Boolean);
+      const edit=index===undefined ? undefined : readDesignStep(steps[index]);
+      if(index!==undefined && !edit) throw Error('Choose a numbered design step.');
+      const current=initial?.show??show;
+      const base=index===undefined ? current : index===0 ? show : planSteps(pos,steps.slice(0,index).join('\n')).show;
+      playing=sync=false;
+      stamp=0;
+      transport();
+      openDesignDesk({
+        source:show,current,base,edit,music,cue:lightChoices[targets.selectedIndex]?.ids[0]??lightIndex,
+        prepare(commands){
+          checkCurrent();
+          const revised=steps.slice();
+          revised.splice(index??steps.length,index===undefined?0:1,...commands);
+          const text=revised.join('\n');
+          const checked=planSteps(pos,text);
+          return {show:checked.show,stage(cue) {
+            checkCurrent();
+            setDraft(text);
+            if(followup)followup.checked=true;
+            previewPlan(checked);
+            if(plan===checked) {
+              selectLighting(cue);
+              seekOutput(true,checked.show.cues[cue].time+.65);
+            }
+          }};
+        },
+      });
+    }catch(e){lightStatus(e instanceof Error?e.message:String(e),true)}
+  }
+  action('design').onclick=()=>editDesign();
   let lightTask: AbortController | undefined;
   function lightStatus(text: string, failed = false) {
     $('light-status').textContent = text;

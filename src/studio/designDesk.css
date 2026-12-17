@@ -1,0 +1,276 @@
+dialog#design-desk {
+  width: min(700px, 95vw);
+  max-width: 95vw;
+  max-height: 94dvh;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  background: #171820;
+  color: #f2f2fb;
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+  border: 1px solid #494a5d;
+  border-radius: 14px;
+  box-shadow: 0 26px 90px #000b;
+  &[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  &::backdrop {
+    background: #05060cd6;
+  }
+  & [hidden] {
+    display: none !important;
+  }
+  & header,
+  & footer,
+  & .dd-row,
+  & h3,
+  & .dd-meter,
+  & .dd-palette,
+  & #dd-allow,
+  & .dd-cue {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  & header,
+  & footer {
+    padding: 14px 20px;
+    background: #1d1e29;
+    border-bottom: 1px solid #353747;
+  }
+  & footer {
+    border-bottom: none;
+    border-top: 1px solid #353747;
+  }
+  & header small {
+    font-size: 11px;
+    color: #cbb8ff;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+  & h2,
+  & h3 {
+    margin: 0;
+    letter-spacing: -0.02em;
+    line-height: 1.35;
+  }
+  & h2 {
+    font-size: 21px;
+    font-weight: 600;
+  }
+  & h3 {
+    font-size: 15px;
+    font-weight: 600;
+    justify-content: start;
+  }
+  & h3 svg {
+    color: #c3a6ff;
+  }
+  & :is(button, select, input) {
+    font-size: 13px;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    color: inherit;
+  }
+  & button {
+    display: inline-flex;
+    gap: 7px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    min-height: 34px;
+    padding: 5px 10px;
+    white-space: normal;
+  }
+  & button.box {
+    background: #2b2c39;
+    border: 1px solid #45465a;
+  }
+  & button.primary {
+    background: #c0a8ff;
+    color: #191228;
+    font-weight: 650;
+  }
+  & button:disabled {
+    opacity: 0.46;
+    cursor: default;
+  }
+  & button:hover:enabled {
+    filter: brightness(1.13);
+  }
+  & :focus-visible {
+    outline: 2px solid #b69bff;
+    outline-offset: 2px;
+  }
+  & select {
+    background: #10111a;
+    border: 1px solid #404255;
+    min-height: 34px;
+    border-radius: 6px;
+    padding: 4px 8px;
+    appearance: auto;
+  }
+  & input {
+    accent-color: #b99eff;
+  }
+  & #dd-cue {
+    flex: 1;
+  }
+  & #dd-optic,
+  & #dd-surface {
+    width: 45%;
+  }
+  & .dd-body {
+    padding: 14px 20px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  & section {
+    display: block;
+    padding: 0;
+    border-top: 1px solid #353747;
+    margin-top: 15px;
+    padding-top: 14px;
+  }
+  & .dd-patterns {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+  }
+  & .dd-patterns button {
+    padding: 4px;
+    flex-direction: column;
+    gap: 4px;
+    background: #21222e;
+    border: 1px solid #3b3e4e;
+    font-size: 12px;
+  }
+  & .dd-patterns button[aria-pressed='true'] {
+    background: #392f51;
+    border-color: #c2a6ff;
+    color: #efe5ff;
+    box-shadow: inset 0 0 0 1px #b99dff;
+  }
+  & canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 3px;
+    background: #13141c;
+  }
+  & .dd-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+    margin-top: 12px;
+  }
+  & .dd-fields > label,
+  & .dd-fields > .dd-fader {
+    min-width: 0;
+    display: grid;
+    align-items: center;
+    grid-template-rows: auto 36px;
+  }
+  & #dd-reset,
+  & #dd-keep-level {
+    background: transparent;
+    padding: 2px;
+    color: #d5bfff;
+    min-height: 26px;
+    font-size: 12px;
+  }
+  & #dd-pixels > .dd-row {
+    margin: 5px 0;
+  }
+  & .dd-palette i {
+    height: 23px;
+    width: 60px;
+    border-radius: 5px;
+  }
+  & #dd-backing,
+  & #dd-level {
+    flex: 1;
+  }
+  & #dd-level {
+    height: 22px;
+    cursor: pointer;
+    background: linear-gradient(to right, #bfabff var(--amount), #47495f var(--amount)) center/100% 4px
+      no-repeat;
+  }
+  & output {
+    color: #d5c1ff;
+    font-variant-numeric: tabular-nums;
+    min-width: 37px;
+    text-align: right;
+  }
+  & p {
+    font-size: 12px;
+    line-height: 1.5;
+    color: #b1b6cd;
+    margin: 10px 0 0;
+  }
+  & #dd-allow {
+    justify-content: flex-start;
+    color: #f1d3a7;
+    margin-top: 10px;
+  }
+  & #dd-allow input {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  & #dd-status {
+    margin-top: 14px;
+    background: #222533;
+    padding: 10px 12px;
+    border-radius: 7px;
+    color: #d3daee;
+    font-size: 13px;
+  }
+  & #dd-status.dd-error {
+    background: #36252d;
+    color: #ffbdc9;
+  }
+  @media (max-width: 580px) {
+    & header,
+    & footer,
+    & .dd-body {
+      padding: 10px 12px;
+    }
+    & .dd-patterns {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    & .dd-fields {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+    & :is(button, select) {
+      font-size: 12px;
+    }
+    & footer button {
+      padding: 6px;
+      gap: 4px;
+    }
+    & h3 {
+      font-size: 13px;
+      gap: 5px;
+    }
+    & #dd-optic,
+    & #dd-surface {
+      width: 50%;
+    }
+  }
+}
+#sa-review-area [data-design-step] {
+  margin-top: 6px;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--accent);
+}

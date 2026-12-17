@@ -14,7 +14,7 @@ Select a saved profile in the Studio link panel immediately before sharing. This
 
 > Use the shared preferences on the next two impacts. Explain which examples fit, leave the opening alone and send a version for review.
 
-Call `propose_artist` with the revision, a name and `useShared: true`. Optionally specify a parent and up to 48 one-based cue numbers. Omit cues for the whole song. Check `changes`, `skipped`, `unsupported` and the two omission counts. Match strength measures similarity and agreement. It is not a probability. Review the full proposal with `review_changes`. A null proposal leaves all drafts alone. To compare different treatments, branch from the same unpersonalized draft.
+Call `propose_artist` with the revision, a name and `useShared: true`. Optionally specify a parent and up to 48 one-based cue numbers. Omit cues for the whole song. Check `changes`, `skipped`, `unsupported` and the omission counts. Match strength measures similarity and agreement. It is not a probability. Review the full proposal with `review_changes`. A null proposal leaves all drafts alone. To compare different treatments, branch from the same unpersonalized draft.
 
 Only with explicit operator approval, call `capture_artist` with the revision, draft ID, chosen cues and `approved: true`. Use `against` to isolate corrections relative to an earlier draft. Pass the returned `profile` to `propose_artist` instead of `useShared`. The confirmation is a client assertion. The server does not write a library or infer consent from an accepted proposal.
 
@@ -30,7 +30,7 @@ cue 12-13 design optic texture | optic halo
 cue 23 design strip replace backing contrast pixels 80
 ```
 
-A range can repeat one design or use one per cue separated by `|`. Keep adjacent optical changes together. The compiler selects compatible wheels on the destination rig, respects reservations and restores previous tracking after the passage. Choose `texture`, `fan`, `halo` or `clear`. The last choice opens available wheels for that cue. Omit the optic to keep tracking.
+A range can repeat one design or use one per cue separated by `|`. Keep adjacent optical changes together. Move or remove cues before programming their designs. The planner rejects later steps that move a target or erase its wheel restoration. The compiler selects compatible wheels on the destination rig, respects reservations and restores previous tracking after the passage. Choose `texture`, `fan`, `halo` or `clear`. The last choice opens available wheels for that cue. Omit the optic to keep tracking.
 
 Use `follow` for a linked backing or `contrast` for a complementary swatch resolved from the final cue palette. Pixel levels run from 1 to 100. To change a programmed surface, explicitly allow replacement with `replace` or `replacePixels: true` on `propose_artist`. Individual bank overrides stay intact. A lit shared surface needs at least one eligible receiver.
 
@@ -356,7 +356,7 @@ The same planner enforces protected fields, tracking and patch validation. Creat
 
 ## What the tests establish
 
-Run `python scripts/smoke_artist.py URL` for the browser library, anonymous interchange, cue selection, stage comparison and 400-fixture to 120-pixel transfer. Set `OA_ARTIST=1` for `python scripts/smoke_studio_link.py URL` to check a single opt-in share, a protected cue, linked proposal and refresh with preferences off.
+Run `python scripts/smoke_design.py URL` for the visual draft editor, desktop and phone layouts, optical restoration, a locked cue and exact undo. Run `python scripts/smoke_artist.py URL` for the browser library, anonymous interchange, cue selection, stage comparison and 400-fixture to 120-pixel transfer. Set `OA_ARTIST=1` for `python scripts/smoke_studio_link.py URL` to check a single opt-in share, a protected cue, linked proposal and refresh with preferences off.
 
 Run `python scripts/smoke_substitution.py URL` against a Nightfall Showcase build for the manual workflow. Set `OA_SUBSTITUTION=1` for `python scripts/smoke_studio_link.py URL` to send a rotating-gobo draft through the local MCP server. The linked test compares the Studio and MCP samples, opens both stage views, checks the approval gate, applies four muted changes and verifies Undo and Redo.
 
