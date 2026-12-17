@@ -14,6 +14,13 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 21 - Color direction across cameras
+
+- [Audition colors](show-assistant.md#audition-colors) and [MCP](studio-mcp.md#audition-a-color-direction) test a palette against the active cue with a per-sample screen brightness limit. The measurement uses [Oklab](https://bottosson.github.io/posts/oklab/) and an artistic warm-to-cool axis. The operator can compare, edit or decline the proposal.
+- The paired Chrome check passed 33 cases in both orders including abstentions. On four further Nightfall cues, the front and rear views supported Citrus for cue 12. Six independent replays agreed. Cues 17, 23 and 28 produced no draft due to insufficient change, uncertainty or disagreement.
+- A local Qwen3-VL 2B model suggested Glacier and Ember for a sunrise. The client included Gold and Citrus as controls. Ember won. Three instants in each of two views reproduced the same warmth and luma changes. In a separate linked Studio test, changing a proposed Ember to Gold kept a locked cue and a human keyframe. Undo restored the original.
+- On one pair of looks in both orders, the model answered three of four questions correctly with raw color evidence and four of four after explicit picture numbering. These are repeated observations with guidance. Independent artistic judgment, continuous appearance, optics in a real venue and the rest of the production goal remain open.
+
 ## Cycle 20 · Rehearse a recorded performance
 
 - [Rehearse output](studio-mcp.md#rehearse-the-recorded-take) runs both versions of a frame, cue or show through the player. [Compare frames](show-assistant.md#compare-frames) can jump to a recorded action or reproduce the history of a reported peak. An operator can share analysis for a single snapshot. Studio keeps control of Apply.

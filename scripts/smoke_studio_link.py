@@ -3,6 +3,7 @@
 Requires Python mcp, Playwright and Chrome, plus npm ci in this checkout.
 Run python scripts/smoke_studio_link.py http://127.0.0.1:5264/ against a preview.
 Pass the deployed GitHub Pages URL instead to test the public tab.
+Set OA_AUDITION=1 for a measured palette round trip instead of wheel edits.
 Set OA_SHOTS to save screenshots. The pairing code is never recorded.
 """
 import argparse
@@ -118,6 +119,52 @@ async def exercise(page, base, client):
     assert (await tool("inspect_cue", id=parent, cue=8))["arc"]["locked"]
     assert (await tool("inspect_cue", id=parent, cue=7, layer=2))["selectedLayer"]["choreography"]["keys"][2]["level"] == .68
     print("Linked the edited source, selected cue and working draft.", flush=True)
+
+    if os.environ.get("OA_AUDITION") == "1":
+        # A fresh renderer tests a proposal on top of a shared working draft.
+        args = dict(revision=source["revision"], parent=parent, intent="warmer",
+                    palettes=["gold", "ember"], cameras=["front", "wide"])
+        locked = await tool("propose_color", name="Held", cue=8, **args)
+        assert locked["status"] == "locked" and "draft" not in locked
+        offer = await tool("propose_color", name="Sunrise", cue=7, **args)
+        assert offer["status"] == "met", offer["reason"]
+        chosen = offer["palette"]
+        assert offer["draft"]["lines"] == ["cue 7 arc palette " + chosen]
+        assert offer["draft"]["sharedSteps"] == 2
+        await submit(source, offer["draft"]["id"])
+        preview = q("#sl-inbox [data-preview]").filter(has_text="Sunrise")
+        await expect(preview).to_be_visible(timeout=15000)
+        await expect(q("#sa-lines")).to_have_value(working)
+        await preview.click()
+        await await_link(delivery="previewed")
+        proposal = working + "\n" + offer["line"]
+        await expect(q("#sa-lines")).to_have_value(proposal)
+        await q("#sa-restore").click()
+        await expect(q("#sa-lines")).to_have_value(working)
+        await q("#sa-redo").click()
+        await expect(q("#sa-lines")).to_have_value(proposal)
+        manual = "gold" if chosen == "ember" else "ember"
+        await preview_steps(working + "\ncue 7 arc palette " + manual)
+        await q("#sa-apply").click()
+        await expect(q("#dialog")).to_be_hidden()
+        await await_link("waiting")
+        await tool("inspect_show", reject=True)
+        saved = await export()
+        assert saved["fixtures"] == before["fixtures"]
+        assert [i+1 for i,c in enumerate(saved["cues"]) if c != before["cues"][i]] == [7,8]
+        assert saved["cues"][6]["arc"]["palette"] == manual
+        assert saved["cues"][6]["layers"][1]["choreography"]["keys"][2]["level"] == .68
+        assert saved["cues"][7]["arc"]["locked"]
+        await q("#undo").click()
+        assert await export() == before
+        await q("#redo").click()
+        assert await export() == saved
+        await q("#undo").click()
+        await q("#undo").click()
+        assert await export() == original
+        assert not errors, errors
+        print("MCP color proposal", chosen, "edited to", manual, "in Studio. Locks, keyframes, revocation and Undo passed.")
+        return
 
     async def optics(origin, name, slot, speed, **options):
         data = await tool("propose_optics", revision=origin["revision"], parent=origin["sharedDraft"],
@@ -299,7 +346,8 @@ async def main(base):
             origin = "https://eric-rolph.github.io" if base == PAGES else LAUNCHER.rstrip("/")
             await context.grant_permissions(["local-network-access"], origin=origin)
             page = await context.new_page()
-            params = StdioServerParameters(command="node", args=[str(SERVER), "--studio"])
+            flags = ["--render"] if os.environ.get("OA_AUDITION") == "1" else []
+            params = StdioServerParameters(command="node", args=[str(SERVER), "--studio", *flags])
             async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as client:
                 await client.initialize()
                 await exercise(page, base, client)

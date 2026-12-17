@@ -257,6 +257,20 @@ Open **Assistant → Direct the lights → Balance cues**. Start with one cue or
 
 These are screen estimates. They cannot measure physical lighting or verify audience safety. For an external assistant, the [MCP rehearsal guide](studio-mcp.md#balance-a-passage-by-its-appearance) describes per-camera errors, individual samples and draft handoff.
 
+## Audition colors
+
+Try this on the first drop of [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/). Press **Ctrl+K** or **Cmd+K**, open **Direct the lights** and choose **Audition colors**. Preview any unfinished steps first. Your working draft becomes the left picture.
+
+1. Choose **7** and **Warmer**. Pick up to six palettes. **Suggested** restores the shortlist for that direction. **Source** uses the underlying layer colors.
+2. Choose **Front view** and **Wide view**. You can check up to three views together. For a strip, start with **Fixture pixels**. To isolate programmed pixels from the demo wall, choose **Patch pixels**.
+3. Set **Max luma shift**. A limit of 12 lets a picture with 40% mean screen brightness move between 28% and 52%. Select **Test palettes**. The player advances from cue start with recorded actions and motor travel, sampling up to three distinct moments per view.
+4. Click any result to see both pictures at the same moment. Switch cameras, pick a different time or use **Compare frames** to inspect a transition. A **Miss** explains which view or limit failed. Locked cues and protected colors stay unchanged.
+5. Select any passing row and choose **Preview**. This adds one editable palette command to the draft. Change it, compare the results or use draft **Undo**. Only **Apply changes** edits the project.
+
+With the [local launcher](ai-connections.md) and AI palette editing enabled, **Ask AI for a palette** sends a brief and cue data to your selected model. It can add one suggestion to the shortlist. The images stay local. From a linked MCP client, ask for the [same comparison](studio-mcp.md#audition-a-color-direction).
+
+**How to read the results.** Warmth ranges from -100 (blue) to +100 (orange). A change from -70 to +75 scores +145 points. Colorfulness ranges from 0 to 100. Scores describe the rendered picture, including the background, and cannot predict lamp temperature, exposure or venue appearance. Each camera needs support at a majority of its sampled moments. An uncertain or opposite direction or a single brightness violation rules out a palette. The best fit has the strongest average change in its weakest view. Inspect the rest of the cue before committing.
+
 ## Compare frames
 
 Preview a set of steps or open a saved version. Choose **Compare frames** beside the camera. On narrow screens look for the split rectangle. The editor pauses. Choose **Original** or a saved look for A. B is the current proposal. Both follow the same song time, even when a cue boundary moves.
