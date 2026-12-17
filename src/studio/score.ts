@@ -11,29 +11,10 @@ import { leadOf, scoreFigure } from './figures';
 import { motifParts } from './motif';
 import { scoreTiming } from './timingPlan';
 import type { Scene, Moment, SongMap } from './songScan';
+import { sceneNames, styles, type Style } from './scoreOrigin';
 
-export const sceneNames = {
-  intro: 'Opening',
-  groove: 'Groove',
-  build: 'Build',
-  suspense: 'Suspension',
-  drop: 'Drop',
-  breakdown: 'Breakdown',
-  finale: 'Climax',
-  outro: 'Afterglow',
-} satisfies Record<Scene, string>;
+export { sceneNames, styles, type Style };
 export const chapters = Object.keys(sceneNames) as Scene[];
-export const styles = {
-  prism: 'Prism · euphoric EDM',
-  nocturne: 'Nocturne · cinematic',
-  inferno: 'Embers · bass music',
-  chrome: 'Chrome · techno',
-  lagoon: 'Tidal · organic house',
-  candy: 'Kaleidoscope · rainbow',
-  velvet: 'Velvet · intimate',
-  ice: 'Halation · dream pop',
-};
-export type Style = keyof typeof styles;
 export type Look = {
   scene: Scene;
   name: string;

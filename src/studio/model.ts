@@ -1,3 +1,4 @@
+import { validateScoreOrigin, type ScoreOrigin } from './scoreOrigin';
 import { validatePassages, type ReferencePassage } from './referencePassages';
 import { validateRates } from './fixtureRates';
 import { validateProgram, type Program } from './programFields';
@@ -253,6 +254,7 @@ export function validateVideoCall(v: VideoCall) {
     throw Error('Check the video deck, column and cue label.');
 }
 export interface Cue {
+  scoreOrigin?: ScoreOrigin;
   callNumber?: number;
   recipes?: Recipe[];
   program?: Program;
@@ -510,6 +512,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
   if (!unique(s.cues)) throw Error('Duplicate or invalid cue ID.');
   s.cues.forEach((c, i) => {
     validateProgram(c.program, true);
+    if (c.scoreOrigin !== undefined) validateScoreOrigin(c.scoreOrigin);
     if (c.videoCall !== undefined) validateVideoCall(c.videoCall);
     if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (c.transition !== undefined) validateTransition(c.transition, fixtureIds);
