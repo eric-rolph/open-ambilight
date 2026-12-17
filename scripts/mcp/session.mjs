@@ -14,6 +14,10 @@ const { agentImpact } = studio('agentImpact');
 const { explainOutput } = studio('explainOutput');
 const { artistFormat, readArtist } = studio('artistBook');
 const { captureDirection, personalizeDirection } = studio('artistAssistant');
+const { readArtistOrder, planArtistOrder } = studio('artistScope');
+export const artistOrderGuide = 'Studio fixed the artist profile, cues, controls and parent for this revision. ' +
+  'Call propose_artist with exactly revision, name and useShared=true. Omit all other arguments. ' +
+  'Inspect or compare the result before delivery. To change scope, ask the operator to share again.';
 const { readLinkMusic } = studio('linkMusic');
 const { rehearsalSignal } = studio('replayMusic');
 const { PLAYER_RATE } = studio('playerPackage');
@@ -225,8 +229,15 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     if (expected !== revision) throw Error('Different show revision. Inspect the source again.');
     requireCurrent();
   }
-  function propose({ revision: expected, name, parent, ...edit }, verify, reply) {
+  function checkOpenDraft(expected) {
     checkRevision(expected);
+    if (artistOrder) throw Error(artistOrderGuide);
+  }
+  // The ordered path is private to proposeArtist. A generic command or
+  // another tool cannot opt into it by supplying an argument over stdio.
+  function propose({ revision: expected, name, parent, ...edit }, verify, reply, order) {
+    checkRevision(expected);
+    if (artistOrder && (order !== artistOrder || !verify || parent !== sharedDraft)) throw Error(artistOrderGuide);
     const prior = parent ? find(parent) : undefined;
     // A tab's selection may refer to objects introduced by its draft.
     // Only use it as an implicit source anchor when it came from the source.
@@ -250,8 +261,13 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     sharedDraft = remember('Studio draft', data, created, data.plan.steps.length).id;
   }
   const selection = snapshot?.selection;
+  let artistOrder;
   if (snapshot) {
-    const current = sharedDraft ? find(sharedDraft).plan.show : base;
+    const current = view(sharedDraft);
+    if (Object.hasOwn(snapshot, 'artistOrder')) {
+      if (!sharedArtist) throw Error('Choose an artist profile for the selected controls.');
+      artistOrder = readArtistOrder(snapshot.artistOrder, current);
+    }
     const { cue, layer, fixture, time } = selection;
     if (!current.cues[cue - 1]?.layers[layer - 1] ||
         (fixture !== null && !current.fixtures[fixture - 1]) || time < 0 || time >= current.duration)
@@ -265,6 +281,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     }
   }
   function reviewPacket(ids) {
+    if (artistOrder && ids.length !== 1) throw Error('Send exactly one artist proposal for this request.');
     if (new Set(ids).size !== ids.length) throw Error('Select each version once.');
     if (sharedDraft && ids.includes(sharedDraft)) throw Error('Choose a new draft to send to Studio.');
     const batch = ids.map(id => {
@@ -277,7 +294,8 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
   }
   const context = snapshot && {
     selection, selectionView: sharedDraft ?? 'source', sharedDraft, analysisSections: map?.moments.length,
-    guide: sharedDraft
+    ...(artistOrder && { artistOrder: structuredClone(artistOrder) }),
+    guide: artistOrder ? artistOrderGuide : sharedDraft
       ? 'Pass sharedDraft as id to inspect the working draft and as parent to extend it. Omit for the source. Shared commands are hidden and preserved in follow-ups. Inspect their field changes with review_changes.'
       : 'The selection belongs to the shared source. New drafts start at that selection unless you supply an anchor. Follow-ups keep the original anchor.',
   };
@@ -357,7 +375,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     },
     propose: args => propose(args),
     captureArtist({ revision: expected, approved, id, against, cues, ...scope }) {
-      checkRevision(expected);
+      checkOpenDraft(expected);
       if (approved !== true || !id) throw Error('Only capture a draft that the operator explicitly approved.');
       const { samples, sources, skipped } = captureDirection(view(against), view(id), cues, map, scope);
       const profile = samples.length ? readArtist({ format: artistFormat, samples }) : null;
@@ -365,23 +383,31 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     },
     proposeArtist({ revision: expected, name, parent, profile, useShared, cues, ...scope }) {
       checkRevision(expected);
+      if (artistOrder) {
+        if (useShared !== true || parent !== undefined || profile !== undefined ||
+            cues !== undefined || Object.keys(scope).length) throw Error(artistOrderGuide);
+        parent = sharedDraft;
+      }
       if ((profile !== undefined) === (useShared === true))
         throw Error('Supply one artist profile or request the one shared by Studio.');
       const selected = useShared ? sharedArtist : readArtist(profile);
       if (!selected) throw Error('No artist profile was shared with this snapshot.');
       const prior = parent ? find(parent).draft.text : '';
-      const result = personalizeDirection(view(parent), selected.samples, cues, prior, map, base, scope);
+      const result = artistOrder
+        ? planArtistOrder(base, view(parent), selected.samples, artistOrder, prior, map)
+        : personalizeDirection(view(parent), selected.samples, cues, prior, map, base, scope);
       const { changes, skipped, unsupported, summary, lines } = result;
       const review = {
+        ...(artistOrder && { artistOrder: structuredClone(artistOrder) }),
         surface: result.surface, optics: result.optics.slice(0,48), omittedOptics: Math.max(0,result.optics.length-48),
         summary, unsupported, changes: changes.slice(0,96), skipped: skipped.slice(0,32),
         omittedChanges: Math.max(0,changes.length-96), omittedSkips: Math.max(0,skipped.length-32),
       };
-      const proposal = lines.length ? propose({ revision: expected, name, parent, lines }, result.verify, review) : null;
+      const proposal = lines.length ? propose({ revision: expected, name, parent, lines }, result.verify, review, artistOrder) : null;
       return { proposal, ...review };
     },
     proposeOptics({ revision: expected, name, parent, cue, fixture, through = fixture, scope, wheels }) {
-      checkRevision(expected);
+      checkOpenDraft(expected);
       available(name);
       const current = parent ? find(parent).plan.show : base;
       const start = current.fixtures[fixture - 1], entry = current.cues[cue - 1];
@@ -423,7 +449,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     modes({ id, selection }) { return { revision, view: id ?? 'source', ...modeChoices(view(id),selection) }; },
     startMode({ id, selection, key, time, fixture, start, count, maxSlots, keepFine, revision: expected, name }) {
       if (name !== undefined) {
-        checkRevision(expected);
+        checkOpenDraft(expected);
         available(name);
       }
       const before = view(id);
@@ -459,7 +485,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       return { job, finish };
     },
     startColor({ revision: expected, name, parent, cue, intent, palettes, cameras, wall, maxLumaShift }) {
-      checkRevision(expected);
+      checkOpenDraft(expected);
       available(name);
       const current = view(parent);
       if (!current.cues[cue - 1]) throw Error('Choose a cue inside the selected version.');
@@ -483,7 +509,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       return { request, finish };
     },
     startLook({ revision: expected, name, parent, goals, cameras, wall }) {
-      checkRevision(expected);
+      checkOpenDraft(expected);
       available(name);
       if (new Set(goals.map(g => g.cue)).size !== goals.length) throw Error('Give one goal per cue.');
       if (new Set(cameras).size !== cameras.length) throw Error('Choose each camera once.');

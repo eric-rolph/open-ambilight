@@ -15,7 +15,8 @@ const spectrumLimit = 4 * Math.ceil(16 * 1024 * 1024 / 3);
 // The packet is already JSON text. Escaping quotes and backslashes for
 // transport can double its length. Enforce individual sizes after decoding.
 const artistLimit = 65536;
-const requestLimit = artistLimit + showLimit + 2 * packetLimit + analysisLimit + spectrumLimit + 1024;
+const orderLimit = 1024;
+const requestLimit = artistLimit + orderLimit + showLimit + 2 * packetLimit + analysisLimit + spectrumLimit + 1024;
 const pending = d => d?.state === 'queued' || d?.state === 'received';
 const exact = (x, keys) => x && typeof x === 'object' && !Array.isArray(x) &&
   Object.keys(x).length === keys.length && keys.every(k => Object.hasOwn(x, k));
@@ -32,6 +33,15 @@ function checkSnapshot(snapshot) {
   if (snapshot && Object.hasOwn(snapshot, 'artist')) {
     if (!exact(snapshot.artist, ['format', 'samples']) || Buffer.byteLength(JSON.stringify(snapshot.artist)) > artistLimit) return false;
     fields.push('artist');
+  }
+  if (snapshot && Object.hasOwn(snapshot, 'artistOrder')) {
+    const order = snapshot.artistOrder;
+    const keys = ['cues', 'fields', 'replacePixels'];
+    if (order && Object.hasOwn(order, 'surface')) keys.push('surface');
+    // The session checks cue numbers against the working draft after replay.
+    if (!Object.hasOwn(snapshot, 'artist') || !exact(order, keys) ||
+        Buffer.byteLength(JSON.stringify(order)) > orderLimit) return false;
+    fields.push('artistOrder');
   }
   if (!exact(snapshot, fields)) return false;
   const { show, portable, versions, selection, analysis, music } = snapshot;

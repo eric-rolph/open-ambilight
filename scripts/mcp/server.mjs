@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { diagnostic, openSession, outputAttributes, palettes, selectLook } from './session.mjs';
+import { artistOrderGuide, diagnostic, openSession, outputAttributes, palettes, selectLook } from './session.mjs';
 
 const { values } = parseArgs({ options: {
   studio: { type: 'boolean' }, show: { type: 'string' }, out: { type: 'string' }, render: { type: 'boolean' }, versions: { type: 'string' }, help: { type: 'boolean' },
@@ -15,9 +15,11 @@ if (values.help) {
 
 if (values.studio && ['show', 'versions', 'out'].some(k => Object.hasOwn(values, k)))
   throw Error('Use --studio on its own or with --render. File and tab sessions are separate.');
+const ordered = 'If inspect_show returns artistOrder, ignore other drafting instructions. ' + artistOrderGuide;
 const instructions = 'Offline rehearsal only. ' +
   (values.studio ? 'Start with studio_link. Share its private one-time code only with the operator. Wait for the tab to share its show. ' +
-    'Run inspect_show after every refresh. Use sharedDraft as parent when continuing the shared draft. Send proposals only on request via send_to_studio. ' :
+    'Run inspect_show after every refresh. Send proposals only on request via send_to_studio. ' +
+    ordered + ' Otherwise use sharedDraft as parent when continuing the shared draft. ' :
     'Start with inspect_show. ') +
   'Read ambilight://studio/capabilities for workflows, launch mode and limits. ' +
   'Cue and fixture numbers start at 1. Times are seconds. ' +
@@ -141,7 +143,7 @@ function tool(name, description, schema, run, readOnlyHint = true, withImages = 
     }
   });
 }
-tool('inspect_show', 'Get source revision, rig, cue timeline, available drafts and export access.', view, 'overview');
+tool('inspect_show', 'Get source revision, rig, cue timeline, available drafts, optional operator artistOrder and export access.', view, 'overview');
 tool('inspect_cue', 'Inspect timing, locks, authorship, musical evidence and equipment limits. Select a layer for editable motion keys.',
   { ...view, cue: index, layer: index.optional() }, 'cue');
 tool('inspect_fixtures', 'Page through equipment, fixture capabilities, optics and patch addresses.',
@@ -244,7 +246,7 @@ tool('capture_artist',
   'Learn a new example. Only after explicit operator approval, compare selected draft cues to the source or against. Return anonymous reusable preferences. Song arc by default. Opt in to pixels and optics. Does not save or share them. See command_guide topic artist.',
   { revision, id, against: id.optional(), cues: artistCues, approved: z.literal(true), ...artistScope }, 'captureArtist');
 tool('propose_artist',
-  'Reuse an existing example. Match an approved profile to similar musical moments. Provide profile or useShared, never both. Omit cues to review the whole show. Returns a draft or null and explains matches. Song arc by default. Opt in to pixels and optics. See command_guide topics artist and design.',
+  (link ? ordered + ' ' : '') + 'Reuse an existing example. Match an approved profile to similar musical moments. Provide profile or useShared, never both. Omit cues to review the whole show. Returns a draft or null and explains matches. Song arc by default. Opt in to pixels and optics. See command_guide topics artist and design.',
   { ...draft, profile: artistProfile.optional(), useShared: z.literal(true).optional(), cues: artistCues.optional(),
     ...artistScope, replacePixels: z.boolean().optional().describe('Explicitly allow changing an existing shared surface. Requires surface. Defaults to false.') },
   'proposeArtist', false);
@@ -356,6 +358,7 @@ if (link) {
 const capabilities = {
   transport:'stdio', source:values.studio?'paired snapshot':values.show?'file':'Nightfall Showcase',
   tools:toolNames,
+  ...(link && { artistOrder: ordered }),
   workflows:[
     ['Music and creative direction', ['show','color','artist','design','colorCheck','comparison']],
     ['Cues, transitions and tracking', ['cues','tracking','ranges','balance','marks']],
@@ -382,6 +385,7 @@ server.registerPrompt('reuse_artist', {
 }, ({ brief }) => ({ messages: [{ role: 'user', content: { type: 'text',
   text: [
     'Map the operator request to one draft. Use inspect_show first for the revision, sharedDraft and equipment.',
+    ...(link ? [ordered, 'The remaining options apply only when artistOrder is absent.'] : []),
     'inspect_show = list rig inventory.',
     'capture_artist = learn a new example. Requires explicit authorization to capture. Never use it to apply an example.',
     'propose_artist = reuse or apply an example. Returns a draft. Use the operator-selected profile or useShared, and sharedDraft as parent if present.',

@@ -166,6 +166,10 @@ test('reject invalid envelopes, never echo parser details, fail atomic replaceme
   for (const fields of [
     { analysis: {} }, { analysis: [] }, { analysis: null }, { analysis: { moments: [], study: [] } },
     { analysis: { moments: [], hits: [] } }, { analysis: { moments: ['🌠'.repeat(262145)] } },
+    { artistOrder: { cues: [1], fields: ['motion'], replacePixels: false } },
+    ...[null, {}, [], { cues:[1], fields:['level'], replacePixels:false, name:'private' },
+      { cues:[1], fields:['🌠'.repeat(250)], replacePixels:false },
+    ].map(artistOrder => ({ artist: { format: 'open-ambilight/artist/1', samples: [] }, artistOrder })),
     { show: null }, { show: [] }, { extra: 'no' }, { portable: 'invalid' }, { versions: [] }, { versions: '' },
     ...[{ cue: 0 }, { layer: 3.4 }, { fixture: 0 }, { time: -1 }, { path: '.' }].map(f => ({ selection: { ...selection, ...f } })),
     { versions: '🌠'.repeat(524289) }, { show: { data: 'a'.repeat(16 * 1024 * 1024) } },

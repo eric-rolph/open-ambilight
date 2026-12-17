@@ -1,3 +1,5 @@
+import type { ArtistSample } from './artistBook';
+import { checkArtistReturn, type ArtistOrder } from './artistScope';
 import { checkSharedDraft, replayEdit } from './agentReplay';
 import { exportVersions, importVersions, transferSource, type Rehearsal } from './assistantVersions';
 import { linkAnalysis } from './linkAnalysis';
@@ -13,6 +15,9 @@ export type LinkView = {
   position:PlanPosition;
   view:Show;
   time:number;
+};
+export type OrderedReview = {
+  order: ArtistOrder; samples: readonly ArtistSample[]; anchor: PlanPosition;
 };
 export type LinkSource = Awaited<ReturnType<typeof transferSource>>;
 export type LinkOffer = {
@@ -72,15 +77,27 @@ function describe(name:string,replayed:ReturnType<typeof replayEdit>,prior?:Rehe
 // Validate the whole batch before displaying the first option. Retain just
 // the steps and summary so 12 alternatives never pin 12 complete touring rigs.
 export async function readOffers(show:Show,map:SongMap|undefined,source:LinkSource,
-  packet:string,prior:Rehearsal|undefined,signal:AbortSignal) {
+  packet:string,prior:Rehearsal|undefined,signal:AbortSignal, restriction?:OrderedReview) {
   const entries=importVersions(packet,source);
+  if (restriction && entries.length!==1) throw Error('Send exactly one artist proposal for this request.');
   if (entries.length>12) throw Error('Send up to 12 proposals together.');
+  signal.throwIfAborted();
+  // IDs introduced by the shared prefix are bound to the portable seed,
+  // independently of the editor session that happened to preview it first.
+  const current = restriction && prior ? replayOffer(show,map,source,prior).show : show;
   const results:LinkOffer[]=[];
   for (const entry of entries) {
     signal.throwIfAborted();
     const {name,draft}=entry;
     if (/[\x00-\x1f\x7f]/.test(name)) throw Error('Use one line for each proposal name.');
-    results.push(describe(name,replayEdit(show,draft,source.portable,map),prior));
+    if(restriction) {
+      const anchor=prior?.pos ?? restriction.anchor;
+      if(draft.focus || draft.pos.cue!==anchor.cue || draft.pos.layer!==anchor.layer || draft.pos.fixture!==anchor.fixture)
+        throw Error('The returning artist draft changed your selection.');
+    }
+    const replayed=replayEdit(show,draft,source.portable,map);
+    if(restriction) checkArtistReturn(show,current,restriction.samples,restriction.order,prior?.text??'',map,draft.text,replayed.plan.show);
+    results.push(describe(name,replayed,prior));
     if (results.length<entries.length) await new Promise(resolve=>setTimeout(resolve,0));
   }
   return results;
