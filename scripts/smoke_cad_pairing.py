@@ -312,6 +312,7 @@ def run(page, base):
     q('#mi-picks li button').click()
     expect(q('#mi-picks li')).to_have_count(0)
     print('PASS dormant original released, reassigned mode cleared, independent mode and pinned style preserved.')
+    page.once('dialog', lambda d: d.accept())
     prepare()
     expect(q('#mi-omitted')).to_be_hidden()
     if not q('#mi-audition').evaluate('e => e.open'):
@@ -456,6 +457,12 @@ def run(page, base):
     moved.select_option('0')
     with page.expect_download() as partial:
         q('#mi-save-review').click()
+    moved.select_option('skip')
+    resume(partial.value.path().read_bytes())
+    expect(q('#mi-replace-review')).to_be_visible()
+    expect(moved).to_have_value('skip')
+    q('#mi-keep-review').click()
+    expect(moved).to_have_value('skip')
     moved.select_option('')
     resume(partial.value.path().read_bytes())
     expect(q('#mi-review-state')).to_contain_text('Restored drawing choices')

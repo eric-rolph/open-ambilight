@@ -10,6 +10,7 @@ import { reviewPairs, type PairingDecisions, type PairPick } from './cadPairing'
 import type { Show } from './model';
 import {
   applyCadRevision,
+  defaultCad,
   cadFields,
   CadPatchError,
   originalRows,
@@ -110,6 +111,18 @@ function choices(cad: CadOptions) {
         }
       : null,
   };
+}
+
+// Drawing-only drafts also represent work. Ignore a pristine editor and a
+// reload of the same choices. Discard consent must always be granted again.
+export function replacesDrawing(current: CadOptions, incoming: CadOptions) {
+  const before = JSON.stringify(choices(current));
+  const initial = {
+    ...defaultCad,
+    pairing: current.pairing ? { picks: new Map(), retain: false } : undefined,
+  };
+  return !!current.pairing?.discard?.size ||
+    (before !== JSON.stringify(choices(initial)) && before !== JSON.stringify(choices(incoming)));
 }
 
 function check(condition: unknown): asserts condition {

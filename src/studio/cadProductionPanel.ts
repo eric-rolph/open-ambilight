@@ -317,12 +317,29 @@ export function productionPanel(
     parts = selection;
     let option = score.querySelector<HTMLOptionElement>('option[value="sections"]');
     if (!option) score.add((option = new Option('', 'sections')));
-    option.textContent = 'Custom · ' + parts.length + ' sections';
+    option.textContent = 'Custom · ' + parts.length + (parts.length === 1 ? ' section' : ' sections');
     score.value = 'sections';
     sectionButton.textContent = 'Edit sections';
   }
+  function confirmSectionLoss(action: string) {
+    if (!parts) return true;
+    const pinned = parts.filter((p) => p.pinned).length;
+    const led = parts.filter((p) => p.pixels).length;
+    return confirm(
+      action + '\n\n' +
+        'This discards ' + parts.length + (parts.length === 1 ? ' custom section' : ' custom sections') +
+        ' from this draft (' + pinned + ' pinned, ' + led + ' with LED track requests).\n\n' +
+        'Cancel keeps your section edits.',
+    );
+  }
   score.onchange = () => {
-    if (score.value !== 'sections') resetSections();
+    if (score.value === 'sections') return;
+    // Cancel must also preserve the prepared preview, including cue holds.
+    if (!confirmSectionLoss('Replace the custom score with “' + score.selectedOptions[0].text + '”?')) {
+      score.value = 'sections';
+      return;
+    }
+    resetSections();
     changed();
   };
   sectionButton.onclick = () => {
@@ -349,6 +366,7 @@ export function productionPanel(
     }
   };
   button('clear').onclick = () => {
+    if (!confirmSectionLoss('Reset manual replacements, lighting score and original cue choices?')) return;
     for (const id of choices.keys())
       if (!required.has(id)) {
         choices.delete(id);

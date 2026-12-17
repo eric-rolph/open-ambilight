@@ -2,7 +2,7 @@ import { dialog, download, esc, icon, open } from './ui';
 import { CadPatchError, cadFields, defaultCad, deliveryEvidence, originalRows, type CadField, type CadChange, type CadChoice } from './mvrCad';
 import { pairingAvailable, type PairingDecisions } from './cadPairing';
 import { pairingPanel } from './cadPairingPanel';
-import { maxCadReviewBytes, readCadReview, saveCadReview } from './cadReviewFile';
+import { maxCadReviewBytes, readCadReview, replacesDrawing, saveCadReview } from './cadReviewFile';
 import { productionControls, productionPanel, scoreChoice, productionRows } from './cadProductionPanel';
 import type { SongMap } from './songScan';
 import type { CadCue } from './mvrCadChoreography';
@@ -605,7 +605,7 @@ export function openMvrImport(
         const result = await readCadReview(await saved.text(), show, study, cad.base, song());
         if (!current()) return;
         if (!!pairing !== !!result.pairing) throw Error('Invalid CAD review for this fixture matching mode.');
-        if (production.hasManualProposal || brief.value.trim()) {
+        if (production.hasManualProposal || brief.value.trim() || replacesDrawing(cad, result)) {
           incoming = result;
           reviewState.textContent = 'Verified. Choose a draft to continue.';
           el('replace-summary').textContent = contents(result.production) +
