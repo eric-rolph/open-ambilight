@@ -11,7 +11,8 @@ import { activeRoles, demoMap, initialDirection, musicScore, stageMap } from '..
 import { createShow, templates } from '../src/studio/presets';
 import { cameraTrack, type Shot } from '../src/studio/cameraTrack';
 import { DEMO_RATE, Nightfall, NIGHTFALL_LENGTH } from '../src/studio/nightfall';
-import { nightfallRecordingShow, recordingAnalysis } from '../src/studio/nightfallRecording';
+import { nightfallRecordingShow, recordingAnalysis, recordingHash, recordingLength } from '../src/studio/nightfallRecording';
+import { identifyAudio } from '../src/studio/audioIdentity';
 import { playerSignal } from '../src/studio/playerRenderer';
 import { createSpectrum, PLAYER_AUDIO_HZ, PLAYER_AUDIO_BINS } from '../src/studio/playerAudioSpectrum';
 
@@ -34,10 +35,20 @@ async function send(path: string, data: BodyInit) {
   if (!response.ok) throw Error('Cannot write ' + path);
 }
 
-async function soundtrack(show: Show, recording: boolean, extended: boolean) {
-  const plan = { mode: 'timeline' as const, sensitivity: 1, show };
+// Both playerSignal and DemoWall use the show's recording identity. A saved
+// project alone cannot authenticate --audio. Detach stale links for this
+// render only, preserving programmed cues and the original editable show.
+function linkedShow(show: Show, hash?: string, duration?: number): Show {
+  if (!show.beatSha256 || (hash === show.beatSha256 && duration === show.duration &&
+      (hash !== recordingHash || duration === recordingLength))) return show;
+  return { ...show, beatSha256: undefined };
+}
+
+export async function soundtrack(project: Show, recording: boolean, extended: boolean) {
+  const plan = { mode: 'timeline' as const, sensitivity: 1 };
   if (!recording) {
     if (extended) throw Error('Supply the full-length Nightfall recording with --audio.');
+    const show = linkedShow(project);
     const [left, right] = new Nightfall(show.bpm).render();
     const stereo = new Float32Array(2 * left.length);
     for (let i = 0; i < left.length; i++) {
@@ -46,19 +57,25 @@ async function soundtrack(show: Show, recording: boolean, extended: boolean) {
     }
     await send('/pcm', stereo.buffer);
     return {
-      rate: DEMO_RATE, duration: NIGHTFALL_LENGTH,
-      at: playerSignal({ ...plan, audio: 'nightfall' }, new Uint8Array()),
+      show, rate: DEMO_RATE, duration: NIGHTFALL_LENGTH,
+      at: playerSignal({ ...plan, show, audio: 'nightfall' }, new Uint8Array()),
     };
   }
   const context = new OfflineAudioContext(2, 1, 48000);
-  const data = await context.decodeAudioData(await (await fetch('/recording')).arrayBuffer());
-  if (extended) {
-    // Match Studio's measured envelopes on partial renders and after seeks.
-    // Check the entire recording before applying --start or --length.
-    if (Math.abs(data.duration - show.duration) > 0.002)
-      throw Error(`Nightfall needs the full ${show.duration.toFixed(3)} s recording. Received ${data.duration.toFixed(3)} s.`);
-    return { rate: 0, duration: show.duration, at: (time: number) => recordingAnalysis(time, 1) };
+  const file = new File([await (await fetch('/recording')).blob()], 'recording');
+  const bytes = await file.arrayBuffer();
+  // decodeAudioData detaches its buffer. Fingerprint the full file first,
+  // even when only a few seconds will be exported.
+  const hash = project.beatSha256 ? (await identifyAudio(file, bytes)).sha256 : undefined;
+  const data = await context.decodeAudioData(bytes);
+  if (extended && Math.abs(data.duration - project.duration) > 0.002)
+    throw Error(`Nightfall needs the full ${project.duration.toFixed(3)} s recording. Received ${data.duration.toFixed(3)} s.`);
+  const linked = linkedShow(project, hash, data.duration);
+  if (linked.beatSha256 === recordingHash) {
+    console.log('Using verified Nightfall analysis.');
+    return { show: linked, rate: 0, duration: linked.duration, at: (time: number) => recordingAnalysis(time, 1) };
   }
+  if (linked !== project) console.warn('Recording mismatch. Using the supplied spectrum without recording-linked walls.');
   const spectrum = createSpectrum(data.numberOfChannels);
   const count = Math.ceil(data.duration * PLAYER_AUDIO_HZ);
   const bins = new Uint8Array(count * PLAYER_AUDIO_BINS);
@@ -66,7 +83,7 @@ async function soundtrack(show: Show, recording: boolean, extended: boolean) {
     const end = Math.min(data.length, Math.round((i + 1) * data.sampleRate / PLAYER_AUDIO_HZ));
     bins.set(spectrum.sample(data, end), i * PLAYER_AUDIO_BINS);
   }
-  return { rate: 0, duration: data.duration, at: playerSignal({ ...plan, audio: 'recording' }, bins) };
+  return { show: linked, rate: 0, duration: data.duration, at: playerSignal({ ...plan, show: linked, audio: 'recording' }, bins) };
 }
 
 // Keep the original two-minute concert and synthesized WAV export available.
@@ -87,15 +104,16 @@ async function renderConcert(opts: Options) {
   const extended = !opts.show && (showcase || opts.template === 'nightfall-extended');
   if (!opts.show && !extended && opts.template !== 'nightfall' && !Object.hasOwn(templates, opts.template))
     throw Error('Unknown Studio template ' + opts.template);
-  const show = validateShow(
+  const project = validateShow(
     opts.show ?? (showcase ? nightfallShowcase(opts.template === 'nightfall-redrocks' ? 'redrocks' : 'festival')
       : extended ? nightfallRecordingShow()
       : opts.template === 'nightfall' ? nightfallShow() : createShow(opts.template)),
   );
-  if (show.venue.backdrop !== 'rock' && opts.cameras?.some(s => s.house))
+  if (project.venue.backdrop !== 'rock' && opts.cameras?.some(s => s.house))
     throw Error('Audience positions require a Red Rocks stage.');
-  const camera = cameraTrack(show.duration, opts.cameras);
-  const audio = await soundtrack(show, opts.recording, extended);
+  const camera = cameraTrack(project.duration, opts.cameras);
+  const audio = await soundtrack(project, opts.recording, extended);
+  const { show } = audio;
   const duration = Math.min(audio.duration - start, show.duration - start, opts.length ?? Infinity);
   const count = Math.ceil(duration * fps - 1e-7);
   if (count < 1) throw Error('No audio and show overlap at this time.');
@@ -144,14 +162,15 @@ async function renderConcert(opts: Options) {
     const index = cueAt(show.cues, t);
     const cue = show.cues[index], age = t - cue.time;
     const previous = show.cues[index - 1], fade = cueDuration(cue);
+    const music = audio.at(t);
     const frame = engine.render({
       show, cue, previous, time: t, cueAge: age, previousAge: previous ? t - previous.time : undefined,
       mix: previous && fade ? Math.min(1, age / fade) : 1, motionTime: t,
-      audio: audio.at(t), blackout: false, executors: take?.read(show, t),
+      audio: music, blackout: false, executors: take?.read(show, t),
     });
     if (i < 0) continue;
     Object.assign(stage, { house: undefined }, camera(t));
-    if (!opts.show) demoWall.attach(show, t, true, undefined, frame);
+    demoWall.attach(show, t, true, undefined, frame, undefined, music);
     stage.render(demoWall.renderShow(show), frame, '', false, Math.max(0.001, 1000 * t));
     demoWall.detach();
     if (!stage.gpu.active || layer.width !== width || layer.height !== height)
@@ -187,4 +206,4 @@ async function renderConcert(opts: Options) {
   return { count, duration, rate: audio.rate };
 }
 
-Object.assign(window, { renderConcert });
+if (typeof window !== 'undefined') Object.assign(window, { renderConcert });
