@@ -1,6 +1,6 @@
 # Concert demos
 
-Open the audio menu in Studio or choose a demo from the Show menu. Each link uses its own browser save. Export a production ZIP before you move your edits to another machine.
+Click the song title in Studio or open **Show file & tools → Practice shows**. The two full performances have separate browser saves. Export a production ZIP before you move your edits to another machine.
 
 1. [Nightfall](https://eric-rolph.github.io/open-ambilight/) opens on the 400-fixture outdoor stage with the complete 3:02.720 recording. Choose **Play from start** to hear the first note or use the speaker to join the muted preview in progress. Reduced motion starts the show paused with a fixed camera.
 2. [Who Else Did You Tell](https://eric-rolph.github.io/open-ambilight/?show=who-else) by Eric Rolph has **flashing strobes and simulated lasers**. It opens paused in Preview. The score has 91 cues, 400 fixtures, 22 laser clips and two short fog clips. The recording stays on [SoundCloud](https://soundcloud.com/eric-rolph-420853742/who-else-did-you-tell).
@@ -19,9 +19,22 @@ The homepage combines the 32 editable cues and 12 effects clips with the pattern
 
 **Resume saved show** brings back the previous project and its set list. If two earlier projects exist, the Show menu also offers **Earlier workspace**. **Back to Studio** returns to the homepage. The [standalone Nightfall project](https://eric-rolph.github.io/open-ambilight/?show=nightfall) also keeps its own save.
 
-**Use Nightfall on this rig** keeps your fixtures and fits your existing cue times to the recording. Open **Show Director** for a new score based on the 32 musical passages.
+**Fit cues to Nightfall** keeps your fixtures and fits your existing cue times to the recording. Open **Show Director** for a new score based on the 32 musical passages. [Musical structure and virtual rehearsal](music-and-rehearsal.md) explains how to analyze other recordings.
 
-New Nightfall shows use the [Stem mix](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=stems). [Musical structure and virtual rehearsal](music-and-rehearsal.md) explains how to analyze other recordings and test a show without a rig. To compare it with the previous arrangement, click the song title during Nightfall. Switch between the Stem mix, [Encore](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=concert) and [Previous lighting](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=base) at the current song time. All three use the same recording and 400-fixture plot. Each link keeps a separate autosave, so you can open Encore even if you edited the older score. The preview includes bright, flashing effects.
+### Inside Nightfall
+
+Open [Inside Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase&panel=guide) from the audio menu or search for a mix by name. The arrangements share the recording and cue times. **Compare** renders two frames of the bundled designs at the same time, without changing the open project. Scrub both with one slider, switch to **Changes** to isolate differences, or use the close button to return to the guide.
+
+| Time | Study | Where to look |
+| --- | --- | --- |
+| 0:31 | Touring → Showcase | Watch the fan above the screen and the lights at the front edge. |
+| 2:21 | Video backdrop → Counterpoint | The center screen changes from warm diamonds to teal ripples across 8,192 LEDs. |
+| 0:31 | Counterpoint → Three Voices | Fixture pixels shows the independent backline and ambient strips in the lower rows. |
+| 1:59 | Encore → Stem mix | The wash pulls back before Firebreak. Advance two seconds to see the drop. |
+
+**Open here** loads the right-hand arrangement in its own editor, paused at the selected frame. **Open** in the guide uses the suggested time or your Nightfall playhead if you select **Keep my position**. The editor restores local changes, so it may differ from the comparison. Look for **Saved here**. Opening a study leaves the current project.
+
+**Open seats** starts at row 36 of the Red Rocks model. **Open patch** lets you compare the touring rig in Extended and Compact modes. **Earlier versions & saved shows** includes [Encore](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=concert), [Previous lighting](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=base), the generic patch and the original synth show. The earlier extended workspace appears when saved on this device.
 
 Listen to the first drop. The two halves of the floor rig take alternating kicks, then settle to half-time. The roof answers the upper notes. The same contrast returns in different colors on each release. On the amphitheatre plot, a dedicated wash colors the canyon independently of the floor beams.
 
@@ -42,7 +55,7 @@ The initial browser scan estimates attacks from changing frequency bands. Local 
 
 The web player uses a compressed stereo MP3. Stereo measurements, the beat grid and cue times are available before the monitor starts. The audio joins at the current position when decoding finishes. The first successful offline installation caches the MP3 with the application. The production ZIP contains the editable score and recording identity. It omits the audio itself.
 
-Use [Nightfall · Original show](https://eric-rolph.github.io/open-ambilight/?show=nightfall-original) to return to the two-minute synth arrangement and any edits saved under the old concert link. The programming studies retain their original timing and adjustable synth tempo.
+Use [Original synth show](https://eric-rolph.github.io/open-ambilight/?show=nightfall-original) to return to the two-minute synth arrangement and any edits saved under the old concert link. The programming studies retain their original timing and adjustable synth tempo.
 
 ## Play and edit the second show
 
