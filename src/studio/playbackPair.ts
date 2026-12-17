@@ -18,21 +18,35 @@ export function replayTime(anchor: number, time: number, cueStart: number, end: 
  * is copied into the isolated worker so the desk keeps its own buffer. */
 export async function loadPlaybackPair(left: Show, right: Show, time: number, replay: Replay,
   signal: AbortSignal, progress?: (done: number, total: number) => void): Promise<PlaybackPair> {
+  return (await loadPlaybackSamples(left, right, [time], replay, signal, progress))[0];
+}
+
+// postMessage clones each sampled frame before the next player tick. Use a
+// single worker and a single spectrum copy for the entire cue passage.
+export async function loadPlaybackSamples(left: Show, right: Show, times: number[], replay: Replay,
+  signal: AbortSignal, progress?: (done: number, total: number) => void): Promise<PlaybackPair[]> {
   signal.throwIfAborted();
+  if (!times.length || times.length > 3 || times.some((t, i) => !Number.isFinite(t) || (i > 0 && t <= times[i - 1])))
+    throw Error('Choose one to three distinct samples in time order.');
   const worker = new Worker(new URL('./playbackPair.worker.ts', import.meta.url), { type: 'module' });
   let abort: () => void;
   try {
-    return await new Promise<PlaybackPair>((resolve, reject) => {
+    return await new Promise<PlaybackPair[]>((resolve, reject) => {
+      const frames: PlaybackPair[] = [];
       abort = () => reject(signal.reason ?? new DOMException('Playback canceled.', 'AbortError'));
       signal.addEventListener('abort', abort, { once: true });
       worker.onerror = worker.onmessageerror = () => reject(Error('Could not load the playback preview.'));
       worker.onmessage = ({ data }: MessageEvent<PairResponse>) => {
         if (signal.aborted) return;
-        if ('pair' in data) resolve(data.pair);
+        if ('pair' in data) {
+          if (data.pair.time !== times[frames.length]) return reject(Error('The playback sample moved. Try again.'));
+          frames.push(data.pair);
+          if (frames.length === times.length) resolve(frames);
+        }
         else if ('error' in data) reject(Error(data.error));
         else progress?.(data.progress.done, data.progress.total);
       };
-      worker.postMessage({ left, right, time, replay } satisfies PairJob);
+      worker.postMessage({ left, right, times, replay } satisfies PairJob);
     });
   } finally {
     worker.terminate();

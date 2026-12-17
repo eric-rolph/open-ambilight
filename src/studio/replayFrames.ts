@@ -12,7 +12,7 @@ export type PlaybackPair = {
     beforeTake: boolean; afterTake: boolean;
   };
 };
-export type PairJob = { left: Show; right: Show; time: number; replay: Replay };
+export type PairJob = { left: Show; right: Show; times: number[]; replay: Replay };
 export type PairResponse = { pair: PlaybackPair } | { progress: { done: number; total: number } } | { error: string };
 
 /** Sample the player previews used by output inspection. Timed runs advance every

@@ -2,9 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { makeExecutor } from '../executorDesign';
 import { explainOutput } from '../explainOutput';
 import type { Cue, Show } from '../model';
-import { loadPlaybackPair, replayTime } from '../playbackPair';
+import { loadPlaybackPair, loadPlaybackSamples, replayTime } from '../playbackPair';
 import { createShow, fixture, makeLayer } from '../presets';
-import { replaySamples, type PairResponse, type PlaybackPair, type Replay } from '../replayFrames';
+import { replaySamples, type PairJob, type PairResponse, type PlaybackPair, type Replay } from '../replayFrames';
 
 const clock = { audio: 'clock' as const, sensitivity: 1 };
 function rig(head = false) {
@@ -142,4 +142,110 @@ it('keeps a cue or recorded action when moving to the show grid', () => {
   expect(replayTime(0, go, 20, 38, true)).toBe(30.225);
   expect(replayTime(0, go, 20, 30.21, true)).toBeUndefined();
   expect(replayTime(0, go, go, 30.21)).toBeUndefined();
+});
+
+function previewWorker() {
+  const workers: Preview[] = [];
+  class Preview {
+    postMessage = vi.fn<(job: PairJob) => void>();
+    terminate = vi.fn();
+    onmessage!: (e: { data: PairResponse }) => void;
+    onerror!: () => void;
+    onmessageerror!: () => void;
+    constructor() { workers.push(this); }
+    send(data: PairResponse) { this.onmessage({ data }); }
+  }
+  vi.stubGlobal('Worker', Preview);
+  return workers;
+}
+
+it('shares one worker for a passage, forwards progress and resolves only when all samples arrive', async () => {
+  const workers = previewWorker(), progress = vi.fn(), complete = vi.fn();
+  const left = rig(), right = structuredClone(left), signal = new AbortController().signal;
+  right.master = .25;
+  const times = [1.037, 1.062, 1.087], replay: Replay = {
+    music: { audio: 'recording', bins: new Uint8Array(4 * 40 * 256).fill(128), sensitivity: .9 },
+    start: times[0],
+  };
+  const frames = collect(left, right, times, replay).samples;
+  const job = loadPlaybackSamples(left, right, times, replay, signal, progress);
+  void job.then(complete);
+  expect(workers).toHaveLength(1);
+  const [worker] = workers;
+  expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith({ left, right, times, replay });
+  worker.send({ pair: frames[0] });
+  worker.send({ progress: { done: 2, total: 3 } });
+  worker.send({ pair: frames[1] });
+  await Promise.resolve();
+  expect(complete).not.toHaveBeenCalled();
+  expect(worker.terminate).not.toHaveBeenCalled();
+  expect(progress).toHaveBeenCalledExactlyOnceWith(2, 3);
+  worker.send({ pair: frames[2] });
+  await expect(job).resolves.toEqual(frames);
+  expect(worker.terminate).toHaveBeenCalledTimes(1);
+});
+
+it('rejects unordered, repeated or shifted worker replies without publishing a partial passage', async () => {
+  const workers = previewWorker(), s = rig(), times = [0, .025, .05];
+  const replay = { music: clock, start: 0 }, signal = new AbortController().signal;
+  const frames = collect(s, s, times, replay).samples;
+  for (const sequence of [[1], [0, 2], [0, 0], [0, 1, 1]]) {
+    const task = loadPlaybackSamples(s, s, times, replay, signal);
+    const w = workers.at(-1)!;
+    for (const index of sequence) w.send({ pair: frames[index] });
+    await expect(task).rejects.toThrow(/sample moved/);
+    expect(w.terminate).toHaveBeenCalledTimes(1);
+  }
+});
+
+it('terminates an incomplete sample batch on cancellation, message failure or worker failure', async () => {
+  const workers = previewWorker(), s = rig(), times = [.25, .5], replay = { music: clock };
+  const [pair] = collect(s, s, times, replay).samples;
+  for (const fault of ['onerror','onmessageerror'] as const) {
+    const job = loadPlaybackSamples(s, s, times, replay, new AbortController().signal);
+    const w = workers.at(-1)!;
+    w.send({ pair });
+    w[fault]();
+    await expect(job).rejects.toThrow(/playback preview/);
+    expect(w.terminate).toHaveBeenCalledTimes(1);
+  }
+  const cancel = new AbortController(), progress = vi.fn();
+  const job = loadPlaybackSamples(s, s, times, replay, cancel.signal, progress);
+  const w = workers.at(-1)!;
+  w.send({ pair });
+  cancel.abort();
+  w.send({ progress: { done: 2, total: 2 } });
+  await expect(job).rejects.toMatchObject({ name: 'AbortError' });
+  expect(progress).not.toHaveBeenCalled();
+  expect(w.terminate).toHaveBeenCalledTimes(1);
+  await expect(loadPlaybackSamples(s, s, times, replay, cancel.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(workers).toHaveLength(3);
+});
+
+it('rejects invalid sample lists before allocating a worker', async () => {
+  const workers = previewWorker(), s = rig(), signal = new AbortController().signal;
+  for (const times of [[], [0, 1, 2, 3], [1, 1], [1, 2, 1], [NaN], [0, Infinity]]) {
+    await expect(loadPlaybackSamples(s, s, times, { music: clock }, signal)).rejects.toThrow(/time order/);
+  }
+  expect(workers).toHaveLength(0);
+});
+
+it('passes invalid window and grid errors back through the worker before emitting any samples', async () => {
+  const s = rig(), right = structuredClone(s), replay = { music: clock, start: 0 };
+  right.duration = 3;
+  const self = { onmessage: undefined as ((e: { data: PairJob }) => void) | undefined,
+    postMessage: vi.fn<(data: PairResponse) => void>() };
+  vi.stubGlobal('self', self);
+  await import('../playbackPair.worker');
+  const workers = previewWorker();
+  for (const times of [[-1], [1, 3], [.025, .026]]) {
+    const job = loadPlaybackSamples(s, right, times, replay, new AbortController().signal);
+    const w = workers.at(-1)!;
+    const [data] = w.postMessage.mock.calls[0];
+    self.postMessage.mockClear().mockImplementation(value => w.send(value));
+    self.onmessage!({ data });
+    await expect(job).rejects.toThrow(times[1] === .026 ? /40 Hz/ : /inside both/);
+    expect(self.postMessage).toHaveBeenCalledExactlyOnceWith({ error: expect.any(String) });
+    expect(w.terminate).toHaveBeenCalledTimes(1);
+  }
 });
