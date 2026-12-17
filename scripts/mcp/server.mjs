@@ -25,7 +25,7 @@ const instructions = 'Offline rehearsal only. ' +
   'Use rehearse_output to compare a full cue or show. Check its peaks with explain_output using replayFrom, expected and peer. ' +
   'Use command_guide for syntax. Review changes, checks and simulated output before handing versions to the operator. ' +
   'Only a human in Studio can apply. No output, hardware verification or safety clearance.' +
-  (values.render ? ' Inspect simulated frames with render_comparison. Use propose_look for measured changes in screen luma, then check the returned per-camera errors and warnings.' : '');
+  (values.render ? ' Inspect simulated frames with render_comparison. Prefer delta.color over guesswork. Use propose_color for measured changes in warmth or colorfulness and propose_look for measured changes in screen luma, then check the returned per-camera errors and warnings.' : '');
 const server = new McpServer({ name: 'open-ambilight-studio', version: '1.0.0' }, { instructions });
 const fileSession = values.studio ? undefined : await openSession(values);
 const link = values.studio && await (await import('./studioLink.mjs')).createStudioLink({
@@ -77,7 +77,7 @@ topics('show-assistant', {
 });
 topics('effects-timeline', { effects: '## Ask for a change' });
 topics('cue-tracking', { tracking: '## Direct an assistant', ranges: '### Use ranges in the assistant' });
-topics('studio-mcp', { rehearse: '## Rehearse the recorded take', optics: '## Inspect a wheel through a cue change', wheels: '## Propose a wheel edit' });
+topics('studio-mcp', { colorCheck: '## Audition a color direction', rehearse: '## Rehearse the recorded take', optics: '## Inspect a wheel through a cue change', wheels: '## Propose a wheel edit' });
 const independent = new Set(['command_guide', 'studio_link', 'disconnect_studio']);
 const guard = 'Use the step syntax below. Skip references to UI actions, local models, start and arc unlock. FX are simulated.';
 // Invalidate long jobs if the shared tab, file or selected draft changes.
@@ -219,6 +219,19 @@ if (values.render) tool('render_comparison',
     const result = await guarded(args, signal, session, stop => renderReview(request, stop));
     return { ...result, data: { ...result.data, revision: session.revision, left: args.against ?? 'source', right: args.id ?? 'source' } };
   }, true, true);
+if (values.render) tool('propose_color',
+  'Audition up to six cue palettes with recorded playback from cue start. Measure actual screen warmth or colorfulness in each camera. Only a supported change within the luma limit creates a draft. No output. Use command_guide topic colorCheck.',
+  { ...draft, cue: index, intent: z.enum(['warmer', 'cooler', 'richer', 'softer']),
+    palettes: z.array(z.enum(palettes)).min(1).max(6).optional().describe('Only test these choices. Omit for a shortlist based on the requested direction.'),
+    cameras: z.array(camera).min(1).max(3).default(['front']), wall,
+    maxLumaShift: z.number().min(0).max(100).default(12).describe('Maximum absolute change in screen luma at any sampled instant, in percentage points.') },
+  async (args, signal, session) => {
+    const { request, finish } = session.startColor(args);
+    const { renderReview } = await import('./render.mjs');
+    const { data } = await guarded({ id: args.parent }, signal, session, stop => renderReview(request, stop));
+    signal.throwIfAborted();
+    return finish(data);
+  }, false);
 if (values.render) tool('propose_look',
   'Rehearse a change in mean screen luma using sampled frames. Up to four cue-camera combinations. Returns per-view measurements and a new editable draft if any usable edits exist. Review partial fits before applying in Studio. No output or photometry.',
   { ...draft, wall,

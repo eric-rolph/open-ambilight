@@ -25,7 +25,7 @@ export async function renderReview(request, caller) {
   let browser;
   const close = () => browser?.close().catch(() => {});
   // Replaying both complete rigs at 40 Hz takes longer than isolated seeks.
-  const seconds = request.replay?.start === undefined ? 45 : 180;
+  const seconds = request.audition || request.replay?.start !== undefined ? 180 : 45;
   const timeout = AbortSignal.timeout(seconds * 1000);
   const signal = AbortSignal.any([caller, timeout]);
   signal.addEventListener('abort', close, { once: true });

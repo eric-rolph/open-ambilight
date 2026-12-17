@@ -21,6 +21,7 @@ const { wheelSteps, verifyWheelSteps, directions, wheelValue } = studio('wheelDi
 const { arcEnd } = studio('arcPlan');
 const { cueDuration } = studio('transition');
 const { arcPalettes, neutralArc } = studio('arcLook');
+const { colorChoices, verifiedColorStep, confirmColor } = studio('colorProposal');
 const { confirmBalance } = studio('balanceTargets');
 const { transferSource, exportVersions, importVersions, packetLimit } = studio('assistantVersions');
 const { serializeTourShow } = studio('tourShow');
@@ -379,6 +380,30 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       const ends = batch.expected.map(row => row.end);
       return { draft, selection, inserts, firstEndCue: Math.min(...ends), lastEndCue: Math.max(...ends), samples,
         note: 'Last affected cues are inclusive. Samples compare these wheels with the parent or source at cue midpoints. Use inspect_optics at other instants. Dark fixtures may still move. No physical readback.' };
+    },
+    startColor({ revision: expected, name, parent, cue, intent, palettes, cameras, wall, maxLumaShift }) {
+      checkRevision(expected);
+      available(name);
+      const current = view(parent);
+      if (!current.cues[cue - 1]) throw Error('Choose a cue inside the selected version.');
+      if (new Set(cameras).size !== cameras.length) throw Error('Choose each camera once.');
+      const previous = current.cues[cue - 1].arc ?? neutralArc();
+      const choices = palettes ?? colorChoices[intent].filter(key => key !== previous.palette);
+      if (new Set(choices).size !== choices.length) throw Error('Choose each palette once.');
+      const goal = { cue, intent, palettes: choices, cameras, wall, maxLumaShift };
+      const request = { show: serializeTourShow(current), audition: goal, music: signalFor(current, current) };
+      function finish(result) {
+        checkRevision(expected);
+        if (parent) find(parent);
+        const line = verifiedColorStep(current, goal, result);
+        const report = { revision, parent: parent ?? 'source', ...result,
+          scope: 'Simulated screen color at the sampled times and views, including recorded actions from cue start. No hardware, live inputs or external media.',
+          units: 'Warmth and colorfulness are screen scores. Luma shift is in percentage points. Positive means warmer, more colorful or brighter.' };
+        if (line) report.draft = propose({ revision, name, parent, lines: [line] },
+          next => confirmColor(current, next, cue, result.palette));
+        return report;
+      }
+      return { request, finish };
     },
     startLook({ revision: expected, name, parent, goals, cameras, wall }) {
       checkRevision(expected);

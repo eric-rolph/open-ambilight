@@ -14,6 +14,7 @@ import { renderReview } from './render.mjs';
 
 const entry = fileURLToPath(new URL('./server.mjs', import.meta.url));
 const tool = 'propose_look';
+const colorTool = 'propose_color';
 const defaultGoal = { cue: 7, delta: -5 };
 
 async function connect(t, ...flags) {
@@ -59,11 +60,13 @@ function stripFile(t) {
 
 test('look rehearsal requires an explicit opt-in and a bounded set of validated goals', async t => {
   const basic = await connect(t);
-  assert.ok(!basic.tools.some(x => x.name === tool));
   const { tools, call } = await connect(t, '--render');
-  const look = tools.find(x => x.name === tool);
-  assert.equal(look.annotations.readOnlyHint, false);
-  assert.equal(look.annotations.destructiveHint, false);
+  for (const name of [tool, colorTool]) {
+    assert.ok(!basic.tools.some(x => x.name === name));
+    const { annotations } = tools.find(x => x.name === name);
+    assert.equal(annotations.readOnlyHint, false);
+    assert.equal(annotations.destructiveHint, false);
+  }
   assert.ok(!tools.some(x => x.name === 'export_review'));
   const { revision } = await call('inspect_show');
   const args = { revision, goals: [defaultGoal], name: 'Test' };
@@ -80,7 +83,71 @@ test('look rehearsal requires an explicit opt-in and a bounded set of validated 
   await call(tool, { ...args, goals: [{ cue: 33, delta: 3 }] }, /inside/);
   const goals = [7, 12, 17].map(cue => ({ cue, delta: -5 }));
   await call(tool, { ...args, goals, cameras: ['front', 'side'] }, /four/);
+  const color = { revision, name: 'Test', cue: 7, intent: 'warmer' };
+  for (const extra of [
+    { cue: 0 }, { intent: 'brighter' }, { palettes: [] }, { palettes: ['unknown'] },
+    { palettes: ['ember', 'gold', 'rose', 'prism', 'glacier', 'lagoon', 'moon'] },
+    { maxLumaShift: -1 }, { maxLumaShift: 101 }, { cameras: [] }, { cameras: ['front', 'wide', 'rear', 'side'] },
+    { lines: ['cue 7 arc unlock'] }, { apply: true },
+  ]) await call(colorTool, { ...color, ...extra }, /invalid/i);
+  await call(colorTool, { ...color, revision: '0'.repeat(64) }, /revision/);
+  await call(colorTool, { ...color, parent: randomUUID() }, /Unknown/);
+  await call(colorTool, { ...color, cue: 33 }, /inside/);
+  await call(colorTool, { ...color, cameras: ['front', 'front'] }, /once/);
+  await call(colorTool, { ...color, palettes: ['ember', 'ember'] }, /once/);
   assert.deepEqual((await call('inspect_show')).drafts, []);
+});
+
+test('color auditions preserve the parent, skip a failed goal and replay the winning palette edit', async t => {
+  const { call } = await connect(t, '--render');
+  const { revision } = await call('inspect_show');
+  const lines = ['cue 12 arc motion 78'];
+  const parent = await call('propose_edit', { revision, name: 'Gentle motion', lines });
+  const args = { revision, parent: parent.id, name: 'Warm follow-up', cue: 12, intent: 'warmer', palettes: ['citrus'] };
+  const miss = await call(colorTool, { ...args, maxLumaShift: 0 });
+  assert.equal(miss.status, 'unreachable');
+  assert.equal(miss.line, undefined);
+  assert.equal(miss.draft, undefined);
+  assert.equal(miss.candidates[0].status, 'rejected');
+  assert.match(miss.candidates[0].reason, /luma limit/);
+  assert.deepEqual((await call('inspect_show')).drafts.map(d => d.id), [parent.id]);
+
+  const report = await call(colorTool, args);
+  assert.equal(report.status, 'met', report.candidates[0]?.reason);
+  assert.equal(report.parent, parent.id);
+  assert.equal(report.previousPalette, 'source');
+  assert.equal(report.palette, 'citrus');
+  assert.equal(report.line, 'cue 12 arc palette citrus');
+  assert.deepEqual(report.draft.lines, [...lines, report.line]);
+  assert.equal(report.draft.checks.error, 0);
+  assert.equal(report.maxLumaShift, 12);
+  assert.equal(report.rate, 40);
+  assert.equal(report.audio, 'measured');
+  const [winner] = report.candidates;
+  assert.equal(report.candidates.length, 1);
+  assert.equal(winner.palette, report.palette);
+  assert.ok(winner.peakLumaShift > 0 && winner.peakLumaShift <= report.maxLumaShift);
+  assert.equal(winner.samples.length, 3);
+  const chosen = winner.samples.find(s => s.direction === 'warmer');
+  assert.ok(chosen && chosen.camera === 'front');
+  const { samples: [checked] } = await call('render_comparison', {
+    against: parent.id, id: report.draft.id, camera: chosen.camera, times: [chosen.time], replayFrom: report.start,
+  });
+  assert.equal(checked.delta.color.direction, chosen.direction);
+  // Allow small quantization differences from independent GPU draws.
+  assert.ok(Math.abs(checked.delta.lumaPoints - chosen.lumaPoints) < .03);
+  assert.ok(Math.abs(checked.delta.color.warmthPoints - chosen.warmthPoints) < .1);
+  assert.ok(Math.abs(checked.delta.color.colorfulnessPoints - chosen.colorfulnessPoints) < .1);
+  const prior = await call('inspect_cue', { id: parent.id, cue: args.cue });
+  const edited = await call('inspect_cue', { id: report.draft.id, cue: args.cue });
+  assert.equal(prior.time, report.start);
+  assert.equal(prior.arc.motion, 78);
+  assert.equal(prior.arc.palette, 'source');
+  assert.deepEqual(edited.arc, { ...prior.arc, palette: 'citrus' });
+  assert.deepEqual((await call('review_changes', { id: parent.id })).draft.lines, lines);
+  const summary = await call('inspect_show');
+  assert.equal(summary.revision, revision);
+  assert.deepEqual(summary.drafts.map(d => d.id), [parent.id, report.draft.id]);
 });
 
 test('an editable follow-up fits two actual rendered views and preserves its parent and human motion key', async t => {

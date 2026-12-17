@@ -70,6 +70,29 @@ For a strip, try `{"fixture":1,"cell":2,"attr":"color","time":2.5}`. The optiona
 
 By default the player seeks directly to one instant, including recorded playback actions. A verified Nightfall show uses its measured analysis. Other projects use their beat clock unless you share the active signal. Include `replayFrom` to reconstruct earlier frames. The [Studio inspector](show-assistant.md#explain-output) can open the same kind of comparison from an Output check peak.
 
+## Audition a color direction
+
+With `--render`, use `propose_color` to try several palettes on one cue and check what changes on screen. Pass the revision from `inspect_show` and a `parent` draft ID when continuing a draft. For example, to warm the first Nightfall drop while keeping its existing movement and level, try the following request.
+
+```json
+{
+  "revision": "<source revision>",
+  "name": "Warm canopy",
+  "cue": 7,
+  "intent": "warmer",
+  "palettes": ["ember", "gold", "rose"],
+  "cameras": ["front", "audience"],
+  "wall": "show",
+  "maxLumaShift": 12
+}
+```
+
+Choose `warmer`, `cooler`, `richer` (more colorful) or `softer` (less colorful). Omit palettes to get suggested choices. Use 1–6 distinct palette keys and 1–3 different views. Choose `pixels` for the raw fixture rows. The screen luma limit applies at every sampled time in percentage points. The default is 12. The palette is the only setting eligible to change.
+
+Check `status` and each candidate's `reason`. A passing proposal has an editable `draft`. Protected cues, weak evidence and goals outside the sampled range can leave you with no draft. Respect that outcome. Do not retry by overriding protections or relaxing the limit without the operator's direction. To see an exact pair use `render_comparison` with `id` set to the returned draft ID, `against` set to the parent if present, the same camera and wall, the reported `times` and `replayFrom` set to `start`. Each sample's `delta.color` describes the right side relative to the left. A positive warmth change is warmer. Colorfulness is independent. Use the reported direction and confidence, especially when the picture is dark or has several competing hues.
+
+The player includes recorded actions and music from cue start. Up to three sampled moments per view are a spot check. Use `rehearse_output` to examine the rest of the timeline. Screen color cannot establish physical color accuracy or artistic quality.
+
 ## Rehearse the recorded take
 
 Start with `inspect_show`. Check `rehearsal.takeEvents`, audio and sensitivity on the source and draft. A paired tab can include its current Output check analysis for one share. The default is off. The server can use that spectrum in memory. Tool results contain signal labels and simulated values. Keep the local audio file in Studio.
@@ -245,6 +268,7 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `rehearse_output` | Compare a frame, a cue or an entire recorded performance and return replayable channel evidence. |
 | `compare_output` | Sample independent instants with optional recorded playbacks. Compare source versus a draft, or two drafts using `against`. See rig-wide differences and selected channel details at up to eight instants. |
 | `render_comparison` | With `--render`, compare paired timeline images and screen measurements. |
+| `propose_color` | With `--render`, compare palettes and draft a measured change in warmth or colorfulness. |
 | `propose_look` | With `--render`, target a measured luma change per cue, optionally change the palette and review the resulting draft. |
 | `export_review` | With `--out`, export selected draft IDs as one Studio review file. |
 | `discard_draft` | Free an in-memory slot. Saved files remain intact. |

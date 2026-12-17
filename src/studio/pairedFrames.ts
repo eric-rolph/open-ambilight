@@ -1,7 +1,7 @@
 import { cueAt, type Show } from './model';
 import { recordingHash, recordingLength } from './nightfallRecording';
 import { frameEvidence, lumaEvidence } from './rehearsalEvidence';
-import { RehearsalRenderer, type RehearsalCamera } from './rehearsalRender';
+import type { RehearsalRenderer, RehearsalCamera } from './rehearsalRender';
 import type { PlaybackPair } from './replayFrames';
 import type { AudioAnalysisFrame } from '../types';
 

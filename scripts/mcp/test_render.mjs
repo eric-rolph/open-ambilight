@@ -87,6 +87,16 @@ test('MCP renders synchronized Studio pairs, without adopting the edit', async t
   assert.equal(before.delta.changedPixels, 0);
   assert.equal(stage.hashes[2], stage.hashes[3]);
   assert.deepEqual(sample, repeated);
+  assert.deepEqual(stage.pictureGuide.map(p => [p.left,p.right]), [[1,2],[3,4],[5,6]]);
+  assert.ok(['similar','uncertain'].includes(stage.pictureGuide[1].warmth));
+  assert.ok(['similar','uncertain'].includes(stage.pictureGuide[1].colorfulness));
+  for (const [i,p] of stage.pictureGuide.entries()) {
+    const direction = stage.samples[i].delta.color.direction;
+    if (['warmer','cooler'].includes(direction)) {
+      assert.ok(p.warmth.includes('Picture '+p.right+' has '+direction+' lighting.'));
+      assert.ok(!p.warmth.includes('Picture '+p.left+' has '+direction+' lighting.'));
+    } else assert.equal(p.warmth, direction);
+  }
   assert.deepEqual(stage.hashes.slice(0, 2), stage.hashes.slice(4));
 
   const patch = await call(render, { against: id, times: [drop], wall: 'patch' });

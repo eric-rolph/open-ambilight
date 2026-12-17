@@ -1,4 +1,5 @@
 // Built in memory. Only Studio's offline rehearsal modules run in the page.
+import { auditionColor, type ColorGoal } from '../../src/studio/colorAudition';
 import { alterArc } from '../../src/studio/arcPlan';
 import { solveLook, type LookGoal, type LookSolution } from '../../src/studio/lookSolver';
 import { commonRecording, pairedFrame } from '../../src/studio/pairedFrames';
@@ -40,7 +41,24 @@ async function rehearsal({ show, goals, cameras, wall }: LookRequest) {
   }
 }
 
-export function render(request: Request | LookRequest) {
+type ColorRequest = { show: string; audition: ColorGoal; music: Replay['music'] };
+
+async function paletteReview(request: ColorRequest) {
+  const renderer = new RehearsalRenderer(width, height);
+  try {
+    const show = validateShow(JSON.parse(request.show));
+    const data = await auditionColor(renderer, show, request.audition, request.music);
+    return { images: [], data };
+  } catch (error) {
+    if (error instanceof EvidenceError) throw error;
+    throw Error('Could not measure this cue. Check the patch, recording and camera, or choose pixels.');
+  } finally {
+    renderer.dispose();
+  }
+}
+
+export function render(request: Request | LookRequest | ColorRequest) {
+  if ('audition' in request) return paletteReview(request);
   if ('goals' in request) return rehearsal(request);
   // Invalid private patches and parser diagnostics may contain show text.
   try {
@@ -73,15 +91,30 @@ function comparison(request: Request) {
     else for (const time of new Set(times)) capture(time);
     const images = times.flatMap(time => cache.get(time)!.images);
     const samples = times.map(time => cache.get(time)!.metrics);
+    // Number the actual image blocks so a small model need not map A/B or
+    // before/after onto the picture order, particularly for repeated samples.
+    const pictureGuide = samples.map(({delta:{color}}, i) => {
+      const first = 2*i+1, second = first+1;
+      const change = (n: number, warm: boolean) => 'Picture '+n+' has '+(warm?'warmer':'cooler')+' lighting.';
+      const rich = (n: number, more: boolean) => 'Picture '+n+' has '+(more?'richer':'softer')+' color.';
+      const warmth = color.direction, chroma = color.colorfulnessDirection;
+      return {
+        left: first, right: second,
+        warmth: warmth==='warmer' || warmth==='cooler'
+          ? change(first,warmth==='cooler')+' '+change(second,warmth==='warmer') : warmth,
+        colorfulness: chroma==='richer' || chroma==='softer'
+          ? rich(first,chroma==='softer')+' '+rich(second,chroma==='richer') : chroma,
+      };
+    });
     return { images, data: {
-      width, height, camera, samples,
+      width, height, camera, samples, pictureGuide,
       audio: replay ? `${sources[replay.music.audio]} at sensitivity ${replay.music.sensitivity}` : audioFor(original, draft),
       order: 'Images are paired by sample, left then right for each time.',
       scope: !replay ? scope : (replay.start === undefined
         ? 'Independent timeline seeks with recorded takes, no prior motor travel.'
         : 'Continuous 40 Hz timeline with recorded takes and motor travel from the playback start.')
         + ' Simulated stage and wall only. No external media, live inputs or hardware.',
-      units: 'Display sRGB. Luma and coverage in percent. Coverage uses any component ≥46. Bright luma ≥80%. Clipped means any component at 255. Changed means ≥8 difference in any component. Mean absolute RGB uses 0–255. Centers from top left. Colors are main, secondary, highlight.',
+      units: 'Display sRGB. Luma and coverage in percent. Coverage uses any component ≥46. Bright luma ≥80%. Clipped means any component at 255. Changed means ≥8 difference in any component. Mean absolute RGB uses 0–255. Centers from top left. Colors are main, secondary, highlight. delta.color compares the right image to the left. Use its direction and colorfulnessDirection. Uncertain means insufficient evidence. Warmth from -100 (cool) to 100 (warm), colorfulness from 0 to 100.',
     } };
   } finally {
     renderer.dispose();
