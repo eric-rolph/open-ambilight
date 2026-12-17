@@ -139,6 +139,21 @@ This path requires eligible single-cell factory modes. It stops if an unsupporte
 
 Run `python scripts/smoke_cad_adapt.py http://127.0.0.1:5264/ --evidence path/to/folder` against a local preview to reproduce the Nightfall test. It saves the practice show, original and modified MVRs, editable review, muted result, channel exports and comparison captures. All output remains virtual.
 
+### Check the beam on the deck
+
+Copying a pattern across the rig can move it off a performer. After **Prepare revision**, select **Compare beam positions**. This turns on virtual replacements and DMX aim at the first transferred optical cue. **Cue start** resets both views to the same instant. Select a fixture pair and use **Zoom to beams** for a closer look. Clear a pinned DMX channel to highlight the pair in the stage views.
+
+The violet ring marks the original axis, the mint diamond marks the receiver and the outlines estimate the cones on the deck. The distance compares axes. The Ø reading measures beam diameter perpendicular to the axis. Oblique projections can be wider on the floor. A match can still have a different spread, pattern, edge, obstruction or brightness.
+
+1. Pause at the moment you want to preserve. Select **Match original**, drag on the plan or enter X and depth in metres from the front left of the full deck.
+2. Check the proposed motor angles. **Hold for this cue** fixes the receiving position for the entire main cue, including after a rescore. Watch the incoming fade and check the next cue, where normal tracking resumes. A single point cannot follow a moving subject.
+3. To change the mark, move it and select **Update target**. **Release target** removes this correction. Moving a spare in **Edit transfer** recalculates its angles from the saved coordinates. To reassign its cues, first release the targets.
+4. **Save CAD review** writes version 5 for plans with targets. Restore it against the same show and drawings and prepare again. Crew sheets and equipment requests include targets for the extra fixture. **Apply production** commits the revision with changed and receiving heads muted. Undo restores the previous show.
+
+A point requires a visible, single on-deck beam from each fixture, an eligible level overhead receiver and free position controls. Playback steps are read-only here. The preview uses simulated motor angles before DMX rounding. It does not resolve scenery occlusion or establish physical accuracy. Verify focus and movement on site.
+
+Run `python scripts/smoke_cad_aim.py http://127.0.0.1:5264/ --evidence path/to/folder` against a local build. It checks the opening point independently using 16-bit pan and tilt from the exported channel tables.
+
 ### Direct a transfer with AI
 
 Select a destination for the opening passage. Open **Direct with AI** and describe the change. On the 400-fixture Nightfall practice rig, pin the first pattern to #2 and try this brief.
