@@ -5,6 +5,7 @@ import {
   patterns,
   resolveMask,
   validateRig,
+  type Cue,
   type Fixture,
   type Show,
   type Venue,
@@ -16,9 +17,11 @@ import { fixture } from './presets';
 import { editFrame, readFrameClause, type Revision } from './revision';
 import { touringChart, touringModes } from './touring';
 import { trimFixtureTiming } from './fixtureTimingRefs';
+import { cadReplacements } from './cadReplacements';
+import { goboWheels } from './goboSlots';
 
 type Group = Fixture['group'];
-type Change = { title: string; detail: string; fixtureIndex?: number };
+type Change = { title: string; detail: string; fixtureIndex?: number; destructive?: boolean };
 const modes = new Map(touringModes().map((p) => [p.catalog!, p]));
 const lower = (value: string) => value.toLowerCase();
 const asPercent = (value: string) => value.replace(/%$/, '') + '%';
@@ -289,6 +292,60 @@ function swap(show: Show, indices: number[], p: Personality): Change {
   };
 }
 
+// The CAD review validates an isolated copy. Retain the working draft's cue,
+// layer and playback references wherever no detent actually changed.
+function translatedStack(stack: Cue[], reviewed: Cue[], choices: ReadonlyMap<string, string>) {
+  let result = stack;
+  stack.forEach((cue, i) => {
+    if (!cue.tracking) return;
+    let tracking = cue.tracking;
+    for (const [id, row] of Object.entries(cue.tracking)) {
+      if (!choices.has(id)) continue;
+      const mapped = reviewed[i].tracking![id];
+      for (const wheel of goboWheels) {
+        if (row[wheel]?.value === mapped[wheel]?.value) continue;
+        if (tracking === cue.tracking) tracking = { ...tracking };
+        if (tracking[id] === row) tracking[id] = { ...row };
+        tracking[id][wheel] = mapped[wheel];
+      }
+    }
+    if (tracking === cue.tracking) return;
+    if (result === stack) result = stack.slice();
+    result[i] = { ...cue, tracking };
+  });
+  return result;
+}
+
+function substitute(show: Show, indices: number[], mode: Personality, substitutions?: Map<string, string>): Change {
+  const key = mode.catalog!;
+  const changed = indices.filter((i) => show.fixtures[i].personality?.catalog !== key);
+  if (!changed.length) throw Error('The selected fixtures already use this mode.');
+  const choices = new Map(changed.map((i) => [show.fixtures[i].id, key]));
+  const reviewed = cadReplacements(show, choices);
+  const fixtures = overlay(show.fixtures, changed, changed.map((i) => reviewed.fixtures[i]));
+  const cues = translatedStack(show.cues, reviewed.cues, choices);
+  let executors = show.executors;
+  if (executors) {
+    for (const [i, x] of executors.entries()) {
+      const steps = translatedStack(x.steps, reviewed.executors![i].steps, choices);
+      if (steps === x.steps) continue;
+      if (executors === show.executors) executors = executors.slice();
+      executors[i] = { ...x, steps };
+    }
+  }
+  show.fixtures = fixtures;
+  show.cues = cues;
+  if (executors) show.executors = executors;
+  if (substitutions) for (const [id, catalog] of choices) substitutions.set(id, catalog);
+  const kept = indices.length - changed.length;
+  return {
+    title: 'Substitute ' + changed.length + ' × ' + mode.name,
+    detail: mode.mode + ' · replacements muted · keep existing addresses' + (kept ? ' · ' + kept + ' unchanged' : ''),
+    fixtureIndex: changed[0],
+    destructive: true,
+  };
+}
+
 const adjustments = {
   pan: [-180, 180],
   tilt: [-90, 90],
@@ -436,7 +493,7 @@ function edit(fixtures: Fixture[], action: string, values: string[], text: strin
 }
 
 /** Applies exactly one command to a working show. Wiring and transport activation stay outside this grammar. */
-export function applyRigCommand(show: Show, line: string): Change | undefined {
+export function applyRigCommand(show: Show, line: string, substitutions?: Map<string, string>): Change | undefined {
   const input = line.trim();
   const command = lower(input.split(/\s+/, 1)[0]);
   if (!['venue', 'add', 'fixtures'].includes(command) || /^add\s+(?:cues?|layers?)\b/i.test(input))
@@ -474,6 +531,12 @@ export function applyRigCommand(show: Show, line: string): Change | undefined {
   if (action === 'remove') {
     args(params, 0, 'remove with no extra arguments');
     return remove(show, indices);
+  }
+  if (action === 'substitute') {
+    args(params, 1, 'substitute KEY');
+    const mode = modes.get(lower(text));
+    if (!mode) throw Error('Choose a factory profile ID for the substitution.');
+    return substitute(show, indices, mode, substitutions);
   }
   if (action === 'swap') {
     const mode = modes.get(lower(text));

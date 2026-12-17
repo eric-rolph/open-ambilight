@@ -890,6 +890,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
   // Resolve the relevant objects as each line runs, then warn against the
   // final draft. Later commands can replace a slot, unlink or enable motion.
   const checkMotion = new Map<number, { master?: string; playback?: string }>();
+  const substitutions = new Map<string, string>();
   const selectedId = original.fixtures[pos.fixture]?.id;
   let replaces = false;
   const steps = lines.map((raw, i) => {
@@ -927,7 +928,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
         showCommand(show, line, replaces ? undefined : map) ??
         productionCommand(show, line, cue) ??
         fxCommand(show, line, cue, replaces ? undefined : map) ??
-        applyRigCommand(show, line) ??
+        applyRigCommand(show, line, substitutions) ??
         applyCueCommand(show, line, cue, j);
       if (!step) throw Error('Unknown command. Choose a recipe to see the syntax.');
       // Replaying a common command prefix in a revision-bound comparison
@@ -969,7 +970,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
   if (!batch) recordEdits(replaces ? { cues: [] } : original, show, 'assistant');
   validateShow(show);
   if (!replaces) {
-    guardProtectedTracking(original, show);
+    guardProtectedTracking(original, show, substitutions);
     guardProgram(original, show);
   }
   if (checkMotion.size) {

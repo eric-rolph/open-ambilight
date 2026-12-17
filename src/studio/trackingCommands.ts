@@ -1,11 +1,11 @@
-import type { Cue, Show } from './model';
+import type { Cue, Fixture, Show } from './model';
 import { editTrackingRange } from './trackingRange';
 import type { Executor } from './executors';
 import { asserted, priorityNames, type PriorityClass } from './playbackRules';
 import { playbackOrigin } from './playbackTracking';
 import { equipment } from './equipment';
 import { isNative, nativeMap } from './nativeFrame';
-import { isWheel, isPrism, goboSlots, goboWheels, driveWidth } from './goboSlots';
+import { isWheel, isPrism, goboSlots, goboWheels, driveWidth, matchingDetent } from './goboSlots';
 import { isVl, vlNames } from './vlOptics';
 import {
   attributeLabel,
@@ -279,7 +279,8 @@ export function trackingContext(show: Show, index: number, fixture: number) {
 
 // Structural commands can truncate a protected region without touching the
 // source cue. Compare the actual start and next move for each protected span.
-function protectedSpans(stack: Cue[], duration: number, playback?: Executor) {
+type Replacements = ReadonlyMap<string, { from: Fixture; to: Fixture }>;
+function protectedSpans(stack: Cue[], duration: number, playback?: Executor, replacements?: Replacements) {
   const ends = new Map<string, number>();
   const result = new Map<string, string>();
   // Playback steps are governed by GO or beats. Their snapshot times do
@@ -294,6 +295,15 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor) {
         if (!move) continue;
         const lane = JSON.stringify([id, attr]);
         if (move.protected) {
+          // Compare against the exact expected target token, including any
+          // rotation suffix. All other fields and span boundaries stay strict.
+          let value = move.value;
+          const pair = replacements?.get(id);
+          if (pair && isWheel(attr)) {
+            const mapped = typeof value === 'number' ? undefined : matchingDetent(pair.from, pair.to, attr, value);
+            if (mapped === undefined) throw Error('Protected ' + attributeLabel(attr) + ' has no verified equivalent.');
+            value = mapped;
+          }
           // An edit before an unchanged block can move its pickup to a
           // different step or undo a previous Assert while keeping the value.
           const claim = playback && move.kind === 'block' && move.value !== null
@@ -303,7 +313,7 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor) {
             JSON.stringify([
               at,
               ends.get(lane) ?? duration,
-              move.value,
+              value,
               move.kind,
               move.owner,
               claim?.index,
@@ -329,9 +339,9 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor) {
   return result;
 }
 
-function guardProtectedStack(before: Show, after: Show, old?: Executor, next?: Executor) {
+function guardProtectedStack(before: Show, after: Show, old?: Executor, next?: Executor, replacements?: Replacements) {
   const stack = old?.steps ?? before.cues;
-  const spans = protectedSpans(stack, old ? stack.length : before.duration, old);
+  const spans = protectedSpans(stack, old ? stack.length : before.duration, old, replacements);
   if (!spans.size) return;
   const target = old
     ? protectedSpans(next?.steps ?? [], next?.steps.length ?? 0, next)
@@ -353,10 +363,22 @@ function guardProtectedStack(before: Show, after: Show, old?: Executor, next?: E
   }
 }
 
-export function guardProtectedTracking(before: Show, after: Show) {
-  guardProtectedStack(before, after);
+export function guardProtectedTracking(before: Show, after: Show, substitutions?: ReadonlyMap<string, string>) {
+  // Only an explicit, reviewed substitution may translate a protected
+  // detent. A plain swap and all other guard callers keep literal equality.
+  const replacements = new Map<string, { from: Fixture; to: Fixture }>();
+  if (substitutions?.size) {
+    const originals = new Map(before.fixtures.map(f => [f.id, f]));
+    for (const to of after.fixtures) {
+      const mode = substitutions.get(to.id);
+      const from = originals.get(to.id);
+      if (mode && from && from.personality?.catalog !== mode && to.personality?.catalog === mode && !to.enabled)
+        replacements.set(to.id, { from, to });
+    }
+  }
+  guardProtectedStack(before, after, undefined, undefined, replacements);
   for (const x of before.executors ?? []) {
     if (x.trackingPriority !== undefined)
-      guardProtectedStack(before, after, x, after.executors?.find(e => e.id === x.id));
+      guardProtectedStack(before, after, x, after.executors?.find(e => e.id === x.id), replacements);
   }
 }
