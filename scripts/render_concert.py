@@ -64,9 +64,9 @@ def capture(args, video, pcm):
         def intercept(route):
             request = route.request
             if request.url == origin + '/':
-                return route.fulfill(content_type='text/html', body='<script src="/render"></script>')
+                return route.fulfill(content_type='text/html; charset=utf-8', body='<script src="/render"></script>')
             if request.url == origin + '/render':
-                return route.fulfill(content_type='text/javascript', body=code)
+                return route.fulfill(content_type='text/javascript; charset=utf-8', body=code)
             if request.url == origin + '/recording' and args.audio:
                 return route.fulfill(path=args.audio)
             if request.method == 'POST' and request.url == origin + '/video':
