@@ -27,6 +27,15 @@ The [local launcher](ai-connections.md) adds **Draft with AI** for open-ended li
 
 AI requests use up to 16 unlocked targets per batch. The assistant previews a result only after all batches pass validation. On long drafts, a numbered range may contain a separate look for each cue. For example, `cue 3-5 arc gold | moon | prism` sets three looks in order. Edit each one by hand. A locked cue retains its position in that list. If 24 steps cannot hold the result, use a smaller target or the Song arc editor.
 
+## Score by section
+
+Try this on [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase&at=31.3&paused=1). Choose **Score by section** in the Assistant. Select **Keep all**, click the first drop at 00:30.20 and choose **Chrome**. Choose **Compare stage** to inspect both versions at one instant, loop the passage or inspect the simulated DMX channels. Return to the editor and choose **Add to preview**. Reopen **Edit sections** to change the proposed step before you approve it.
+
+- The strip represents time. Select a passage in the list or on the strip. **Through cue** shifts the boundary with its neighbor. **Join next** keeps the first style. **Split** divides a passage at the indicated cue. Join first if all 16 slots are occupied.
+- **Suggest styles** works locally without a model. The editor shows measured peaks when analysis matches and labels estimates when it only has cue names and levels. Swatches represent the starting palette. Fixture capabilities, music, protected edits and other layers affect the rendered result.
+- With the local launcher, **Draft with AI** sends the brief, section labels, timing, available musical features, lock counts and rig capability summaries to the displayed connection. It accepts one style or Keep per section. Try “Warm opening, cinematic builds, metallic techno drops. Keep the breakdown and give the finale a rainbow.” Review those choices before applying. The model does not choose equipment or control output.
+- **Keep** leaves the cue's layers intact. Earlier changes can still affect tracked values or the time available for a dark move. Rehearse the transitions as well as the cue itself.
+
 ## Edit a motion phrase or focus path
 
 On [Nightfall · Showcase](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase), choose **Highlights** next to the stage camera controls. The cue name plays with sound and up to eight beats of lead-in. **Inspect** pauses inside the opening beat. **Play full song** returns to the beginning. The front camera stays put unless you select a different view.
@@ -346,6 +355,7 @@ Replace uppercase placeholders with your values. `C`, `L` and `F` stand for a cu
 | Command | Result |
 | --- | --- |
 | `start TEMPLATE` | First line only. Try `arena`, `strip120`, `theatre`, `amphitheatre`, `winter` or `blank`. Add fixtures to a blank show. The Show tab includes [Red Rocks studies](red-rocks.md) with fixture packages. |
+| `rescore sections 6 keep 7 chrome 32 keep` | Changes only cue 7 in a 32-cue show. Each pair gives the inclusive end position in the cue list and a style or `keep`. Use increasing positions, counting from 1, through the last cue. Up to 16 sections. The editor shows the production's call numbers. |
 | `rescore STYLE` | Regenerates unlocked looks around [protected programming](programming-sources.md), including kept colors. Returns unprotected arc palettes to Source. Preserves light, envelope, motion, width, cue starts, fades, tracking and focus. Uses matching song analysis when available, otherwise the cue arrangement. Requires an enabled fixture group. |
 | `show name TEXT`, `bpm N`, `master N%`, `group GROUP N%` | Set the show name, tempo from 40 to 240 BPM or levels from 0 to 100%. |
 | `duration SECONDS`, `retime SECONDS` | Duration changes only the end. Retime scales cue starts and fades together. Use 1 to 86,400 seconds. |
