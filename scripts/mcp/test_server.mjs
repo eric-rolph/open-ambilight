@@ -57,11 +57,11 @@ test('real stdio client rehearses Nightfall, compares channel results and reopen
   const prompt = await client.getPrompt({ name: 'rehearse_alternatives', arguments: { brief: 'thawing ice' } });
   assert.match(prompt.messages[0].content.text, /thawing ice/);
   const reuse = await client.getPrompt({ name:'reuse_artist', arguments:{ brief:'Keep the lighting and use only the matrix' } });
-  const guide = reuse.messages[0].content.text;
-  assert.match(guide,/propose_artist = reuse/);
-  assert.match(guide,/lighting=false/);
-  assert.match(guide,/replacePixels=false/);
-  assert.ok(guide.endsWith('Keep the lighting and use only the matrix'));
+  const reuseGuide = reuse.messages[0].content.text;
+  assert.match(reuseGuide,/propose_artist = reuse/);
+  assert.match(reuseGuide,/lighting=false/);
+  assert.match(reuseGuide,/replacePixels=false/);
+  assert.ok(reuseGuide.endsWith('Keep the lighting and use only the matrix'));
   const { revision, rig, cueCount, patch } = await call('inspect_show');
   assert.equal(rig.fixtures, 400);
   assert.equal(cueCount, 32);
