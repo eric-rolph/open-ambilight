@@ -47,7 +47,128 @@ def intersects(mount, point, box):
     return True
 
 
-def run(page, base, kit, evidence, small):
+def follow_motion(page, small, capture, download, save, rehearse, pair, original, keep):
+    """Follow the v6 width hold through a move, review and reopen it."""
+    q = page.locator
+    beam = q('#mi-beam')
+    hold = q('#mi-beam-hold')
+    frames = 80 if small else 309
+
+    def scan(label):
+        q('#mi-beam-scan').click()
+        expect(q('#mi-beam-scan-status')).to_contain_text('frames', timeout=45000)
+        result = json.loads(download('#mi-beam-scan-save', label + '.json'))
+        assert result['frames'] == result['clearPairs'] == frames
+        assert not result['litMismatch']
+        assert 'keys' in result['motion'], result['motion']
+        print(label, frames, result['peakGap']['value'], result['meanGap'], result['motion']['error'],
+              len(result['motion']['keys']), flush=True)
+        capture(label)
+        return result
+
+    q('#mi-beam-fit').click()
+    start = scan('static')
+    planned = start['motion']['keys']
+    q('#mi-beam-scan-jump' if small else '#mi-beam-peak').click()
+    expect(q('#mi-seconds')).to_have_text(f"+{start['peakGap']['tick']/start['rate']:.3f} s")
+    capture('drift')
+    q('#mi-start').click()
+    expect(q('#mi-seconds')).to_have_text('+0.000 s')
+    q('#mi-beam-follow').click()
+    expect(hold).to_be_enabled()
+    pick = q('#mi-beam-key')
+    expect(pick.locator('option')).to_have_count(len(planned))
+    capture('draft')
+    q('#mi-beam-add').click()
+    expect(pick.locator('option')).to_have_count(len(planned) + 1)
+    q('#mi-beam-key-time').fill('0')
+    expect(hold).to_be_disabled()
+    q('#mi-beam-delete').click()
+    expect(pick.locator('option')).to_have_count(len(planned))
+    pick.select_option('1')
+    q('#mi-beam-locate').click()
+    expect(q('#mi-seconds')).to_have_text(f"+{planned[1]['time']:.3f} s")
+    expect(pick).to_have_value('1')
+    capture('mark')
+    q('#mi-beam-director summary').click()
+    q('#mi-beam-brief').fill('Move this mark one centimeter upstage. Keep the opening width.')
+    q('#mi-beam-import').click()
+    d = float(q('#mi-beam-diameter').input_value())
+    proposal = dict(x=planned[1]['x'], depth=planned[1]['depth'], diameter=d)
+    q('#mi-beam-reply').fill(json.dumps(dict(proposal, depth=-1)))
+    q('#mi-beam-read').click()
+    expect(q('#mi-beam-feedback')).to_contain_text('outside')
+    assert abs(float(q('#mi-beam-depth').input_value()) - proposal['depth']) < .00001
+    q('#mi-beam-reply').fill(json.dumps(dict(proposal, depth=proposal['depth']+.01)))
+    q('#mi-beam-read').click()
+    expect(q('#mi-beam-feedback')).to_contain_text('Preview only')
+    capture('adjust')
+    q('#mi-beam-depth').fill(str(proposal['depth']))
+    q('#mi-beam-director summary').click()
+    pick.select_option('0')
+    for w, h in [(320, 660), (390, 844), (768, 1024), (1920, 1080)]:
+        page.set_viewport_size(dict(width=w, height=h))
+        assert beam.evaluate('e=>e.scrollWidth<=e.clientWidth+1'), (w, beam.evaluate('e=>[e.scrollWidth,e.clientWidth]'))
+        if w == 390:
+            capture('phone')
+    q('#mi-start').click()
+    expect(hold).to_be_enabled()
+    hold.click()
+    expect(q('#mi-beam-status')).to_contain_text('marks held')
+    expect(hold).to_be_disabled()
+    end = scan('moving')
+    assert end['motion'] == start['motion']
+    assert end['peakGap']['value'] < min(.06, start['peakGap']['value'] * .4)
+    assert end['meanGap'] < start['meanGap'] * .25
+    assert end['peakDrive'] == start['peakDrive']
+    review = download('#mi-save-review', 'motion-review.cad.json')
+    assert json.loads(review)['format'] == 'open-ambilight/cad-review-7'
+    request = json.loads(download('#mi-spare-report', 'request.json'))
+    assert request['format'] == 'open-ambilight/equipment-request-2'
+    receiver = request['requests'][0]
+    rid = receiver['receiver']['id']
+    assert receiver['deckTargetsM'][0]['path'] == [
+        dict(secondsFromGo=p['time'], x=p['x'], depth=p['depth']) for p in planned]
+    q('#mi-spare-sheet').click()
+    expect(page.frame_locator('#mi-crew iframe').locator('article')).to_contain_text('Moving focus')
+    sheet = download('#mi-sheet-save', 'equipment.html')
+    assert b'Moving focus' in sheet
+    q('#mi-sheet-close').click()
+
+    def approved(name):
+        q('#mi-apply').click()
+        expect(q('#dialog')).to_be_hidden()
+        result = save(name)
+        assert not next(f for f in result['fixtures'] if f['id'] == rid)['enabled']
+        for attr in ['pan', 'tilt']:
+            lane = result['cues'][0]['tracking'][rid][attr]
+            assert lane['owner'] == 'operator' and lane['protected']
+            assert [k['time'] for k in lane['keys']] == [p['time'] for p in planned]
+            restore = result['cues'][1]['tracking'][rid][attr]
+            assert restore['value'] is None and 'keys' not in restore
+        q('#undo').click()
+        assert save() == original
+        return result
+
+    first = approved('motion-muted.show.json')
+    q('#redo').click()
+    assert save() == first
+    q('#undo').click()
+    rehearse(pair, review)
+    expect(q('#mi-beam-status')).to_contain_text('marks held')
+    assert scan('restored') == end
+    q('#mi-score').select_option('ice')
+    q('#mi-prepare').press('Enter')
+    expect(q('#mi-ready')).to_contain_text(f"{len(original['cues'])} cues rescored")
+    rescored = approved('rescored.show.json')
+    assert first['cues'][0]['tracking'][rid] == rescored['cues'][0]['tracking'][rid]
+    keep('results.json', json.dumps(dict(frames=frames, keys=len(planned),
+         gap=[r['peakGap']['value'] for r in [start, end]],
+         mean=[r['meanGap'] for r in [start, end]]), indent=2).encode())
+    print('PASS motion, key edits, crew report, rescore, review reload, muted commit, undo/redo.')
+
+
+def run(page, base, kit, evidence, small, motion=False):
     q = page.locator
     errors = []
 
@@ -206,6 +327,10 @@ def run(page, base, kit, evidence, small):
         hold.click()
     expect(distance).to_have_text('0.00 m apart')
     expect(q('#mi-beam-width-delta')).to_have_text('Ø within 1 mm')
+    if motion:
+        follow_motion(page, small, capture, download, save, rehearse, first_pair, before, keep)
+        assert not errors, errors
+        return
     mark = draft()
     request = report('baseline-request.json')
     assert request['deckTargetsM'] == [dict(cue='1', **mark)]
@@ -378,6 +503,7 @@ if __name__ == '__main__':
     parser.add_argument('url', nargs='?', default='http://127.0.0.1:5264/')
     parser.add_argument('--kits', type=Path)
     parser.add_argument('--evidence', type=Path)
+    parser.add_argument('--motion', action='store_true', help='Transfer a moving focus on an unobstructed deck')
     args = parser.parse_args()
     parsed = urlsplit(args.url)
     if (not __debug__ or parsed.scheme not in ('http', 'https') or parsed.username is not None
@@ -396,7 +522,7 @@ if __name__ == '__main__':
                                               service_workers='block', reduced_motion='reduce')
                 page = context.new_page()
                 try:
-                    run(page, args.url.rstrip('/') + '/', args.kits / room if args.kits else None, evidence, small)
+                    run(page, args.url.rstrip('/') + '/', args.kits / room if args.kits else None, evidence, small, args.motion)
                 except Exception:
                     if evidence and not page.is_closed():
                         page.screenshot(path=evidence / 'failure.png')

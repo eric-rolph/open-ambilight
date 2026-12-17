@@ -211,3 +211,26 @@ dialog.mi-panel #mi-beam {
     }
   }
 }
+#mi-beam-motion {
+  background: #221f2c;
+  border-left: 2px solid #ffcc72;
+  padding: 8px 10px;
+  margin: 8px 0;
+  & select { width: 100%; min-width: 0; }
+  & .bm-fields label:first-child { flex: 1.25; min-width: 139px; }
+  & .bm-actions { margin: 8px 0 4px; }
+}
+#mi-beam .bm-follow {
+  margin: 10px 0 4px;
+  & button:enabled { border-color: #66c7b4; color: #75e5d0; }
+  & small { flex: 1 1 220px; }
+}
+#mi-beam #mi-beam-gap-trace {
+  margin-block: 6px 10px;
+  color: #c4acff;
+  & canvas { height: 48px; background: #11131d; }
+}
+#mi-beam .bm-traces[hidden] { display: none; }
+#mi-beam .bm-traces > :first-child { width: 72px; }
+#mi-beam #mi-beam-peak { color: #d8caff; }
+#mi-beam #mi-beam-path-status.bm-blocked { color: #ffa494; }

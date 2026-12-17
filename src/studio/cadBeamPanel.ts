@@ -1,5 +1,7 @@
 import { beamDirection, directionMarkup } from './beamDirection';
 import { activeBeamTransfers, aimHoldIssue, holdOptics, widthHoldIssue } from './cadAimHold';
+import { beamPath, motionMarkup } from './cadBeamPathPanel';
+import type { BeamKey } from './cadBeamFollow';
 import { cueScan, scanMarkup } from './cadBeamScanPanel';
 import type { TraceMusicData } from './outputTrace';
 import { BeamObstruction, nearbyMark, beamRig, beamSpot, deckAim, deckZoom, type BeamSpot } from './cadBeam';
@@ -11,7 +13,7 @@ import { attributeLabel, type Attribute } from './tracking';
 import { callNumber } from './callNumbers';
 import './cadBeam.css';
 
-type Point = { x: number; depth: number; diameter?: number };
+type Point = { x: number; depth: number; diameter?: number; path?: BeamKey[] };
 export type BeamTransfer = {
   plans: ReadonlyMap<string, CadAdaptation>;
   routed: Show;
@@ -25,7 +27,7 @@ const violet = '#c4acff',
 const template = `<summary>Beam positions <span id="mi-beam-summary"></span></summary>
 <div class="bm-head"><select id="mi-beam-pair" aria-label="Transferred fixture pair"></select>
 <button type="button" id="mi-beam-fit" class="box" aria-pressed="false">Zoom to beams</button>
-<output id="mi-beam-distance"></output><span id="mi-beam-width-delta"></span></div>
+<button type="button" id="mi-beam-crop" class="box" hidden aria-pressed="false">Frame path</button><output id="mi-beam-distance"></output><span id="mi-beam-width-delta"></span></div>
 <div class="bm-body">
 <div>
 <div class="bm-stage"><canvas width="1050" height="620" id="mi-beam-deck" aria-label="Top view of the deck. Use X and depth to place a mark."></canvas></div>
@@ -35,7 +37,7 @@ const template = `<summary>Beam positions <span id="mi-beam-summary"></span></su
 <div id="mi-beam-from"></div><div id="mi-beam-to"></div>
 <div id="mi-beam-status"></div>
 <button class="box" id="mi-beam-setup" type="button">Rehearse with DMX aim</button>
-<div id="mi-beam-editor">
+<div id="mi-beam-editor">${motionMarkup}
 <div class="bm-fields">
 <label>X from left (m)<input id="mi-beam-x" type="number" step="any" min="0" inputmode="decimal"></label>
 <label>Depth (m)<input id="mi-beam-depth" type="number" step="any" min="0" inputmode="decimal"></label>
@@ -105,6 +107,8 @@ function drawPlan(
   mark?: Point,
   draft?: BeamSpot,
   obstruction?: Point,
+  path?: BeamKey[],
+  selected = 0,
 ) {
   const g = canvas.getContext('2d')!;
   const w = canvas.width,
@@ -192,6 +196,23 @@ function drawPlan(
       line(x - 16, y + 16, x + 16, y - 16);
     }
   }
+  if (path?.every((k) => Number.isFinite(k.x) && Number.isFinite(k.depth))) {
+    g.beginPath();
+    path.forEach((k, i) => (i ? g.lineTo(...xy(k)) : g.moveTo(...xy(k))));
+    g.strokeStyle = '#15121b';
+    g.lineWidth = 7;
+    g.stroke();
+    g.strokeStyle = gold;
+    g.lineWidth = 3;
+    g.stroke();
+    path.forEach((k, i) => {
+      g.beginPath();
+      g.arc(...xy(k), i === selected ? 10 : 6, 0, 2 * Math.PI);
+      g.fillStyle = i === selected ? gold : '#10121b';
+      g.fill();
+      g.stroke();
+    });
+  }
   if (mark) {
     const [x, y] = xy(mark);
     g.strokeStyle = gold;
@@ -207,7 +228,25 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
   const get = <T extends HTMLElement = HTMLElement>(id: string) => host.querySelector<T>('#mi-' + id)!;
   const root = get<HTMLDetailsElement>('beam');
   root.innerHTML = template;
-  const review = cueScan(root, jump);
+  const refresh = () => {
+    director.reset();
+    paint();
+  };
+  const path = beamPath(
+    root,
+    (p) => {
+      showPoint(p);
+      refresh();
+    },
+    refresh,
+    jump,
+  );
+  const review = cueScan(root, jump, (r) => {
+    if (eligible) {
+      crop = true;
+      path.follow(r);
+    }
+  });
   let music: TraceMusicData | undefined,
     age = 0;
   const el = <T extends HTMLElement = HTMLElement>(id: string) => get<T>('beam-' + id);
@@ -220,7 +259,8 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
   let issueSize: string | undefined, optics: ReturnType<typeof holdOptics> | undefined;
   const virtual = get<HTMLInputElement>('virtual'),
     aim = get<HTMLSelectElement>('aim');
-  let zoom = false,
+  let crop = false,
+    zoom = false,
     area: Area;
   let view: Comparison | undefined,
     pairs: Pair[] = [],
@@ -232,16 +272,28 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     eligible = false,
     issue: string | undefined;
   const key = (p: Pair) => JSON.stringify([p.source, p.to]);
+  function display(n: number) {
+    return String(+n.toFixed(5));
+  }
+  function showPoint(p: Point) {
+    x.value = display(p.x);
+    depth.value = display(p.depth);
+  }
   function point() {
+    const key = path.keys?.[path.index];
+    // Show legible metres without changing the precise stored coordinates.
+    const read = (field: HTMLInputElement, n?: number) =>
+      n !== undefined && display(n) === field.value ? n : field.valueAsNumber;
     return {
-      x: x.valueAsNumber,
-      depth: depth.valueAsNumber,
+      x: read(x, key?.x),
+      depth: read(depth, key?.depth),
       ...(!size.value && !size.validity.badInput ? {} : { diameter: size.valueAsNumber }),
     };
   }
   function setMark(p?: Point) {
     x.value = p ? String(+p.x.toFixed(5)) : '';
     depth.value = p ? String(+p.depth.toFixed(5)) : '';
+    path.set(point());
   }
   function saved() {
     return chosen && view?.row.slot === undefined
@@ -260,7 +312,11 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       view.row.slot === undefined
         ? aimHoldIssue(view.transfer.routed, chosen.source, view.row.index, chosen.to)
         : 'Playback steps are available for comparison only.';
-    setMark(saved());
+    crop = false;
+    path.load(saved()?.path);
+    if (path.keys) {
+      showPoint(path.keys[0]);
+    } else setMark(saved());
     size.value = String(saved()?.diameter ?? '');
     optics = undefined;
     issueSize = issue ?? widthHoldIssue(view.transfer.routed, chosen.source, view.row.index, chosen.to);
@@ -328,9 +384,15 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     (proposal) => {
       if (!next || !chosen) throw Error('Choose a receiver first.');
       deckAim(next, chosen.to, proposal);
-      if (proposal.diameter > 0) projected(proposal);
-      x.value = String(proposal.x);
-      depth.value = String(proposal.depth);
+      path.check(next, chosen.to, proposal);
+      if (proposal.diameter > 0)
+        projected({ ...(path.keys && path.index ? path.keys[0] : proposal), diameter: proposal.diameter });
+      path.set(proposal);
+      if (path.keys) showPoint(proposal);
+      else {
+        x.value = String(proposal.x);
+        depth.value = String(proposal.depth);
+      }
       size.value = proposal.diameter ? String(proposal.diameter) : '';
       paint();
       if (!eligible) throw Error('The comparison changed. Ask again.');
@@ -358,6 +420,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         : undefined,
       locked,
       age,
+      issue ?? (!a.hit || !b.hit ? 'Choose a lit frame with both centers on the deck.' : undefined),
     );
     const number = step ? '' : String(callNumber(before.cues[view.row.index], view.row.index));
     const both = a.hit && b.hit;
@@ -389,7 +452,13 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
           : locked
             ? 'Pause to set a position.'
             : target
-              ? `Cue ${number} · Target held at ${target.x.toFixed(3)}, ${target.depth.toFixed(3)} m. Check the fade.`
+              ? target.path
+                ? 'Cue ' +
+                  number +
+                  ' · ' +
+                  target.path.length +
+                  ' marks held. Scan the cue to check movement.'
+                : `Cue ${number} · Target held at ${target.x.toFixed(3)}, ${target.depth.toFixed(3)} m. Check the fade.`
               : `Cue ${number} · Pick a point on the deck or match the original. Tracking resumes at the next cue.`));
     el('status').textContent = message;
     eligible = !locked && rehearse && !issue && !!both;
@@ -401,14 +470,28 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     button('clear-size').disabled = !eligible || (!size.value && !size.validity.badInput);
     button('remove').hidden = !target;
     button('remove').disabled = locked;
-    button('hold').textContent = target ? 'Update target' : 'Hold for this cue';
+    button('hold').textContent = path.keys
+      ? target?.path
+        ? 'Update motion'
+        : 'Hold motion for this cue'
+      : target
+        ? 'Update target'
+        : 'Hold for this cue';
+    el('director').querySelector('summary')!.textContent = path.keys
+      ? 'Direct mark ' + (path.index + 1) + ' with AI'
+      : 'Direct with AI';
+    const length =
+      (view.after.cues[view.row.index + 1]?.time ?? view.after.duration) -
+      view.after.cues[view.row.index].time;
+    const solved = path.update(next, chosen.to, length, eligible);
+    const first = path.keys?.[0];
     let draft: BeamSpot | undefined, obstruction: Point | undefined;
     let mark: Point | undefined,
       hint = '';
     const p = point();
     if (eligible && Number.isFinite(p.x) && Number.isFinite(p.depth)) {
       try {
-        const angles = deckAim(next, chosen.to, p);
+        const angles = solved ?? deckAim(next, chosen.to, p);
         mark = p;
         hint = `Pan ${angles.pan.toFixed(2)}°  ·  Tilt ${angles.tilt.toFixed(2)}°`;
       } catch (e) {
@@ -418,7 +501,9 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     }
     const same =
       target &&
-      Math.hypot(target.x - p.x, target.depth - p.depth) < 0.00001 &&
+      (target.path || path.keys
+        ? JSON.stringify(path.keys) === JSON.stringify(target.path)
+        : Math.hypot(target.x - p.x, target.depth - p.depth) < 0.00001) &&
       target.diameter === p.diameter;
     let sizeNote = issueSize ?? 'Leave blank to follow the cue’s zoom, iris and frost.';
     let validSize = p.diameter === undefined;
@@ -428,7 +513,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         try {
           if (!Number.isFinite(p.diameter) || p.diameter <= 0)
             throw Error('Enter a positive diameter in metres.');
-          const result = projected({ ...p, diameter: p.diameter });
+          const result = projected({ ...(first ?? p), diameter: p.diameter });
           if (!same) {
             const preview = { ...optics, ...deckAim(next, chosen.to, p), zoom: result.zoom };
             draft = beamSpot(next, chosen.to, { ...data.frame, aim: new Map([[chosen.to, preview]]) });
@@ -443,23 +528,48 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     for (const field of [x, depth]) field.setAttribute('aria-invalid', String(!!obstruction));
     size.setAttribute('aria-invalid', String(!validSize && eligible && !!mark));
     el('size-note').textContent = sizeNote;
-    button('hold').disabled = !mark || !!same || !validSize;
+    button('hold').disabled = !mark || !!same || !validSize || !path.valid;
     el('angles').textContent = hint;
     el('angles').classList.toggle('bm-blocked', !!obstruction);
     review.draft(!!eligible && !same && (!!x.value || !!depth.value || !!size.value));
     button('nearby').hidden = button('nearby').disabled = !obstruction;
     canvas.classList.toggle('aimable', eligible);
     const fit = fitBeams(width, d, a, b);
+    const framePath = !!(crop && path.keys?.every((k) => Number.isFinite(k.x) && Number.isFinite(k.depth)));
+    button('crop').hidden = !path.keys;
+    button('crop').setAttribute('aria-pressed', String(framePath));
+    button('crop').textContent = framePath ? 'Show beams' : 'Frame path';
     const close = zoom && fit.width < width;
     area = close ? fit : { left: 0, front: 0, width, depth: d };
+    if (framePath && path.keys) {
+      const xs = path.keys.map((k) => k.x),
+        ys = path.keys.map((k) => k.depth);
+      const x0 = Math.min(...xs),
+        x1 = Math.max(...xs),
+        y0 = Math.min(...ys),
+        y1 = Math.max(...ys);
+      const scale = Math.max(0.8 / width, 0.55 / d, (1.36 * (x1 - x0)) / width, (1.36 * (y1 - y0)) / d);
+      const w = Math.min(width, width * scale),
+        h = Math.min(d, d * scale);
+      area = {
+        width: w,
+        depth: h,
+        left: Math.min(width - w, Math.max(0, (x0 + x1 - w) / 2)),
+        front: Math.min(d - h, Math.max(0, (y0 + y1 - h) / 2)),
+      };
+    }
+    if (dragArea) area = dragArea;
+    button('fit').hidden = framePath;
     button('fit').disabled = !zoom && fit.width === width;
     button('fit').setAttribute('aria-pressed', String(zoom));
     button('fit').textContent = zoom ? 'Full deck' : 'Zoom to beams';
-    el('corner').textContent = close
-      ? `Origin  ${area.left.toFixed(2)}, ${area.front.toFixed(2)} m`
-      : 'Front left · 0, 0';
+    el('corner').textContent =
+      close || framePath
+        ? `Origin  ${area.left.toFixed(2)}, ${area.front.toFixed(2)} m`
+        : 'Front left · 0, 0';
     el('size').textContent = `${+area.width.toFixed(2)} × ${+area.depth.toFixed(2)} m`;
     el('note').textContent =
+      (path.keys ? 'Gold line connects the marks. Select a dot to edit or drag it. ' : '') +
       (draft?.ellipse ? 'Gold dashes show your draft. ' : '') +
       (a.strike || b.strike || obstruction ? 'Red × marks a blocked center. ' : '') +
       (a.shadow?.hits.length || b.shadow?.hits.length || draft?.shadow?.hits.length
@@ -469,7 +579,17 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       ([...new Set([...(previous?.scenery.missing ?? []), ...next.scenery.missing])].length
         ? ' Some scenery has no usable geometry.'
         : '');
-    drawPlan(canvas, area, a, b, same ? undefined : mark, draft, obstruction);
+    drawPlan(
+      canvas,
+      area,
+      a,
+      b,
+      same && !path.keys ? undefined : mark,
+      draft,
+      obstruction,
+      path.keys,
+      path.index,
+    );
   }
   function commit(remove: boolean) {
     if (
@@ -484,11 +604,16 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       return;
     try {
       director.reset();
-      view.transfer.edit(chosen.source, view.row.index, chosen.to, remove ? undefined : point());
+      const selected = point();
+      const target = path.keys
+        ? { ...selected, x: path.keys[0].x, depth: path.keys[0].depth, path: path.keys }
+        : selected;
+      view.transfer.edit(chosen.source, view.row.index, chosen.to, remove ? undefined : target);
     } catch (e) {
       el('status').textContent = e instanceof Error ? e.message : 'Prepare the revision again.';
     }
   }
+  let dragArea: Area | undefined;
   function drag(e: PointerEvent) {
     if (!eligible || !view || !canvas.hasPointerCapture(e.pointerId)) return;
     const r = canvas.getBoundingClientRect();
@@ -503,12 +628,40 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
   canvas.onpointerdown = (e) => {
     if (!eligible || e.button !== 0 || !e.isPrimary) return;
     canvas.setPointerCapture(e.pointerId);
+    dragArea = area;
+    if (path.keys) {
+      const r = canvas.getBoundingClientRect();
+      let nearest = 12,
+        selected = -1;
+      path.keys.forEach((p, i) => {
+        const dist = Math.hypot(
+          e.clientX - r.left - (r.width * (p.x - area.left)) / area.width,
+          e.clientY - r.bottom + (r.height * (p.depth - area.front)) / area.depth,
+        );
+        if (dist < nearest) {
+          nearest = dist;
+          selected = i;
+        }
+      });
+      if (selected >= 0) {
+        path.select(selected);
+        return;
+      }
+    }
     drag(e);
+  };
+  canvas.onlostpointercapture = () => {
+    dragArea = undefined;
+    paint();
   };
   canvas.onpointermove = drag;
   pick.onchange = () => {
     choose();
     redraw();
+  };
+  button('crop').onclick = () => {
+    crop = !crop;
+    paint();
   };
   button('fit').onclick = () => {
     zoom = !zoom;
@@ -525,8 +678,12 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     if (!eligible || !next || !chosen || button('nearby').disabled) return;
     director.reset();
     const p = point();
-    const m = nearbyMark(next, chosen.to, p, (at) => {
-      if (p.diameter !== undefined) projected({ ...at, diameter: p.diameter });
+    const receiver = chosen.to,
+      rig = next;
+    const m = nearbyMark(rig, receiver, p, (at) => {
+      path.check(rig, receiver, at);
+      if (p.diameter !== undefined)
+        projected({ ...(path.keys && path.index ? path.keys[0] : at), diameter: p.diameter });
     });
     if (!m) {
       el('angles').textContent = 'No suitable sampled center within 2 m. Try a different width or position.';
@@ -546,7 +703,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     // Never round an exact endpoint outside the reachable zoom range.
     const target = point();
     try {
-      projected({ ...target, diameter: rounded });
+      projected({ ...(path.keys?.[0] ?? target), diameter: rounded });
     } catch (error) {
       if (!(error instanceof BeamObstruction)) size.value = String(data.a.diameter);
     }
@@ -571,6 +728,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     depth.oninput =
     size.oninput =
       () => {
+        path.set(point());
         director.reset();
         paint();
       };
@@ -582,6 +740,15 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     }
   };
   return {
+    // A transport seek restarts the preview worker without changing the
+    // production. Retain the draft and scan, but never edit a stale frame.
+    suspend() {
+      director.reset();
+      locked = true;
+      paint();
+      eligible = false;
+      data = undefined;
+    },
     clear() {
       review.clear();
       director.reset();

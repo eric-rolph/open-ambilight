@@ -147,7 +147,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     play.textContent = 'Play cue';
     play.setAttribute('aria-pressed', 'false');
   }
-  function discard() {
+  function discard(keepDraft = false) {
     stop();
     cancelAnimationFrame(scrub);
     prepare?.abort();
@@ -159,7 +159,8 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     pair = undefined;
     stage.clear();
     transferPair = undefined;
-    beams.clear();
+    if (keepDraft) beams.suspend();
+    else beams.clear();
     serial++;
     channels.clear();
     loop.pending();
@@ -294,7 +295,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     }
   }
   function seek() {
-    discard();
+    discard(true);
     if (!view) return;
     const { row, after } = view;
     const independent = row.slot !== undefined;
@@ -350,7 +351,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   };
   age.oninput = () => {
     position = age.valueAsNumber / 1000;
-    discard();
+    discard(true);
     step.disabled = true;
     clearPlots();
     message('Locating…');
@@ -379,7 +380,10 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       const changed = !view || next.after !== view.after || next.row !== view.row;
       view = next;
       if (!details.open || details.hidden) return close();
-      if (changed) seek();
+      if (changed) {
+        beams.clear();
+        seek();
+      }
       else if (pair) draw(selection);
       else paint();
     },

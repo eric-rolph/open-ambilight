@@ -1,4 +1,4 @@
-import { firstBeamCue } from './cadAimHold';
+import { firstBeamCue, type AimHold } from './cadAimHold';
 import { mountModeReview } from './cadModeReview';
 import { mountCadMarkReview } from './cadMarkReview';
 import { openSectionDesk } from './sectionDesk';
@@ -872,13 +872,14 @@ export function productionPanel(
       return review;
     },
     get transfers(): ReadonlyMap<string, CadAdaptation> { return adaptations; },
-    editAim(source: string, index: number, to: string, point?: {x: number; depth: number; diameter?: number}) {
+    editAim(source: string, index: number, to: string, point?: Omit<AimHold,'index'|'to'>) {
       const plan = adaptations.get(source);
       if (!plan || !cad || !review || !proposed || request) throw Error('Prepare the revision first.');
       const { holds = [], ...base } = plan;
       const targets = holds.filter(h => h.index !== index || h.to !== to);
       if (point) targets.push({index, to, x: point.x, depth: point.depth,
-        ...(point.diameter === undefined ? {} : { diameter: point.diameter })});
+        ...(point.diameter === undefined ? {} : { diameter: point.diameter }),
+        ...(point.path ? {path:point.path.map(k=>({...k}))} : {})});
       const next = new Map(adaptations);
       next.set(source, targets.length ? {...base, holds: targets} : base);
       run(false, next);

@@ -8,7 +8,10 @@ export const scanMarkup = `<section id="mi-beam-review" hidden aria-label="Whole
 <div id="mi-beam-scan-result" hidden>
 <div class="bm-traces"><div>Original<br>Receiver</div><canvas width="1280" height="64" tabindex="0" role="slider" aria-label="Cue scan. Use arrow keys to review intervals" aria-valuemin="1"></canvas></div>
 <small class="bm-key">Red · blocked center　 Amber · shadow samples　 Purple · lit mismatch　 Mint · both centers reach deck　 Gray · no pair</small>
-<div id="mi-beam-findings"></div><small id="mi-beam-stats"></small></div>
+<div class="bm-traces" id="mi-beam-gap-trace" hidden><span>Center gap<br><span id="mi-beam-scale"></span></span><canvas width="1280" height="84" aria-label="Maximum distance between centers by interval"></canvas></div>
+<div id="mi-beam-findings"></div><small id="mi-beam-stats"></small>
+<div class="bm-actions bm-follow"><button type="button" class="box" id="mi-beam-peak" hidden></button><button type="button" id="mi-beam-follow">Follow original motion</button>
+<small id="mi-beam-fit-note"></small></div></div>
 </section>`;
 function side(label: string, s: BeamScanSide) {
   const obstacles = s.objects.filter((o) => o.strikes).map((o) => o.name);
@@ -41,7 +44,7 @@ function problem(r: BeamScan) {
     return { label: 'Width difference', tick: r.peakDiameter.tick };
   if (r.peakDrive && r.peakDrive.value > 0) return { label: 'RGB difference', tick: r.peakDrive.tick };
 }
-export function cueScan(root: HTMLElement, jump: (tick: number) => void) {
+export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: (r: BeamScan) => void) {
   const el = (id: string) => root.querySelector<HTMLElement>('#mi-beam-' + id)!;
   const review = el('review'),
     status = el('scan-status'),
@@ -50,6 +53,11 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void) {
     go = el('scan-jump') as HTMLButtonElement,
     save = el('scan-save');
   const graph = review.querySelector('canvas')!;
+  const curve = el('gap-trace').querySelector('canvas')!;
+  const peak = el('peak') as HTMLButtonElement;
+  peak.onclick = () => {
+    if (report?.peakGap && !locked) jump(report.peakGap.tick);
+  };
   let input: BeamScanInput | undefined, worker: Worker | undefined, report: BeamScan | undefined;
   let age = 0,
     locked = false;
@@ -91,15 +99,63 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void) {
     g.fillRect(x - 4, 0, 8, 64);
     g.fillStyle = '#fff';
     g.fillRect(x - 2, 0, 4, 64);
+    if (r.peakGap) {
+      const c = curve.getContext('2d')!,
+        h = curve.height;
+      const limit = Math.max(0.5, Math.ceil(2 * r.peakGap.value) / 2);
+      c.clearRect(0, 0, w, h);
+      c.fillStyle = '#2d3544';
+      for (let i = 0; i <= 4; i++) c.fillRect(0, Math.floor(((h - 2) * i) / 4), w, 2);
+      c.fillStyle = '#554c7a';
+      for (let i = 0; i < r.bins.length; i++) {
+        const d = r.bins[i].gap;
+        if (d === undefined) continue;
+        const y = Math.max(2, ((h - 4) * d) / limit);
+        c.fillRect(i * scale, h - y, Math.ceil(scale), y);
+        c.fillStyle = '#c4acff';
+        c.fillRect(i * scale, h - y, Math.ceil(scale), 3);
+        c.fillStyle = '#554c7a';
+      }
+      c.fillStyle = '#fff';
+      c.fillRect(x - 2, 0, 4, h);
+    }
     graph.setAttribute('aria-valuemax', String(r.bins.length));
     graph.setAttribute('aria-valuenow', String(1 + bin));
     graph.setAttribute('aria-valuetext', '+' + age.toFixed(3) + ' seconds');
   }
+  const fit = root.querySelector<HTMLButtonElement>('#mi-beam-follow')!;
+  let unavailable = '';
+  function motion(r: BeamScan) {
+    const m = r.motion;
+    const problem = !m ? 'No usable motion.' : 'issue' in m ? m.issue : unavailable;
+    fit.disabled = !!problem || locked;
+    peak.disabled = locked;
+    el('fit-note').textContent =
+      problem ||
+      (m && 'keys' in m
+        ? m.keys.length +
+          ' marks · ' +
+          Math.ceil(m.error * 1000) +
+          ' mm max estimated fit error. Preview first, then hold and scan to measure the result.'
+        : '');
+  }
+  fit.onclick = () => {
+    if (!locked && !fit.disabled && report) onFit(report);
+  };
   function show(r: BeamScan) {
+    motion(r);
     report = r;
     result.hidden = save.hidden = false;
     status.textContent = r.frames + ' frames · ' + r.rate + ' Hz · ' + r.duration.toFixed(3) + ' s';
     const event = problem(r);
+    el('gap-trace').hidden = !r.peakGap;
+    peak.hidden = !r.peakGap || event?.label === 'Largest gap';
+    if (r.peakGap) {
+      const mm = Math.round(r.peakGap.value * 1000);
+      peak.textContent = 'Largest gap · ' + mm + ' mm';
+      curve.setAttribute('aria-label', 'Center gap over time, maximum ' + mm + ' mm');
+      el('scale').textContent = '0–' + Math.max(0.5, Math.ceil(r.peakGap.value * 2) / 2) + ' m';
+    }
     if (event) {
       go.hidden = false;
       go.disabled = locked;
@@ -124,6 +180,16 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void) {
   }
   graph.onclick = (e) => {
     if (report) visit(Math.floor((e.offsetX / graph.clientWidth) * report.bins.length));
+  };
+  curve.onclick = (e) => {
+    if (report) visit(Math.floor((e.offsetX / curve.clientWidth) * report.bins.length));
+  };
+  curve.onmousemove = (e) => {
+    if (!report) return;
+    const bin = report.bins[Math.floor((e.offsetX / curve.clientWidth) * report.bins.length)];
+    if (bin)
+      curve.title =
+        bin.gap === undefined ? 'No pair' : Math.round(bin.gap * 1000) + ' mm maximum in this interval';
   };
   graph.onkeydown = (e) => {
     if (!report || locked) return;
@@ -215,7 +281,8 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void) {
     draft(dirty: boolean) {
       el('unheld').hidden = !dirty;
     },
-    update(next: BeamScanInput | undefined, busy: boolean, time: number) {
+    update(next: BeamScanInput | undefined, busy: boolean, time: number, issue?: string) {
+      unavailable = issue ?? '';
       if (!next) {
         clear();
         return;
@@ -236,7 +303,10 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void) {
       scan.disabled = busy && !worker;
       go.disabled = busy;
       graph.setAttribute('aria-disabled', String(busy));
-      if (report) draw(report);
+      if (report) {
+        motion(report);
+        draw(report);
+      }
     },
   };
 }
