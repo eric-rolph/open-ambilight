@@ -2,7 +2,7 @@ import { keepLayerColor } from './arcColor';
 import { scoreArc } from './programFields';
 import { type Show, type Cue } from './model';
 import type { ArcEvidence } from './arcMusic';
-import { neutralArc, validateArc, type ArcLook } from './arcLook';
+import { clearArcExplanation, neutralArc, validateArc, type ArcLook } from './arcLook';
 import { paintArc, type Part, type ArcStyle, type Dimension, percent } from './arcDesign';
 import { scene } from './syncEdit';
 import { localRequest } from './directorRequest';
@@ -172,7 +172,7 @@ export function setLocks(s: Show, ids: number[], lock: boolean) {
 export function alterArc(s: Show, ids: number[], patch: Partial<ArcLook>) {
   return changeArc(s, ids, (a) => {
     const next = { ...a, ...patch };
-    if (!equalArc(a, next)) delete next.reason;
+    if (!equalArc(a, next)) clearArcExplanation(next);
     return next;
   });
 }
@@ -181,7 +181,7 @@ export function gradient(s: Show, ids: number[], key: Dimension, from: number, t
     span = s.cues[ids.at(-1)!]?.time - start;
   return changeArc(s, ids, (a, i) => {
     const v = percent(span ? from + ((to - from) * (s.cues[i].time - start)) / span : to);
-    if (a[key] !== v) delete a.reason;
+    if (a[key] !== v) clearArcExplanation(a);
     a[key] = v;
     return a;
   });

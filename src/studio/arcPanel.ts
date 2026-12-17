@@ -10,7 +10,7 @@ import { measureDemo } from './arcDemo';
 import { recordEdits, type Author } from './programFields';
 import { NIGHTFALL_LENGTH } from './nightfall';
 import { arcFallback, scanArc } from './arcMusic';
-import { arcPalettes, arcShapes, type ArcLook, type ArcPalette, type ArcShape } from './arcLook';
+import { arcPalettes, arcShapes, clearArcExplanation, type ArcLook, type ArcPalette, type ArcShape } from './arcLook';
 import { dimensions, arcStyles, type Dimension, type ArcStyle } from './arcDesign';
 import { layerRows, matchingLayers } from './arcLayers';
 import { arcView } from './arcView';
@@ -807,7 +807,7 @@ export function openArc(
         draft = changeArc(draft, ids, (a, k) => {
           const amount =
             start === i ? p.value : Math.round(prior + ((p.value - prior) * (k - start)) / (i - start));
-          if (a[drag!.key] !== amount) delete a.reason;
+          if (a[drag!.key] !== amount) clearArcExplanation(a);
           a[drag!.key] = amount;
           return a;
         });

@@ -32,6 +32,7 @@ import { editTiming } from './timingPlan';
 import { editMarks } from './markCommands';
 import { cueDuration } from './transition';
 import { editedColor, keepLayerColor } from './arcColor';
+import { artistReason, neutralArc } from './arcLook';
 import { changeArc, setLocks } from './arcPlan';
 import { arcScope, directArc } from './arcWords';
 import { pixelCommand } from './pixelCommands';
@@ -539,7 +540,9 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
   const pixels = /^pixels\s+(.+)$/i.exec(action);
   if (pixels) return pixelCommand(show, selected, pixels[1]);
   if (arc) {
-    const value = lower(arc);
+    const artist = /^artist\s+/i.test(arc);
+    const value = lower(arc).replace(/^artist\s+/, '');
+    if (artist && /^(lock|unlock|reset)$/.test(value)) throw Error('Specify an artist palette, shape or percentage.');
     if (/\.\s+[a-z]/.test(value)) throw Error('Use one arc direction per command.');
     let next: Show;
     if (value.includes('|')) {
@@ -560,9 +563,13 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
           : directArc(show, selected, 'selected ' + value);
     }
     const changed = selected.filter((i) => next.cues[i] !== show.cues[i]);
+    if (artist) for (const i of changed) {
+      const cue = next.cues[i];
+      cue.arc = { ...(cue.arc ?? neutralArc()), reason: artistReason };
+    }
     show.cues = next.cues;
     return {
-      title: 'Edit Song arc',
+      title: artist ? 'Apply artist direction' : 'Edit Song arc',
       detail:
         count(changed.length, 'cue') +
         ' · ' +

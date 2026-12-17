@@ -887,15 +887,31 @@ function revisionIds(original: Show, pos: PlanPosition, lines: string[], revisio
   const root = uuidV5(JSON.stringify([
     revision, original.cues[0].id, original.fixtures[0]?.id, pos.cue, pos.layer, pos.fixture,
   ]), uuidV5.URL);
-  const known = new Map(original.cues.map((c) => [c.id, new Set(c.layers.map((l) => l.id))]));
+  // Cue and layer IDs are scoped to their playback, even in imported shows.
+  const stack = (cues: Cue[]) => new Map(cues.map((c) => [c.id, new Set(c.layers.map((l) => l.id))]));
+  const main = stack(original.cues);
+  const steps = new Map(original.executors?.map((x) => [x.id, stack(x.steps)]));
+  const existing = (items?: { id: string }[]) => new Set(items?.map((item) => item.id));
+  const playbacks = existing(original.executors), palettes = existing(original.library);
+  const pieces = existing(original.set), clips = existing(original.effects);
+  const patched = existing(original.fixtures);
+  // A projection can retain a reference to a deleted clip. Never accidentally
+  // enroll another clip when the same command is run against a revised source.
+  for (const ref of original.projection?.clipIds ?? []) clips.add(ref);
   return (show: Show, step: number, firstFixture: number, start = false) => {
     let namespace: string;
     const id = (name: string) => uuidV5(name, namespace ??= uuidV5(JSON.stringify(lines.slice(0, step + 1)), root));
+    function fresh(key: string, known: { has(value: string): boolean }) {
+      let next = id(key);
+      for (let n = 1; known.has(next); n++) next = id(key + '/' + n);
+      return next;
+    }
     const fixtures = new Map<string, string>();
     for (let i = firstFixture; i < show.fixtures.length; i++) {
       const f = show.fixtures[i];
       // House/tour plots and Classic layouts deliberately share named IDs.
-      const next = start && /^(venue-|fix-)/.test(f.id) ? f.id : id('fixture/' + i);
+      const next = start && /^(venue-|fix-)/.test(f.id) ? f.id : fresh('fixture/' + i, patched);
+      patched.add(next);
       if (start) fixtures.set(f.id, next);
       f.id = next;
     }
@@ -907,24 +923,64 @@ function revisionIds(original: Show, pos: PlanPosition, lines: string[], revisio
         if (piece.hung) piece.hung = piece.hung.map((ref) => fixtures.get(ref)!);
       }
     }
-    const created = new Map<string, string>();
-    show.cues.forEach((cue, i) => {
-      let layers = known.get(cue.id);
-      if (!layers) {
-        const next = id('cue/' + i);
-        created.set(cue.id, next);
-        cue.id = next;
-        known.set(next, layers = new Set<string>());
+    function bindStack(cues: Cue[], known: ReturnType<typeof stack>, prefix = '') {
+      const created = new Map<string, string>();
+      cues.forEach((cue, i) => {
+        let layers = known.get(cue.id);
+        if (!layers) {
+          const next = fresh(prefix + 'cue/' + i, known);
+          created.set(cue.id, next);
+          cue.id = next;
+          known.set(next, layers = new Set<string>());
+        }
+        for (const [j, layer] of cue.layers.entries()) {
+          if (layers.has(layer.id)) continue;
+          layer.id = fresh(prefix + 'layer/' + i + '/' + j, layers);
+          layers.add(layer.id);
+        }
+      });
+      if (created.size) for (const cue of cues)
+        for (const mark of Object.values(cue.marks ?? {}))
+          if (mark.from && created.has(mark.from)) mark.from = created.get(mark.from);
+    }
+    function bind(items: { id: string }[] | undefined, known: Set<string>, kind: string) {
+      const created = new Map<string, string>();
+      items?.forEach((item, i) => {
+        if (known.has(item.id)) return;
+        if (start && kind === 'piece' && item.id.startsWith('venue-')) {
+          known.add(item.id);
+          return;
+        }
+        const next = fresh(kind + '/' + i, known);
+        created.set(item.id, next);
+        item.id = next;
+        known.add(next);
+      });
+      return created;
+    }
+    bindStack(show.cues, main);
+    bind(show.set, pieces, 'piece');
+    const effects = bind(show.effects, clips, 'effect');
+    if (show.projection && effects.size)
+      show.projection.clipIds = show.projection.clipIds.map((ref) => effects.get(ref) ?? ref);
+    const library = bind(show.library, palettes, 'palette');
+    if (library.size) for (const { layer } of allUses(show)) {
+      const links = layer.links;
+      if (!links) continue;
+      for (const key of Object.keys(links) as LibraryKind[]) {
+        const ref = links[key]!;
+        if (library.has(ref)) links[key] = library.get(ref)!;
       }
-      for (const [j, layer] of cue.layers.entries()) {
-        if (layers.has(layer.id)) continue;
-        layer.id = id('layer/' + i + '/' + j);
-        layers.add(layer.id);
-      }
-    });
-    if (created.size) for (const cue of show.cues)
-      for (const mark of Object.values(cue.marks ?? {}))
-        if (mark.from && created.has(mark.from)) mark.from = created.get(mark.from);
+    }
+    const executors = bind(show.executors, playbacks, 'executor');
+    if (executors.size) for (const event of show.take ?? [])
+      event.executor = executors.get(event.executor) ?? event.executor;
+    for (const x of show.executors ?? []) {
+      if (x.sequenceSource) x.sequenceSource = executors.get(x.sequenceSource) ?? x.sequenceSource;
+      let known = steps.get(x.id);
+      if (!known) steps.set(x.id, known = stack([]));
+      bindStack(x.steps, known, 'executor/' + x.id + '/');
+    }
   };
 }
 

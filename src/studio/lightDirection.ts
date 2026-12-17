@@ -1,6 +1,6 @@
 import { type Show } from './model';
 import { percent, type Dimension } from './arcDesign';
-import { arcPalettes, arcShapes } from './arcLook';
+import { arcPalettes, arcShapes, clearArcExplanation } from './arcLook';
 import { arcOf, changeArc, sectionOf } from './arcPlan';
 import { arcScope, directArc } from './arcWords';
 import { maxCommand, maxSteps, planSteps } from './planSteps';
@@ -102,7 +102,7 @@ export function directLighting(show: Show, { scope, words }: LightEdit) {
   return delta.size ? changeArc(draft, ids, a => {
     for (const [key, offset] of delta) {
       const next = percent(a[key] + offset);
-      if (next !== a[key]) delete a.reason;
+      if (next !== a[key]) clearArcExplanation(a);
       a[key] = next;
     }
     return a;
@@ -112,7 +112,7 @@ export function directLighting(show: Show, { scope, words }: LightEdit) {
 // Compile the editable values only. Model explanations never become executable
 // text. Adjacent equal edits share a step, preserving the 24-step plan limit.
 export function lightSteps(before: Show, after: Show, scope: LightScope, previous = '',
-  fields = Object.keys(lightFields) as LightField[]) {
+  fields = Object.keys(lightFields) as LightField[], origin?: 'artist') {
   const groups: { start: number; end: number; command: string }[] = [];
   const diffs = new Map<LightField, string[]>();
   let changed = 0, locked = 0;
@@ -137,7 +137,7 @@ export function lightSteps(before: Show, after: Show, scope: LightScope, previou
     ? 'All targeted cues are locked. Choose an unlocked section.'
     : 'Those cues already have this look. Try another value.');
   const line = ({ start, end, command }: typeof groups[number]) =>
-    'cue ' + (start + 1) + (start !== end ? '-' + (end + 1) : '') + ' arc ' + command;
+    'cue ' + (start + 1) + (start !== end ? '-' + (end + 1) : '') + (origin === 'artist' ? ' arc artist ' : ' arc ') + command;
   const prior = previous.trim() ? planSteps(previous) : [];
   // Pack adjacent singletons only when necessary. Never bridge a gap,
   // include a locked cue or rewrite an existing step.

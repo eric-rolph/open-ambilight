@@ -20,7 +20,7 @@ type Request = {
   direction?: string;
   style?: ArcStyle;
 };
-function evidence(show: Show, map?: SongMap) {
+export function evidence(show: Show, map?: SongMap) {
   const moments = map?.moments ?? (show.beatSha256 === recordingHash && show.duration === recordingLength
     ? recordingMap().moments : undefined);
   const starts = new Map(moments?.map(m => [m.time, m.scene]));
