@@ -154,6 +154,22 @@ def run(page, base, show, folder, case):
     q('#tm-parallel').click()
     expect(q('#pt-rows')).to_contain_text('Zoom lead')
     snap('parts')
+    q('#pt-duration').fill("1.5")
+    q('#pt-duration').press("Tab")
+    expect(q('#pt-end')).to_contain_text("1.5 s")
+    snap('edited')
+    manual = draft('edited.show.json')
+    assert manual['cues'][3]['fade'] == 2
+    assert manual['cues'][3]['transition']['parts'][0]['duration'] == 1.5
+    assert manual['cues'][2] == after['cues'][2]
+    q('#tm-travel').click()
+    wait('ready')
+    q('[data-mt-cue="3"]').click()
+    assert all(r["Review"] == "No" for r in report('edited'))
+    snap('rechecked')
+    q('#cm-undo').click()
+    wait('ready')
+    assert draft() == after
     q('#cm-save').click()
     expect(q('#dialog')).to_be_hidden()
     q('button.project').click()
