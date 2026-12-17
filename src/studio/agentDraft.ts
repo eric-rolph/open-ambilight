@@ -1,3 +1,4 @@
+import { resetsFixtureMode } from './rigCommands';
 import { agentLabel } from './agentInspect';
 import { arcFallback } from './arcMusic';
 import { composeArc, sectionOf } from './arcPlan';
@@ -68,7 +69,10 @@ export function agentDraft(base: Show, edit: Request, revision: string, parent?:
     text = result.text;
     focus = { first: result.first, ids: change.scope.ids };
   }
-  return replayEdit(base, rehearsal(text, pos, focus), revision, map);
+  const result = replayEdit(base, rehearsal(text, pos, focus), revision, map);
+  if (result.plan.steps.slice(parent?.plan.steps.length ?? 0).some(step => resetsFixtureMode(step.line)))
+    throw Error('A factory reset and repatch requires Studio. Use propose_substitution to preserve the programming.');
+  return result;
 }
 
 export function draftSummary({ draft, plan, confirmation }: AgentDraft) {

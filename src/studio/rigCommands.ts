@@ -287,8 +287,9 @@ function swap(show: Show, indices: number[], p: Personality): Change {
   return {
     title: 'Swap ' + indices.length + ' × ' + p.name,
     detail:
-      p.mode + ' · muted · ' + (repacked ? 'repatch selected fixtures only' : 'keep existing addresses'),
+      p.mode + ' · reset profile settings to factory defaults · muted · ' + (repacked ? 'repatch selected fixtures only' : 'keep existing addresses'),
     fixtureIndex: indices[0],
+    destructive: true,
   };
 }
 
@@ -493,6 +494,11 @@ function edit(fixtures: Fixture[], action: string, values: string[], text: strin
 }
 
 /** Applies exactly one command to a working show. Wiring and transport activation stay outside this grammar. */
+const fixtureStep = /^fixtures\s+([\d,\s-]*\d|[a-z_]+)\s+([a-z0-9_-]+)(?:\s+(.+))?$/i;
+export function resetsFixtureMode(line: string) {
+  return fixtureStep.exec(line.trim())?.[2].toLowerCase() === 'swap';
+}
+
 export function applyRigCommand(show: Show, line: string, substitutions?: Map<string, string>): Change | undefined {
   const input = line.trim();
   const command = lower(input.split(/\s+/, 1)[0]);
@@ -522,7 +528,7 @@ export function applyRigCommand(show: Show, line: string, substitutions?: Map<st
     };
   }
   if (command === 'add') return add(show, values);
-  const match = /^fixtures\s+([\d,\s-]*\d|[a-z_]+)\s+([a-z0-9_-]+)(?:\s+(.+))?$/i.exec(input);
+  const match = fixtureStep.exec(input);
   if (!match) throw Error('Use fixtures SELECTION ACTION, with a group or fixture numbers.');
   const [, selector, verb, text = ''] = match;
   const action = lower(verb),

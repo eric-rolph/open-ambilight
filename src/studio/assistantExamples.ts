@@ -244,7 +244,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
                 ]
               : []),
             ['Reassign', selection + ' group wings'],
-            ['Swap mode', selection + ' patch auto\n' + selection + ' swap vl3600-54'],
+            ['Factory reset and repatch', selection + ' patch auto\n' + selection + ' swap vl3600-54'],
             ['Label', selection + ' name Downstage'],
           ]
         : []),

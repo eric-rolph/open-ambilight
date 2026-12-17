@@ -190,7 +190,12 @@ describe('profile substitution through the editable planner', () => {
     expect(mixed).toEqual(saved);
     const swapped = buildPlan(s, position, 'fixtures 1-2 swap rivale-65');
     expect(swapped.show.fixtures[1].dmxChannel).toBe(66);
-    expect(swapped.steps[0].destructive).toBeUndefined();
+    expect(swapped.steps[0].destructive).toBe(true);
+    expect(swapped.steps[0].detail).toMatch(/factory defaults.*repatch/);
+    expect(needsConfirmation(s,swapped)).toBe(true);
+    for (const line of ['fixtures 1-2 swap rivale-65',' FIXTURES 1, 2   SWAP rivale-42 ','fixtures all swap rivale-65'])
+      expect(() => agentDraft(s,{lines:[line]},'source')).toThrow(/propose_substitution/);
+    expect(s).toEqual(before);
   });
 
   it('carries Nightfall home edits and protected tracking on a 400-fixture patch with no address changes', () => {
