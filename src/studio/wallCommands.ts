@@ -1,4 +1,5 @@
-import { arrange, exitFade, looks, nightMap, sceneAt, type Scene, type Score } from '../walls/score';
+import { arrange, exitFade, looks, nightMap, sceneAt, transitionAt, type Scene, type Score } from '../walls/score';
+import { endOf } from '../walls/edl';
 import { cueAt, type Show } from './model';
 import { recordingHash, recordingLength } from './nightfallRecording';
 import { bindWall, projectWall } from './projectWall';
@@ -151,10 +152,20 @@ export function wallReview(base: Show, next: Show) {
   const after = projectWall(next);
   if (!after) return [];
   return after.scenes.flatMap((cut, i) => {
-    const old = before?.scenes[i];
+    // A section edit may insert cuts. Compare against the shot playing at
+    // this instant, including when a split returns to its original source.
+    const j = before ? sceneAt(before.scenes, cut.time) : i;
+    const old = before?.scenes[j];
     const fields: { label: string; before: string; after: string }[] = [];
     function add(label: string, a: string | undefined, b: string) {
       if (a !== b) fields.push({ label, before: a ?? '—', after: b });
+    }
+    const split = old && old.time !== cut.time;
+    if (before && old) {
+      const span = (start: number, end: number) => start.toFixed(3) + '–' + end.toFixed(3) + ' s';
+      add('Shot range', span(old.time, endOf(before.scenes, j, base.duration)),
+        span(cut.time, endOf(after.scenes, i, next.duration)));
+      if (split) add('Source in', (old.inPoint ?? 0).toFixed(3) + ' s', (cut.inPoint ?? 0).toFixed(3) + ' s');
     }
     add('Generator', old && looks[old.look], looks[cut.look]);
     const pair = (s: Scene) => s.ink + ' ' + s.flare;
@@ -162,15 +173,17 @@ export function wallReview(base: Show, next: Show) {
     const labels = { gain: 'Gain', speed: 'Motion', amount: 'Music response', detail: 'Detail' };
     for (const k of Object.keys(labels) as (keyof typeof labels)[])
       add(labels[k], old && old[k] + '%', cut[k] + '%');
-    add('Transition', old?.transition ?? 'Auto', cut.transition ?? 'Auto');
+    if (split) add('Transition', 'Continuous', transitionAt(cut, i));
+    else if (!old || j === i || old.transition || transitionAt(old, j) !== transitionAt(cut, i))
+      add('Transition', old?.transition ?? 'Auto', cut.transition ?? 'Auto');
     const direction = (s: Scene) => (reversed(s) ? 'Reverse' : 'Forward');
     add('Direction', old && direction(old), direction(cut));
     add('Pinned', old?.pinned ? 'Yes' : 'No', cut.pinned ? 'Yes' : 'No');
-    if (i && old && before?.scenes[i - 1]) {
+    if (!split && i && old && before?.scenes[j - 1]) {
       const ms = (v: number) => Math.round(v * 1000) + ' ms';
       add(
         'Fade out of shot ' + i,
-        ms(exitFade(before.scenes[i - 1], old)),
+        ms(exitFade(before.scenes[j - 1], old)),
         ms(exitFade(after.scenes[i - 1], cut)),
       );
     }
