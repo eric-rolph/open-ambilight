@@ -239,6 +239,11 @@ export function agentCue(show: Show, cue: number, layer?: number) {
     },
     timecode: show.timecode && atCode(show.timecode, c.time),
     beats: round((end - c.time) * show.bpm / 60), phraseFamily: c.phraseFamily, music: music(show, i, true),
+    lastSectionDirection: c.scoreOrigin && {
+      style: c.scoreOrigin.style, author: c.scoreOrigin.author, scene: c.scoreOrigin.scene,
+      analysis: c.scoreOrigin.analysis, from: c.scoreOrigin.from, to: c.scoreOrigin.to,
+      pinnedForSuggestions: !!c.scoreOrigin.pinned,
+    },
     program: authorship(c, cuePreserves(c)), tracking: tracking(show, i),
     arc: arc && { palette: arc.palette, shape: arc.shape, level: arc.level, motion: arc.motion,
       width: arc.width, locked: arc.locked },

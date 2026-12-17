@@ -653,7 +653,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
        <p class="sa-counts">${result.universes} universes · ${result.pixels.toLocaleString()} pixels${muted ? ' · ' + muted + ' muted' : ''}</p>
        ${result.steps.some((s) => /\b(canopy|lattice|rake|zipper|search(lights)?|wavefront|flyout|opening fan|scissors|side sweep|tilt wave|fly out|rescore)\b/i.test(s.line)) ? '<p class="sa-notice">House movements steer the preview only. DMX holds the programmed focus.</p>' : ''}
        ${changed('fx') ? '<p class="sa-notice">Visual FX stay on the stage preview and cue sheets. No hardware commands.</p>' : ''}
-       ${result.steps.some(s => s.title === 'Pixel surface') ? '<p class="sa-notice">Pixel patterns replace the selected surface’s RGB layers. These values also reach connected outputs during playback.</p>' : ''}
+       ${result.steps.some(s => s.title === 'Pixel surface' || s.sectionPixelTracks) ? '<p class="sa-notice">Pixel patterns replace the selected surface’s RGB layers. These values also reach connected outputs during playback.</p>' : ''}
        ${checks.length ? `<details class="sa-checks"><summary>Show check · ${checks.length} to review</summary>${checks.map((c) => `<p><b>${esc(c.title)}</b> ${esc(c.detail)}</p>`).join('')}</details>` : ''}
        ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a name or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', fx: 'Visual effects', executor: 'Executors', palette: 'Palettes', set: 'Set pieces', show: 'Show settings' }, 'all')}</select></div>` : ''}
        <div class="sa-key"><span>Control</span><span>Original</span><span>Proposed</span></div><div id="sa-diff"></div>
@@ -1706,6 +1706,12 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       setDraft(text.trim());
       if (followup) followup.checked = true;
       previewPlan();
+      if (plan && plan.steps.some(s => /^rescore\s/i.test(s.line))) {
+        const notice = document.createElement('p');
+        notice.className = 'sa-notice';
+        notice.textContent = 'This steps file uses the current show and music. Check section timing and the stage preview before applying. Use a versions file to verify the original analysis.';
+        area.querySelector('ol')?.before(notice);
+      }
     } catch (e) {
       if (file.isConnected) warning(e instanceof Error ? e.message : 'The steps file could not be read.');
     }

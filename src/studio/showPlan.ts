@@ -1,3 +1,4 @@
+import { scoreLabel } from './scoreOrigin';
 import { v5 as uuidV5 } from 'uuid';
 import { remapCue } from './bundleMerge';
 import { motionChanges } from './motionPlanReview';
@@ -66,6 +67,7 @@ import { fieldKept, cueKeys, layerKeys, recordEdits } from './programFields';
 
 export type Step = {
   pickups?: Pickup[];
+  sectionPixelTracks?: number;
   freezePreview?: boolean;
   executor?: number;
   executorStep?: number;
@@ -475,6 +477,7 @@ export function changes(base: Show, next: Show) {
     [l.target, l.effect, l.colors.join(' '), number(l.level * 100) + '%'].join(' · ') +
     (l.keepColor ? ' · Keep layer color' : '');
   function arcChanges(entry: Change, from?: Cue, to?: Cue, prefix = '') {
+    add(entry, prefix + 'Last section direction', scoreLabel(from?.scoreOrigin), scoreLabel(to?.scoreOrigin));
     const surfaces = new Set([...pixelLooks(from), ...pixelLooks(to)].map(p => p.target));
     for (const target of surfaces) {
       const old = from && pixelOn(from,target), next = to && pixelOn(to,target);

@@ -32,3 +32,4 @@ dialog.wide.program-editor { width:min(770px,95vw); }
   .program-editor .pg-footer { flex-wrap:wrap; }
   .program-editor #pg-table { height:clamp(153px,34dvh,320px); }
 }
+.program-editor #pg-direction { margin:0; font-size:12px; color:#c5b4ff; }

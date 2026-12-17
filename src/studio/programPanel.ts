@@ -1,3 +1,4 @@
+import { scoreLabel } from './scoreOrigin';
 import type { Cue, Layer, Show } from './model';
 import { groups } from './model';
 import { attributes, type LibraryKind } from './library';
@@ -45,6 +46,7 @@ export function openProgram(show:Show, first:number, layer:number, apply:(cues:C
       <label>Cue / step<select id="pg-cue"></select></label>
       <label>Inspect<select id="pg-layer"></select></label>
     </div>
+    <p id="pg-direction" hidden></p>
     <div class="pg-controls">
       <strong id="pg-total"></strong>
       <select id="pg-filter" aria-label="Filter fields"><option value="set">Active fields</option><option value="kept">Kept</option><option value="human">Operator edits</option><option value="all">All fields</option></select>
@@ -61,6 +63,9 @@ export function openProgram(show:Show, first:number, layer:number, apply:(cues:C
   const getLayer = () => getCue().layers[+inspect.value] as Layer|undefined;
   function rows() {
     const c=getCue(), l=getLayer(), item=l??c;
+    const history=byId('pg-direction'), label=scoreLabel(c.scoreOrigin);
+    history.hidden=!label;
+    history.textContent=label ? 'Last section direction · '+label : '';
     const keep=l ? layerPreserves(l) : cuePreserves(c);
     const locked=c.arc?.locked, stackHeld=!!l && cuePreserves(c).has('layers');
     const linked=new Set<string>();

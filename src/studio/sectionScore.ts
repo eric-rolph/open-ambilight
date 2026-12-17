@@ -1,3 +1,4 @@
+import { sectionPixelSurfaces, sectionPixelEligibility, scoreSectionPixels } from './sectionPixels';
 import { leadOf } from './figures';
 import { alterArc } from './arcPlan';
 import { neutralArc } from './arcLook';
@@ -25,7 +26,13 @@ import { recordingHash, recordingMap } from './nightfallRecording';
 export type Treatment = Style | 'keep';
 // Coordinates are inclusive one-based cue positions, never editable call numbers.
 // Store every boundary (including Keep) so editing a saved command is lossless.
-export type Passage = { end: number; style: Treatment };
+export type Passage = {
+  end: number;
+  style: Treatment;
+  author?: 'local' | 'model';
+  pinned?: true;
+  pixels?: true;
+};
 export const sectionLimit = 16;
 export function isTreatment(key: unknown): key is Treatment {
   return typeof key === 'string' && (key === 'keep' || Object.hasOwn(styles, key));
@@ -67,7 +74,10 @@ export function expandSections(parts: Passage[], count: number) {
       !Number.isInteger(part.end) ||
       part.end <= cues.length ||
       part.end > count ||
-      Object.keys(part).some((k) => k !== 'end' && k !== 'style')
+      ('author' in part && (part.style === 'keep' || !['local', 'model'].includes(part.author!))) ||
+      ('pinned' in part && part.pinned !== true) ||
+      ('pixels' in part && (part.pixels !== true || part.style === 'keep')) ||
+      Object.keys(part).some((k) => !['end', 'style', 'author', 'pinned', 'pixels'].includes(k))
     )
       throw Error('Use increasing section ends and a supported style or keep.');
     while (cues.length < part.end) cues.push(part.style);
@@ -78,21 +88,92 @@ export function expandSections(parts: Passage[], count: number) {
 
 export function sectionCommand(parts: Passage[], count: number) {
   expandSections(parts, count);
-  return 'rescore sections ' + parts.map((p) => p.end + ' ' + p.style).join(' ');
+  // Keep the common hand-typed form. A version can carry one nibble per
+  // passage for attribution, suggestion pins and optional pixel accompaniment.
+  const flags = parts
+    .map((p) =>
+      (
+        (p.author === 'local' ? 1 : p.author === 'model' ? 2 : 0) |
+        (p.pinned ? 4 : 0) |
+        (p.pixels ? 8 : 0)
+      ).toString(16),
+    )
+    .join('');
+  const suffix = /^0+$/.test(flags) ? '' : ' @' + flags;
+  const encode = (sep: string) =>
+    'rescore sections ' + parts.map((p) => p.end + sep + p.style).join(' ') + suffix;
+  const full = encode(' ');
+  return full.length <= 240 ? full : encode('');
 }
 
 export function parseSections(line: string, count: number) {
   if (!/^rescore\s+sections\b/i.test(line)) return;
   const tokens = line.toLowerCase().split(/\s+/).slice(2);
+  let flags = '';
+  if (tokens.at(-1)?.startsWith('@')) {
+    flags = tokens.pop()!.slice(1);
+    if (!/^[01245689acde]{1,16}$/.test(flags)) throw Error('Invalid section options.');
+    if (tokens.length === flags.length) {
+      const compact = tokens.splice(0);
+      for (const pair of compact) {
+        const match = /^([1-9]\d{0,2})([a-z]+)$/.exec(pair);
+        if (!match) throw Error('Expected paired section ends and styles.');
+        tokens.push(match[1], match[2]);
+      }
+    }
+    if (tokens.length !== flags.length * 2) throw Error('Expected options for each section.');
+  }
   const parts: Passage[] = [];
   for (let i = 0; i < tokens.length; i += 2) {
     const style = tokens[i + 1];
     if (!/^[1-9]\d{0,2}$/.test(tokens[i]) || !isTreatment(style))
       throw Error('Give each section an ending cue position and a style. Try 2 velvet 8 prism.');
-    parts.push({ end: Number(tokens[i]), style });
+    const bits = parseInt(flags[i / 2] ?? '0', 16);
+    const p: Passage = { end: Number(tokens[i]), style };
+    if (bits & 3) p.author = bits & 1 ? 'local' : 'model';
+    if (bits & 4) p.pinned = true;
+    if (bits & 8) p.pixels = true;
+    parts.push(p);
   }
   expandSections(parts, count);
   return parts;
+}
+
+export function assignSuggestions(
+  parts: Passage[],
+  choices: Treatment[],
+  source: 'model' | 'local',
+): Passage[] {
+  const styles = readSectionStyles({ styles: choices }, parts.length);
+  return parts.map((p, i) => {
+    if (p.pinned) return { ...p };
+    const style = styles[i];
+    return style === 'keep' ? { end: p.end, style } : { ...p, style, author: source };
+  });
+}
+
+// Group by recorded section identity, never by obsolete cue times alone.
+// All sections start as Keep so reopening cannot regenerate an approved look.
+export function resumeSections(show: Show, automatic: Passage[]): Passage[] {
+  const history = show.cues.map((c) => c.scoreOrigin);
+  const groups = history.map(
+    (o) => o && JSON.stringify([o.section, o.from, o.to, o.author, o.style, o.analysis, o.pinned]),
+  );
+  const ends = new Set(automatic.map((p) => p.end));
+  const parts: Passage[] = [];
+  for (let i = 0; i < groups.length; i++) {
+    if (i + 1 === groups.length || groups[i] !== groups[i + 1] || (!groups[i] && ends.has(i + 1))) {
+      parts.push({ end: i + 1, style: 'keep', ...(history[i]?.pinned ? { pinned: true } : {}) });
+    }
+  }
+  if (parts.length <= sectionLimit) return parts;
+  // Imports and repeated partial edits can fragment a score. Hold an
+  // entire automatic section if even one of its cues has a recorded pin.
+  return automatic.map(({ end }, i) => ({
+    end,
+    style: 'keep',
+    ...(history.slice(automatic[i - 1]?.end ?? 0, end).some((o) => o?.pinned) ? { pinned: true } : {}),
+  }));
 }
 
 export function alignedMusic(show: Show, map?: SongMap) {
@@ -219,6 +300,7 @@ export function sectionContext(show: Show, parts: Passage[], map?: SongMap) {
       [
         String(i + 1),
         r.scenes.join('+'),
+        parts[i].pinned ? 'fixed style ' + parts[i].style : '',
         'cues ' + (r.first + 1) + '-' + r.end,
         +r.from.toFixed(3) + '-' + +r.to.toFixed(3) + 's',
         r.editable === undefined ? 'fully locked' : r.locked + ' locked',
@@ -323,12 +405,42 @@ export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
     scoreAccents(fresh, music, show.fixtures, 'concert', motion, contrast);
     scoreDynamics(fresh, music, show.fixtures, 'long', motion, contrast, targets);
   }
+  const surfaces = parts.some((p) => p.pixels) ? sectionPixelSurfaces(show) : undefined;
+  let added = 0;
+  const skipped = new Map<string, number>();
   for (const i of changed) {
     const cue = show.cues[i];
     const pickup = targets.get(i);
     const resolved = pickup && new Map<Layer, Layer>();
     const layers = rebuildLayers(cue, fresh[i].layers, 'assistant', resolved);
-    show.cues[i] = { ...cue, layers };
+    const n = parts.findIndex((p) => i < p.end);
+    const part = parts[n];
+    const first = show.cues[parts[n - 1]?.end ?? 0];
+    const style = part.style;
+    if (style === 'keep') continue;
+    show.cues[i] = {
+      ...cue,
+      layers,
+      scoreOrigin: {
+        style,
+        author: part.author ?? 'operator',
+        section: first.id,
+        from: first.time,
+        to: show.cues[part.end]?.time ?? show.duration,
+        scene: moments[i].scene,
+        analysis: music?.study ? 'stems' : music ? 'mix' : 'estimated',
+        ...(part.pinned ? { pinned: true } : {}),
+      },
+    };
+    if (surfaces && part.pixels) {
+      // Check the original paint too, before rebuilding can change routing.
+      const original = sectionPixelEligibility(cue, surfaces);
+      const result = original
+        ? { added: 0, reason: original }
+        : scoreSectionPixels(show, i, style, moments[i], moments[i + 1], surfaces);
+      added += result.added;
+      if (result.reason) skipped.set(result.reason, (skipped.get(result.reason) ?? 0) + 1);
+    }
     if (pickup) {
       const layer = resolved?.get(pickup.layer);
       if (layer && !layerPreserves(layer).has('colors'))
@@ -349,6 +461,7 @@ export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
   });
   return {
     title: 'Score by section',
+    ...(added ? { sectionPixelTracks: added } : {}),
     pickups,
     cueIndex: changed[0],
     detail:
@@ -359,6 +472,9 @@ export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
       show.cues.length +
       ' cues selected · ' +
       details.join(' / ') +
+      (surfaces
+        ? ' · LED tracks added ' + added + Array.from(skipped, ([why, n]) => ' · ' + why + ' × ' + n).join('')
+        : '') +
       (recolor.length ? ' · Source colors restored on ' + recolor.length : ''),
   };
 }

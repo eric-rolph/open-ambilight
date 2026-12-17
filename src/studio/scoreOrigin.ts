@@ -34,6 +34,7 @@ export type ScoreOrigin = {
   from: number;
   to: number;
   section: string;
+  pinned?: true;
 };
 
 const keys = ['style', 'author', 'scene', 'analysis', 'from', 'to', 'section'] as const;
@@ -42,7 +43,8 @@ export function validateScoreOrigin(value: ScoreOrigin): void {
     !value ||
     typeof value !== 'object' ||
     Object.getPrototypeOf(value) !== Object.prototype ||
-    Reflect.ownKeys(value).length !== keys.length ||
+    Reflect.ownKeys(value).length !== keys.length + Number(Object.hasOwn(value, 'pinned')) ||
+    (Object.hasOwn(value, 'pinned') && value.pinned !== true) ||
     !keys.every((key) => Object.prototype.propertyIsEnumerable.call(value, key)) ||
     typeof value.style !== 'string' ||
     !Object.hasOwn(styles, value.style) ||
@@ -61,4 +63,20 @@ export function validateScoreOrigin(value: ScoreOrigin): void {
     /[\x00-\x1f]/.test(value.section)
   )
     throw Error('Invalid section score origin.');
+}
+
+export const directionSource = { operator: 'Handpicked', local: 'Local suggestion', model: 'AI suggestion' };
+export function scoreLabel(o?: ScoreOrigin) {
+  if (!o) return;
+  const source = { stems: 'Four stems', mix: 'Song analysis', estimated: 'Cue estimate' }[o.analysis];
+  return [
+    styles[o.style].split(' · ')[0],
+    directionSource[o.author],
+    sceneNames[o.scene],
+    source,
+    +o.from.toFixed(3) + '–' + +o.to.toFixed(3) + ' s',
+    o.pinned && 'Pinned',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }

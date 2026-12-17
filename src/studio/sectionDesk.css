@@ -169,7 +169,7 @@ dialog#section-desk {
     gap: 18px;
   }
   & #ss-parts {
-    max-height: clamp(335px, 42vh, 425px);
+    max-height: clamp(396px, 48vh, 495px);
     padding: 3px;
     overflow: auto;
     scrollbar-width: thin;
@@ -225,6 +225,52 @@ dialog#section-desk {
   & .ss-edit label,
   & #ss-explain {
     margin-top: 12px;
+  }
+  & .ss-options,
+  & #ss-prior:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    align-items: center;
+    margin: 8px 0 2px;
+  }
+  & .ss-options label {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    cursor: pointer;
+    min-height: 25px;
+    margin: 0;
+  }
+  & .ss-options input {
+    appearance: auto;
+    accent-color: var(--primary);
+    width: 15px;
+    height: 15px;
+    margin: 0;
+  }
+  & #ss-author {
+    color: #8eece1;
+    font-weight: 450;
+    float: right;
+  }
+  & #ss-prior {
+    border-left: 2px solid var(--primary);
+    padding-left: 9px;
+  }
+  & #ss-history {
+    flex: 1 1 150px;
+  }
+  & #ss-reuse {
+    min-height: 29px;
+    font-size: 12px;
+  }
+  & #ss-reuse[hidden] {
+    display: none;
+  }
+  & #ss-coverage {
+    font-size: 11px;
+    display: block;
   }
   & #ss-meters {
     margin: 12px 0;
@@ -301,7 +347,9 @@ dialog#section-desk {
     & .ss-ai > div {
       align-items: stretch;
     }
-    & textarea { min-height: 86px; }
+    & textarea {
+      min-height: 86px;
+    }
     & #ss-ask {
       max-width: 82px;
     }
