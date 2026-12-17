@@ -1,4 +1,5 @@
 import { v5 as uuidV5 } from 'uuid';
+import { remapCue } from './bundleMerge';
 import { motionChanges } from './motionPlanReview';
 import { motionContext } from './motionPlan';
 import { fxCommand } from './fxScore';
@@ -878,9 +879,59 @@ export function planSetStep(original: Show, command: string): ShowPlan {
   return planEdits(original, { cue: 0, layer: 0, fixture: -1 }, command, undefined, true);
 }
 
+// A child draft replays the parent commands from scratch. Bind new identities
+// to the prefix that created them, before any later mask, mark, or edit can
+// reference them. A revision can be a local session seed, so include the
+// source stack identity as well as the operator's original selection.
+function revisionIds(original: Show, pos: PlanPosition, lines: string[], revision: string) {
+  const root = uuidV5(JSON.stringify([
+    revision, original.cues[0].id, original.fixtures[0]?.id, pos.cue, pos.layer, pos.fixture,
+  ]), uuidV5.URL);
+  const known = new Map(original.cues.map((c) => [c.id, new Set(c.layers.map((l) => l.id))]));
+  return (show: Show, step: number, firstFixture: number, start = false) => {
+    let namespace: string;
+    const id = (name: string) => uuidV5(name, namespace ??= uuidV5(JSON.stringify(lines.slice(0, step + 1)), root));
+    const fixtures = new Map<string, string>();
+    for (let i = firstFixture; i < show.fixtures.length; i++) {
+      const f = show.fixtures[i];
+      // House/tour plots and Classic layouts deliberately share named IDs.
+      const next = start && /^(venue-|fix-)/.test(f.id) ? f.id : id('fixture/' + i);
+      if (start) fixtures.set(f.id, next);
+      f.id = next;
+    }
+    if (start && fixtures.size) {
+      // Template references must use the same IDs as the finished patch.
+      show.cues = show.cues.map((cue) => remapCue(cue, fixtures));
+      for (const piece of show.set ?? []) {
+        if (piece.fixtureId) piece.fixtureId = fixtures.get(piece.fixtureId)!;
+        if (piece.hung) piece.hung = piece.hung.map((ref) => fixtures.get(ref)!);
+      }
+    }
+    const created = new Map<string, string>();
+    show.cues.forEach((cue, i) => {
+      let layers = known.get(cue.id);
+      if (!layers) {
+        const next = id('cue/' + i);
+        created.set(cue.id, next);
+        cue.id = next;
+        known.set(next, layers = new Set<string>());
+      }
+      for (const [j, layer] of cue.layers.entries()) {
+        if (layers.has(layer.id)) continue;
+        layer.id = id('layer/' + i + '/' + j);
+        layers.add(layer.id);
+      }
+    });
+    if (created.size) for (const cue of show.cues)
+      for (const mark of Object.values(cue.marks ?? {}))
+        if (mark.from && created.has(mark.from)) mark.from = created.get(mark.from);
+  };
+}
+
 function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap | undefined, batch: boolean, revision?: string): ShowPlan {
   checkSelection(original, pos);
   const lines = planSteps(text);
+  const bindIds = revision ? revisionIds(original, pos, lines, revision) : undefined;
   if (lines.some(recipeLine) && (batch || !lines.every(recipeLine)))
     throw Error('Review new cue recipes in a separate, single-show draft.');
   let show = structuredClone(original);
@@ -908,6 +959,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
         show = createShow(template);
         if (id && !isStudy(template)) throw Error('Choose a Red Rocks study for a fixture package.');
         if (id && isStudy(template)) show = configureStudy(show, template, id);
+        bindIds?.(show, i, 0, true);
         anchor = show.cues[0];
         ref = anchor.layers[0];
         replaces = true;
@@ -931,13 +983,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
         applyRigCommand(show, line, substitutions) ??
         applyCueCommand(show, line, cue, j);
       if (!step) throw Error('Unknown command. Choose a recipe to see the syntax.');
-      // Replaying a common command prefix in a revision-bound comparison
-      // must retain newly patched fixture identity. Assign it immediately,
-      // before a later step can target the new unit by ID.
-      if (revision && show.fixtures.length > firstNew) {
-        const prefix = uuidV5(JSON.stringify([revision, pos.cue, pos.layer, pos.fixture, lines.slice(0, i + 1)]), uuidV5.URL);
-        for (let n = firstNew; n < show.fixtures.length; n++) show.fixtures[n].id = uuidV5(String(n), prefix);
-      }
+      bindIds?.(show, i, firstNew);
       const masterEdit =
         palette &&
         /^palette\s+(\d+|last)\s+((?:re)?link\s+executor|move|beam|point|update)\b/i.exec(resolved);
