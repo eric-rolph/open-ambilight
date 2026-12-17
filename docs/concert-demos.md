@@ -11,7 +11,7 @@ Click the song title in Studio or open **Show file & tools → Practice shows**.
 
 Nightfall starts with **Patterns**. Switch to **Scenery** in GPU settings for the earlier landscapes and tunnel, or **Club cut** for a faster edit. [Compare them in Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&panel=looks). **Wall flashes** mutes the extra accents independently of the patterns.
 
-The homepage, extended and original Nightfall arrangements and Who Else Did You Tell each use their own timing. The 3D wall is a rehearsal overlay. It yields to fixture inspection, physical device connections, pixel mapping, the Director preview and console input. The 120-pixel demo keeps its strip. [Wall Studio](wall-studio.md#rehearse-a-video-cue) saves independent score files for extended Nightfall. Edits there stay separate from the Studio project.
+Nightfall, the two-minute Synth study and Who Else Did You Tell each use their own timing. The 3D wall is a rehearsal overlay. It yields to fixture inspection, physical device connections, pixel mapping, the Director preview and console input. The 120-pixel demo keeps its strip. [Wall Studio](wall-studio.md#rehearse-a-video-cue) saves independent score files for extended Nightfall. Edits there stay separate from the Studio project.
 
 ## Nightfall
 
@@ -19,22 +19,24 @@ The homepage combines the 32 editable cues and 12 effects clips with the pattern
 
 **Resume saved show** brings back the previous project and its set list. If two earlier projects exist, the Show menu also offers **Earlier workspace**. **Back to Studio** returns to the homepage. The [standalone Nightfall project](https://eric-rolph.github.io/open-ambilight/?show=nightfall) also keeps its own save.
 
-**Fit cues to Nightfall** keeps your fixtures and fits your existing cue times to the recording. Open **Show Director** for a new score based on the 32 musical passages. [Musical structure and virtual rehearsal](music-and-rehearsal.md) explains how to analyze other recordings.
+On another soundtrack, choose **Fit cues to Nightfall** to keep your fixtures and fit the existing cues to the recording. The menu hides this option when the verified recording is already attached. Open **Show Director** for a new score based on the 32 musical passages. [Musical structure and virtual rehearsal](music-and-rehearsal.md) explains how to analyze other recordings.
 
 ### Inside Nightfall
 
-Open [Inside Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase&panel=guide) from the audio menu or search for a mix by name. The arrangements share the recording and cue times. **Compare** renders two frames of the bundled designs at the same time, without changing the open project. Scrub both with one slider, switch to **Changes** to isolate differences, or use the close button to return to the guide.
+Open [Inside Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase&panel=guide) from the audio menu or search for a mix by name. The arrangements share the recording and cue times. **Compare** pauses at a revealing frame of both original designs without changing the open project. Choose the loop beside the viewing tip to watch the same phrase on both sides. The comparison starts muted. To hear it, pause or mute any audible Studio playback, enable the speaker in the comparison and start the loop.
+
+Try **Shape the first drop → Compare 00:31 → Loop the first drop**. The passage starts four beats before the kick. Switch to **½×** and play again to see how the three banks open from the center. Pause, drag **Split** to compare the beam edges, or use **Changes** to see where the pictures differ. The [comparison controls](show-assistant.md#compare-frames) also work on your own drafts.
 
 | Time | Study | Where to look |
 | --- | --- | --- |
 | 0:31 | Touring → Showcase | Watch the fan above the screen and the lights at the front edge. |
 | 2:21 | Video backdrop → Counterpoint | The center screen changes from warm diamonds to teal ripples across 8,192 LEDs. |
 | 0:31 | Counterpoint → Three Voices | Fixture pixels shows the independent backline and ambient strips in the lower rows. |
-| 1:59 | Encore → Stem mix | The wash pulls back before Firebreak. Advance two seconds to see the drop. |
+| 1:59 | Encore → Stem mix | Loop the build and drop. Watch the wash recede before the kick returns in Firebreak. |
 
-**Open here** loads the right-hand arrangement in its own editor, paused at the selected frame. **Open** in the guide uses the suggested time or your Nightfall playhead if you select **Keep my position**. The editor restores local changes, so it may differ from the comparison. Look for **Saved here**. Opening a study leaves the current project.
+**Open B here** loads the right-hand arrangement in its own editor, paused at the selected frame. **Open** in the guide uses the suggested time or your Nightfall playhead if you select **Keep my position**. The editor restores local changes, so it may differ from the comparison. Look for **Saved here**. Opening a study leaves the current project.
 
-**Open seats** starts at row 36 of the Red Rocks model. **Open patch** lets you compare the touring rig in Extended and Compact modes. **Earlier versions & saved shows** includes [Encore](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=concert), [Previous lighting](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=base), the generic patch and the original synth show. The earlier extended workspace appears when saved on this device.
+**Open seats** starts at row 36 of the Red Rocks model. **Open patch** lets you compare the touring rig in Extended and Compact modes. **Earlier versions & saved shows** includes [Encore](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=concert), [Previous lighting](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=base), the generic patch and [Synth study](https://eric-rolph.github.io/open-ambilight/?show=nightfall-original), the original two-minute show. The earlier extended workspace appears when saved on this device.
 
 Listen to the first drop. The two halves of the floor rig take alternating kicks, then settle to half-time. The roof answers the upper notes. The same contrast returns in different colors on each release. On the amphitheatre plot, a dedicated wash colors the canyon independently of the floor beams.
 

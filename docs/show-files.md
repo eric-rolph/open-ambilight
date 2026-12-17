@@ -2,6 +2,14 @@
 
 Open the show menu and select **Show files & recovery**, or [try the Nightfall workspace](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=showFiles). Disconnect output and stop active playback, external chase, rehearsals and show sharing before replacing a design.
 
+## Compare before opening
+
+1. Review a Studio file or a recovery copy. Choose **Compare with current** to see your workspace on the left and the candidate on the right.
+2. To compare two saved versions, choose **Pin as A**, then review the second copy and choose **Compare A and B**. A stays pinned until you replace or clear it or close the file panel. Studio rechecks both sources before comparison. Review again if a file, checkpoint or the workspace changed.
+3. Use [Play, In and Out](show-assistant.md#compare-frames) to rehearse a transition. Pause and inspect **DMX** to compare channel values. **Back to review** keeps that position for the next comparison. Escape leaves the review time alone. Neither action opens the candidate or writes to disk.
+
+Both sides stop at the shorter running time. If the stage dimensions differ or either design uses one strip, comparison starts in **Fixture pixels**. Rows line up by fixture ID. Unrelated recordings use elapsed time and neutral audio. Two linked Nightfall projects can share the bundled analysis even in a different workspace.
+
 ## Save an editable show
 
 1. Choose **Save as…** and select a local `.show.json` destination. Studio validates the show, writes it and reads it back. The panel displays the linked filename after verification.
