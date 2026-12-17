@@ -14,6 +14,8 @@ Select a saved profile in the Studio link panel immediately before sharing. This
 
 > Use the shared preferences on the next two impacts. Explain which examples fit, leave the opening alone and send a version for review.
 
+Clients that support MCP prompts can choose `reuse_artist` and enter the brief. The prompt explains the controls to the model. Confirm the chosen cues and fields before accepting the proposal. In particular, keeping the lighting unchanged requires `lighting: false`.
+
 Call `propose_artist` with the revision, a name and `useShared: true`. Optionally specify a parent and up to 48 one-based cue numbers. Omit cues for the whole song. Check `changes`, `skipped`, `unsupported` and the omission counts. Match strength measures similarity and agreement. It is not a probability. Review the full proposal with `review_changes`. A null proposal leaves all drafts alone. To compare different treatments, branch from the same unpersonalized draft.
 
 Only with explicit operator approval, call `capture_artist` with the revision, draft ID, chosen cues and `approved: true`. Use `against` to isolate corrections relative to an earlier draft. Pass the returned `profile` to `propose_artist` instead of `useShared`. The confirmation is a client assertion. The server does not write a library or infer consent from an accepted proposal.
