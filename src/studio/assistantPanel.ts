@@ -22,7 +22,7 @@ import { cueDuration } from './transition';
 import { gradientOf } from './arcGraph';
 import { aiArc, arcOf } from './arcPlan';
 import { arcFallback } from './arcMusic';
-import { arcColors, arcPalettes } from './arcLook';
+import { arcColors, arcPalettes, arcShapes } from './arcLook';
 import { recordingHash, recordingMap } from './nightfallRecording';
 import { arcStyles, type ArcStyle } from './arcDesign';
 import { directLighting, lightFields, lightScopes, lightSteps, readDirection, type LightField, type LightScope } from './lightDirection';
@@ -1076,15 +1076,41 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       b.toggleAttribute('data-locked', !!ids.get(id));
     });
     if (!scope) return;
-    const locked = scope.ids.filter(i => base.cues[i]?.arc?.locked).length;
+    const info = $('target-info');
+    const describe = (cue: Show['cues'][number]) => {
+      const a = arcOf(cue);
+      return `${arcPalettes[a.palette]} · ${arcShapes[a.shape]} · Light ${a.level}% · Motion ${a.motion}% · Width ${a.width}%${a.locked ? ' · Locked' : ''}`;
+    };
     const first = base.cues[scope.ids[0]];
     if (!first) return;
-    const look = arcOf(first);
-    const summary = scope.ids.length === 1
-      ? `${arcPalettes[look.palette]} · Light ${look.level}% · Motion ${look.motion}% · Width ${look.width}%`
-      : stepCount(scope.ids.length, 'cue') + ' selected';
-    $('target-info').textContent = summary + (locked ? ' · ' + locked + ' locked' : '');
+    if (scope.ids.length !== 1) {
+      const locked = scope.ids.filter(i => base.cues[i]?.arc?.locked).length;
+      info.textContent = stepCount(scope.ids.length, 'cue') + ' selected' + (locked ? ' · ' + locked + ' locked' : '');
+      return;
+    }
+    // A draft can insert or reorder cues. Compare the selected cue by identity,
+    // even when the time cursor is playing another section of the song.
+    const original = plan && !plan.replaces ? show.cues.find(c => c.id === first.id) : undefined;
+    if (!original || (describe(original) === describe(first) && gradientOf(original) === gradientOf(first))) {
+      info.textContent = (plan && !original ? 'New cue · ' : '') + describe(first);
+      return;
+    }
+    const row = (cue: typeof first, after: boolean) =>
+      `<button type="button" data-audition="${after ? 'after' : 'before'}" aria-pressed="${proposed === after}">
+        <strong>${after ? 'Proposed' : 'Original'}</strong>
+        <i aria-hidden="true" style="background:${gradientOf(cue)}"></i><span>${esc(describe(cue))}</span></button>`;
+    info.innerHTML = row(original, false) + row(first, true);
   }
+  $('target-info').onclick = event => {
+    const side = (event.target as Element).closest<HTMLButtonElement>('button[data-audition]')?.dataset.audition;
+    if (!side || !plan) return;
+    const cue = plan.show.cues[lightChoices[targets.selectedIndex].ids[0]];
+    const target = side === 'after' ? plan.show : show;
+    const index = target.cues.findIndex(c => c.id === cue.id);
+    if (index < 0) return;
+    display(side === 'after', cueAt(target.cues, at) === index ? undefined : index);
+    $('target-info').querySelector<HTMLButtonElement>('[data-audition="' + side + '"]')?.focus({preventScroll:true});
+  };
   function selectLighting(index: number, scope?: LightScope) {
     const base = plan?.show ?? show;
     lightIndex = base.cues[index] ? index : 0;

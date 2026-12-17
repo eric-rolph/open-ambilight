@@ -335,6 +335,30 @@ body.sa-open
   color: #b9bdd1;
   margin: 4px 0 9px;
 }
+#sa-target-info button {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  text-align: left;
+  width: 100%;
+  height: auto;
+  padding: 6px 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  gap: 3px 9px;
+  color: #b9bdd1;
+  border: 1px solid transparent;
+}
+#sa-target-info button strong { grid-row: 1; font-weight: 600 }
+#sa-target-info button i { grid-column: 1; height: 5px; border-radius: 3px }
+#sa-target-info button span { grid-area: 1 / 2 / 3 / 3; white-space: normal }
+#sa-target-info button:hover { background: #242533 }
+#sa-target-info button[aria-pressed=true] {
+  background: #2c273f;
+  border-color: #60527e;
+  color: #f0eaff;
+}
 #sa-light-status { color: var(--cyan) }
 #sa-light-status.sa-failed { color: #ffbf9b }
 #sa-light-last {
