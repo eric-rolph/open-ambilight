@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { frameEvidence } from '../rehearsalEvidence';
+import { frameEvidence, lumaEvidence } from '../rehearsalEvidence';
 import { measure } from '../referenceMetrics';
 
 function frame(width: number, height: number, pixel: (x: number, y: number) => number[]): ImageData {
@@ -27,6 +27,7 @@ describe('Rendered rehearsal evidence', () => {
     expect(before).toMatchObject({ coveragePct: 100, peakLumaPct: 100, clippedPct: 100, nearBlack: false });
     expect(before.brightPct).toBeCloseTo(100 / 3, 5);
     expect(delta).toEqual({
+      color: expect.objectContaining({ warmthPoints: 0, colorfulnessPoints: 0 }),
       changedPixels: 0, changedPct: 0, meanAbsRGB: 0, lumaPoints: 0,
       coveragePoints: 0, brightPoints: 0, clippedPoints: 0, centerShiftPct: { x: 0, y: 0 },
     });
@@ -93,10 +94,26 @@ describe('Rendered rehearsal evidence', () => {
     expect(result.delta.changedPct).toBeGreaterThan(0);
     expect(result.delta.meanAbsRGB).toBeGreaterThan(0);
     const json = JSON.stringify(result);
-    expect(json.length).toBeLessThan(1200);
+    expect(json.length).toBeLessThan(1600);
     expect(JSON.parse(json)).toEqual(result);
     expect(source.data.some((channel, i) => channel !== (i % 4 === 3 ? 255 : 0))).toBe(false);
     expect(frameEvidence(source, next)).toEqual(result);
+  });
+
+  it('matches full evidence for luma fits, clipping, alpha, dark guards and tiny changes', () => {
+    const inputs = [
+      frame(101,97, () => black),
+      frame(101,97, () => white),
+      frame(101,97, () => [0,0,255,45]),
+      frame(101,97, (x,y) => [x, y, (x*y)%256, (x+y)%4 ? 255 : x]),
+      frame(101,97, (x,y) => [x+1, y, (x*y)%256, (x+y)%4 ? 255 : x]),
+      frame(101,97, (x,y) => !x && !y ? [0,0,46] : black),
+    ];
+    for (const [i,before] of inputs.entries()) {
+      const after = inputs[(i + 1) % inputs.length];
+      const expected = frameEvidence(before,after);
+      expect(expected).toMatchObject(lumaEvidence(before,after));
+    }
   });
 
   it('rejects misaligned dimensions, malformed storage and incompatible color spaces', () => {

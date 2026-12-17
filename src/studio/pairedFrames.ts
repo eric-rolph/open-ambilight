@@ -1,6 +1,6 @@
 import { cueAt, type Show } from './model';
 import { recordingHash, recordingLength } from './nightfallRecording';
-import { frameEvidence } from './rehearsalEvidence';
+import { frameEvidence, lumaEvidence } from './rehearsalEvidence';
 import { RehearsalRenderer, type RehearsalCamera } from './rehearsalRender';
 import type { PlaybackPair } from './replayFrames';
 import type { AudioAnalysisFrame } from '../types';
@@ -18,22 +18,26 @@ export function readPixels(image: HTMLCanvasElement) {
   return image.getContext('2d')!.getImageData(0, 0, image.width, image.height);
 }
 
-export function pairedFrame(renderer: RehearsalRenderer, left: Show, right: Show,
-  time: number, camera: RehearsalCamera, audio?: AudioAnalysisFrame, wall: 'show' | 'patch' = 'show',
-  playback?: PlaybackPair) {
-  if (!Number.isFinite(time) || time < 0 || time >= Math.min(left.duration, right.duration))
-    throw Error('Choose a time inside both shows.');
-  const measured = commonRecording(left, right);
-  const pair = renderer.pair(left, right, time, camera, measured, audio, wall, playback);
-  const { before, after } = pair;
-  const evidence = frameEvidence(readPixels(before), readPixels(after));
-  return { before, after, metrics: {
-    time, camera, wall, source: pair.source,
-    beforeCue: playback?.beforeCue ?? cueAt(left.cues, time) + 1,
-    afterCue: playback?.afterCue ?? cueAt(right.cues, time) + 1,
-    ...(playback && { history: playback.history }),
-    ...evidence,
-  } };
+function pairReader<T>(read: (before: ImageData, after: ImageData) => T) {
+  return function (renderer: RehearsalRenderer, left: Show, right: Show,
+    time: number, camera: RehearsalCamera, audio?: AudioAnalysisFrame, wall: 'show' | 'patch' = 'show',
+    playback?: PlaybackPair) {
+    if (!Number.isFinite(time) || time < 0 || time >= Math.min(left.duration, right.duration))
+      throw Error('Choose a time inside both shows.');
+    const measured = commonRecording(left, right);
+    const pair = renderer.pair(left, right, time, camera, measured, audio, wall, playback);
+    const { before, after } = pair;
+    const evidence = read(readPixels(before), readPixels(after));
+    return { before, after, metrics: {
+      time, camera, wall, source: pair.source,
+      beforeCue: playback?.beforeCue ?? cueAt(left.cues, time) + 1,
+      afterCue: playback?.afterCue ?? cueAt(right.cues, time) + 1,
+      ...(playback && { history: playback.history }),
+      ...evidence,
+    } };
+  };
 }
 
+export const pairedFrame = pairReader(frameEvidence);
+export const pairedLuma = pairReader(lumaEvidence);
 export type PairedFrame = ReturnType<typeof pairedFrame>;

@@ -2,7 +2,7 @@ import type { AudioAnalysisFrame } from '../types';
 import { arcPalettes, type ArcPalette } from './arcLook';
 import { alterArc, arcEnd, arcOf } from './arcPlan';
 import type { Show } from './model';
-import { frameViews, pairedFrame } from './pairedFrames';
+import { frameViews, pairedLuma } from './pairedFrames';
 import { fieldKept } from './programFields';
 import type { RehearsalCamera, RehearsalRenderer, RehearsalWallMode } from './rehearsalRender';
 
@@ -176,7 +176,7 @@ export async function solveLook(renderer: RehearsalRenderer, show: Show, goal: L
         // First measure the incoming fade against the batch's original.
         // Later pairs isolate the new change from that fade, while each
         // luma delta still uses the original camera and instant as zero.
-        const { metrics: m } = pairedFrame(renderer, reference ? show : baseline, next, input.time, camera, input.audio, wall);
+        const { metrics: m } = pairedLuma(renderer, reference ? show : baseline, next, input.time, camera, input.audio, wall);
         if (m.beforeCue !== cueNumber || m.afterCue !== cueNumber) throw Error('Cue changed during the comparison.');
         const before = reference?.samples[samples.length].before ?? m.before.lumaPct;
         samples.push({ camera, time: input.time, before, after: m.after.lumaPct, source: m.source });
