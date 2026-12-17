@@ -1,5 +1,6 @@
 import { scoreFingerprint } from './assistantVersions';
 import { adaptedReplacements, type CadAdaptation } from './cadAdapt';
+import { assertSpare, spareId } from './cadSpare';
 import { validAttribute } from './tracking';
 import type { Show } from './model';
 import type { applyCadRevision } from './mvrCad';
@@ -84,7 +85,14 @@ function readAdaptations(show: Show, modes: Map<string, string>, entries: Settin
     check(Array.isArray(entry) && entry.length === 2);
     const [id, plan] = entry;
     check(!result.has(id) && modes.has(id));
-    check(plan && typeof plan === 'object' && !Array.isArray(plan) && Object.keys(plan).length === 3);
+    check(plan && typeof plan === 'object' && !Array.isArray(plan));
+    // The drawing has no corresponding receiver for a planned spare. Only this
+    // source may use its derived ID. Rig definitions must come from the catalogue.
+    const addsSpare = Object.hasOwn(plan, 'spare');
+    check(Object.keys(plan).length === (addsSpare ? 4 : 3));
+    if (addsSpare) assertSpare(plan.spare);
+    const receiver = addsSpare ? spareId(id) : undefined;
+    if (receiver) check(!ids.has(receiver));
     check(plan.key === modes.get(id) && Array.isArray(plan.routes) && Array.isArray(plan.acknowledged));
     check(plan.acknowledged.every((v) => typeof v === 'string' && v.length > 0));
     check(new Set(plan.acknowledged).size === plan.acknowledged.length);
@@ -96,13 +104,15 @@ function readAdaptations(show: Show, modes: Map<string, string>, entries: Settin
       check(playback === undefined || Number.isInteger(playback));
       const stack = playback === undefined ? show.cues : steps.get(playback);
       check(stack && Number.isInteger(first) && first >= 1 && first <= stack.length);
-      check(typeof attribute === 'string' && validAttribute(attribute) && to !== id && ids.has(to));
+      check(typeof attribute === 'string' && validAttribute(attribute));
+      check(typeof to === 'string' && to !== id && (ids.has(to) || to === receiver));
       const tracking = stack[first - 1].tracking;
       check(tracking && Object.hasOwn(tracking, id) && Object.hasOwn(tracking[id], attribute));
       const source = [playback ?? 0, first, attribute].join('/');
       check(!seen.has(source));
       seen.add(source);
     }
+    if (receiver) check(plan.routes.some((route) => route.to === receiver));
     result.set(id, plan);
   }
   return result;
@@ -147,12 +157,15 @@ export function readProductionSettings(data: Settings, revision: ReturnType<type
   // A destination may keep its profile and still receive different values
   // after a chart revision. Bind both ends and the regenerated programming
   // to the digest. Only the digest, never the show, goes into the file.
+  check(equipment);
+  const destinations = new Map(equipment.fixtures.map((f) => [f.id, f]));
   for (const [id, plan] of adaptations) {
     const source = fixtures.get(id)!.personality?.catalog;
     if (source) keys.add(source);
     for (const { to } of plan.routes) {
-      const target = fixtures.get(to)!.personality?.catalog;
-      if (target) keys.add(target);
+      const target = destinations.get(to)?.personality?.catalog;
+      check(target);
+      keys.add(target);
     }
   }
   return { proposal: result, profiles: { modes: profiles(keys), adaptations: [...adaptations], equipment } };

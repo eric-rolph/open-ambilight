@@ -25,6 +25,15 @@ const productionFormat = 'open-ambilight/cad-review-2';
 // An editor predating cue transfers must reject the file rather than restoring
 // a mode swap while silently omitting its routes.
 const adaptationFormat = 'open-ambilight/cad-review-3';
+// A planned head changes the rig membership. Older readers must not restore
+// a transfer without regenerating that head and reserving its footprint.
+const spareFormat = 'open-ambilight/cad-review-4';
+
+function productionVersion({ adaptations }: Pick<SavedProduction, 'adaptations'>) {
+  if (!adaptations) return productionFormat;
+  return adaptations.some(([, plan]) => plan.spare) ? spareFormat : adaptationFormat;
+}
+
 export const maxCadReviewBytes = 8 * 1024 * 1024;
 const encoder = new TextEncoder();
 
@@ -294,7 +303,7 @@ export async function saveCadReview(
     ...identity,
     settings,
     ...(production && {
-      format: production.adaptations ? adaptationFormat : productionFormat,
+      format: productionVersion(production),
       production: { ...production, analysis, profiles },
     }),
   };
@@ -337,7 +346,7 @@ export async function readCadReview(
   } catch {
     throw Error('Cannot read this file. Choose a saved CAD review in JSON format.');
   }
-  const adapted = data?.format === adaptationFormat;
+  const adapted = data?.format === adaptationFormat || data?.format === spareFormat;
   const full = adapted || data?.format === productionFormat;
   fields(data, [
     'format',
@@ -398,13 +407,15 @@ export async function readCadReview(
     throw Error('Restore the same music analysis before resuming this score.');
   const verified = verify(show, study, base, options, data.production);
   if (!verified) return options;
+  check(data.production && data.format === productionVersion(data.production));
   const profiles = verified.profiles ? await digest(verified.profiles) : null;
-  if (profiles !== data.production!.profiles) {
-    const legacy = verified.profiles && legacyDigestInput(show, verified.profiles);
-    if (legacy && (await digest(legacy)) === data.production!.profiles)
+  if (profiles !== data.production.profiles) {
+    const legacy =
+      data.format === adaptationFormat && verified.profiles && legacyDigestInput(show, verified.profiles);
+    if (legacy && (await digest(legacy)) === data.production.profiles)
       return { ...options, production: verified.proposal };
     throw Error(
-      data.production!.adaptations
+      data.production.adaptations
         ? 'The factory profiles changed or cue transfers differ. Review the equipment again before continuing.'
         : 'The proposed factory profiles changed. Review the equipment again on this version of Studio.',
     );

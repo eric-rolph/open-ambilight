@@ -1,5 +1,5 @@
 import { alignedMusic, followPickups, sectionCommand, type Passage } from './sectionScore';
-import { adaptedReplacements, rehearsalIds, type CadAdaptation } from './cadAdapt';
+import { adaptedReplacements, rehearsalIds, spareIds, type CadAdaptation } from './cadAdapt';
 import { validateShow, type Show } from './model';
 import { buildPatch } from './patch';
 import { assertProgramKept } from './programming';
@@ -66,11 +66,11 @@ export function activeFixtureIds(source: Show) {
   return new Set(source.fixtures.filter((f) => f.enabled).map((f) => f.id));
 }
 
-export function virtualReplacements(active: ReadonlySet<string>, staged: Show, ids: ReadonlySet<string>) {
+export function virtualReplacements(active: ReadonlySet<string>, staged: Show, ids: ReadonlySet<string>, planned: ReadonlySet<string> = new Set()) {
   if (!ids.size) return staged;
   return {
     ...staged,
-    fixtures: staged.fixtures.map((f) => (active.has(f.id) && ids.has(f.id) ? { ...f, enabled: true } : f)),
+    fixtures: staged.fixtures.map((f) => ((active.has(f.id) || planned.has(f.id)) && ids.has(f.id) ? { ...f, enabled: true } : f)),
   };
 }
 
@@ -92,7 +92,8 @@ export function prepareProduction(
   if (detached) throw Error('Resolve the edited palette links in Studio before preparing this revision.');
   const modes = new Set(choices.keys());
   const affected = rehearsalIds(choices, adaptations);
-  const design = virtualReplacements(active, equipment, affected);
+  const planned = spareIds(adaptations);
+  const design = virtualReplacements(active, equipment, affected, planned);
   const music = matchingMusic(equipment, map);
   if (style && sections) throw Error('Use a single style or a section score.');
   const line = sections ? sectionCommand(sections, design.cues.length) : style ? 'rescore ' + style : '';
@@ -111,6 +112,7 @@ export function prepareProduction(
   const patch = buildPatch(show.fixtures);
   if (!patch.valid) throw Error(patch.errors[0] || 'Resolve patch conflicts before applying.');
   return {
+    planned,
     receivers: new Set([...affected].filter(id => !modes.has(id))),
     auditionIds: new Set(design.fixtures.filter((f) => f.enabled && affected.has(f.id)).map((f) => f.id)),
     equipment,

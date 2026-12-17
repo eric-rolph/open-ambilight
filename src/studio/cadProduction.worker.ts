@@ -5,7 +5,7 @@ import {
   type ProductionReview,
 } from './cadProduction';
 import type { Passage } from './sectionScore';
-import { adaptedReplacements, rehearsalIds, type CadAdaptation } from './cadAdapt';
+import { adaptedReplacements, rehearsalIds, spareIds, type CadAdaptation } from './cadAdapt';
 import type { Show } from './model';
 import type { SongMap } from './songScan';
 
@@ -32,6 +32,7 @@ host.onmessage = ({ data }) => {
         active,
         adaptedReplacements(show, choices, data.adaptations),
         rehearsalIds(choices, data.adaptations),
+        spareIds(data.adaptations),
       );
       host.postMessage({ context: productionContext(design, music) });
     } else

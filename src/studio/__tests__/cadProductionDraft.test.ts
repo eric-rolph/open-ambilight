@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { adaptationPlan, adaptedReplacements, type CadAdaptation } from '../cadAdapt';
 import { activeFixtureIds, chooseProductionCues, prepareProduction } from '../cadProduction';
-import type { CadProductionDraft } from '../cadProductionDraft';
+import { readProductionSettings, type CadProductionDraft } from '../cadProductionDraft';
 import { readCadReview, saveCadReview } from '../cadReviewFile';
+import { spareId, withSpare, type CadSpare } from '../cadSpare';
 import { makeExecutor } from '../executorDesign';
 import { serializeNative } from '../fixtureStorage';
+import { fixturePoint } from '../hanging';
 import { type Show, validateShow } from '../model';
 import { stableUuid } from '../mvr';
 import { applyCadRevision, type CadOptions, defaultCad } from '../mvrCad';
@@ -27,12 +29,15 @@ const inspect = (current: Show, incoming = current) => inspectMvr(archive(incomi
 const profile = (key: string) => factory.find((p) => p.catalog === key)!;
 
 async function recalculate(data: object) {
-  const keys = new Set<string>();
-  JSON.stringify(data, (k, v) => {
-    keys.add(k);
-    return v;
+  // Keep numeric channel keys in integer order, as JSON does after sorting
+  // the remaining property names. A global replacer list would reorder them.
+  const sorted = JSON.stringify(data, (_key, value) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+    const result = Object.create(null);
+    for (const key of Object.keys(value).sort()) result[key] = value[key];
+    return result;
   });
-  const bytes = new TextEncoder().encode(JSON.stringify(data, [...keys].sort()));
+  const bytes = new TextEncoder().encode(sorted);
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return {
     ...data,
@@ -241,6 +246,7 @@ describe('cue transfers in CAD review files', () => {
     ])
       await expect(bad(changed)).rejects.toThrow();
     await expect(bad(entry({}), 'open-ambilight/cad-review-2')).rejects.toThrow();
+    await expect(bad(entry({}), 'open-ambilight/cad-review-4')).rejects.toThrow();
     // A second valid recipient still does not match the result of the original draft.
     await expect(bad(entry({ routes: [{ ...route, to: 'c' }] }))).rejects.toThrow(/cue transfers differ/);
     for (const mode of ['rivale-42', 'rivale-65']) {
@@ -257,6 +263,178 @@ describe('cue transfers in CAD review files', () => {
     previous.cues[0].tracking!.a.fixedGobo!.value = 'rivale-42:4';
     await expect(readCadReview(file, previous, study)).rejects.toThrow(/Studio show/);
     request.choices.clear();
+    await expect(saveCadReview(show, study, defaultCad, request)).rejects.toThrow(/Include equipment/);
+  });
+});
+
+function spareRig(playback?: number) {
+  const { show, request, adaptation } = adaptedRig(playback);
+  const spare: CadSpare = { universe: 12, start: 200, x: 5.45, height: 6.5, depth: 3.25 };
+  const preview = withSpare(show, 'a', spare, request.choices);
+  const { groups } = adaptationPlan(preview, 'a', wash, request.choices, spare);
+  adaptation.acknowledged = groups.map((g) => g.key);
+  adaptation.spare = spare;
+  adaptation.routes[0].to = spareId('a');
+  return { show, request, adaptation, spare };
+}
+
+describe('planned receivers in CAD review files', () => {
+  it.each([undefined, 7])(
+    'rebuilds a muted receiver and its protected move on playback %s',
+    async (slot) => {
+      const { show, request, spare } = spareRig(slot);
+      // No existing compatible destination at the venue.
+      show.fixtures.splice(1);
+      const original = serializeNative(show);
+      const expected = structuredClone(request);
+      const pending = saveCadReview(show, await inspect(show), defaultCad, request);
+      spare.x = 0;
+      const file = await pending;
+      const data = JSON.parse(file);
+      expect(data.format).toBe('open-ambilight/cad-review-4');
+      expect(file).not.toMatch(/approved|enabled|Private lamp|outputTarget|rivale-42:2/);
+      const current = validateShow(JSON.parse(original));
+      const { production } = await readCadReview(file, current, await inspect(current));
+      expect(production).toEqual(expected);
+      const result = adaptedReplacements(current, production!.choices, production!.adaptations);
+      const id = spareId('a');
+      expect(result.fixtures).toHaveLength(2);
+      expect(result.fixtures[0]).toMatchObject({ enabled: false, personality: { catalog: wash } });
+      expect(result.fixtures[1]).toMatchObject({
+        id,
+        enabled: false,
+        personality: { catalog: 'rivale-42' },
+        dmxUniverse: 12,
+        dmxChannel: 200,
+      });
+      const point = fixturePoint(result.fixtures[1], result.venue);
+      [5.45, 6.5, 3.25].forEach((v, i) => expect(point[i]).toBeCloseTo(v, 4));
+      const stack = slot === undefined ? result.cues[0] : result.executors![0].steps[1];
+      expect(stack.tracking?.a?.fixedGobo).toBeUndefined();
+      expect(stack.tracking![id].fixedGobo).toMatchObject({
+        owner: 'operator',
+        protected: true,
+        value: 'rivale-42:2',
+        transfers: [{ from: { id: 'a' }, to: { id, mode: 'rivale-42' } }],
+      });
+      expect(serializeNative(current)).toBe(original);
+      expect(serializeNative(show)).toBe(original);
+    },
+  );
+
+  it('rehearses both installed and planned receivers from the same saved review', async () => {
+    const { show, request } = spareRig();
+    show.cues[0].tracking!.c = structuredClone(show.cues[0].tracking!.a);
+    request.choices.set('c', wash);
+    request.adaptations!.set('c', adaptedRig().adaptation);
+    const study = await inspect(show);
+    const file = await saveCadReview(show, study, defaultCad, request);
+    const resumed = await readCadReview(file, show, study);
+    expect(resumed.production).toEqual(request);
+    const { choices, adaptations } = resumed.production!;
+    const revision = applyCadRevision(show, study, resumed);
+    const review = prepareProduction(
+      revision.show,
+      choices,
+      'ice',
+      undefined,
+      activeFixtureIds(show),
+      undefined,
+      adaptations,
+    );
+    const id = spareId('a');
+    expect(review.planned).toEqual(new Set([id]));
+    expect(review.receivers).toEqual(new Set(['b', id]));
+    expect(review.auditionIds).toEqual(new Set(['a', 'b', 'c', id]));
+    expect(review.show.fixtures.every((f) => !f.enabled)).toBe(true);
+    expect(review.show.cues[0].tracking![id].fixedGobo).toMatchObject({
+      value: 'rivale-42:2',
+      protected: true,
+    });
+    expect(review.show.cues[0].tracking!.b.fixedGobo).toMatchObject({
+      value: 'rivale-65:2',
+      protected: true,
+    });
+  });
+
+  it('accepts reviews predating transfer history only for existing v3 receivers', async () => {
+    for (const { show, request, adaptation } of [adaptedRig(), spareRig()]) {
+      const study = await inspect(show);
+      const file = await saveCadReview(show, study, defaultCad, request);
+      const { checksum, ...body } = JSON.parse(file);
+      expect((await recalculate(body)).checksum).toBe(checksum);
+      const revision = applyCadRevision(show, study, defaultCad);
+      const { profiles } = readProductionSettings(body.production, revision);
+      if (!profiles || !('equipment' in profiles)) throw Error('Missing transfer evidence');
+      expect((await recalculate(profiles)).checksum).toBe(body.production.profiles);
+      const legacy = JSON.parse(
+        JSON.stringify(profiles, (key, value) => (key === 'transfers' ? undefined : value)),
+      );
+      body.production.profiles = (await recalculate(legacy)).checksum;
+      const legacyFile = JSON.stringify(await recalculate(body));
+      const read = readCadReview(legacyFile, show, study);
+      if (adaptation.spare) await expect(read).rejects.toThrow(/cue transfers differ/);
+      else expect((await read).production).toEqual(request);
+    }
+  });
+
+  it('rejects injected fields, stale spare positions, arbitrary receivers and format downgrades', async () => {
+    const { show, request, adaptation, spare } = spareRig();
+    const study = await inspect(show);
+    const file = await saveCadReview(show, study, defaultCad, request);
+    const { checksum, ...body } = JSON.parse(file);
+    expect((await recalculate(body)).checksum).toBe(checksum);
+    const edit = async (fields: object, format = body.format, id = 'a') => {
+      const data = await recalculate({
+        ...body,
+        format,
+        production: { ...body.production, adaptations: [[id, { ...adaptation, ...fields }]] },
+      });
+      return readCadReview(JSON.stringify(data), show, study);
+    };
+    await expect(edit({}, 'open-ambilight/cad-review-3')).rejects.toThrow();
+    for (const source of ['unknown', 'b', spareId('a')])
+      await expect(edit({}, body.format, source)).rejects.toThrow(/Invalid equipment/);
+    const collision = structuredClone(show);
+    collision.fixtures[2].id = spareId('a');
+    await expect(saveCadReview(collision, await inspect(collision), defaultCad, request)).rejects.toThrow(
+      /Invalid equipment/,
+    );
+    expect(adaptation.acknowledged).toContain('spare');
+    const acknowledged = adaptation.acknowledged.filter((key) => key !== 'spare');
+    await expect(edit({ acknowledged })).rejects.toThrow();
+    for (const to of [spareId('b'), 'a', 'b', 'unknown'])
+      await expect(edit({ routes: [{ ...adaptation.routes[0], to }] })).rejects.toThrow(
+        /Invalid equipment/,
+      );
+    for (const payload of [
+      null,
+      [],
+      'a',
+      { ...spare, height: undefined },
+      { ...spare, universe: '12' },
+      { ...spare, id: 'x' },
+      { ...spare, enabled: true },
+      { ...spare, armed: true },
+      { ...spare, personality: profile('rivale-65') },
+      { ...spare, ['__proto__']: {} },
+      { ...spare, start: 472 },
+      { ...spare, start: 1, universe: 1 },
+      { ...spare, x: show.venue.width + 1 },
+    ]) {
+      const unsafe = structuredClone(request);
+      unsafe.adaptations!.get('a')!.spare = payload as CadSpare;
+      await expect(saveCadReview(show, study, defaultCad, unsafe)).rejects.toThrow(/Include equipment/);
+      await expect(edit({ spare: payload })).rejects.toThrow();
+    }
+    // Even a valid, free new allocation must match the outcome in the saved proposal.
+    for (const changed of [{ x: 4.55 }, { start: 250 }])
+      await expect(edit({ spare: { ...spare, ...changed } })).rejects.toThrow(/cue transfers differ/);
+    const changed = structuredClone(show);
+    changed.fixtures[1].x += 0.02;
+    await expect(readCadReview(file, changed, study)).rejects.toThrow(/Studio show/);
+    await expect(readCadReview(file, show, await inspect(show, changed))).rejects.toThrow(/returned MVR/);
+    spare.x = NaN;
     await expect(saveCadReview(show, study, defaultCad, request)).rejects.toThrow(/Include equipment/);
   });
 });

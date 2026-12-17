@@ -31,6 +31,7 @@ export type CadRouteNeed = {
   shared?: true;
   targets: string[];
   reason?: string;
+  blocked?: { muted: number; staged: number; claimed: number; incompatible: number; linked: number };
 };
 
 type Stack = { playback?: number; cues: Cue[]; followers?: number[] };
@@ -206,6 +207,7 @@ function decisions(show: Show, id: string, candidate: Fixture, excluded: Readonl
   }
   if (!spans.length) return [];
   const [x, y, z] = fixturePoint(from, show.venue);
+  const muted = show.fixtures.filter(f => !f.enabled && f.id !== id).length;
   const nearby = show.fixtures
     .filter((f) => f.enabled && f.id !== id && !excluded.has(f.id))
     .map((f) => {
@@ -229,19 +231,23 @@ function decisions(show: Show, id: string, candidate: Fixture, excluded: Readonl
         : mixed
           ? 'Review the remaining values on competing playbacks before transferring.'
           : undefined;
+    const blocked = { muted, staged: show.fixtures.length - 1 - muted - nearby.length, claimed: 0, incompatible: 0, linked: 0 };
     const values = new Map<string, Instruction['value']>();
     if (!reason)
       scan: for (const { f } of nearby) {
-        if (binding(f.id)) continue;
+        if (binding(f.id)) { blocked.claimed++; continue; }
         for (const [other, list] of claims.get(f.id) ?? []) {
           if (
             overlaps(other, attr) &&
             list.some((c) => c.stack !== stack || c.first < last || (release && c.first === last))
-          )
+          ) {
+            blocked.claimed++;
             continue scan;
+          }
         }
         const value = equivalent(from, f, attr, entry.move.value);
         if (value !== undefined) values.set(f.id, value);
+        else blocked.incompatible++;
       }
     const where = (i: number) =>
       stack.playback === undefined
@@ -268,6 +274,7 @@ function decisions(show: Show, id: string, candidate: Fixture, excluded: Readonl
       protected: preserveTrackingInterval(entry.move, true) || preserveTrackingInterval(release?.move, true),
       ...(shared ? { shared: true } : {}),
       targets: [...values.keys()],
+      ...(!reason && (!values.size || shared) ? { blocked } : {}),
       reason: reason ?? (!values.size ? 'No active, compatible fixture has this channel free.' : undefined),
     };
     out.push({ span, need, values });
@@ -285,6 +292,10 @@ function decisions(show: Show, id: string, candidate: Fixture, excluded: Readonl
     if (span.shared) {
       const ids = common.get(span.attr)!;
       for (const f of values.keys()) if (!ids.has(f)) values.delete(f);
+      if (need.blocked) {
+        if (values.size) delete need.blocked;
+        else need.blocked.linked = need.targets.length;
+      }
       need.targets = [...values.keys()];
       if (!ids.size) need.reason ??= 'No single destination can preserve this attribute across playbacks.';
     }
