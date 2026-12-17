@@ -79,7 +79,7 @@ export function paletteRole(name: string) {
 
 /** Match inside one cue only. Never bind an edit by layer number or silently
  * move it to a different group when the Director trades musical roles. */
-export function rebuildLayers(cue: Cue, generated: Layer[], author: Author): Layer[] {
+export function rebuildLayers(cue: Cue, generated: Layer[], author: Author, resolved?: Map<Layer, Layer>): Layer[] {
   if (cue.arc?.locked || fieldKept(cue,'layers')) return structuredClone(cue.layers);
   const fresh = generated.map(l => ({...structuredClone(l),program:{origin:author}} as Layer));
   const used = new Set<string>();
@@ -119,6 +119,9 @@ export function rebuildLayers(cue: Cue, generated: Layer[], author: Author): Lay
   });
   if (extras.length + fresh.length > 24)
     throw new LayerLimit('Cannot preserve edits in ' + cue.name + '. The combined look exceeds 24 layers.');
+  // A merged layer may have inherited an existing ID. Retain its identity
+  // before inserting unmatched protected layers at their original positions.
+  if (resolved) generated.forEach((layer, index) => resolved.set(layer, fresh[index]));
   for (const {at,layer} of extras) fresh.splice(at,0,layer);
   return fresh;
 }

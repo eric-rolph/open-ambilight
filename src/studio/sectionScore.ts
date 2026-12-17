@@ -1,0 +1,364 @@
+import { leadOf } from './figures';
+import { alterArc } from './arcPlan';
+import { neutralArc } from './arcLook';
+import { fieldKept } from './programFields';
+import { layerPreserves, rebuildLayers } from './programming';
+import { scoreAccents } from './accentScore';
+import { scoreDynamics } from './songDynamics';
+import { motifParts } from './motif';
+import { inventory } from './equipment';
+import type { Cue, Layer, Show } from './model';
+import { section } from './revision';
+import {
+  activeRoles,
+  initialDirection,
+  musicScore,
+  orchestrate,
+  sceneNames,
+  styles,
+  type Style,
+} from './score';
+import type { Moment, Scene, SongMap } from './songScan';
+import { peakIn } from './stemStudy';
+import { recordingHash, recordingMap } from './nightfallRecording';
+
+export type Treatment = Style | 'keep';
+// Coordinates are inclusive one-based cue positions, never editable call numbers.
+// Store every boundary (including Keep) so editing a saved command is lossless.
+export type Passage = { end: number; style: Treatment };
+export const sectionLimit = 16;
+export function isTreatment(key: unknown): key is Treatment {
+  return typeof key === 'string' && (key === 'keep' || Object.hasOwn(styles, key));
+}
+
+export function readSectionStyles(reply: unknown, count: number): Treatment[] {
+  if (
+    Number.isInteger(count) &&
+    count > 0 &&
+    count <= sectionLimit &&
+    reply &&
+    typeof reply === 'object' &&
+    Object.keys(reply).length === 1 &&
+    'styles' in reply &&
+    Object.hasOwn(reply, 'styles') &&
+    Array.isArray(reply.styles) &&
+    reply.styles.length === count &&
+    Array.from(reply.styles).every(isTreatment)
+  )
+    return [...reply.styles];
+  throw Error('Expected one lighting style per section. Your choices are unchanged.');
+}
+
+export function expandSections(parts: Passage[], count: number) {
+  if (
+    !Array.isArray(parts) ||
+    !parts.length ||
+    parts.length > sectionLimit ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    count > 512
+  )
+    throw Error('Use 1–16 sections on a valid cue list.');
+  const cues: Treatment[] = [];
+  for (const part of parts) {
+    if (
+      !part ||
+      !isTreatment(part.style) ||
+      !Number.isInteger(part.end) ||
+      part.end <= cues.length ||
+      part.end > count ||
+      Object.keys(part).some((k) => k !== 'end' && k !== 'style')
+    )
+      throw Error('Use increasing section ends and a supported style or keep.');
+    while (cues.length < part.end) cues.push(part.style);
+  }
+  if (cues.length !== count) throw Error('The last section must end at cue position ' + count + '.');
+  return cues;
+}
+
+export function sectionCommand(parts: Passage[], count: number) {
+  expandSections(parts, count);
+  return 'rescore sections ' + parts.map((p) => p.end + ' ' + p.style).join(' ');
+}
+
+export function parseSections(line: string, count: number) {
+  if (!/^rescore\s+sections\b/i.test(line)) return;
+  const tokens = line.toLowerCase().split(/\s+/).slice(2);
+  const parts: Passage[] = [];
+  for (let i = 0; i < tokens.length; i += 2) {
+    const style = tokens[i + 1];
+    if (!/^[1-9]\d{0,2}$/.test(tokens[i]) || !isTreatment(style))
+      throw Error('Give each section an ending cue position and a style. Try 2 velvet 8 prism.');
+    parts.push({ end: Number(tokens[i]), style });
+  }
+  expandSections(parts, count);
+  return parts;
+}
+
+export function alignedMusic(show: Show, map?: SongMap) {
+  if (
+    map &&
+    Math.abs(map.duration - show.duration) < 0.01 &&
+    map.moments.length === show.cues.length &&
+    show.cues.every((c, i) => Math.abs(c.time - map.moments[i].time) < 0.01) &&
+    (!map.study || !show.beatSha256 || map.study.sha256 === show.beatSha256)
+  )
+    return map;
+}
+
+export function inferMoment(cue: Cue, i: number, all: Cue[]): Moment {
+  const tag = section(cue) + ' ' + cue.name;
+  const scene: Scene =
+    (Object.keys(sceneNames) as Scene[]).find((key) =>
+      new RegExp('\\b(' + key + '|' + sceneNames[key] + ')\\b', 'i').test(tag),
+    ) ?? (/rise/i.test(tag) ? 'build' : i === 0 ? 'intro' : i === all.length - 1 ? 'finale' : 'groove');
+  const energy = Math.max(0, ...cue.layers.map((l) => (l.enabled ? l.level : 0)));
+  return {
+    time: cue.time,
+    scene,
+    energy,
+    brightness: energy,
+    bass: energy * 0.7,
+    motif: i,
+    confidence: 0,
+    reason: 'Cue arrangement',
+  };
+}
+
+export function sectionMusic(show: Show, map?: SongMap) {
+  return alignedMusic(show, map ?? (show.beatSha256 === recordingHash ? recordingMap() : undefined));
+}
+
+// Group contiguous scenes. Fold a short breath into its buildup before
+// grouping short phrases. Keep the downbeat of each drop as long as possible.
+export function groupSections(moments: Moment[], duration: number): Passage[] {
+  const parts: Passage[] = [];
+  const start = (i: number) => parts[i - 1]?.end ?? 0;
+  for (const [i, m] of moments.entries()) {
+    if (
+      i &&
+      (moments[i - 1].scene === m.scene || (m.scene === 'suspense' && moments[i - 1].scene === 'build'))
+    )
+      parts.at(-1)!.end++;
+    else parts.push({ end: i + 1, style: 'keep' });
+  }
+  while (parts.length > sectionLimit) {
+    let best = 0,
+      cost = Infinity;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const left = moments[start(i)],
+        right = moments[parts[i].end];
+      const span = (moments[parts[i + 1].end]?.time ?? duration) - left.time;
+      const score = span + (['drop', 'finale', 'breakdown', 'outro'].includes(right.scene) ? duration : 0);
+      if (score < cost) {
+        cost = score;
+        best = i;
+      }
+    }
+    parts.splice(best, 1);
+  }
+  return parts;
+}
+
+const protectedStack = (cue: Cue) => cue.arc?.locked || fieldKept(cue, 'layers');
+
+export function sectionData(show: Show, parts: Passage[], map?: SongMap) {
+  expandSections(parts, show.cues.length);
+  const music = alignedMusic(show, map);
+  const moments = music?.moments ?? show.cues.map(inferMoment);
+  return parts.map(({ end }, i) => {
+    const first = parts[i - 1]?.end ?? 0;
+    const list = moments.slice(first, end);
+    const from = show.cues[first].time,
+      to = show.cues[end]?.time ?? show.duration;
+    const study = music?.study;
+    const stems =
+      study &&
+      [study.drums, study.bass, study.vocals, study.other].map((a) => Math.round(100 * peakIn(a, from, to)));
+    const scenes = [...new Set(list.map((m) => m.scene))];
+    const peak = (key: 'energy' | 'bass') => Math.round(100 * Math.max(...list.map((m) => m[key])));
+    const locked = show.cues.slice(first, end).filter(protectedStack).length;
+    const energy = peak('energy'),
+      bass = peak('bass');
+    const hits = music?.hits?.filter((h) => h.time >= from && h.time < to).length;
+    const firstOpen = show.cues.slice(first, end).findIndex((c) => !protectedStack(c));
+    return {
+      first,
+      end,
+      from,
+      to,
+      scenes,
+      energy,
+      bass,
+      hits,
+      locked,
+      stems,
+      title: scenes.map((s) => sceneNames[s]).join(' + '),
+      editable: firstOpen < 0 ? undefined : first + firstOpen,
+    };
+  });
+}
+export type SectionRow = ReturnType<typeof sectionData>[number];
+
+export function sectionContext(show: Show, parts: Passage[], map?: SongMap) {
+  const rows = sectionData(show, parts, map);
+  const rig = inventory(show.fixtures);
+  const music = alignedMusic(show, map);
+  return [
+    'Production sections v1',
+    'Sections ' + rows.length,
+    'Active fixture counts by mapped capability ' + JSON.stringify(rig.counts),
+    'Groups ' + rig.byGroup.map((g) => g.role + ' ' + g.units).join(', '),
+    show.bpm +
+      ' BPM. ' +
+      (music
+        ? 'Aligned analysis. Peak energy and bass in percent. ' +
+          (music.study ? 'Stem peaks in percent ordered drums, bass, vocals, other.' : 'No isolated stems.')
+        : 'Estimated from cue tags and lighting levels. No aligned audio.'),
+    ...rows.map((r, i) =>
+      [
+        String(i + 1),
+        r.scenes.join('+'),
+        'cues ' + (r.first + 1) + '-' + r.end,
+        +r.from.toFixed(3) + '-' + +r.to.toFixed(3) + 's',
+        r.editable === undefined ? 'fully locked' : r.locked + ' locked',
+        music ? 'energy ' + r.energy + ' bass ' + r.bass : 'current level ' + r.energy,
+        r.hits === undefined ? '' : r.hits + ' attacks',
+        r.stems ? 'stems ' + r.stems.join(' ') : '',
+      ]
+        .filter(Boolean)
+        .join(' | '),
+    ),
+  ].join('\n');
+}
+
+// A starting point for offline editors. Suggestions are always explicit.
+// Never derive a vocal solo from a small nonzero separation residual.
+export function suggestedStyle(row: SectionRow, priorDrops: number): Treatment {
+  if (row.editable === undefined) return 'keep';
+  const scenes = row.scenes;
+  if (scenes.includes('finale')) return 'candy';
+  if (scenes.includes('drop')) return ['prism', 'chrome', 'inferno'][priorDrops % 3] as Style;
+  if (row.stems && row.stems[2] > 12 && row.stems[2] > Math.max(row.stems[0], row.stems[1])) return 'velvet';
+  if (scenes.includes('breakdown')) return 'ice';
+  if (scenes.includes('build') || scenes.includes('suspense')) return 'nocturne';
+  if (scenes.includes('intro') || scenes.includes('outro')) return 'velvet';
+  return row.bass > 53 ? 'chrome' : 'lagoon';
+}
+
+// Only valid within one prepared score. Cue and layer indices survive the
+// worker boundary and ID rebinding. Never infer a link from an editable name.
+export type Pickup = { source: number; layer: number; target: number };
+
+// Replace only the two generated accent stops. A shallow copy of the cue
+// array suffices, so a held cue and the initial review remain untouched.
+export function followPickups(cues: Cue[], pickups: Pickup[]) {
+  for (const { source, layer, target } of pickups) {
+    const cue = cues[source],
+      before = cue.layers[layer];
+    const accent = cues[target].layers[leadOf(cues[target])].colors[1];
+    if (before.colors[0] === accent && before.colors[2] === accent) continue;
+    const layers = cue.layers.slice();
+    layers[layer] = { ...before, colors: [accent, before.colors[1], accent] };
+    cues[source] = { ...cue, layers };
+  }
+}
+
+// Compose only requested layers. All sections share the same scene counts,
+// musical clock, measured hit positions and phrase-return history.
+export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
+  const requested = expandSections(parts, show.cues.length);
+  const music = sectionMusic(show, map);
+  const moments = music?.moments ?? show.cues.map(inferMoment);
+  const available = activeRoles(show.fixtures);
+  if (!available.length) throw Error('Enable a group of fixtures for the score first.');
+  const concepts = new Map<Style, ReturnType<typeof musicScore>>();
+  const counts = new Map<Scene, number>();
+  const phrases = music ? motifParts(music) : [];
+  const changed: number[] = [];
+  const recolor: number[] = [];
+  const accents = new Map<number, string>();
+  const fresh = show.cues.map((cue, i) => {
+    const style = requested[i],
+      m = moments[i];
+    const count = counts.get(m.scene) ?? 0;
+    counts.set(m.scene, count + 1);
+    // Keep a placeholder for adjacent transitions and hit cursors. Never
+    // feed unrelated masks into accent allocation or rebuild held layers.
+    const phrase = phrases[i];
+    if (style === 'keep' || protectedStack(cue)) {
+      if (phrase && !accents.has(phrase.family))
+        accents.set(phrase.family, cue.layers[leadOf(cue)].colors[1]);
+      const { mask: _, ...lead } = cue.layers[leadOf(cue)];
+      return { ...cue, layers: [structuredClone(lead)], arc: { ...neutralArc(), locked: true } };
+    }
+    changed.push(i);
+    if (cue.arc && cue.arc.palette !== 'source' && !fieldKept(cue, 'arc.palette')) recolor.push(i);
+    if (!concepts.has(style))
+      concepts.set(style, musicScore(style, 0, show.bpm, moments, available, music?.profile));
+    const beats = (((show.cues[i + 1]?.time ?? show.duration) - cue.time) * show.bpm) / 60;
+    const next = orchestrate(
+      m,
+      concepts.get(style)!,
+      { ...initialDirection, style },
+      available,
+      phrase?.visit ?? count,
+      beats,
+      phrase?.family,
+      i,
+    );
+    if (phrase) {
+      const lead = next.layers[leadOf(next)];
+      const accent = accents.get(phrase.family) ?? lead.colors[1];
+      accents.set(phrase.family, accent);
+      lead.colors[1] = accent;
+    }
+    return next;
+  });
+  if (!changed.length) throw Error('Choose a new style for at least one unlocked section.');
+  const targets = new Map<number, { layer: Layer; target: number }>();
+  const pickups: Pickup[] = [];
+  if (music?.hits?.length) {
+    const { motion, contrast } = initialDirection;
+    scoreAccents(fresh, music, show.fixtures, 'concert', motion, contrast);
+    scoreDynamics(fresh, music, show.fixtures, 'long', motion, contrast, targets);
+  }
+  for (const i of changed) {
+    const cue = show.cues[i];
+    const pickup = targets.get(i);
+    const resolved = pickup && new Map<Layer, Layer>();
+    const layers = rebuildLayers(cue, fresh[i].layers, 'assistant', resolved);
+    show.cues[i] = { ...cue, layers };
+    if (pickup) {
+      const layer = resolved?.get(pickup.layer);
+      if (layer && !layerPreserves(layer).has('colors'))
+        pickups.push({ source: i, layer: layers.indexOf(layer), target: pickup.target });
+    }
+  }
+  // The future lead itself may have inherited a protected operator color.
+  followPickups(show.cues, pickups);
+  if (recolor.length) show.cues = alterArc(show, recolor, { palette: 'source' }).cues;
+  const source = music?.study ? 'Four stems' : music ? 'Analyzed song' : 'Existing cue structure';
+  const details = parts.map((p, i) => {
+    const n = 1 + (parts[i - 1]?.end ?? 0);
+    return (
+      (n === p.end ? n : n + '–' + p.end) +
+      ' ' +
+      (p.style === 'keep' ? 'Keep' : styles[p.style].split(' · ')[0])
+    );
+  });
+  return {
+    title: 'Score by section',
+    pickups,
+    cueIndex: changed[0],
+    detail:
+      source +
+      ' · ' +
+      changed.length +
+      ' of ' +
+      show.cues.length +
+      ' cues selected · ' +
+      details.join(' / ') +
+      (recolor.length ? ' · Source colors restored on ' + recolor.length : ''),
+  };
+}

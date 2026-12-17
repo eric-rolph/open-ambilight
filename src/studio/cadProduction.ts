@@ -1,9 +1,10 @@
+import { alignedMusic, followPickups, sectionCommand, type Passage } from './sectionScore';
 import { cadReplacements } from './cadReplacements';
 import { validateShow, type Show } from './model';
 import { buildPatch } from './patch';
 import { assertProgramKept } from './programming';
 import { styles, type Style } from './score';
-import { buildPlan } from './showPlan';
+import { buildPlan, changes } from './showPlan';
 import type { SongMap } from './songScan';
 import { serializeTourShow } from './tourShow';
 import { inventory } from './equipment';
@@ -22,15 +23,7 @@ export function readScoreStyle(reply: unknown): Style {
   throw Error('The model did not suggest a single supported style. Choose a score manually or try again.');
 }
 
-export function matchingMusic(show: Show, map?: SongMap) {
-  if (
-    map &&
-    Math.abs(map.duration - show.duration) < 0.01 &&
-    map.moments.length === show.cues.length &&
-    show.cues.every((c, i) => Math.abs(c.time - map.moments[i].time) < 0.01)
-  )
-    return map;
-}
+export const matchingMusic = alignedMusic;
 
 // Only numerical music and equipment summaries leave the editor with the
 // operator's brief. No show names, file paths, IDs or channel addresses.
@@ -89,6 +82,7 @@ export function prepareProduction(
   map?: SongMap,
   // CAD may have already muted a readdressed fixture before its mode is changed.
   active: ReadonlySet<string> = activeFixtureIds(cad),
+  sections?: Passage[],
 ) {
   if (style !== '' && !Object.hasOwn(styles, style)) throw Error('Choose a listed score style.');
   // Never pass a shared CAD object to mutable preparation or palette cleanup.
@@ -98,10 +92,12 @@ export function prepareProduction(
   const modes = new Set(choices.keys());
   const design = virtualReplacements(active, equipment, modes);
   const music = matchingMusic(equipment, map);
-  const plan = style
-    ? buildPlan(design, { cue: 0, layer: 0, fixture: -1 }, 'rescore ' + style, music)
+  if (style && sections) throw Error('Use a single style or a section score.');
+  const line = sections ? sectionCommand(sections, design.cues.length) : style ? 'rescore ' + style : '';
+  const plan = line
+    ? buildPlan(design, { cue: 0, layer: 0, fixture: -1 }, line, sections ? map : music, 'cad-score-v1')
     : undefined;
-  const show = plan ? { ...plan.show, fixtures: equipment.fixtures } : equipment;
+  const show = plan ? { ...equipment, cues: plan.show.cues } : equipment;
   const proof = assertProgramKept(equipment.cues, show.cues, equipment.duration, show.duration);
   const changed = new Set<number>();
   for (const [i, cue] of show.cues.entries()) {
@@ -125,18 +121,31 @@ export function prepareProduction(
     retained: proof.retained,
     tracking: proof.tracking,
     changes: plan?.changes ?? [],
+    pickups: plan?.steps[0].pickups ?? [],
   };
 }
 
 /** Undo only the generated look on a cue. Keep its reviewed focus, detents
- * and mount changes. Use the reviewed layers verbatim on all other cues. */
+ * and mount changes. Only generated pickups into a held cue follow its color. */
 export function chooseProductionCues(review: ProductionReview, keep: ReadonlySet<number>) {
   if (!keep.size) return review.show;
   for (const index of keep)
     if (!review.changed.has(index)) throw Error('Choose a cue from the current score.');
   const cues = review.show.cues.map((cue, i) => (keep.has(i) ? review.equipment.cues[i] : cue));
+  followPickups(cues, review.pickups.filter(p => keep.has(p.target) && !keep.has(p.source)));
   const show = validateShow({ ...review.show, cues });
   assertProgramKept(review.equipment.cues, cues, review.equipment.duration, show.duration);
   serializeTourShow(show);
   return show;
+}
+
+// Keep excluded edits visible while showing the actual revised pickup colors
+// for cues still in the draft. The mark inspector handles timing independently.
+export function productionChanges(review: ProductionReview, proposed: Show) {
+  const affected = review.pickups.filter(({source}) =>
+    proposed.cues[source] !== review.show.cues[source] && proposed.cues[source] !== review.equipment.cues[source]);
+  if (!affected.length) return review.changes;
+  const cues = review.show.cues.slice();
+  for (const {source} of affected) cues[source] = proposed.cues[source];
+  return changes(review.equipment, { ...review.show, cues });
 }

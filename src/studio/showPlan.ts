@@ -42,7 +42,8 @@ import {
   styles,
   type Style,
 } from './score';
-import type { SongMap, Moment, Scene } from './songScan';
+import { alignedMusic, inferMoment, parseSections, scorePassages, type Pickup } from './sectionScore';
+import type { SongMap, Scene } from './songScan';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
 import type { DesignGuard } from './designCommands';
@@ -64,6 +65,7 @@ import { guardProgram, rebuildLayers } from './programming';
 import { fieldKept, cueKeys, layerKeys, recordEdits } from './programFields';
 
 export type Step = {
+  pickups?: Pickup[];
   freezePreview?: boolean;
   executor?: number;
   executorStep?: number;
@@ -99,29 +101,8 @@ function rescore(show: Show, name: string, map?: SongMap): Step {
   const style = name as Style,
     groups = activeRoles(show.fixtures);
   if (!groups.length) throw Error('Enable a group of fixtures for the score first.');
-  const matching =
-    map?.moments.length === show.cues.length &&
-    show.cues.every((c, i) => Math.abs(c.time - map!.moments[i].time) < 0.01);
-  const infer = (cue: Cue, i: number): Moment => {
-    const tag = section(cue) + ' ' + cue.name;
-    const scene: Scene =
-      (Object.keys(sceneNames) as Scene[]).find((key) =>
-        new RegExp('\\b(' + key + '|' + sceneNames[key] + ')\\b', 'i').test(tag),
-      ) ??
-      (/rise/i.test(tag) ? 'build' : i === 0 ? 'intro' : i === show.cues.length - 1 ? 'finale' : 'groove');
-    const energy = Math.max(...cue.layers.map((l) => (l.enabled ? l.level : 0)));
-    return {
-      time: cue.time,
-      scene,
-      energy,
-      brightness: energy,
-      bass: energy * 0.7,
-      motif: i,
-      confidence: 0,
-      reason: 'Cue arrangement',
-    };
-  };
-  const moments = matching ? map!.moments : show.cues.map(infer);
+  const matching = alignedMusic(show,map);
+  const moments = matching?.moments ?? show.cues.map(inferMoment);
   const concept = musicScore(style, 0, show.bpm, moments, groups, matching ? map?.profile : undefined);
   const counts = new Map<Scene, number>();
   const recolor: number[] = [];
@@ -160,6 +141,8 @@ function rescore(show: Show, name: string, map?: SongMap): Step {
   };
 }
 function showCommand(show: Show, line: string, map?: SongMap): Step | undefined {
+  const parts = parseSections(line, show.cues.length);
+  if (parts) return scorePassages(show, parts, map);
   const music = /^rescore\s+(\S+)$/i.exec(line);
   if (music) return rescore(show, music[1].toLowerCase(), map);
   let m = line.match(/^show name\s+(.+)$/i);
@@ -368,7 +351,7 @@ export function timingSummary(
   return rows;
 }
 
-function changes(base: Show, next: Show) {
+export function changes(base: Show, next: Show) {
   const entries: Change[] = [];
   const show: Change = { name: 'Show settings', type: 'show', fields: [] };
   function add(entry: Change, label: string, before: unknown, after: unknown) {

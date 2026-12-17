@@ -53,6 +53,7 @@ function curve(beats: number, fn: (u: number) => number, steps = 16): Choreograp
  * No prediction is attempted on a microphone or an unknown future stream. */
 export function scoreDynamics(
   cues: Cue[], map: SongMap, fixtures: Fixture[], horizon: Horizon, motion: number, contrast: number,
+  pickups?: Map<number, { layer: Layer; target: number }>,
 ) {
   if (!map.hits?.length) return;
   const roles = new Set(fixtures.filter(f => f.enabled).map(f => f.group));
@@ -71,8 +72,10 @@ export function scoreDynamics(
     const [dark, body, edge] = lead.colors;
     const add = (key: string, p: Partial<Layer>) => {
       if (cue.layers.length >= 24) return;
-      cue.layers.unshift(makeLayer({ id: cue.id + '-' + key, signal: 'off', amount: 0, speed: 0,
-        effect: 'solid', inheritMotion: true, blend: 'screen', ...p }));
+      const layer = makeLayer({ id: cue.id + '-' + key, signal: 'off', amount: 0, speed: 0,
+        effect: 'solid', inheritMotion: true, blend: 'screen', ...p });
+      cue.layers.unshift(layer);
+      return layer;
     };
     const notes: string[] = [];
     if (study) {
@@ -115,9 +118,10 @@ export function scoreDynamics(
       const through = (u: number) => Math.sin(Math.PI * phase(u));
       // Reveal a small piece of the future palette on the perimeter, then
       // withdraw it before impact. The same continuous curve spans all cues.
-      add('promise', { name: 'Pickup · cue ' + (next.index + 1), target: rim,
+      const pickup = add('promise', { name: 'Pickup · cue ' + (next.index + 1), target: rim,
         colors: [future, dark, future], effect: next.visit % 2 ? 'tracer' : 'mirror',
         speed: 0.8 * motion, level: 0.77 * contrast * next.strength, choreography: curve(beats, through) });
+      if (pickup) pickups?.set(i, { layer: pickup, target: next.index });
       add('space', { name: 'Space · cue ' + (next.index + 1), colors: ['#000000', '#000000', '#000000'],
         level: 0.5 * contrast * next.strength, blend: 'normal',
         choreography: curve(beats, u => phase(u) ** 3) });
