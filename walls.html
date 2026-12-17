@@ -153,9 +153,24 @@
         </div>
         <div class="group" id="sourcesPanel" hidden>
           <div class="bar"><h2>Source deck</h2><div class="spacer"></div><button id="return" disabled>Follow script</button></div>
-          <div id="onair" class="feedLabel">Generator on wall</div>
+          <div id="studioReturn" hidden></div>
+          <div id="onair" class="feedLabel" role="status">Generator on wall</div>
+          <div id="lostFeed" role="alert" hidden></div>
           <div id="audition" hidden>
             <div id="monitor"></div>
+            <div id="switcher">
+              <label>Preview<select id="layout" aria-label="Preview layout">
+                <option value="single">Single source</option>
+                <option value="split">Side by side</option>
+                <option value="inset">Picture in picture</option>
+                <option value="triple">Three columns</option>
+                <option value="quad">Four windows</option>
+                <option value="six">Six windows</option>
+              </select></label>
+              <div id="panes" hidden></div>
+              <label id="spareLabel">On loss<select id="spare" aria-label="Backup source"></select></label>
+              <small id="mixHint"></small>
+            </div>
             <div class="bar">
               <select id="snap" aria-label="Take timing"><option value="0">Now</option><option value="1">Next beat</option><option value="4">Next bar</option></select>
               <button id="take" class="primary">Take</button>
@@ -166,9 +181,10 @@
           </div>
           <div class="bar">
             <button id="pick" title="Add files to deck"><i data-icon="ImagePlus"></i><span>Add files</span></button>
-            <button id="camera" title="Camera" aria-label="Camera"><i data-icon="Camera"></i></button>
+            <button id="camera" title="Add selected camera" aria-label="Camera"><i data-icon="Camera"></i>Camera</button>
             <button id="share" title="Share a screen or window" aria-label="Screen share"><i data-icon="Monitor"></i></button>
           </div>
+          <select id="videoDevice" aria-label="Camera device" hidden><option value="">Default camera</option></select>
           <input id="file" type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/avif,video/*" />
           <form id="connect"><input id="address" type="url" required autocomplete="off" aria-label="Media or YouTube address" placeholder="https://…" /><button class="solid">Open</button></form>
           <div id="sharedGpu"></div>
@@ -183,7 +199,7 @@
             <select id="composite" aria-label="Blend mode"><option>Normal</option><option>Screen</option><option>Add</option><option>Duotone</option></select>
             <select id="fit" aria-label="Framing"><option>Fill</option><option>Fit</option><option>Mirror</option></select>
           </div>
-          <p>Take sends the selected source to the preview wall. Script returns to the song clock. Record writes takes into the list. Clips loop from their source in point. Live feeds stay connected until removed with ×. Scores exclude all media and links.</p>
+          <p>Take puts the preview on the wall. Follow script returns to the song. Record saves single-source cuts only. Live feeds stay connected until removed. Scores exclude media and links.</p>
           <button hidden id="stopAll" class="solid">Remove all &amp; stop feeds</button>
         </div>
         <div class="group" id="flashPanel" hidden>

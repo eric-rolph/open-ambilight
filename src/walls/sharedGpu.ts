@@ -172,11 +172,13 @@ export async function openShared(input: SharedInput, maxEdge: number, signal: Ab
     current.set(stream, close);
     const track = stream.getVideoTracks()[0];
     // One request at a time. No stale frames accumulate during slow decoding.
+    let lastFrame = performance.now();
     const pump = async () => {
       const start = performance.now();
       try {
         if (stop.signal.aborted || track.readyState !== 'live') return close();
-        await pull();
+        if (await pull()) lastFrame = performance.now();
+        else if (performance.now() - lastFrame > 4000) throw Error('No new bridge frames.');
         if (!stop.signal.aborted)
           timer = window.setTimeout(
             pump,

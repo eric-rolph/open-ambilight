@@ -30,7 +30,13 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
     p.click('#take')
     p.wait_for_function("document.querySelector('#monitor video').currentTime > .5")
     expect(p.locator('#onair')).to_contain_text('hls')
+    p.select_option('#layout', 'split')
+    p.click('#take')
+    expect(p.locator('#onair')).to_contain_text('Side by side')
+    expect(p.locator('#clips [data-state=PGM]')).to_have_count(2)
+    p.locator('#clips button').last.click()
     p.click('#clear')
+    expect(p.locator('#onair')).to_have_text('Generator on wall')
     p.click('#clear')
     assert p.evaluate("window.track.readyState")=="ended"
     assert not errors, errors

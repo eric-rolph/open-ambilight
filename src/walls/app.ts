@@ -138,11 +138,6 @@ function run(gl: WebGL2RenderingContext) {
       const inventory = JSON.stringify(deck.items());
       if (sources !== inventory) {
         sources = inventory;
-        if (
-          session.manualSource &&
-          !deck.items().some((c) => c.slot === session.active(song.currentTime).slot)
-        )
-          session.modeTo('script', song.currentTime);
         refresh();
       }
       invalidate();
@@ -157,6 +152,7 @@ function run(gl: WebGL2RenderingContext) {
         refresh();
       }),
     () => mode('script'),
+    () => session.mode === 'record',
   );
   const publisher = mountPublisher(video, invalidate);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -198,6 +194,7 @@ function run(gl: WebGL2RenderingContext) {
     deck.sync();
     const active = session.active(t);
     deck.follow(active.slot ?? 0, (active.inPoint ?? 0) - active.time, session.manualSource);
+    deck.composite(score.fit === 1);
     const bands = music === demo ? undefined : analysisAt(music.map, t);
     const { mask, mix, mesh, blend, fit } = score;
     current = {
@@ -633,6 +630,7 @@ function run(gl: WebGL2RenderingContext) {
     const pinned = !!item.pinned;
     pressed(el('pin'), pinned);
     el('pin').querySelector('span')!.textContent = pinned ? 'Pinned' : 'Pin';
+    deck.recordingChanged();
     const scripted = session.mode === 'script';
     el('compare').hidden = !scripted || !session.comparison;
     pressed(el('oldVersion'), session.comparison === 'A');

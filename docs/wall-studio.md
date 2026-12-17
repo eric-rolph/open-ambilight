@@ -18,11 +18,13 @@ Start with one complete rehearsal. A visual artist, lighting director and camera
 
 | Nightfall | What to watch |
 | --- | --- |
-| Opening and first build | Silk separates a single line into warm and cool threads. Battens chase across eight pairs of columns. |
-| [30.28 s](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&panel=flashes&at=30.28) | Strobe bars hit on the downbeat. Slipstream opens, reverses its angles and breaks the wings into staggered rows. |
+| Opening and first build | Umbra lifts a crescent above a rippling horizon. Battens chase across eight pairs of columns. |
+| [30.28 s](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&panel=flashes&at=30.28) | Strobe bars hit on the downbeat. Vault opens a passage through rotating facets of blue glass. |
 | [60.28 s](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=60.28) | Pixel burst scatters the attack across clusters. Rotor turns through the following phrases. |
 | [90.8 s](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=90.8) | The opening figure returns in cool tones. The wall flashes pause through the breakdown. |
-| [122.4 s](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&panel=looks&at=122.4) | Photographers give way to crossing amber and red Blades. The last release opens into spectral Prism rings. |
+| [122.4 s](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&panel=looks&at=122.4) | Photographers give way to crossing amber and red Blades. Crown opens into spectral petals on the last release. The horizon returns as the music fades. |
+
+**Who Else Did You Tell** uses a separate score. Duplex trades pulses between the two halves of the wall, with the bass answering on the offbeat. Vault opens and closes on the door lyrics. Crown spans both sides on “Us”. Change the first two colors or the level of a **Screen ·** layer to direct that shot in Studio. The matrix keeps control of the cursor, question mark, spoken interlude and white screen.
 
 Pattern motion uses elapsed source beats, including the source in point, playback rate and reverse setting. **Motion** controls travel. **Music response** controls modulation by the incoming audio features. For a static pattern set both to zero and turn off wall flashes. **Concert** and **Club** draw from patterns and **Cinematic** draws from scenery. Pin a look to teach the Director a different choice for similar music.
 
@@ -69,19 +71,30 @@ Build and serve as below. With Chrome, FFmpeg and Python Playwright installed, r
 **Playback includes flashing lights.** [Open the source deck](https://eric-rolph.github.io/open-ambilight/walls.html?panel=sources) or [pause at the first drop](https://eric-rolph.github.io/open-ambilight/walls.html?panel=flashes&at=30.28). The flat feed and 3D stage share the same image. The 16 × 8 wall is a visualization. Nothing in this page controls equipment.
 
 1. Pick a section under the waveform. In **Looks**, open **Patterns** or **Scenery** and pick a thumbnail. Tune its colors, motion, detail, music response and brightness. The palette and parameters apply to that section.
-2. Open **Sources**. Add up to six files or feeds. Select a slot to preview it silently. The slot marked PGM is the source currently on the wall. **Take** changes the media layer immediately or on the next beat or bar of the recording. A queued take waits for playback. Cancel it with the same button or seek to another time.
+2. Open **Sources**. Add up to six files or feeds. Select a slot to preview it silently. PGM marks sources currently on the wall. Use **Preview** to arrange several sources together. **Take** changes the media layer immediately or on the next beat or bar of the recording. A queued take waits for playback. Cancel it with the same button or seek to another time.
 3. Choose Normal, Screen, Add or Duotone. **Fill** crops, **Fit** keeps the entire picture with the generator visible in unused space, and **Mirror** reflects one half across the center. The mix applies across sections. File clips loop against song time, including after a seek. Live inputs keep their own time. **Follow script** returns to the current scripted cue. Remove a feed with × to stop it.
 4. In **Flashes**, use **Next flash** to audition a marked point. Pick Photographers, Split banks, Iris, Shutter sweep, Strobe bars or Pixel burst to override the pattern for the section. **Fire once** previews a hit. To edit timing, pause and drag the playhead, then **Add at playhead**. Choose a cue from the list to jump to it, then **Remove here**. The flash reset restores that section’s suggested timing, pattern and power where spacing permits. The transport switch mutes the added wall flashes across the song. Other stage effects and source media can still flash.
 5. Save to JSON. Reopen the score and reconnect media explicitly. The file holds scene settings, framing, blend, mask, mix, mesh and flash edits. Files, feed names, addresses, permissions, player state and unrecorded live takes stay out of it. The original score format is accepted with additional flashes disabled for older scenes. The original scenic generator IDs are unchanged.
 
 ### Inputs and playback
 
-The deck borrows the distinction between [live sources](https://resolume.com/support/sources), [beat-synchronized clips](https://resolume.com/support/en/7/clips) and [layer compositing](https://resolume.com/support/en/layers) from Resolume. It supports one media layer over one generated background plus the flash pass.
+Use the [source deck](https://eric-rolph.github.io/open-ambilight/walls.html?panel=sources) to rehearse a switch without interrupting the current wall.
+
+1. Load two to six sources. For a multi-camera rehearsal, choose a camera from the device menu, press **Camera** and approve access. Repeat with a second camera. Some browsers only list named devices once permission has been granted. The slot displays the source name, status and dimensions at connection.
+2. Under **Preview**, choose **Side by side**, **Picture in picture**, **Three columns**, **Four windows** or **Six windows**. Choose a source for each window. Choosing the source already in another window swaps the pair. Select a slot to preview it alone. The small monitor shows the raw layout. Blend, mirror, masks, brightness and flashes affect the final wall.
+3. Choose an unused slot under **On loss** as a backup, or keep **Generator**. **Take mix** sends the layout to the wall now, at the next beat or at the next bar. A queued take retains its own layout if you change the preview. Multiple mixed cameras keep their own clocks. Looped clips follow a common take time. **Follow script** ends the override.
+4. When a feed ends, the backup fills the affected window once. Without a remaining backup the generator replaces the entire composition. A lost member or backup of a queued mix cancels that take. An error message identifies the slot. Reusing its number never takes a replacement live. To stop one feed, select its slot and use **×**. **Remove all & stop feeds** releases the entire deck.
+
+The mix combines sources at the wall raster of 1,792 × 896 before the generator blend and flash pass. **Fill** crops within each window. **Fit** leaves transparent margins. **Mirror** applies to the full composition. The six slots are shared by primary sources and the optional backup. Layouts and backup assignments stay in this live session. Record, Director, score, EDL and OTIO retain one media slot per cue. Select a single source and **Generator** under **On loss** for Record.
+
+The browser detects ended tracks, decoding errors, sustained track mute and stalled HLS playback. A still image, frozen upstream encoder or camera still delivering blank frames may remain undetected. Device limits, decoder load and network latency can constrain concurrent inputs. Test the actual sources together before a rehearsal. The switcher has no frame lock between cameras and no independent output redundancy.
+
+**Reproduce.** Run `python scripts/smoke_wall_switcher.py http://127.0.0.1:5191/` for simultaneous synthetic cameras and visible GPU pixels, then `python scripts/smoke_wall_streams.py http://127.0.0.1:5191/` for a local FFmpeg HLS stream with a virtual camera. These checks use simulated feeds.
 
 | Source | Operation |
 | --- | --- |
 | Images and video | Add JPEG, PNG, WebP, AVIF or browser-decodable video such as MP4 and WebM. The device texture limit, 8,192 px edge and 16,777,216 pixel total apply. |
-| Web media | Use a direct HTTPS URL. Remote images need a recognized extension. Streams ending in .m3u8 use native HLS or [hls.js](https://github.com/video-dev/hls.js). The origin must allow [cross-origin video](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/crossOrigin), including playlist and segment requests. A failed load leaves the current source in place. Losing the active feed returns to the generator. |
+| Web media | Use a direct HTTPS URL. Remote images need a recognized extension. Streams ending in .m3u8 use native HLS or [hls.js](https://github.com/video-dev/hls.js). The origin must allow [cross-origin video](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/crossOrigin), including playlist and segment requests. A failed load leaves the current source in place. A live mix can use a designated backup on signal loss. |
 | Camera and screen | Grant video permission for a camera or [choose a window or display](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia). Only share content you have permission to use. Live capture continues until the source is removed, sharing ends or you leave the page. |
 | YouTube | Open a video, live link or playlist in the [standard embedded player](https://developers.google.com/youtube/player_parameters) for reference. Channel links open a route to choose a video or playlist. The [player stays intact](https://developers.google.com/youtube/terms/required-minimum-functionality). Only direct media with pixel access goes to the GPU mixer. |
 

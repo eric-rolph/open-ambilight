@@ -185,8 +185,33 @@ button:disabled { opacity:.45; cursor:default }
 #monitor::after { content:'PREVIEW'; position:absolute; top:6px; left:6px; color:#fff; background:#0b0d13c9; padding:4px; font:10px Inter; letter-spacing:.08em }
 #clips, #patterns { display:grid; gap:5px; grid-template-columns:repeat(2,minmax(0,1fr)); margin:8px 0 }
 #clips button, #patterns button, #camera, #share, #clear, #flashStatus { background:#272930; border-color:#41434e; font-size:12px }
-#clips b { color:var(--mint); font-size:10px }
-#clips span { text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+#clips button {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px; align-items:center;
+  padding:6px 7px; text-align:left; min-width:0; font-variant-numeric:tabular-nums;
+}
+#clips b, #clips span, #clips small { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#clips b { color:#c5c7d2; font-size:11px; font-weight:600 }
+#clips small { color:var(--sub); font-size:10px; line-height:1.1 }
+#clips span { grid-column:1/-1 }
+#clips [data-state=PGM] { background:#1d3936 }
+#clips [data-state=PGM] b, #clips [data-state=Live] b { color:var(--mint) }
+#clips [data-state=Backup] b { color:#a6cafa }
+#clips [data-state=Cue] b { color:var(--accent) }
+#clips button:hover { background:#3a3b42 }
+#switcher { margin-top:9px }
+#switcher label { color:var(--sub); font-size:12px; display:grid; grid-template-columns:68px minmax(0,1fr); gap:6px }
+#switcher label+label, #spareLabel, #panes:not([hidden]) { margin-top:5px }
+#switcher select { font:inherit; color:#f4f5fa; width:100%; min-height:28px }
+#switcher #spare:disabled { color:var(--sub) }
+#mixHint:not(:empty) { display:block; padding:7px 0 0; line-height:1.4 }
+#lostFeed { padding:8px 0; font-size:12px; color:#ffc694; line-height:1.45 }
+#videoDevice { width:100%; margin:0 0 7px; font-size:12px }
+#sourcesPanel .bar { min-height:44px; gap:6px }
+#sourcesPanel .bar button { font-size:12px; padding-inline:8px }
+#sourcesPanel #pick { flex:1; min-width:0 }
+#sourcesPanel #pick span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#sourcesPanel #take { white-space:nowrap; flex:0 0 auto; min-width:72px }
+#sourcesPanel #spareLabel { padding-top:5px; border-top:1px solid var(--line) }
 #clips [aria-pressed=true], #patterns [aria-pressed=true], #flashStatus[aria-pressed=true] { color:var(--accent); border-color:#a88a39 }
 #connect { display:flex; gap:6px; margin-top:6px }
 #address { min-width:0; flex:1; padding:8px; background:#16171d; border:1px solid #434650; border-radius:5px; cursor:text }

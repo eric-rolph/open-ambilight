@@ -10,7 +10,7 @@ type GL = WebGL2RenderingContext;
 export type Source = HTMLVideoElement | ImageBitmap;
 export type Frame = Omit<ReturnType<typeof wallFrame>, 'photo'> & {
   photo?: ReturnType<typeof wallFrame>['photo']; blend?: number; fit?: number;
-  source?: Source; mix: number; mask: number; mesh: boolean;
+  source?: Source | HTMLCanvasElement; mix: number; mask: number; mesh: boolean;
   patterns?: [number,number]; weights?: [number,number];
   rgb?: { width: number; height: number; data: Uint8Array<ArrayBuffer> };
 };
@@ -25,7 +25,7 @@ void main(){
 export class Display {
   private pass: Pass;
   private texture: WebGLTexture;
-  private last?: Source;
+  private last?: Frame['source'];
   private lastTime = -1;
   constructor(private gl: GL, stage = false) {
     this.pass = new Pass(gl, 'Wall surface', stage ? vertex : feed,
@@ -73,7 +73,7 @@ export class Display {
       this.last = undefined;
     } else if (src && (!video || video.readyState >= 2)) {
       const time = video?.currentTime ?? 0;
-      if (src !== this.last || time !== this.lastTime || video?.paused) {
+      if (src !== this.last || time !== this.lastTime || video?.paused || src instanceof HTMLCanvasElement) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
         this.last = src;
         this.lastTime = time;
