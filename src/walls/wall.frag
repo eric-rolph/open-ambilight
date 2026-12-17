@@ -1,4 +1,8 @@
+#ifdef EMITTERS
+uniform sampler2D cells;
+#else
 in vec2 vUV;
+#endif
 #ifdef STAGE
 flat in int face;
 in vec2 tileCoord;
@@ -552,7 +556,14 @@ float weightFor(int i){
         +(patternPair.y==i?patternWeight.y:0.);
 }
 void main(){
+#ifdef EMITTERS
+    ivec2 loc=ivec2(gl_FragCoord.xy)/4*ivec2(2,1);
+    vec4 h=texelFetch(cells,loc,0);
+    vec2 v=texelFetch(cells,loc+ivec2(1,0),0).xy;
+    vec2 uv=h.xy+mat2(h.zw,v)*(fract(gl_FragCoord.xy*.25)-.5);
+#else
     vec2 uv=vUV;
+#endif
 #ifdef STAGE
     vec2 coord=usePlot ? tileCoord : uv*wallSize.xy;
     vec2 edge=abs(fract(coord)-.5);

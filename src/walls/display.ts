@@ -1,4 +1,4 @@
-import { attributes, Pass } from '../studio/gpu/gl';
+import { attributes, fullscreen, Pass } from '../studio/gpu/gl';
 import { panelStride, type PanelPlot } from './panelPlot';
 import type { Venue } from '../studio/model';
 import type { Camera } from '../studio/gpu/camera';
@@ -31,9 +31,9 @@ export class Display {
   private last?: Frame['source'];
   private lastTime = -1;
   private panels?: { buffer: WebGLBuffer; vao: WebGLVertexArrayObject };
-  constructor(private gl: GL, stage: boolean | { emitterVertex: string } = false) {
-    const cells = typeof stage === 'object';
-    this.pass = new Pass(gl, 'Wall surface', cells ? stage.emitterVertex : stage ? vertex : feed,
+  constructor(private gl: GL, stage: boolean | 'emitters' = false) {
+    const cells = stage === 'emitters';
+    this.pass = new Pass(gl, 'Wall surface', cells ? fullscreen : stage ? vertex : feed,
       (cells ? '#define EMITTERS\n' : stage ? '#define STAGE\n' : '') + fragment);
     this.texture = gl.createTexture()!;
     gl.activeTexture(gl.TEXTURE7);

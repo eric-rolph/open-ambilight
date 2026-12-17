@@ -1,5 +1,5 @@
 import { matrixColumn, matrixGrid } from '../engine/matrixWiring';
-import { attributes, fullscreen, Pass, Target } from '../studio/gpu/gl';
+import { fullscreen, Pass, Target } from '../studio/gpu/gl';
 import type { Show } from '../studio/model';
 import { Display, type Frame } from './display';
 import { festivalScreen, panelStride, wallLayout } from './panelPlot';
@@ -7,17 +7,6 @@ import { festivalScreen, panelStride, wallLayout } from './panelPlot';
 // Each emitter gets an aligned 4×4 square in the atlas. Adjacent cells may
 // belong to completely different cabinets, but every derivative quad stays
 // within one cell. Row zero in the GPU readback is the first wire address.
-const vertex = `layout(location=0) in vec2 centre;
-layout(location=1) in vec4 axes;
-uniform ivec2 grid;
-out vec2 vUV;
-void main() {
-  vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1);
-  vec2 origin=vec2(gl_InstanceID%grid.x,gl_InstanceID/grid.x);
-  gl_Position=vec4((origin+corner)/vec2(grid)*2.-1.,0.,1.);
-  vUV=centre+mat2(axes.xy,axes.zw)*(corner-.5);
-}`;
-
 // Resolve on the GPU. Read one RGBA8 texel per emitter, never the 16×
 // larger supersampled image. Explicit taps avoid filter precision differences.
 const average = `uniform sampler2D atlas;
@@ -90,12 +79,22 @@ export function wallSampler(show: Show) {
   try {
     gl.disable(gl.DITHER);
     const atlas = new Target(gl, 4 * width, 4 * height, 'rgba');
-    const surface = new Display(gl, { emitterVertex: vertex });
+    const surface = new Display(gl, 'emitters');
     const resolve = new Pass(gl, 'Wall emitter average', fullscreen, average);
-    const buffer = gl.createBuffer();
-    if (!buffer) throw Error('Could not allocate the wall wiring buffer.');
-    const vao = attributes(gl, buffer, [2, 4], 1);
-    gl.bufferData(gl.ARRAY_BUFFER, sites, gl.STATIC_DRAW);
+
+    // One pair of float texels per wire address. One fullscreen draw avoids
+    // the per-instance overhead on software WebGL renderers.
+    const footprints = new Float32Array(width * height * 8);
+    for (let i = 0; i < count; i++) {
+      for (let j = 0; j < 6; j++) footprints[i * 8 + j] = sites[i * 6 + j];
+    }
+    const texture = gl.createTexture();
+    if (!texture) throw Error('Could not allocate the wall wiring buffer.');
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width * 2, height, 0, gl.RGBA, gl.FLOAT, footprints);
     const pixels = new Uint8Array(4 * width * height);
     const levels = new Float32Array(layout.length).fill(1);
     let disposed = false;
@@ -124,9 +123,9 @@ export function wallSampler(show: Show) {
         atlas.bind();
         gl.clear(gl.COLOR_BUFFER_BIT);
         const pass = surface.prepare(frame);
-        gl.uniform2i(pass.u('grid'), width, height);
-        gl.bindVertexArray(vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+
+        pass.texture('cells', 6, texture);
+        pass.draw();
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, width, height);
         resolve.use().texture('atlas', 0, atlas.color);
@@ -150,8 +149,7 @@ export function wallSampler(show: Show) {
       destroy() {
         if (disposed) return;
         disposed = true;
-        gl.deleteVertexArray(vao);
-        gl.deleteBuffer(buffer);
+        gl.deleteTexture(texture);
         resolve.destroy();
         surface.destroy();
         atlas.destroy();
