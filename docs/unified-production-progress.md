@@ -10,7 +10,7 @@
 
 ## Next rehearsal
 
-Repeat the support transfer in a native CAD editor. Test full parent trees, scenery changes, pixel surfaces and live overrides together. Exercise an incompatible substitution and resolve each lost instruction. Return the changed rig through Spotlight and repeat with an AI rescore on both sides of the edit. Observe first-time users and experienced programmers completing the same tasks without coaching. Continue the outstanding device, native application and artistic evaluations.
+Repeat the support transfer in a native CAD editor. Test full parent trees, scenery changes, pixel surfaces and live overrides together. Repeat the incompatible substitution on a rig without an equivalent fallback. Review individual substitutions and inherited cues with an operator. Return the changed rig through Spotlight and repeat with an AI rescore on both sides of the edit. Observe first-time users and experienced programmers completing the same tasks without coaching. Continue the outstanding device, native application and artistic evaluations.
 
 ### Independent-host redundancy
 
@@ -19,6 +19,12 @@ Repeat the support transfer in a native CAD editor. Test full parent trees, scen
 The [single-host simulation](https://github.com/eric-rolph/open-ambilight/actions/runs/49745287299) recorded maximum sync gaps of 263.385 ms on primary loss and 266.745 ms on failback. It enforced no gap limit.
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
+
+## Cycle 31 · Trace an incompatible fixture change
+
+- [Programming impact](mvr-comparison.md#will-a-replacement-keep-my-cues) follows cue spans, operator protections, playbacks and recipes before staging a replacement. The build and 4,895 tests passed. A single-fixture baseline compared 420 directed mode pairs. All 50 listed fits passed preparation. This baseline cannot establish physical equivalence.
+- In a [Chrome rehearsal](../scripts/smoke_mode_impact.py) a modified copy of Nightfall's MVR assigned a Rogue wash to the first Rivale without changing its UUID. Studio kept 399 matches and refused the substitution. The drawing and manual comparison agreed on all 592 rows, including seven protected instructions and 110 blocked rows. Skipping the wash and keeping the original left the show unchanged.
+- A separate manual change on the unchanged plot retained *Smoke rings* at byte 24, moved it from U1.035 to U1.024 and released 23 slots. Blade 1A at 37% went from a 16-bit word to 8 bits. The test compared paused virtual and muted exports, applied muted, then checked the entire saved show after undo and redo. The pairing suite and a repeat using the earlier 400-fixture Spotlight return (+25.4 mm) passed. No live equipment was connected. Editing lost instructions individually for a different product remains open.
 
 ## Cycle 30 · Resume a production after a Spotlight return
 

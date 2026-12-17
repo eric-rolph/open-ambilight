@@ -112,6 +112,19 @@ After recovery, choose **Review equipment and score**, check the proposed modes 
 
 **Plot focus** is off initially. It controls MVR drawing targets separately from programmed pan, tilt and the fixture's local role. The plot marks original targets in violet and proposed targets in gold. All references to one target UUID must agree. To move just one reference, assign a distinct target in the drawing first. After a partial match, target change or mode replacement, use a fresh **Export MVR**. Keep the source archive for third-party data and hierarchy.
 
+## Will a replacement keep my cues?
+
+In **Match fixtures**, choose **Inspect programming** beside a changed fixture. Studio offers this comparison when the returned UUID identifies a local fixture and the embedded profile matches a known factory planning archive. The comparison uses the Studio start address and shows the drawing address separately. Reading a report leaves the match undecided. If a product cannot reproduce the show, choose **Keep Studio · skip this unit** and confirm the unmatched Studio fixture, or correct the drawing.
+
+To compare other options, use **Adapt equipment and score → Compare modes → Inspect**. Each row describes a stored instruction. Filter by **Protected**, search for a pattern name or control, and follow the span from its first cue through the last cue that uses it. Each playback has its own cue order. **Save report** exports all rows, even when the list is filtered.
+
+- **Blocked** means a required control, value or mapping cannot be carried over. Patch conflicts and incompatible equipment can also block a mode with no lost instructions.
+- **Lower precision** flags a control that will have fewer positions. Rehearse slow movements and fades.
+- **Review** calls for a visual check, for instance when color mixing changes.
+- **Preserved** means a programming mapping exists. Check live overrides, timing, measured travel and optics separately.
+
+On the Nightfall rehearsal, replacing the first profile with a wash leaves no wheel for *Smoke rings*. Inspect the 42-channel mode on the original product instead. **Add replacement** stages the choice. After **Prepare revision**, go to **Preview impact** and enable **Rehearse replacement fixtures virtually**. [Inspect DMX channels](#trace-a-channel-through-the-revision) shows the pattern for cue 1 moving from U1.035 to U1.024 with the same value of 24. The fixture is muted on application even after virtual rehearsal.
+
 ## Combine equipment changes and a new lighting score
 
 After resolving the drawing fields in **CAD revision**, open **Adapt equipment and score**. This step is optional unless you accepted a new mode from the drawing. In that case, prepare the revision to validate the change against the whole show.
