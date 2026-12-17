@@ -12,7 +12,7 @@ import { serializeTourShow } from './tourShow';
 import type { MvrStudy } from './mvrScene';
 import { pairedRows, type PairingDecisions } from './cadPairing';
 import { adoptPlotFocus, plotFocusConflict, plotFocusEqual, plotFocusLabel } from './cadPlotFocus';
-import { cadCandidate } from './cadReplacements';
+import { cadCandidate, readdressTransfers } from './cadReplacements';
 import { factory } from './patchCommands';
 import { reconcileChoreography } from './mvrCadChoreography';
 
@@ -531,8 +531,10 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
     added.length || differences.some((d) => d.selected && d.field === 'plotFocus')
       ? plotFocusConflict(next)
       : undefined;
+  const moved = !focusConflict && differences.some(d => d.selected && d.field === 'patch') &&
+    readdressTransfers(show, next, requiredModes);
   const result = changed && !focusConflict ? validateShow(next) : show;
-  if ((membership.size || hangEdits.length) && result !== show && !requiredModes.size)
+  if ((membership.size || hangEdits.length || moved) && result !== show && !requiredModes.size)
     serializeTourShow(result);
   return {
     ...revision,

@@ -12,6 +12,15 @@ import { createShow, fixture, makeLayer } from '../presets';
 
 const wash = 'rogue-r2x-wash-15';
 const wheel = { owner: 'operator', kind: 'move', value: 'rivale-65:2', protected: true } as const;
+const transferred = (from: string, to: string) => ({
+  fixedGobo: {
+    ...wheel,
+    transfers: [expect.objectContaining({
+      ...wheel, first: 1, attribute: 'fixedGobo',
+      from: expect.objectContaining({ id: from }), to: expect.objectContaining({ id: to }),
+    })],
+  },
+});
 function rig() {
   const show = createShow('blank');
   show.equipmentPreview = false;
@@ -41,7 +50,7 @@ it('keeps shared layer optics on other fixtures and limits only the virtual wash
   expect(review.receivers).toEqual(new Set(['b']));
   expect(review.show.fixtures.map((f) => f.enabled)).toEqual([false, false, true, true]);
   expect(review.show.cues[0].layers).toEqual(before.cues[0].layers);
-  expect(review.show.cues[0].tracking).toEqual({ b: { fixedGobo: wheel } });
+  expect(review.show.cues[0].tracking).toEqual({ b: transferred('a', 'b') });
   expect(importCsv(exportCsv(review.show.fixtures))).toEqual(review.show.fixtures);
   const active = virtualReplacements(activeFixtureIds(show), review.show, review.auditionIds);
   // Existing heads can snap a requested value to a documented stop.
@@ -72,7 +81,7 @@ it('does not suggest a receiver already reserved by another staged head', () => 
   plans.get('c')!.routes[0].to = 'd';
   const result = adaptedReplacements(show, choices, plans);
   expect(result.fixtures.every((f) => !f.enabled)).toBe(true);
-  expect(result.cues[0].tracking).toEqual({ b: { fixedGobo: wheel }, d: { fixedGobo: wheel } });
+  expect(result.cues[0].tracking).toEqual({ b: transferred('a', 'b'), d: transferred('c', 'd') });
   expect(show).toEqual(before);
 });
 it('blocks a protected layer, stale acknowledgement, changed optical settings and a rig without fallback', () => {

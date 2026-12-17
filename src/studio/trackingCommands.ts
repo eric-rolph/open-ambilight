@@ -1,5 +1,6 @@
 import type { Cue, Fixture, Show } from './model';
 import { editTrackingRange } from './trackingRange';
+import { remapTransfer, transferSignature } from './transferHistory';
 import type { Executor } from './executors';
 import { asserted, priorityNames, type PriorityClass } from './playbackRules';
 import { playbackOrigin } from './playbackTracking';
@@ -310,6 +311,7 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor, rep
           // different step or undo a previous Assert while keeping the value.
           const claim = playback && move.kind === 'block' && move.value !== null
             ? playbackOrigin(stack, i, id, attr) : undefined;
+          const remap = pair && remapTransfer(move, pair.from, pair.to, attr, cue, i, playback?.slot, value);
           result.set(
             JSON.stringify([cue.id, id, attr]),
             JSON.stringify([
@@ -318,6 +320,7 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor, rep
               value,
               move.kind,
               move.owner,
+              transferSignature(remap ?? move),
               claim?.index,
               claim?.reclaimed,
               playback?.trackingPriority,

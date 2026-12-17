@@ -15,6 +15,7 @@ import { cook, pointKey } from './recipeDesk';
 import { attributeLabel, rowAttributes, trackingBounds, trackingIssue, type Attribute } from './tracking';
 import { touringChart } from './touring';
 import { serializeTourShow } from './tourShow';
+import { remapTransfer, withTransfer } from './transferHistory';
 
 const modes = new Map(factory.map((p) => [p.catalog!, p]));
 const sameProduct = (f: Fixture, p: Personality) =>
@@ -195,14 +196,16 @@ export function cadRecipeChanged(prior: CookedMembers, current: CookedMembers) {
  * a cue or instruction with the main stack. Translate from the original
  * token once and defer the writes until all dependencies pass. */
 function reviewProgram(show: Show, before: Rig, after: Rig) {
-  const changes = new Map<Cue, NonNullable<Cue['tracking']>>();
+  const changes: { stack: Cue[]; index: number; cue: Cue }[] = [];
   function checkAttribute(id: string, where: string, attr: Attribute, value?: unknown) {
     const to = after.get(id)!;
     if (to === before.get(id)) return;
     const issue = trackingIssue(to, attr, value);
     if (issue) throw Error(where + ' · ' + to.name + ' · ' + attributeLabel(attr) + ' · ' + issue);
   }
-  function review(cue: Cue, where: string) {
+  function review(stack: Cue[], index: number, where: string, playback?: number) {
+    const cue = stack[index];
+    let tracking = cue.tracking;
     for (const [id, pose] of Object.entries(cue.focus)) {
       const from = before.get(id)!, to = after.get(id)!;
       if (from !== to) checkPose(from, to, pose, where + ' focus');
@@ -223,10 +226,17 @@ function reviewProgram(show: Show, before: Rig, after: Rig) {
           throw Error(where + ' · ' + from.name + ' · ' + wheelNames[wheel] +
             ' has no verified equivalent. Keep the source mode or review Cue tracking.');
         mapped[wheel] = { ...move, value };
-        if (!changes.has(cue)) changes.set(cue, { ...cue.tracking });
-        changes.get(cue)![id] = mapped;
       }
-      for (const attr of rowAttributes(mapped)) checkAttribute(id, where, attr, mapped[attr]!.value);
+      for (const attr of rowAttributes(mapped)) {
+        const original = row[attr]!, value = mapped[attr]!.value;
+        checkAttribute(id, where, attr, value);
+        const remap = remapTransfer(original, from, to, attr, cue, index, playback, value);
+        if (remap) Object.assign(mapped, { [attr]: remap });
+        if (original !== mapped[attr]) {
+          if (tracking === cue.tracking) tracking = { ...tracking };
+          tracking![id] = mapped;
+        }
+      }
     }
     // Losing just one member can silently redistribute timing, even when
     // both the old and the new recipe still validate.
@@ -242,15 +252,64 @@ function reviewProgram(show: Show, before: Rig, after: Rig) {
       }
       if (cadRecipeChanged(prior, current)) throw Error(message);
     }
+    if (tracking !== cue.tracking) changes.push({ stack, index, cue: { ...cue, tracking } });
   }
-  show.cues.forEach((cue, i) => review(cue, 'Cue ' + callNumber(cue, i)));
+  show.cues.forEach((cue, i) => review(show.cues, i, 'Cue ' + callNumber(cue, i)));
   for (const x of show.executors ?? [])
-    x.steps.forEach((cue, i) => review(cue, 'Playback ' + x.slot + ' step ' + (i + 1)));
+    x.steps.forEach((_, i) => review(x.steps, i, 'Playback ' + x.slot + ' step ' + (i + 1), x.slot));
   show.take?.forEach(({ target, action }, i) => {
     if (target && target.attr !== 'all')
       checkAttribute(target.fixture, 'Take event ' + (i + 1) + ' ' + action, target.attr);
   });
   return changes;
+}
+
+/** The MVR stage may share every cue with the live show. Copy only changed
+ * rows. A simultaneous mode change will record both edits in reviewProgram. */
+export function readdressTransfers(source: Show, next: Show, required: ReadonlyMap<string, string>) {
+  const before = new Map(source.fixtures.map(f => [f.id, f]));
+  const moved = new Map<string, Fixture>();
+  for (const f of next.fixtures) {
+    const from = before.get(f.id);
+    if (from?.personality?.catalog && !required.has(f.id) &&
+        (f.dmxUniverse !== from.dmxUniverse || f.dmxChannel !== from.dmxChannel)) moved.set(f.id, f);
+  }
+  if (!moved.size) return false;
+  function update(stack: Cue[], slot?: number) {
+    let result = stack;
+    stack.forEach((cue, index) => {
+      let tracking = cue.tracking;
+      for (const [id, row] of Object.entries(cue.tracking ?? {})) {
+        const to = moved.get(id);
+        if (!to) continue;
+        for (const attr of rowAttributes(row)) {
+          const move = row[attr]!;
+          if (move.transfers?.at(-1)?.to.id !== id) continue;
+          const changed = withTransfer(move, before.get(id)!, to, attr, cue, index, slot, move.value);
+          if (tracking === cue.tracking) tracking = { ...tracking };
+          if (tracking![id] === row) tracking![id] = { ...row };
+          Object.assign(tracking![id], { [attr]: changed });
+        }
+      }
+      if (tracking === cue.tracking) return;
+      if (result === stack) result = stack.slice();
+      result[index] = { ...cue, tracking };
+    });
+    return result;
+  }
+  const cues = update(next.cues);
+  let changed = next.cues !== cues;
+  next.cues = cues;
+  if (next.executors) {
+    const executors = next.executors.map(x => {
+      const steps = update(x.steps, x.slot);
+      if (steps === x.steps) return x;
+      changed = true;
+      return { ...x, steps };
+    });
+    if (changed) next.executors = executors;
+  }
+  return changed;
 }
 
 /** Scoped to one open selector. Validate the staged patch lazily. Once a
@@ -310,7 +369,7 @@ export function finalizeCadPatch(next: Show, before: Rig, after: Rig): Show {
   if (next.fixtures.every(f => after.get(f.id) === f)) return next;
   const changes = reviewProgram(next, before, after);
   next.fixtures = Array.from(after.values());
-  for (const [cue, tracking] of changes) cue.tracking = tracking;
+  for (const { stack, index, cue } of changes) stack[index] = cue;
   validateShow(next);
   serializeTourShow(next);
   return next;

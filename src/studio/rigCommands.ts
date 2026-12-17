@@ -20,7 +20,7 @@ import { trimFixtureTiming } from './fixtureTimingRefs';
 import { parseModeLine, enforceLimits, type ModeLimits } from './modeLimits';
 import { reviewMode } from './modeReview';
 import { cadReplacements } from './cadReplacements';
-import { goboWheels } from './goboSlots';
+import { rowAttributes } from './tracking';
 
 type Group = Fixture['group'];
 type Change = { title: string; detail: string; fixtureIndex?: number; destructive?: boolean };
@@ -296,7 +296,7 @@ function swap(show: Show, indices: number[], p: Personality): Change {
 }
 
 // The CAD review validates an isolated copy. Retain the working draft's cue,
-// layer and playback references wherever no detent actually changed.
+// layer and playback references wherever no detent or route changed.
 function translatedStack(stack: Cue[], reviewed: Cue[], choices: ReadonlyMap<string, string>) {
   let result = stack;
   stack.forEach((cue, i) => {
@@ -305,11 +305,11 @@ function translatedStack(stack: Cue[], reviewed: Cue[], choices: ReadonlyMap<str
     for (const [id, row] of Object.entries(cue.tracking)) {
       if (!choices.has(id)) continue;
       const mapped = reviewed[i].tracking![id];
-      for (const wheel of goboWheels) {
-        if (row[wheel]?.value === mapped[wheel]?.value) continue;
+      for (const attr of rowAttributes(row)) {
+        if (row[attr]?.value === mapped[attr]?.value && !row[attr]?.transfers) continue;
         if (tracking === cue.tracking) tracking = { ...tracking };
         if (tracking[id] === row) tracking[id] = { ...row };
-        tracking[id][wheel] = mapped[wheel];
+        Object.assign(tracking[id], { [attr]: mapped[attr] });
       }
     }
     if (tracking === cue.tracking) return;

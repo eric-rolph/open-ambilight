@@ -17,6 +17,7 @@ import {
   type Instruction,
 } from './tracking';
 import { individualWindow, partFor, type DetailLane } from './transition';
+import { withTransfer, type TransferStep } from './transferHistory';
 
 export type CadRoute = { playback?: number; first: number; attribute: string; to: string };
 export type CadRouteNeed = {
@@ -27,6 +28,7 @@ export type CadRouteNeed = {
   label: string;
   detail: string;
   protected: boolean;
+  shared?: true;
   targets: string[];
   reason?: string;
 };
@@ -264,6 +266,7 @@ function decisions(show: Show, id: string, candidate: Fixture, excluded: Readonl
         .filter(Boolean)
         .join(' · '),
       protected: preserveTrackingInterval(entry.move, true) || preserveTrackingInterval(release?.move, true),
+      ...(shared ? { shared: true } : {}),
       targets: [...values.keys()],
       reason: reason ?? (!values.size ? 'No active, compatible fixture has this channel free.' : undefined),
     };
@@ -364,26 +367,25 @@ export function applyCadRoutes(
     changes.set(index, cue);
     edits.set(stack, changes);
   }
-  const restore = (entry: Entry): Instruction => ({
-    value: null,
-    kind: 'restore',
-    owner: entry.move.owner,
-    protected: true,
-  });
+  const patch = new Map(show.fixtures.map(f => [f.id, f]));
+  const source = patch.get(id)!;
   for (const { span, need, values } of plan) {
     const { stack, attr, entry, last, release, clearSource } = span;
     const to = assigned.get(key(need))!;
-    write(stack, entry.index, id, attr, clearSource ? restore(entry) : undefined);
-    write(stack, entry.index, to, attr, { ...entry.move, value: values.get(to)! } as Instruction);
+    const transfer = (original: Entry, generated?: TransferStep['generated']) =>
+      withTransfer(original.move, source, patch.get(to)!, attr, stack.cues[original.index],
+        original.index, stack.playback, original.move.value === null ? null : values.get(to)!, generated);
+    write(stack, entry.index, id, attr, clearSource ? transfer(entry, 'source') : undefined);
+    write(stack, entry.index, to, attr, transfer(entry));
     if (release) {
       write(stack, last, id, attr);
-      write(stack, last, to, attr, release.move);
+      write(stack, last, to, attr, transfer(release));
     } else if (entry.move.value !== null && last < stack.cues.length) {
       // A following instruction on this same destination already closes the
       // interval. Never replace it with a synthetic release.
       const next = assigned.get(key({ ...need, first: last + 1 }));
       if (next !== to && !stack.cues[last].tracking?.[to]?.[attr])
-        write(stack, last, to, attr, restore(entry));
+        write(stack, last, to, attr, transfer(entry, 'destination'));
     }
   }
   for (const [stack, changes] of edits) for (const [index, cue] of changes) stack.cues[index] = cue;

@@ -9,6 +9,7 @@ import { createShow, fixture } from '../presets';
 import { emptyDesk, modelKey, stepValue } from '../recipeDesk';
 import { defaultSpread } from '../selectionGrid';
 import { trackedSource } from '../tracking';
+import { selectorChannel, transferLines } from '../transferHistory';
 const mode = (key: string) => factory.find((p) => p.catalog === key)!;
 const wash = 'rogue-r2x-wash-15';
 const gobo = { owner: 'operator', kind: 'block', protected: true, value: 'rivale-65:2' } as const;
@@ -73,11 +74,24 @@ describe('CAD tracking transfers', () => {
     for (const [i, cue] of s.cues.entries()) {
       const t = i === 9 || i === 11 ? alternate.id : to.id;
       const original = prior.cues[i].tracking?.[id]?.fixedGobo;
-      expect(cue.tracking?.[t]?.fixedGobo).toEqual(original && { ...original, protected: true });
+      const target = s.fixtures.find(f => f.id === t)!;
+      expect(cue.tracking?.[t]?.fixedGobo).toEqual(original && {
+        ...original,
+        protected: true,
+        transfers: [{
+          ...original, cue: cue.id, first: i + 1, attribute: 'fixedGobo',
+          ...(cue.callNumber !== undefined ? { callNumber: cue.callNumber } : {}),
+          from: { id, name: from.name, mode: 'rivale-65', universe: 1, start: 1, channel: 35 },
+          to: { id: t, name: target.name, mode: 'rivale-65', universe: 1,
+            start: target.dmxChannel, channel: target.dmxChannel + 34 },
+        }],
+      });
       expect(cue.tracking?.[id]?.fixedGobo).toBeUndefined();
       expect(cue.tracking?.[busy.id]).toEqual(prior.cues[i].tracking?.[busy.id]);
     }
-    expect(s.cues[0].tracking?.[to.id].blade1a).toEqual({ ...gobo, value: 0.37 });
+    const blade = s.cues[0].tracking?.[to.id].blade1a;
+    expect(blade).toMatchObject({ ...gobo, value: 0.37, transfers: [{ from: { channel: 47 }, to: { channel: 112 } }] });
+    expect(transferLines(blade)[0]).toBe(from.name + ' · U1.047 → ' + to.name + ' · U1.112');
     expect(() => validateShow(s)).not.toThrow();
   });
   it('protects assistant content, translates wheel tokens and closes adjacent moves on different heads', () => {
@@ -92,17 +106,23 @@ describe('CAD tracking transfers', () => {
       [3, 4, true],
     ]);
     apply([route, { ...route, first: 3, to: 'other' }]);
-    expect(s.cues[0].tracking).toEqual({
-      right: { fixedGobo: { kind: 'move', owner: 'assistant', value: 'rivale-42:2', protected: true } },
+    expect(s.cues[0].tracking).toMatchObject({
+      right: { fixedGobo: { kind: 'move', owner: 'assistant', value: 'rivale-42:2', protected: true,
+        transfers: [{ first: 1, callNumber: 0.5, cue: s.cues[0].id, value: 'rivale-65:2', toValue: 'rivale-42:2',
+          to: { mode: 'rivale-42', channel: selectorChannel(s.fixtures[1], 'fixedGobo') } }] } },
     });
-    expect(s.cues[2].tracking?.right.fixedGobo).toEqual({
+    expect(transferLines(s.cues[0].tracking?.right.fixedGobo)[1]).toContain('Cue 0.5');
+    expect(s.cues[2].tracking?.right.fixedGobo).toMatchObject({
       value: null,
       kind: 'restore',
       owner: 'assistant',
       protected: true,
+      transfers: [{ first: 1, value: 'rivale-65:2', generated: 'destination', owner: 'assistant' }],
     });
-    expect(s.cues[2].tracking?.other.fixedGobo).toEqual({ ...gobo, kind: 'restore', value: 'rivale-65:4' });
-    expect(s.cues[4].tracking).toEqual({ other: { fixedGobo: { ...release, protected: true } } });
+    expect(s.cues[2].tracking?.other.fixedGobo).toMatchObject({ ...gobo, kind: 'restore', value: 'rivale-65:4',
+      transfers: [{ kind: 'restore', first: 3, protected: true }] });
+    expect(s.cues[4].tracking).toMatchObject({ other: { fixedGobo: { ...release, protected: true,
+      transfers: [{ ...release, first: 5, cue: s.cues[4].id }] } } });
     expect(() => validateShow(s)).not.toThrow();
   });
   it('transfers out-of-range values only, preventing source and destination leaks and retaining later ownership', () => {
@@ -114,6 +134,9 @@ describe('CAD tracking transfers', () => {
     const clone = structuredClone(s);
     apply([{ first: 3, attribute: 'zoom', to: 'right' }]);
     expect(trackedSource(s.cues, 3, 'left', 'zoom')?.value).toBeNull();
+    expect(trackedSource(s.cues, 3, 'left', 'zoom')?.transfers).toMatchObject([
+      { generated: 'source', first: 3, value: 48 },
+    ]);
     expect(trackedSource(s.cues, 3, 'right', 'zoom')?.value).toBe(48);
     expect(trackedSource(s.cues, 4, 'right', 'zoom')?.value).toBeNull();
     expect(trackedSource(s.cues, 4, 'left', 'zoom')?.value).toBe(21);
@@ -134,12 +157,15 @@ describe('CAD tracking transfers', () => {
       [undefined, 1, 7],
       [7, 1, 2],
     ]);
+    expect(needs().every(n => n.shared)).toBe(true);
     const backup = structuredClone(s);
     expect(() => apply([route, { ...route, playback: 7, to: 'other' }])).toThrow(/one destination/);
     expect(s).toEqual(backup);
     apply([route, { ...route, playback: 7 }]);
     expect(x.steps[0].tracking?.right.fixedGobo?.value).toBe('rivale-65:4');
-    expect(x.steps[2].tracking?.right.fixedGobo).toEqual({ ...release, protected: true });
+    expect(x.steps[2].tracking?.right.fixedGobo).toMatchObject({ ...release, protected: true,
+      transfers: [{ ...release, cue: x.steps[2].id, playback: 7, first: 3 }] });
+    expect(transferLines(x.steps[2].tracking?.right.fixedGobo)[1]).toContain('Playback 7 · Step 3 · Release');
     expect(s.cues[0].tracking?.right.fixedGobo?.value).toBe(gobo.value);
     expect(() => validateShow(s)).not.toThrow();
   });
@@ -161,7 +187,9 @@ describe('CAD tracking transfers', () => {
     apply([{ ...route, to: '__proto__' }]);
     expect(Object.keys(s.cues[0].tracking!)).toEqual(['__proto__']);
     expect(Object.getPrototypeOf(s.cues[0].tracking!)).toBe(Object.prototype);
-    expect(s.cues[0].tracking!['__proto__'].fixedGobo).toEqual(gobo);
+    expect(s.cues[0].tracking!['__proto__'].fixedGobo).toMatchObject({
+      ...gobo, transfers: [{ to: { id: '__proto__' } }],
+    });
   });
 
   it('rejects missing, duplicate, stale, malformed, inactive, excluded and colliding choices before any write', () => {
@@ -242,7 +270,9 @@ describe('CAD tracking transfers', () => {
     expect(needs().find((n) => n.attribute === 'blade1a')?.targets).toEqual(['other']);
     apply([route, { ...route, to: 'other', attribute: 'blade1a' }]);
     expect(s.cues[0].tracking?.left).toEqual({ level: { ...gobo, value: 0 } });
-    expect(s.cues[0].tracking?.right.fixedGobo).toEqual({ ...release, protected: true });
+    expect(s.cues[0].tracking?.right.fixedGobo).toMatchObject({
+      ...release, protected: true, transfers: [{ ...release, first: 1 }],
+    });
     expect(() => validateShow(s)).not.toThrow();
   });
 });

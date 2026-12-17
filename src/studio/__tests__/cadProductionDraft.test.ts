@@ -117,6 +117,11 @@ describe('cue transfers in CAD review files', () => {
     expect(restored.cues[0].tracking!.b.fixedGobo).toEqual({
       ...show.cues[0].tracking!.a.fixedGobo,
       value: 'rivale-65:2',
+      transfers: [expect.objectContaining({
+        from: expect.objectContaining({ id: 'a', mode: 'rivale-42' }),
+        to: expect.objectContaining({ id: 'b', mode: 'rivale-65' }),
+        attribute: 'fixedGobo', first: 1, protected: true,
+      })],
     });
     expect(restored.cues[0].tracking?.a?.fixedGobo).toBeUndefined();
     expect(serializeNative(restored)).toBe(
@@ -168,6 +173,11 @@ describe('cue transfers in CAD review files', () => {
     expect(restored.executors![0].steps[1].tracking!.b.fixedGobo).toEqual({
       ...show.executors![0].steps[1].tracking!.a.fixedGobo,
       value: 'rivale-65:2',
+      transfers: [expect.objectContaining({
+        from: expect.objectContaining({ id: 'a', mode: 'rivale-42' }),
+        to: expect.objectContaining({ id: 'b', mode: 'rivale-65' }),
+        attribute: 'fixedGobo', first: 2, playback: 7, protected: true,
+      })],
     });
     expect(restored.cues.every((c) => !c.tracking)).toBe(true);
     adaptation.routes[0].first = 3;

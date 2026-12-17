@@ -3,6 +3,7 @@ import { equipment } from './equipment';
 import { nativeLabel, nativeMap, isNative, validNative, type NativeLane, type NativeFrame } from './nativeFrame';
 import { panLimit, tiltLimit } from './focusPath';
 import { isWheel, catalogGobo, goboSlots, wheelNames, splitWheel, driveWidth } from './goboSlots';
+import { validateTransfers, type TransferStep } from './transferHistory';
 
 import { attributes } from './attributeList';
 export { attributes };
@@ -15,6 +16,7 @@ type Move<T> = {
   owner: 'operator' | 'assistant';
   kind: 'move' | 'restore' | 'block';
   protected?: true;
+  transfers?: TransferStep[];
 };
 export type TrackingRow = {
   level?: Move<number>;
@@ -150,13 +152,14 @@ export function validateTracking(
       const v = row[attr];
       if (
         !record(v) ||
-        Object.keys(v).some((k) => !['value', 'kind', 'owner', 'protected'].includes(k)) ||
+        Object.keys(v).some((k) => !['value', 'kind', 'owner', 'protected', 'transfers'].includes(k)) ||
         (v.owner !== 'operator' && v.owner !== 'assistant') ||
         (v.kind !== 'move' && v.kind !== 'restore' && v.kind !== 'block') ||
         (Object.hasOwn(v, 'protected') && v.protected !== true)
       )
         throw Error('Invalid tracking instruction.');
       if (v.value !== null) checkValue(attr, v.value);
+      if (Object.hasOwn(v, 'transfers')) validateTransfers(v.transfers, attr, checkValue);
       if (fixture) {
         const issue = trackingIssue(fixture, attr, v.value);
         if (issue) throw Error(`${fixture.name} · ${attributeLabel(attr)} · ${issue}`);
@@ -452,6 +455,10 @@ function applyEdit({ cues, put }: ReturnType<typeof writer>, edit: Edit) {
     kind: operation === 'block' ? 'block' : 'move',
     owner,
     value: operation === 'release' ? null : operation === 'block' ? prior!.value : value,
+    // Editing a stored instruction preserves its route. A new cue starts
+    // fresh unless it explicitly snapshots the carried instruction.
+    ...(prior?.transfers && (operation === 'block' || index === prior.index)
+      ? { transfers: structuredClone(prior.transfers) } : {}),
     ...(owner === 'operator' && edit.protect !== false ? { protected: true } : {}),
   } as Instruction;
   write(index, move);
@@ -462,6 +469,7 @@ function applyEdit({ cues, put }: ReturnType<typeof writer>, edit: Edit) {
       kind: 'restore',
       owner: prior?.owner ?? owner,
       value: prior?.value ?? null,
+      ...(prior?.transfers ? { transfers: structuredClone(prior.transfers) } : {}),
       ...(prior?.protected ? { protected: true } : {}),
     } as Instruction;
     write(index + 1, restore);

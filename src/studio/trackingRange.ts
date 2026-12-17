@@ -1,5 +1,6 @@
 import type { Cue, Fixture } from './model';
 import { matchingDetent, isWheel } from './goboSlots';
+import { transferSignature } from './transferHistory';
 import {
   cellAttribute, editTrackingBatch, trackingIssue, instruction, trackLabel, validAttribute, type Edit, type Instruction,
 } from './tracking';
@@ -33,7 +34,8 @@ function numbers(text: string, limit: number, label: string) {
 
 export function sameInstruction(a?: Instruction, b?: Instruction) {
   return a === b || !!a && !!b && a.value === b.value && a.kind === b.kind &&
-    a.owner === b.owner && a.protected === b.protected;
+    a.owner === b.owner && a.protected === b.protected &&
+    (a.transfers === b.transfers || transferSignature(a) === transferSignature(b));
 }
 
 /** Build an atomic draft. Expansion produces ordinary sparse moves so

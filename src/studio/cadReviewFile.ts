@@ -303,6 +303,22 @@ export async function saveCadReview(
 
 type CadReview = ReturnType<typeof decode> & { production?: CadProductionDraft };
 
+// v3 reviews made before the transfer inspector hashed the regenerated
+// instructions without their derived lineage. Only retry that exact recipe
+// for a pre-history show. Identity, approvals, routes and channel values
+// still pass the ordinary checks. The proposal carries no compiled show.
+function legacyDigestInput(source: Show, profiles: NonNullable<ReturnType<typeof readProductionSettings>['profiles']>) {
+  if (!('equipment' in profiles) || !profiles.equipment) return;
+  const rows = (s: Show) =>
+    [...s.cues, ...(s.executors ?? []).flatMap((p) => p.steps)]
+      .flatMap((cue) => Object.values(cue.tracking ?? {}))
+      .flatMap((row) => Object.values(row));
+  if (rows(source).some((move) => move?.transfers)) return;
+  const equipment = structuredClone(profiles.equipment);
+  for (const move of rows(equipment)) if (move) delete move.transfers;
+  return { ...profiles, equipment };
+}
+
 export async function readCadReview(
   text: string,
   show: Show,
@@ -383,11 +399,15 @@ export async function readCadReview(
   const verified = verify(show, study, base, options, data.production);
   if (!verified) return options;
   const profiles = verified.profiles ? await digest(verified.profiles) : null;
-  if (profiles !== data.production!.profiles)
+  if (profiles !== data.production!.profiles) {
+    const legacy = verified.profiles && legacyDigestInput(show, verified.profiles);
+    if (legacy && (await digest(legacy)) === data.production!.profiles)
+      return { ...options, production: verified.proposal };
     throw Error(
       data.production!.adaptations
         ? 'The factory profiles changed or cue transfers differ. Review the equipment again before continuing.'
         : 'The proposed factory profiles changed. Review the equipment again on this version of Studio.',
     );
+  }
   return { ...options, production: verified.proposal };
 }
