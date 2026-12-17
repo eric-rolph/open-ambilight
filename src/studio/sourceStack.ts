@@ -27,7 +27,7 @@ type Row = { title: string; detail: string };
 const round = (x: number) => +x.toFixed(4);
 const pct = (x: number) => round(100 * x) + '%';
 const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
-const label = (text: string) => agentLabel(text.replace(/[\p{Cc}\p{Cf}<>]/gu, ' ')).trim().replace(/[\uD800-\uDBFF]…$/, '…');
+const label = (text: string, limit?: number) => agentLabel(text.replace(/[\p{Cc}\p{Cf}<>]/gu, ' '), limit).trim().replace(/[\uD800-\uDBFF]…$/, '…');
 function display(lane: Lane, value: Value) {
   if (isWheel(lane)) return catalogGobo(lane, value)?.label ?? 'Unknown slot';
   if (lane === 'gobo') return patterns[value as NonNullable<Fixture['gobo']>];
@@ -44,9 +44,9 @@ function byline(p: ReturnType<typeof policy>) {
 }
 
 function stored(show: Show, index: number, fixture: Fixture, attr: SourceAttribute) {
-  if (!validAttribute(attr)) return;
-  const { source, fallback, parent, effective, protected: locked, next, nextLane } =
-    attributeSource(show, index, fixture, attr);
+  if (!validAttribute(attr)) return { tracking: undefined, transfers: [] };
+  const { source, fallback, parent, effective, protected: locked, next, nextLane, transfers } =
+    attributeSource(show, index, fixture, attr, false, label);
   function describe(t?: Trace) {
     if (!t) return;
     return {
@@ -56,9 +56,12 @@ function stored(show: Show, index: number, fixture: Fixture, attr: SourceAttribu
     };
   }
   return {
-    source: describe(source), fallback, parent: describe(parent), effective: describe(effective),
-    protected: locked, next: next === undefined ? undefined : next + 1,
-    nextCall: next === undefined ? undefined : callNumber(show.cues[next], next), nextLane,
+    transfers,
+    tracking: {
+      source: describe(source), fallback, parent: describe(parent), effective: describe(effective),
+      protected: locked, next: next === undefined ? undefined : next + 1,
+      nextCall: next === undefined ? undefined : callNumber(show.cues[next], next), nextLane,
+    },
   };
 }
 
@@ -186,7 +189,7 @@ export function sourceStack(show: Show, index: number, fixture: Fixture, attr: S
   const lane = (cell ? attr.split(':')[2] : attr) as Lane;
   const light = lane === 'level' || lane === 'color';
   const motion = lane === 'pan' || lane === 'tilt';
-  const tracking = stored(show, index, fixture, attr);
+  const { tracking, transfers } = stored(show, index, fixture, attr);
   const recipes = sampledRecipes(show, cue, fixture, lane, cell, age, speedMasters, keep);
   // RecipeRuntime overwrites the same tracked lane. applyTracking resolves a
   // cell after this merge, so its stored value can still beat a fixture recipe.
@@ -264,6 +267,12 @@ export function sourceStack(show: Show, index: number, fixture: Fixture, attr: S
     }
     if (tracking.fallback && !recipe?.cell) row('Cell ' + cell, 'Inherits fixture ' + tracking.fallback);
     if (tracking.nextLane) row('Next instruction', 'Cue ' + tracking.nextCall + ' · ' + attributeLabel(tracking.nextLane));
+    // Only send bounded, redacted text to the assistant. Never copy raw fixture history.
+    for (const group of transfers) {
+      const title = 'Transfer · ' + attributeLabel(group.attribute) + ' · Cue ' +
+        callNumber(show.cues[group.index], group.index);
+      for (const step of group.steps) row(title, join(step.route, label(step.detail, 512)));
+    }
   }
   for (const r of recipes) if (r !== recipe) recipeRow(r);
   if (value !== undefined) row('Underlying look', base);

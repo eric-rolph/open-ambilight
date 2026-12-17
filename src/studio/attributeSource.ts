@@ -12,6 +12,7 @@ import { goboSlots, isWheel, wheelSelector } from './goboSlots';
 import { isNative } from './nativeFrame';
 import { instruction, trackingOrigin, type Attribute } from './tracking';
 import { playbackOrigin } from './playbackTracking';
+import { transferSteps } from './transferHistory';
 
 type Stack = Pick<Show, 'cues' | 'library'>;
 
@@ -119,11 +120,17 @@ export function attributeSource(
   fixture: Fixture,
   attr: Attribute,
   playback = false,
+  transferName?: (name: string) => string,
 ) {
   const { cues } = show;
   const id = fixture.id;
   const trace = trackingOrigin(cues, index, id, attr);
   const { source, fallback, parent, effective } = trace;
+  // A release has its own history even when the value comes from a different lane.
+  const transfers = [source, parent].flatMap(move => {
+    if (!move?.transfers?.length) return [];
+    return [{ index: move.index, attribute: move === parent ? fallback! : attr, steps: transferSteps(move, transferName) }];
+  });
   const claim = playback ? playbackOrigin(cues, index, id, fallback ?? attr) : undefined;
   const start = Math.max(source?.index ?? 0, parent?.index ?? 0);
   let next: number | undefined;
@@ -159,6 +166,6 @@ export function attributeSource(
     ? 'Stored target before fades, masters and live overrides.'
     : 'Inputs for this cue. Motion, blending and live overrides can change the output.');
   return {
-    ...trace, ...resolved, claim, start, next, nextLane, notes,
+    ...trace, ...resolved, claim, start, next, nextLane, notes, transfers,
   };
 }

@@ -30,6 +30,7 @@ import { cuePreserves, layerPreserves } from './programming';
 import { fieldKept, fieldSource } from './programFields';
 import { cook } from './recipeDesk';
 import { touringChart } from './touring';
+import { transferSteps } from './transferHistory';
 import {
   attributeLabel,
   preserveTrackingInterval,
@@ -54,6 +55,7 @@ export type CadModeTrace = {
   last?: number;
   playback?: number;
   followers?: number[];
+  transfers?: ReturnType<typeof transferSteps>;
 };
 export type CadModeImpact = {
   muted: boolean;
@@ -338,6 +340,7 @@ export function cadModeImpact(
             kind: 'Tracking',
             attribute: attr,
             detail,
+            ...(move.transfers?.length ? { transfers: transferSteps(move) } : {}),
             protected: preserveTrackingInterval(move, true),
             owner: move.owner,
           },

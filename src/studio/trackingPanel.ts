@@ -97,7 +97,8 @@ function cell(t: Trace | undefined, index: number, attr: Attribute, num: (i: num
   const bar = isLevel(attr) && typeof t?.value === 'number' ? `<b style="width:${t.value * 100}%"></b>` : '';
   const name = trackLabel(t, attr);
   const resolved = t?.value == null && fallback ? fallback : name;
-  const tip = t ? num(t.index) + ' · ' + describeMove(t, attr).replace(name, resolved) : 'No stored value';
+  const tip = t ? num(t.index) + ' · ' + describeMove(t, attr).replace(name, resolved) +
+    (t.transfers?.length ? ' · Transfer history available' : '') : 'No stored value';
   const value = esc(resolved);
   return `<button type="button" class="tk-cell ${local ? 'tk-stored' : t ? 'tk-carry' : ''}" data-t-lane="${attr}" title="${esc(tip)}"
     aria-label="${num(index)} ${attributeLabel(attr)} ${value} · ${esc(tip)}">${bar}${color}${value}
@@ -188,6 +189,10 @@ export function openTracking(
         <h3 id="tk-title"></h3>
         <div class="tk-tabs"><button type="button"></button><button type="button"></button></div>
         <div id="tk-origin"></div>
+        <details id="tk-transfers" hidden>
+          <summary id="tk-transfer-label"></summary>
+          <div id="tk-transfer-list" role="region" aria-labelledby="tk-transfer-label"></div>
+        </details>
         <details id="tk-trace">
           <summary><span id="tk-trace-label"></span></summary>
           <div id="tk-history"></div>
@@ -382,6 +387,35 @@ export function openTracking(
     }
     first = false;
   }
+  function showTransfers(trace: ReturnType<typeof attributeSource>) {
+    const panel = field('transfers'), list = field('transfer-list');
+    const count = trace.transfers.reduce((n, group) => n + group.steps.length, 0);
+    panel.hidden = count === 0;
+    list.replaceChildren();
+    if (!count) return;
+    field('transfer-label').textContent = 'Transfer history (' + count + ')';
+    list.tabIndex = count > 2 ? 0 : -1;
+    list.scrollTop = 0;
+    for (const group of trace.transfers) {
+      const move = group.attribute === attr ? trace.source! : trace.parent!;
+      const title = document.createElement('div');
+      title.textContent = [
+        attributeLabel(group.attribute),
+        (group.index === index ? 'Stored at ' : 'Inherited from ') + num(group.index),
+        move.kind === 'restore' ? 'Restore' : move.value === null && 'Release',
+        move.protected && 'Protected',
+      ].filter(Boolean).join(' · ');
+      const steps = document.createElement('ol');
+      for (const step of group.steps) {
+        const item = document.createElement('li');
+        const detail = document.createElement('small');
+        detail.textContent = step.detail;
+        item.append(step.route, detail);
+        steps.append(item);
+      }
+      list.append(title, steps);
+    }
+  }
   function showTrace(trace: ReturnType<typeof attributeSource>) {
     const cues = current();
     const { source, parent, claim, start, fallback, effective, next, nextLane, title, contributions, notes } = trace;
@@ -458,12 +492,14 @@ export function openTracking(
       : 'No stored move';
     if (parent?.value != null)
       field('origin').append(' · Fixture ' + trackLabel(parent, parentKey) + ' from ' + num(parent.index));
+    showTransfers(trace);
     showTrace(trace);
     if (active)
       btn('jump').onclick = () => {
         keepPending();
         index = active.index;
         reset();
+        if (!field('transfers').hidden) field('transfer-label').focus({ preventScroll: true });
       };
     lock.checked = active?.index === index ? !!active.protected : true;
     let hint: string;

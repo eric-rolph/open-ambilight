@@ -119,6 +119,10 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
     if (source) lines.push(num(source.index) + ' · ' + describeMove(source, key));
     if (parent && fallback)
       lines.push('Fixture ' + fallback + ' · ' + num(parent.index) + ' · ' + describeMove(parent, fallback));
+    for (const group of data.transfers) {
+      lines.push('Transfer history · ' + attributeLabel(group.attribute) + ' · ' + num(group.index));
+      for (const step of group.steps) lines.push(step.route, step.detail);
+    }
     if (claim?.reclaimed !== undefined) lines.push('Reclaimed at ' + num(claim.reclaimed));
     if (claim && claim.index !== data.effective?.index) lines.push('Playback claim · ' + num(claim.index));
     lines.push(...data.contributions);

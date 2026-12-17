@@ -13,13 +13,23 @@ type Actions = {
 const names = { blocked: 'Blocked', precision: 'Lower precision', review: 'Review', preserved: 'Preserved' };
 const size = 32;
 
-function trace(row: CadModeTrace, show: Show) {
+function matchesTransfer(row: CadModeTrace, query: string) {
+  return !!query && row.transfers?.some(step => [step.route, step.detail].join(' ').toLowerCase().includes(query));
+}
+
+function trace(row: CadModeTrace, show: Show, query: string) {
   const total =
     row.playback === undefined
       ? show.cues.length
       : show.executors?.find((x) => x.slot === row.playback)?.steps.length;
   const start = row.first,
     end = row.last ?? start;
+  const history = row.transfers?.length
+    ? `<details${matchesTransfer(row, query) ? ' open' : ''}>
+        <summary>Transfer history (${row.transfers.length})</summary>
+        ${row.transfers.map(step => `<div>${esc(step.route)}<small>${esc(step.detail)}</small></div>`).join('')}
+      </details>`
+    : '';
   const span =
     start && end && total
       ? `<div class="mi-span" aria-hidden="true"><i style="margin-left:${(100 * (start - 1)) / total}%;width:${(100 * (end - start + 1)) / total}%"></i></div>
@@ -28,7 +38,7 @@ function trace(row: CadModeTrace, show: Show) {
   return `<li data-impact-status="${row.status}" data-protected="${row.protected}">
     <div><strong>${names[row.status]}</strong><small>${esc(row.kind)}</small></div>
     <div><b>${esc(row.label)}</b>${span}</div>
-    <div>${esc(row.detail)}<small>${row.protected ? '<em>Protected</em>' + (row.owner ? ' · ' : '') : ''}${esc(row.owner || '')}</small></div>
+    <div>${esc(row.detail)}<small>${row.protected ? '<em>Protected</em>' + (row.owner ? ' · ' : '') : ''}${esc(row.owner || '')}</small>${history}</div>
   </li>`;
 }
 
@@ -138,7 +148,7 @@ export function inspectCadMode(
           )
           .join('')}
       </select>
-      <input type="search" id="mi-impact-search" aria-label="Search instructions" placeholder="Find a cue, control or owner">
+      <input type="search" id="mi-impact-search" aria-label="Search instructions" placeholder="Cue, control, owner or address">
       <span role="status" id="mi-impact-count"></span>
     </div>
     <ol tabindex="0" aria-label="Stored instructions"></ol>
@@ -162,7 +172,8 @@ export function inspectCadMode(
         (r) =>
           (filter.value === 'all' ||
             (filter.value === 'protected' ? r.protected : filter.value === r.status)) &&
-          (!q || [r.label, r.kind, r.attribute, r.detail, r.owner].join(' ').toLowerCase().includes(q)),
+          (!q || [r.label, r.kind, r.attribute, r.detail, r.owner].join(' ').toLowerCase().includes(q) ||
+            matchesTransfer(r, q)),
       );
       const start = page * size,
         end = Math.min(start + size, matched.length);
@@ -173,7 +184,7 @@ export function inspectCadMode(
       list.innerHTML =
         matched
           .slice(start, end)
-          .map((r) => trace(r, show))
+          .map((r) => trace(r, show, q))
           .join('') ||
         '<li>' +
           (rows.length ? 'No matching instructions.' : 'No stored instructions for this fixture.') +

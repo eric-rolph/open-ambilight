@@ -179,6 +179,18 @@
   & li small {
     margin-top: 3px;
   }
+  & li details {
+    max-height: none;
+    overflow: visible;
+  }
+  & li details div {
+    margin-top: 6px;
+    color: #f2f3ff;
+  }
+  & li summary:focus-visible {
+    outline: 2px solid var(--good);
+    outline-offset: 1px;
+  }
   & .mi-span {
     height: 4px;
     margin-top: 7px;
