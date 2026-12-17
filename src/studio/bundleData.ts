@@ -648,6 +648,13 @@ export function bundleSummary(b: ProductionBundle): string {
         const count = b.wallScore.score.scenes.length;
         stats += ' · ' + count + (count === 1 ? ' wall cut' : ' wall cuts') +
           (projectWall(b) ? '' : ' (recording mismatch)');
+        const locks = b.wallScore.mapping;
+        if (locks?.length) {
+          const panels = new Set(fixtures.filter(f => f.kind === 'matrix').map(f => f.id));
+          const missing = locks.filter(entry => !panels.has(entry.id)).length;
+          stats += ' · ' + locks.length + (locks.length === 1 ? ' cabinet lock' : ' cabinet locks');
+          if (missing) stats += ' (' + missing + ' without a matching panel)';
+        }
       }
       if (b.kind === 'show' && b.lyrics?.length)
         stats += ' · ' + b.lyrics.length + (b.lyrics.length === 1 ? ' lyric line' : ' lyric lines');

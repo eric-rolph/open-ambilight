@@ -5,7 +5,7 @@ import { recordingHash, nightfallRecordingShow } from '../nightfallRecording';
 import { bindWall, projectWall } from '../projectWall';
 import { createShow } from '../presets';
 import { buildPlan, planContext, suggestPlan, UnchangedPlan } from '../showPlan';
-import { wallCommand, wallPhrase, wallSource, wantsWall } from '../wallCommands';
+import { guardWall, wallCommand, wallPhrase, wallSource, wantsWall } from '../wallCommands';
 import { suggestWall, suggestWallTrack, wallRequestCount } from '../wallDirection';
 import { wallFrame } from '../../walls/score';
 
@@ -30,6 +30,21 @@ const decision = { look: 'Crown', palette: 'silver', speed: 125, gain: 80, trans
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Editable video wall steps', () => {
+  it('allows moves and mutes but prevents assistant drafts from losing or reassigning locked panels', () => {
+    const show = buildPlan(stored(), pos, 'add 2 matrix center 64').show;
+    const panel = show.fixtures.at(-1)!;
+    const address = 'fixtures ' + show.fixtures.length;
+    show.wallScore!.mapping = [{ id: panel.id, uv: [0.25, 0.5, 0.5, 0, 0, 1] }];
+    const moved = buildPlan(show, pos, address + ' position 30 20 80').show;
+    expect(moved.fixtures.at(-1)!.x).toBe(0.3);
+    moved.fixtures.at(-1)!.enabled = false;
+    expect(() => guardWall(show, moved)).not.toThrow();
+    expect(() => buildPlan(show, pos, address + ' remove')).toThrow(/locked video wall/);
+    expect(() => buildPlan(show, pos, address + ' swap rivale-42')).toThrow(/locked video wall/);
+    const dormant = { ...show, fixtures: show.fixtures.slice(0, -1) };
+    expect(() => guardWall(dormant, show)).toThrow(/locked video wall/);
+  });
+
   it('attaches a detached copy of the automatic score, reviews the real shot and leaves fixture programming alone', () => {
     const s = night();
     const p = buildPlan(
@@ -180,6 +195,27 @@ describe('Editable video wall steps', () => {
 });
 
 describe('Bounded wall directions', () => {
+  it('keeps cabinet locks private and intact through direction, shot edits and a lighting rescore', async () => {
+    const show = stored();
+    show.wallScore!.mapping = [{ id: 'private-panel', uv: [0.2, 0.5, 0.4, 0, 0, 1] }];
+    const before = structuredClone(show.wallScore);
+    const request = local({ shots: [decision] });
+    const prompt = 'Video wall shot 3';
+    const suggest = () => suggestWall(show, 0, prompt, new AbortController().signal);
+    const line = await suggest();
+    expect(JSON.stringify(request.mock.calls)).not.toContain('private-panel');
+    const next = buildPlan(show, pos, line + '\nwall 3 gain 68\nrescore nocturne').show;
+    expect(projectWall(next)!.scenes[2].gain).toBe(68);
+    expect(next.wallScore!.mapping).toEqual(before!.mapping);
+    expect(next.wallScore!.mapping).not.toBe(show.wallScore!.mapping);
+    expect(show.wallScore).toEqual(before);
+    expect(() => buildPlan(show, pos, 'start arena')).toThrow(/locked video wall/);
+    expect(() => buildPlan(show, pos, 'duration 240')).toThrow(/locked video wall/);
+    const pending = suggest();
+    show.wallScore!.mapping[0].uv[0] += 0.1;
+    await expect(pending).rejects.toThrow(/changed/);
+  });
+
   it('retains direct opening, ending and drop intentions even if the model drifts, without retargeting a pin', async () => {
     const show = buildPlan(stored(), pos, 'wall 1 pin').show;
     local({ shots: Array(8).fill({ ...decision, transition: 'hit' }) });

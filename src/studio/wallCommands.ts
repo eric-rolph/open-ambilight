@@ -194,6 +194,19 @@ export function wallStatus(show: Show) {
 }
 
 export function guardWall(before: Show, next: Show) {
+  const locks = before.wallScore?.mapping;
+  if (locks?.length) {
+    // Assistant drafts may move or mute panels. Keep a dormant lock from
+    // attaching to an unrelated new fixture and leave remapping to CAD review.
+    const panels = (s: Show) => new Set(s.fixtures.filter((f) => f.kind === 'matrix').map((f) => f.id));
+    const left = panels(before), right = panels(next);
+    if (
+      locks.some(({ id }) => left.has(id) !== right.has(id)) ||
+      JSON.stringify(locks) !== JSON.stringify(next.wallScore?.mapping) ||
+      (projectWall(before) && !projectWall(next))
+    )
+      throw Error('That would change or detach locked video wall cabinets. Review the cabinet layout first.');
+  }
   const protectedShots = before.wallScore?.score.scenes.some((c) => c.pinned);
   if (protectedShots && (!next.wallScore || (projectWall(before) && !projectWall(next))))
     throw Error(

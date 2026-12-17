@@ -275,13 +275,17 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     optional('music/Cue monitor.maxpat', () => strToU8(maxCueMonitor(show.cues.length)),
       'Open in Max 9 beside cues.mid to check incoming text and marker count. No hardware output.');
   if (recovery.wallScore) {
-    const { score, music, duration } = recovery.wallScore;
+    const { score, music, duration, mapping } = recovery.wallScore;
     notes.push(
       'Wall Studio · ' + duration + ' s · ' + music,
       projectWall(recovery)
         ? 'The wall uses the same recording and duration as the show.'
         : 'Offline wall. These cuts refer to a different recording or duration. Restore the original track before editing.',
       'Media is not included. Relink numbered slots in Wall Studio. Laser choices are simulations only.',
+    );
+    if (mapping?.length) notes.push(
+      'Cabinet locks follow fixture IDs in production.json. The editorial files omit cabinet placement.',
+      'Restore the entire production to retain image coordinates, including those for absent fixtures.',
     );
     optional('video/wall.json', () => {
       const bytes = strToU8(saveList(score, music, duration));
