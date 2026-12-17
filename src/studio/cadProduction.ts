@@ -1,5 +1,6 @@
 import { alignedMusic, followPickups, sectionCommand, type Passage } from './sectionScore';
-import { adaptedReplacements, rehearsalIds, spareIds, type CadAdaptation } from './cadAdapt';
+import { applyAimHolds } from './cadAimHold';
+import { routedReplacements, rehearsalIds, spareIds, type CadAdaptation } from './cadAdapt';
 import { validateShow, type Show } from './model';
 import { buildPatch } from './patch';
 import { assertProgramKept } from './programming';
@@ -87,7 +88,8 @@ export function prepareProduction(
 ) {
   if (style !== '' && !Object.hasOwn(styles, style)) throw Error('Choose a listed score style.');
   // Never pass a shared CAD object to mutable preparation or palette cleanup.
-  const equipment = adaptedReplacements(cad, choices, adaptations);
+  const routed = routedReplacements(cad, choices, adaptations);
+  const equipment = applyAimHolds(routed, adaptations);
   const detached = detachEdits(equipment);
   if (detached) throw Error('Resolve the edited palette links in Studio before preparing this revision.');
   const modes = new Set(choices.keys());
@@ -115,6 +117,7 @@ export function prepareProduction(
     planned,
     receivers: new Set([...affected].filter(id => !modes.has(id))),
     auditionIds: new Set(design.fixtures.filter((f) => f.enabled && affected.has(f.id)).map((f) => f.id)),
+    routed,
     equipment,
     show,
     changed,

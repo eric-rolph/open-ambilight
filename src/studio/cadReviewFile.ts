@@ -29,8 +29,12 @@ const adaptationFormat = 'open-ambilight/cad-review-3';
 // a transfer without regenerating that head and reserving its footprint.
 const spareFormat = 'open-ambilight/cad-review-4';
 
+// Older readers must not silently discard cue-level beam positions.
+const aimFormat = 'open-ambilight/cad-review-5';
+
 function productionVersion({ adaptations }: Pick<SavedProduction, 'adaptations'>) {
   if (!adaptations) return productionFormat;
+  if (adaptations.some(([, plan]) => plan.holds?.length)) return aimFormat;
   return adaptations.some(([, plan]) => plan.spare) ? spareFormat : adaptationFormat;
 }
 
@@ -346,7 +350,7 @@ export async function readCadReview(
   } catch {
     throw Error('Cannot read this file. Choose a saved CAD review in JSON format.');
   }
-  const adapted = data?.format === adaptationFormat || data?.format === spareFormat;
+  const adapted = data?.format === adaptationFormat || data?.format === spareFormat || data?.format === aimFormat;
   const full = adapted || data?.format === productionFormat;
   fields(data, [
     'format',

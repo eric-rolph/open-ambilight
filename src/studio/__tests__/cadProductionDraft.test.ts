@@ -279,6 +279,33 @@ function spareRig(playback?: number) {
 }
 
 describe('planned receivers in CAD review files', () => {
+  it.each([false, true])('binds a cue target to its receiver, route and original drawing (new unit %s)', async (extra) => {
+    const { show, request, adaptation } = extra ? spareRig() : adaptedRig();
+    const to = adaptation.routes[0].to;
+    const point = { index: 0, to, x: 5.34, depth: 2.18 };
+    adaptation.holds = [point];
+    const study = await inspect(show);
+    const original = serializeNative(show);
+    const file = await saveCadReview(show, study, defaultCad, request);
+    const data = JSON.parse(file);
+    expect(data.format).toBe('open-ambilight/cad-review-5');
+    const { production } = await readCadReview(file, show, study);
+    expect(production).toEqual(request);
+    const ready = adaptedReplacements(show, production!.choices, production!.adaptations);
+    expect(ready.cues[0].tracking?.[to].pan).toMatchObject({ protected: true, owner: 'operator' });
+    expect(ready.cues[1].tracking?.[to].tilt?.value).toBeNull();
+    expect(ready.fixtures.find(f => f.id === to)?.enabled).toBe(false);
+    delete data.checksum;
+    const invalid = structuredClone(data);
+    invalid.format = 'open-ambilight/cad-review-' + (extra ? '4' : '3');
+    await expect(readCadReview(JSON.stringify(await recalculate(invalid)), show, study)).rejects.toThrow();
+    for (const holds of [[], [point, point], [{...point, pan: -5}], [{...point, x: 600}],
+      [{...point, to: 'a'}], [{...point, index: show.cues.length}], [{...point, depth: null}]]) {
+      data.production.adaptations[0][1].holds = holds;
+      await expect(readCadReview(JSON.stringify(await recalculate(data)), show, study)).rejects.toThrow();
+    }
+    expect(serializeNative(show)).toBe(original);
+  });
   it.each([undefined, 7])(
     'rebuilds a muted receiver and its protected move on playback %s',
     async (slot) => {

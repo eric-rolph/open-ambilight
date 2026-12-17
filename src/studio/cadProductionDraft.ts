@@ -1,4 +1,5 @@
 import { scoreFingerprint } from './assistantVersions';
+import { assertAimHold } from './cadAimHold';
 import { adaptedReplacements, type CadAdaptation } from './cadAdapt';
 import { assertSpare, spareId } from './cadSpare';
 import { validAttribute } from './tracking';
@@ -89,7 +90,8 @@ function readAdaptations(show: Show, modes: Map<string, string>, entries: Settin
     // The drawing has no corresponding receiver for a planned spare. Only this
     // source may use its derived ID. Rig definitions must come from the catalogue.
     const addsSpare = Object.hasOwn(plan, 'spare');
-    check(Object.keys(plan).length === (addsSpare ? 4 : 3));
+    const targets = Object.hasOwn(plan, 'holds');
+    check(Object.keys(plan).length === (addsSpare ? 4 : 3) + Number(targets));
     if (addsSpare) assertSpare(plan.spare);
     const receiver = addsSpare ? spareId(id) : undefined;
     if (receiver) check(!ids.has(receiver));
@@ -113,6 +115,15 @@ function readAdaptations(show: Show, modes: Map<string, string>, entries: Settin
       seen.add(source);
     }
     if (receiver) check(plan.routes.some((route) => route.to === receiver));
+    if (targets) {
+      const points = plan.holds;
+      check(Array.isArray(points) && points.length > 0 && points.length <= plan.routes.length * show.cues.length);
+      const receivers = new Set(plan.routes.map(r => r.to));
+      for (const p of points) {
+        assertAimHold(p);
+        check(receivers.has(p.to) && p.index < show.cues.length);
+      }
+    }
     result.set(id, plan);
   }
   return result;

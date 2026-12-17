@@ -1,4 +1,5 @@
 import { type Show, validateShow } from './model';
+import { applyAimHolds, type AimHold } from './cadAimHold';
 import { adaptationCandidate, cadCandidate, cadReplacements, finalizeCadPatch } from './cadReplacements';
 import { cadModeImpact, type CadModeTrace } from './cadModeImpact';
 import { applyCadRoutes, cadRouteNeeds, type CadRoute } from './cadRoute';
@@ -26,7 +27,7 @@ export function adaptationPreview(show: Show, id: string, choices: Choices, adap
   };
 }
 
-export type CadAdaptation = { key: string; routes: CadRoute[]; acknowledged: string[]; spare?: CadSpare };
+export type CadAdaptation = { key: string; routes: CadRoute[]; acknowledged: string[]; spare?: CadSpare; holds?: AimHold[] };
 type Decisions = ReadonlyMap<string, CadAdaptation>;
 type Choices = ReadonlyMap<string, string>;
 type Group = { key: string; label: string; detail: string; rows: CadModeTrace[] };
@@ -142,6 +143,11 @@ export function adaptationPlan(show: Show, id: string, key: string, choices: Cho
 /** Replay only intent against the current rig. A saved file cannot supply
  * fixture definitions, suppress warnings, or inject a previous compiled cue. */
 export function adaptedReplacements(show: Show, choices: Choices, adaptations?: Decisions): Show {
+  return applyAimHolds(routedReplacements(show, choices, adaptations), adaptations);
+}
+
+// Keep the pre-correction rig for checking operator ownership when editing an existing target.
+export function routedReplacements(show: Show, choices: Choices, adaptations?: Decisions): Show {
   if (!adaptations?.size) return cadReplacements(show, choices);
   const spares = new Map<string, CadSpare>();
   const planned = spareIds(adaptations);
