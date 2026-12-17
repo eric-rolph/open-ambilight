@@ -638,6 +638,17 @@ export class ShowEngine {
     this.marks = undefined;
   }
 
+  /** Reuse a prepared immutable rig only for detached timeline samples.
+   * Without motionTime the drives snap to each requested pose. Discard
+   * the concert layers' onset, laser and particle state as well as any
+   * phase offsets and prepositioning decisions from the previous seek. */
+  resetScoreHistory() {
+    this.tables.clear();
+    this.speedMasters.clear();
+    this.invalidateMarks();
+    this.recalls = new RecallMix();
+  }
+
   private bindPixels(fixtures: Fixture[]) {
     this.surfaceRig = fixtures;
     this.surfaces.clear();

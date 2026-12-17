@@ -25,6 +25,17 @@ export function renderScoreSample(engine: ShowEngine, show: Show, time: number, 
   return { frame, index, age };
 }
 
+/** One immutable show per side of a moving comparison. The frame is
+ * borrowed until the next call. The worker clones it before advancing. */
+export function scoreSampler(show: Show) {
+  const engine = new ShowEngine();
+  engine.prepare(show.fixtures);
+  return (time: number, audio: AudioAnalysisFrame) => {
+    engine.resetScoreHistory();
+    return renderScoreSample(engine, show, time, audio).frame;
+  };
+}
+
 function snapshot(show: Show, time: number, audio: AudioAnalysisFrame) {
   const patch = buildPatch(show.fixtures);
   if (!patch.valid) throw Error(patch.errors[0] ?? 'Check the patch.');
