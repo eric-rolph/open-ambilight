@@ -12,9 +12,15 @@ type Start = {
   fraction: number;
 };
 export type CadRequest =
-  Start | { kind: 'next' } | { kind: 'locate'; fraction: number } | { kind: 'channels'; request: number };
+  | Start
+  | { kind: 'replay'; tick: number }
+  | { kind: 'next' }
+  | { kind: 'locate'; fraction: number }
+  | { kind: 'channels'; request: number };
 export type CadResponse =
-  { sample: CadTimeline['current'] } | { error: string } | { channels: CadChannels; request: number };
+  | { sample: CadTimeline['current'] }
+  | { error: string }
+  | { channels: CadChannels; request: number };
 
 let clock: CadTimeline | undefined;
 let source: Start | undefined;
@@ -36,6 +42,14 @@ host.onmessage = ({ data }) => {
       return;
     }
     if (!clock) throw Error('No current frame.');
+    if (data.kind === 'replay') {
+      // Recreate the same history as the scan. An ordinary seek would snap
+      // both yokes to the target and could hide a mid-fade intersection.
+      clock = cadTimeline(source.before, source.after, source.index, source.music);
+      for (let n = 0; n < data.tick && !clock.current.last; n++) clock.next();
+      host.postMessage({ sample: clock.current });
+      return;
+    }
     if (data.kind === 'channels') {
       const channels = clock.channels();
       host.postMessage({ channels, request: data.request }, { transfer: [channels.data.buffer] });
