@@ -22,6 +22,18 @@ For editable output to patched LEDs, use [Studio → Assistant → Pixel design]
 
 Start with one complete rehearsal. A visual artist, lighting director and camera operator should be able to review the same frame, make different edits and recall it tomorrow. A home user should be able to drag a photo onto a surface, press play and change the look without opening a patch sheet.
 
+## Take a video wall to a new rig
+
+**CAD revision** can compare an MVR return against the current show and the original drawing. Finish pairing fixtures and resolve position conflicts first. **Video wall** appears when the drawing affects the artwork or the project carries cabinet locks.
+
+1. Choose a shot. A pin protects the creative edit. Each rectangle on the two images shows the part of that shot sampled by one active cabinet. The coverage estimate counts overlapping regions once on a 960 × 480 mask. It cannot tell you whether an audience can see that part of the image. For the physical spacing, use **Compare in 3D**.
+2. **Fit to new wall** stretches the projection across the new installation, including gaps. **Keep original crops** attaches the old picture coordinates to matching active cabinet IDs. New cabinets use the new fit. On the stock Nightfall rig, choosing either saves the demo shots with your revision. Leaving the demo unlinked can remove the scenic screen on a different rig.
+3. Click a cabinet in the image or choose its patch number. **Use picture from** can copy any original crop or refit this one panel. These choices take priority over the wall setting. **Reset** drops the proposed framing changes. Assign muted cabinets individually. Their crops stay offline until the fixtures are enabled. Neither a crop nor an assignment enables equipment.
+4. **Compare in 3D** jumps both stages to the same moment inside the shot. **Prioritize artwork** rehearses the show even when the underlying fixture data differs. Clear it to inspect differences in the pixel program. Blackouts and dedicated pixel content take precedence. The generator still omits external media and custom recording response.
+5. **Save CAD review** keeps the decisions for the same show and drawings. Reopen those files to resume the comparison. **Apply production** combines the rig, score and framing edits in one undo step. Save the native show to keep the mapping through later edits. A wall-only JSON, OTIO or EDL file describes the shots independently of the rig.
+
+These choices are for visual rehearsal. Crops do not drive a video processor or alter DMX output. Changing fixture positions can independently change a spatial pixel effect. Inspect both the stage and the channel comparison.
+
 ## Play the pattern score
 
 **Playback includes flashing lights.** [Start just before the drop](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=27&panel=looks) and press Play. [Compare the scenic version](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=27&panel=looks&cut=scenic) at the same point. The main Nightfall demo uses the same pattern score. In Studio, switch between **Patterns**, **Scenery** and **Club cut** under GPU settings.
