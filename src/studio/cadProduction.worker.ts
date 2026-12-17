@@ -5,7 +5,7 @@ import {
   type ProductionReview,
 } from './cadProduction';
 import type { Passage } from './sectionScore';
-import { cadReplacements } from './cadReplacements';
+import { adaptedReplacements, rehearsalIds, type CadAdaptation } from './cadAdapt';
 import type { Show } from './model';
 import type { SongMap } from './songScan';
 
@@ -17,6 +17,7 @@ export type Request = {
   music?: SongMap;
   suggest: boolean;
   sections?: Passage[];
+  adaptations?: Map<string, CadAdaptation>;
 };
 export type Response = { error: string } | { review: ProductionReview } | { context: string };
 const host = self as unknown as {
@@ -27,9 +28,16 @@ host.onmessage = ({ data }) => {
   try {
     const { show, choices, style, music, suggest, active } = data;
     if (suggest) {
-      const design = virtualReplacements(active, cadReplacements(show, choices), new Set(choices.keys()));
+      const design = virtualReplacements(
+        active,
+        adaptedReplacements(show, choices, data.adaptations),
+        rehearsalIds(choices, data.adaptations),
+      );
       host.postMessage({ context: productionContext(design, music) });
-    } else host.postMessage({ review: prepareProduction(show, choices, style, music, active, data.sections) });
+    } else
+      host.postMessage({
+        review: prepareProduction(show, choices, style, music, active, data.sections, data.adaptations),
+      });
   } catch (error) {
     host.postMessage({
       error: error instanceof Error ? error.message : 'Could not prepare the proposed revision.',

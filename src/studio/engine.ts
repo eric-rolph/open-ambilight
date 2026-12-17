@@ -1110,7 +1110,7 @@ export class ShowEngine {
           fitBeam(f.personality, preview);
           fitBeam(f.personality, physical);
         }
-        if (show.equipmentPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!, time);
+        if (show.equipmentPreview || f.matchedPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!, time);
         const visual = this.drives.get(f.id)!.update(preview, p.motionTime);
         const goal = motorPose(f,physical);
         if (probe) {

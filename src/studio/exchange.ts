@@ -46,6 +46,7 @@ const COLUMNS = {
   prismFit: 'Prism preview (JSON)',
   bladeFit: 'Blade calibration (JSON)',
   photometry: 'Open white photometry (JSON)',
+  matchedPreview: 'Match preview to fixture',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
 const optional = new Set<keyof Fixture>([
@@ -54,6 +55,7 @@ const optional = new Set<keyof Fixture>([
   'prismFit',
   'bladeFit',
   'photometry',
+  'matchedPreview',
   'zoom',
   'focusDistance',
   'gobo',
@@ -110,7 +112,7 @@ const jsonColumns = {
 const isJsonColumn = (key: keyof Fixture): key is keyof typeof jsonColumns => Object.hasOwn(jsonColumns, key);
 export function exportCsv(fixtures: readonly Fixture[]): string {
   validateRig([...fixtures]);
-  const columns = keys.filter(k => (k !== 'accessory' && k !== 'prismFit' && k !== 'bladeFit' && k !== 'photometry') || fixtures.some(f => f[k]));
+  const columns = keys.filter(k => k === 'matchedPreview' ? fixtures.some(f => f[k] !== undefined) : (k !== 'accessory' && k !== 'prismFit' && k !== 'bladeFit' && k !== 'photometry') || fixtures.some(f => f[k]));
   const rows = fixtures.map((f, i) =>
     [
       i + 1,
@@ -322,7 +324,7 @@ function parseCell(key: keyof Fixture, value: string, line: number) {
     if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()) && Number.isFinite(Number(value))) {
       return Number(value);
     }
-  } else if (key === 'enabled') {
+  } else if (key === 'enabled' || key === 'matchedPreview') {
     if (/^(true|yes|1)$/i.test(value.trim())) return true;
     if (/^(false|no|0)$/i.test(value.trim())) return false;
   } else {

@@ -69,7 +69,7 @@ function checkPose(from: Fixture, to: Fixture, pose: Pick<Fixture, MotorAxis>, w
   }
 }
 
-function candidate(f: Fixture, p: Personality): Fixture {
+function replacement(f: Fixture, p: Personality, adaptive: boolean): Fixture {
   const fail = (reason: string) => Error(f.name + ' · ' + reason + ' Choose a compatible mode in Patch.');
   if (f.personality && !modes.has(f.personality.catalog!))
     throw fail('A custom channel map requires individual review.');
@@ -89,18 +89,35 @@ function candidate(f: Fixture, p: Personality): Fixture {
   if (activeBlades(f) || activeFit(f) || activePhotometry(f))
     throw fail('Review the mode-specific calibration in Equipment first.');
   const a = equipment(f), b = equipment(next);
-  for (const key of capabilities)
-    if (a.controls[key] && !b.controls[key]) throw fail(capabilityNames[key] + ' control would be lost.');
-  if (a.range && b.range && (a.range[0] < b.range[0] || a.range[1] > b.range[1]))
-    throw fail('The replacement cannot cover the current zoom range.');
-  if (nativeMap(f.personality) && !sameProduct(f, p))
-    throw fail('Native blade travel requires the same product.');
-  if (!sameProduct(f, p) && goboWheels.some((wheel) => goboSlots(f, wheel).length))
-    throw fail('Wheel detents require the same product.');
+  if (adaptive) {
+    for (const k of ['pan', 'tilt', 'color', 'pixels'] as const)
+      if (a.controls[k] && !b.controls[k]) throw fail(capabilityNames[k] + ' control would be lost.');
+  } else {
+    for (const key of capabilities)
+      if (a.controls[key] && !b.controls[key]) throw fail(capabilityNames[key] + ' control would be lost.');
+    if (a.range && b.range && (a.range[0] < b.range[0] || a.range[1] > b.range[1]))
+      throw fail('The replacement cannot cover the current zoom range.');
+    if (nativeMap(f.personality) && !sameProduct(f, p))
+      throw fail('Native blade travel requires the same product.');
+    if (!sameProduct(f, p) && goboWheels.some((wheel) => goboSlots(f, wheel).length))
+      throw fail('Wheel detents require the same product.');
+  }
   if (a.color === 'RGBW' && b.color !== 'RGBW') throw fail('The white emitter would be lost.');
   checkPose(f, next, f, 'Home');
   carrySettings(f, next.personality!);
   return next;
+}
+
+function candidate(f: Fixture, p: Personality) {
+  return replacement(f, p, false);
+}
+
+/** For inspecting a possible transfer only. Never a stand-alone patch approval. */
+export function adaptationCandidate(f: Fixture, key: string): Fixture {
+  const p = modes.get(key);
+  if (!p || !f.personality?.catalog || f.personality.catalog === key || f.ledCount !== 1)
+    throw Error('Choose a different factory mode on a single-cell fixture.');
+  return { ...replacement(f, p, true), matchedPreview: true };
 }
 
 // Keep the exact operator-specific settings when comparing a proposed mode
@@ -284,8 +301,13 @@ export function cadReplacements(source: Show, choices: ReadonlyMap<string, strin
   const before = new Map(next.fixtures.map((f) => [f.id, f]));
   const after = new Map(before);
   for (const [id, key] of choices) replace(after, id, key);
+  return finalizeCadPatch(next, before, after);
+}
+
+/** Validate the entire patch including all references after any cue moves. */
+export function finalizeCadPatch(next: Show, before: Rig, after: Rig): Show {
   checkPatch(after);
-  if (!choices.size) return next;
+  if (next.fixtures.every(f => after.get(f.id) === f)) return next;
   const changes = reviewProgram(next, before, after);
   next.fixtures = Array.from(after.values());
   for (const [cue, tracking] of changes) cue.tracking = tracking;

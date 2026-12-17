@@ -61,6 +61,8 @@ export const moves = {
   ...housePaths,
 };
 export interface Fixture extends StageFixture {
+  /** Keep shared layer optics constrained to this head after a reviewed substitution. */
+  matchedPreview?: boolean;
   /** Rehearsal only. A fitted lens overrides the nominal beam angle. */
   accessory?: {name:string; transmission:number; angle?:number};
   /** Per-mode optical estimates. Never part of an output calibration. */
@@ -405,6 +407,7 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
   fixtures.forEach((f, i) => {
     if (
       !f ||
+      (f.matchedPreview !== undefined && typeof f.matchedPreview !== 'boolean') ||
       !optics(f) ||
       // Wheel moves are cue and playback instructions, never fixture defaults.
       ['fixedGobo','indexedGobo','secondGobo','prism1','prism2'].some(key => Object.hasOwn(f,key)) ||

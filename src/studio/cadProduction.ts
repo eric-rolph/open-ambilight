@@ -1,5 +1,5 @@
 import { alignedMusic, followPickups, sectionCommand, type Passage } from './sectionScore';
-import { cadReplacements } from './cadReplacements';
+import { adaptedReplacements, rehearsalIds, type CadAdaptation } from './cadAdapt';
 import { validateShow, type Show } from './model';
 import { buildPatch } from './patch';
 import { assertProgramKept } from './programming';
@@ -83,14 +83,16 @@ export function prepareProduction(
   // CAD may have already muted a readdressed fixture before its mode is changed.
   active: ReadonlySet<string> = activeFixtureIds(cad),
   sections?: Passage[],
+  adaptations?: ReadonlyMap<string, CadAdaptation>,
 ) {
   if (style !== '' && !Object.hasOwn(styles, style)) throw Error('Choose a listed score style.');
   // Never pass a shared CAD object to mutable preparation or palette cleanup.
-  const equipment = cadReplacements(cad, choices);
+  const equipment = adaptedReplacements(cad, choices, adaptations);
   const detached = detachEdits(equipment);
   if (detached) throw Error('Resolve the edited palette links in Studio before preparing this revision.');
   const modes = new Set(choices.keys());
-  const design = virtualReplacements(active, equipment, modes);
+  const affected = rehearsalIds(choices, adaptations);
+  const design = virtualReplacements(active, equipment, affected);
   const music = matchingMusic(equipment, map);
   if (style && sections) throw Error('Use a single style or a section score.');
   const line = sections ? sectionCommand(sections, design.cues.length) : style ? 'rescore ' + style : '';
@@ -109,7 +111,8 @@ export function prepareProduction(
   const patch = buildPatch(show.fixtures);
   if (!patch.valid) throw Error(patch.errors[0] || 'Resolve patch conflicts before applying.');
   return {
-    auditionIds: new Set(design.fixtures.filter((f) => f.enabled && modes.has(f.id)).map((f) => f.id)),
+    receivers: new Set([...affected].filter(id => !modes.has(id))),
+    auditionIds: new Set(design.fixtures.filter((f) => f.enabled && affected.has(f.id)).map((f) => f.id)),
     equipment,
     show,
     changed,
