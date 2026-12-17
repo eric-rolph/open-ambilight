@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c0d13">
+  <title>Nightfall · Open Ambilight showcase</title>
+  <meta name="description" content="See a 400-fixture lighting show take shape in Open Ambilight. Watch the full Nightfall film with English captions or jump to a chapter.">
+  <meta property="og:type" content="video.other">
+  <meta property="og:title" content="Nightfall · Open Ambilight">
+  <meta property="og:description" content="Follow a song from its first beat to a simulated 400-fixture performance. 3 min 3 sec. Contains flashing lights.">
+  <meta property="og:image" content="https://eric-rolph.github.io/open-ambilight/film/nightfall.jpg">
+  <meta property="og:url" content="https://eric-rolph.github.io/open-ambilight/showcase.html">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="./studio.svg">
+  <link rel="stylesheet" href="./film/player.css">
+  <script defer src="./film/player.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img src="./studio.svg" width="34" height="34" alt="">Open Ambilight</a>
+    <a class="open" href="./?show=nightfall&amp;mix=showcase">Open in Studio <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+  </header>
+  <main>
+    <div class="stage">
+      <div class="screen">
+        <video id="film" controls playsinline preload="none" width="1920" height="1080" poster="./film/nightfall.jpg"
+          src="./film/nightfall-v1.mp4" aria-label="Nightfall, the Open Ambilight production showcase" aria-describedby="warning">
+          <track kind="captions" srclang="en" label="English" src="./film/nightfall.vtt">
+          <a href="https://github.com/eric-rolph/open-ambilight/releases/download/nightfall-film-1/Open-Ambilight-Nightfall-1080p-Share.mp4">Download the 1080p film</a>
+        </video>
+        <button id="start" aria-label="Play Nightfall" hidden>
+          <svg width="38" height="38" viewBox="0 0 36 36" aria-hidden="true"><path d="M11 6Q9 5 9 8V28Q9 31 11 30L29 20Q32 18 29 16Z"/></svg>
+        </button>
+        <p id="failure" role="alert" hidden>Video unavailable here. <a href="https://github.com/eric-rolph/open-ambilight/releases/download/nightfall-film-1/Open-Ambilight-Nightfall-1080p-Share.mp4">Get the MP4 on GitHub</a></p>
+      </div>
+      <div class="title">
+        <h1>Nightfall</h1>
+        <div class="tools">
+          <button id="share" hidden><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 14 4-4M9 8l3-3a5 5 0 0 1 7 7l-3 3M15 16l-3 3a5 5 0 0 1-7-7l3-3"/></svg><span>Copy link</span></button>
+          <a download="Open-Ambilight-Nightfall-1080p.mp4" href="./film/nightfall-v1.mp4" title="Download the full MP4 (120 MB)"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>MP4</a>
+        </div>
+      </div>
+      <div class="meta">3:03 <span>1080p</span> <span>English captions</span> <span id="warning">Contains flashing lights</span></div>
+      <p class="story">Follow the first drop from the music to the stage. Direct the lights and video together, check the view from row 36, then move eight cabinets without losing the picture.</p>
+      <p class="note">Filmed in Open Ambilight with a simulated Red Rocks stage, a recorded local AI session and a simulated REAPER timing return. Narration is synthesized.</p>
+    </div>
+    <nav aria-label="Film chapters" hidden>
+      <div class="head"><h2>Chapters</h2><output id="elapsed" aria-live="off">0:00 / 3:03</output></div>
+      <div id="chapters"></div>
+    </nav>
+  </main>
+</body>
+</html>

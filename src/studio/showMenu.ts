@@ -1,5 +1,5 @@
 import { guideCommand, performances } from './demoLibrary';
-import { dialog, open, btn, icon, esc, input, type Icon } from './ui';
+import { dialog, open, btn, icon, esc, input, showcaseLink, type Icon } from './ui';
 import type { Show } from './model';
 import { buildPatch, type Patch } from './patch';
 import { clock } from './ui';
@@ -493,7 +493,7 @@ export function project(
         <div class="sm-results"></div>
       </div>
     </div>
-    <div class="sm-foot">${context.olderExtended ? btn('switchHome:extended', 'History', 'Earlier Nightfall') : ''}${olderWorkspace ? btn('switchHome:older', 'History', 'Earlier workspace') : ''}${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}<a class="sm-classic" href="https://eric-rolph.github.io/open-ambilight-classic/" target="_blank" rel="noopener noreferrer">${icon('House', 15)}Classic</a>${btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
+    <div class="sm-foot">${context.olderExtended ? btn('switchHome:extended', 'History', 'Earlier Nightfall') : ''}${olderWorkspace ? btn('switchHome:older', 'History', 'Earlier workspace') : ''}${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}${showcaseLink(true)}<a class="sm-classic" href="https://eric-rolph.github.io/open-ambilight-classic/" target="_blank" rel="noopener noreferrer">${icon('House', 15)}Classic</a>${btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
       <small class="${saved ? '' : 'sm-warning'}">${saved ? 'Local autosave · Keep audio and media separately.' : 'Local save failed. Export before closing.'}</small>
     </div>`,
   );

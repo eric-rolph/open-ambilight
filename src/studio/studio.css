@@ -754,7 +754,27 @@ input[type='range']::-webkit-slider-thumb {
 #camera button[data-act=highlights]:hover { background: #39324f }
 #camera button[data-act=highlights]::after, #camera button.show-link::after { display: none }
 #camera button.show-link { color: var(--cyan) }
-@container (max-width: 548px) {
+#camera .watch-film {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  color: #a4eae8;
+  background: #111e28ed;
+  border: 1px solid #569cae88;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  text-decoration: none;
+  pointer-events: auto;
+}
+#camera .watch-film:hover { background: #1c3a48 }
+@container (max-width: 365px) {
+  #camera .show-transport:has(.watch-film) :is(button, a) { padding-inline: 7px; gap: 4px }
+  #camera .show-transport:has(.watch-film) button[data-act=highlights] svg { display: none }
+}
+@container (max-width: 676px) {
   #camera .show-transport {
     position: absolute;
     bottom: 38px;

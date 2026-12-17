@@ -182,6 +182,7 @@ import { exportPortablePlot } from './portablePlot';
 import { printPlan } from './paper';
 import {
   byId,
+  showcaseLink,
   esc,
   btn,
   input,
@@ -952,6 +953,7 @@ function stageViews() {
     ${offerFullSong() || highlights || olderHome ? `<div class="show-transport">
       ${offerFullSong() ? btn('fullSong', 'Volume2', 'Play from start', 'Play Nightfall from the beginning with sound', 'full-song') : ''}
       ${highlights ? btn('highlights', 'ListVideo', 'Highlights', 'Nightfall · Showcase highlights', '', 'aria-haspopup="dialog"') : ''}
+      ${highlights ? showcaseLink() : ''}
       ${olderHome ? btn('concert:showcase', 'Disc3', 'Showcase', 'Open Nightfall · Showcase separately', 'show-link') : ''}
     </div>` : ''}
     ${home?.switchLabel && mode === 'design' && !expanded && !run && !deskInput.active

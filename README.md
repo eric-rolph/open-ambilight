@@ -1,5 +1,9 @@
 # Open Ambilight Studio 6
 
+[Watch the Nightfall showcase in 1080p](https://eric-rolph.github.io/open-ambilight/showcase.html) · 3 min 3 sec · English captions · Contains flashing lights
+
+[![Watch Nightfall, a 400-fixture Open Ambilight lighting and video showcase](public/film/nightfall.jpg)](https://eric-rolph.github.io/open-ambilight/showcase.html)
+
 **Production lighting design, WebGL 2 volumetric 3D pre-visualization, video wall direction, camera followspot tracking, and local show control — running in the browser and Node.js with no cloud account required.**
 
 [![Build & Deploy](https://github.com/eric-rolph/open-ambilight/actions/workflows/deploy.yml/badge.svg)](https://github.com/eric-rolph/open-ambilight/actions/workflows/deploy.yml)

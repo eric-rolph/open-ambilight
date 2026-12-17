@@ -1,0 +1,73 @@
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+:root {
+  color-scheme: dark;
+  font: 16px/1.5 Inter, "Segoe UI", system-ui, sans-serif;
+  color: #f5f4fd;
+  background: #0c0d13;
+  --line: #2b2c36;
+  --soft: #afb0c3;
+  --ink: #c3b1ff;
+}
+body { width: min(1580px, 93%); margin: auto; padding-bottom: 48px }
+a { text-decoration: none; color: inherit }
+button { font: inherit; cursor: pointer; background: none; border: 0; color: inherit; padding: 0 }
+a:focus-visible, button:focus-visible, video:focus-visible { outline: 3px solid #90ecea; outline-offset: -3px }
+svg { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none }
+header, .title, .tools, .head, .tools > *, .open, .brand { display: flex; align-items: center; gap: 9px }
+header, .title, .head { justify-content: space-between }
+header { padding: 22px 0; border-bottom: 1px solid var(--line); margin-bottom: clamp(18px, 3vw, 42px) }
+.brand { font-size: 20px; font-weight: 680; letter-spacing: -.045em }
+.open { background: #bda9ff; color: #1b1330; font-size: 14px; font-weight: 650; padding: 10px 15px; border-radius: 7px }
+.open:hover { background: #d4c7ff }
+main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(302px, 26%, 385px); gap: clamp(24px, 3vw, 52px) }
+.screen { position: relative; background: black; border-radius: 10px; overflow: hidden }
+video { width: 100%; height: auto; aspect-ratio: 16/9; display: block }
+#start { position: absolute; inset: 0; display: grid; place-items: center; width: 100%; height: 100%; padding-bottom: 5% }
+#start svg { fill: #211837; stroke: none; width: clamp(30px,3vw,42px); height: auto; padding: clamp(13px,1.55vw,23px); box-sizing: content-box; background: #faf8ffed; border-radius: 50%; box-shadow: 0 4px 35px #0009 }
+#start:hover svg { background: #cdbdff }
+#failure { position: absolute; inset: 0; margin: 0; background: #12141ede; display: grid; place-content: center; text-align: center }
+#failure a { text-decoration: underline; color: var(--ink) }
+h1,h2,p { margin: 0 }
+.title { margin-top: clamp(14px, 1.7vw, 30px) }
+h1 { font-size: clamp(30px,3.3vw,52px); font-weight: 640; letter-spacing: -.05em; line-height: 1.15 }
+.tools { gap: 14px; font-size: 14px; font-weight: 540; color: #d2c9f5 }
+.tools > * { min-height: 40px; gap: 6px }
+.tools > *:hover { color: white }
+.meta { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; color: var(--soft); margin-top: 10px; font-size: 14px }
+.meta span { border-left: 1px solid #424354; padding-left: 14px; line-height: 1.1 }
+#warning { color: #ffcf9b }
+.story { margin-top: 20px; max-width: 73ch; color: #e0e1ee; line-height: 1.6 }
+.note { margin-top: 10px; max-width: 88ch; font-size: 13px; color: var(--soft) }
+nav { display:flex; flex-direction:column; align-self:start; max-height: clamp(480px, calc(36vw + 200px), 855px) }
+.head { padding: 0 6px 17px; border-bottom: 1px solid var(--line) }
+h2 { font-size: 20px; letter-spacing: -.03em; font-weight: 630 }
+output, time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--soft) }
+#chapters { margin: 9px -2px 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #505064 transparent; padding-right: 6px }
+#chapters button { display: grid; grid-template-columns: 44px 1fr; align-items: baseline; width: 100%; padding: 13px 11px; font-size: 14px; color: #d4d4e4; text-align: left; border-radius: 6px; line-height: 1.45 }
+#chapters button:hover { background: #21222e }
+#chapters button[aria-current] { background: #2a2340; color: white; box-shadow: inset 3px 0 #bb9cff; font-weight: 580 }
+#chapters button[aria-current] time { color: #cebbff }
+@media (max-width: 910px) {
+  body { width: min(94%, 800px) }
+  main { display: block }
+  .stage { display: flex; flex-direction: column }
+  nav { margin-top: 24px; max-height: none }
+  #chapters { overflow: visible; padding: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .note { font-size: 12px }
+  .story { font-size: 15px }
+}
+@media (max-width: 570px) {
+  header { padding: 14px 0 }
+  .brand { font-size: 16px; gap: 4px }
+  .brand img { width: 25px; height: 25px }
+  .open { font-size: 12px; gap: 4px; padding: 9px }
+  .title { flex-wrap: wrap }
+  .tools, .meta { font-size: 12px; gap: 8px }
+  .tools svg { width: 15px }
+  .meta span { padding-left: 8px }
+  #warning { flex-basis:100%; border: 0; padding-left: 0 }
+  #chapters { display: block }
+  .story { margin-top: 12px }
+  #start svg { width: 24px; padding: 11px }
+}

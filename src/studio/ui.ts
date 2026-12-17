@@ -239,6 +239,14 @@ export function icon(i: Icon, size = 16) {
   return cache.get(key)!;
 }
 export const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+// The local operator kit omits the film. Open a separate tab so the current show stays loaded.
+export function showcaseLink(menu = false) {
+  const site = location.protocol === 'file:' || location.origin === 'http://127.0.0.1:5191'
+    ? 'https://eric-rolph.github.io/open-ambilight/' : './';
+  return `<a href="${site}showcase.html" class="${menu ? 'sm-classic sm-film' : 'watch-film'}"
+    target="_blank" rel="noopener noreferrer" aria-label="Watch the Nightfall film in a new tab"
+    title="Nightfall · 3:03 · Contains flashing lights · Opens in a new tab">${icon('Clapperboard', 15)}${menu ? 'Watch Nightfall' : 'Watch film'}</a>`;
+}
 export { esc };
 export const btn = (a: string, i: Icon | null, label = '', title = label, cls = '', extra = '') =>
   `<button type="button" data-act="${esc(a)}" class="${cls}" title="${esc(title)}" aria-label="${esc(title || label)}" ${extra}>${i ? icon(i) : ''}${esc(label)}</button>`;
