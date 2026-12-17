@@ -298,7 +298,7 @@ function unpackRig(data: Rig): Fixture[] {
   const fixtures = data.fixtures.map((f) => {
     fields(
       f,
-      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost framing focusDistance gobo depth watts circuit cable focus profile pan tilt panRate tiltRate settleSeconds profileIndex mvr pixelFeed accessory prismFit bladeFit photometry',
+      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost framing focusDistance gobo depth watts circuit cable focus profile pan tilt panRate tiltRate settleSeconds zoomRate matchedPreview profileIndex mvr pixelFeed accessory prismFit bladeFit photometry',
     );
     if (f.prismFit !== undefined) fields(f.prismFit, 'catalog circular linear travel rpm');
     if (f.accessory !== undefined) fields(f.accessory, 'name transmission angle');

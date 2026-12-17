@@ -3,7 +3,7 @@ import { callLabel } from './callNumbers';
 import { markable } from './marks';
 import { feedName, physicalBank } from './pixelLook';
 import { sourceFeeds } from './tourPixels';
-import { hasRates, rateAxes, motorTargets, type MotorRates } from './fixtureRates';
+import { hasRates, rateAxes, motorTargets, zoomTravel, canLimitZoom, fullSweep, type MotorRates } from './fixtureRates';
 import { beamInspector } from './beamInspector';
 import { colorInspector, colorStyle } from './arcLayers';
 import './inspectorTools.css';
@@ -150,25 +150,56 @@ export function layerPanel(
       ${btn('duplicateLayer', 'Copy', 'Duplicate')}${btn('removeLayer', 'Trash2', '', 'Delete layer', '', c.layers.length === 1 ? 'disabled' : '')}</div>`;
 }
 
+// Keep the displayed value within the HTML bounds even when rounding the
+// shortest possible sweep to a readable number of significant figures.
+function displaySweep(travel: readonly [number, number], rate: number) {
+  const time = +fullSweep(travel, rate).toPrecision(6);
+  return String(Math.max(fullSweep(travel, 3600), Math.min(fullSweep(travel, 0.01), time)));
+}
+
 export function motorTiming(f: Fixture, fixtures: Fixture[]) {
   const axes = rateAxes(f);
   const measure = (key: keyof MotorRates, label: string) => {
     const settle = key === 'settleSeconds';
-    return field(label, `<input type="number" id="motor-${key}" aria-label="${label}" min="${settle ? 0 : 0.01}" max="${settle ? 60 : 3600}" step="any" value="${f[key] ?? ''}" placeholder="Unknown">`);
+    return field(label, `<input type="number" id="motor-${key}" aria-label="${label}" min="${settle ? 0 : 0.01}" max="${settle ? 60 : 3600}" step="any" inputmode="decimal" value="${f[key] ?? ''}" placeholder="Unset">`);
   };
   const options: Record<string, string> = { one: f.name + ' only' };
   const group = motorTargets(fixtures, f, 'group').length;
   const rig = motorTargets(fixtures, f, 'rig').length;
   if (group > 1) options.group = 'Matching in ' + groups[f.group] + ' (' + group + ')';
   if (rig > group) options.rig = 'Matching across rig (' + rig + ')';
-  return `<p>Enter the angular speed measured on this fixture and the time it takes to settle after moving. These values inform rehearsal estimates. They do not change motor output.</p>
+  const travel = zoomTravel(f);
+  const movement = axes.pan || axes.tilt || f.panRate !== undefined || f.tiltRate !== undefined || f.settleSeconds !== undefined;
+  const lens = travel ? `<h3>Lens travel · ${Math.min(...travel)}–${Math.max(...travel)}°</h3>
+    <div class="pair">
+      ${measure('zoomRate', 'Zoom limit (°/s)')}
+      ${field('Full sweep (s)', `<input id="motor-sweep" aria-label="Full sweep (s)" type="number" min="${fullSweep(travel, 3600)}" max="${fullSweep(travel, 0.01)}" step="any" inputmode="decimal" value="${f.zoomRate ? displaySweep(travel, f.zoomRate) : ''}" placeholder="Unset">`)}
+    </div>
+    <small>Enter speed or full sweep time. The resulting average speed limits zoom in preview and output. Verify travel on the fixture.</small>` : '';
+  return `${movement ? `<p>Use measured pan and tilt speeds for rehearsal estimates.</p>
     <div class="${axes.pan && axes.tilt ? 'trio' : 'pair'}">
     ${axes.pan || f.panRate !== undefined ? measure('panRate', 'Pan °/s') : ''}
     ${axes.tilt || f.tiltRate !== undefined ? measure('tiltRate', 'Tilt °/s') : ''}
-    ${measure('settleSeconds', 'Settle (s)')}</div>
+    ${measure('settleSeconds', 'Settle (s)')}</div>` : ''}
+    ${lens}
     ${field('Apply to', select('motorScope', options, 'one', 'Motor timing selection'))}
-    <small>Blank fields leave existing values intact. Matching uses the patched mode, including muted fixtures. Check that generic fixtures are the same model before applying as a group.</small>
-    <div class="pair">${btn('motorClear', 'RotateCcw', 'Clear measurements', 'Clear measurements', 'box') + btn('motorApply', 'Check', 'Apply timing', 'Apply timing', 'primary')}</div>`;
+    <small>Blank fields keep existing values.${rig > 1 ? ' Matching modes include muted fixtures.' : ''}${!f.personality && rig > 1 ? ' Check that generic fixtures are the same model before applying as a group.' : ''}</small>
+    ${f.zoomRate !== undefined ? btn('motorZoomClear','RotateCcw','Clear zoom limit only','Clear zoom limit only','box') : ''}
+    <div class="pair">${btn('motorClear', 'RotateCcw', 'Clear all timing', 'Clear all timing', 'box') + btn('motorApply', 'Check', 'Apply timing', 'Apply timing', 'primary')}</div>`;
+}
+
+/** Keep the exploratory sweep time local. Only the rate is saved. */
+export function linkZoomSweep(dialog: HTMLDialogElement, f: Fixture) {
+  const travel = zoomTravel(f);
+  const rate = dialog.querySelector<HTMLInputElement>('#motor-zoomRate');
+  const sweep = dialog.querySelector<HTMLInputElement>('#motor-sweep');
+  if (!travel || !rate || !sweep) return;
+  rate.oninput = () => {
+    sweep.value = rate.value && rate.validity.valid ? displaySweep(travel, rate.valueAsNumber) : '';
+  };
+  sweep.oninput = () => {
+    rate.value = sweep.value && sweep.validity.valid ? String(+fullSweep(travel, sweep.valueAsNumber).toPrecision(12)) : '';
+  };
 }
 
 function pixelSelector(f: Fixture, show?: Show) {
@@ -217,8 +248,8 @@ export function fixturePanel(f: Fixture, c: Cue, show?: Show) {
             : ''
       }
       ${field('Focus notes', input('fixture.focus', f.focus, 'Focus notes'))}
-      ${axes.pan || axes.tilt || hasRates(f) ? btn('motorTiming', 'Gauge', 'Motor timing', 'Motor timing', 'box') : ''}
-      ${hasRates(f) ? `<small>${[f.panRate !== undefined && 'Pan ' + f.panRate + '°/s', f.tiltRate !== undefined && 'Tilt ' + f.tiltRate + '°/s', f.settleSeconds !== undefined && 'Settle ' + f.settleSeconds + ' s'].filter(Boolean).join(' · ')}</small>` : ''}
+      ${axes.pan || axes.tilt || canLimitZoom(f) || hasRates(f) ? btn('motorTiming', 'Gauge', 'Motor timing', 'Motor timing', 'box') : ''}
+      ${hasRates(f) ? `<small>${[f.panRate !== undefined && 'Pan ' + f.panRate + '°/s', f.tiltRate !== undefined && 'Tilt ' + f.tiltRate + '°/s', f.settleSeconds !== undefined && 'Settle ' + f.settleSeconds + ' s', f.zoomRate !== undefined && 'Zoom limit ' + f.zoomRate + '°/s'].filter(Boolean).join(' · ')}</small>` : ''}
       ${btn('fixtureTime', 'Rows3', 'Fixture timing', 'Edit this fixture’s incoming cue timing', 'box')}
       ${btn('fixtureTracking', 'ListVideo', 'Cue tracking', 'Trace intensity and color across the cue list', 'box')}
       ${btn('equipment', 'SlidersHorizontal', 'Equipment', 'Inspect mapped controls, optics and cells', 'box')}

@@ -3611,6 +3611,7 @@ async function act(action: string, reviewed?: Director) {
       'aimApply',
       'motorApply',
       'motorClear',
+      'motorZoomClear',
       'applyMask',
       'createFixtures',
       'createLayer',
@@ -4716,16 +4717,23 @@ async function act(action: string, reviewed?: Director) {
       dirty = true;
       return;
     case 'motorTiming':
-      if (f) return open('Motor timing · ' + f.name, panel.motorTiming(f, s.fixtures));
+      if (f) {
+        open('Motor timing · ' + f.name, panel.motorTiming(f, s.fixtures));
+        panel.linkZoomSweep(dialog, f);
+      }
       return;
     case 'motorApply':
+    case 'motorZoomClear':
     case 'motorClear': {
       if (!f) return;
       notLive();
       const targets = motorTargets(s.fixtures, f, val('motorScope'));
-      const clear = a === 'motorClear';
+      const clear = a !== 'motorApply';
+      const zoomOnly = a === 'motorZoomClear';
       const values: MotorRates = {};
       if (!clear) {
+        const sweep = dialog.querySelector<HTMLInputElement>('#motor-sweep');
+        if (sweep && !sweep.reportValidity()) return;
         for (const key of rateKeys) {
           const input = dialog.querySelector<HTMLInputElement>('#motor-' + key);
           if (!input) continue;
@@ -4734,11 +4742,13 @@ async function act(action: string, reviewed?: Director) {
         }
       }
       const label = targets.length === 1 ? f.name : targets.length + ' matching fixtures';
-      if ((clear || targets.length > 1) && !confirm((clear ? 'Clear measurements for ' : 'Apply the entered motor timing to ') + label + '? Undo is available.')) return;
-      setMotorRates(targets, clear ? null : values);
+      const action = zoomOnly ? 'Clear only the zoom limit for ' : clear ? 'Clear all motor timing for ' : 'Apply every filled field to ';
+      if ((clear || targets.length > 1) && !confirm(action + label + '? Undo is available.')) return;
+      if (zoomOnly) for (const target of targets) delete target.zoomRate;
+      else setMotorRates(targets, clear ? null : values);
       dialog.close();
       commit();
-      toast((clear ? 'Cleared motor timing · ' : 'Saved motor timing · ') + label);
+      toast((zoomOnly ? 'Cleared zoom limit · ' : clear ? 'Cleared motor timing · ' : 'Saved motor timing · ') + label);
       return;
     }
     case 'focusPoint': {
@@ -5414,6 +5424,10 @@ function tick(now: number) {
     executors?.length ||
     (stack?.started && !stack.paused)
   );
+  // A manual GO or fader release can change zoom with the song stopped.
+  // Keep only opted-in lenses clocked until they reach the new angle.
+  const liveZoomTime = !moving && dmx.connected && s.fixtures.some(f => f.enabled && f.zoomRate !== undefined)
+    ? now / 1000 : undefined;
   if (deskInput.active) {
     const signal = byId('consoleSignal');
     if (signal && signal.textContent !== deskInput.status) signal.textContent = deskInput.status;
@@ -5493,6 +5507,7 @@ function tick(now: number) {
     dirty ||
     signal?.redraw ||
     (run && dmx.connected) ||
+    liveZoomTime !== undefined ||
     moving ||
     chase ||
     previous ||
@@ -5542,6 +5557,7 @@ function tick(now: number) {
       executors,
       pickups: followSpot?.pickups(),
       motionTime: moving || (run && dmx.connected) ? now / 1000 : undefined,
+      liveZoomTime,
       audio: analysis,
       blackout,
       solo,

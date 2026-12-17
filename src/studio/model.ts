@@ -1,6 +1,6 @@
 import { validateScoreOrigin, type ScoreOrigin } from './scoreOrigin';
 import { validatePassages, type ReferencePassage } from './referencePassages';
-import { validateRates } from './fixtureRates';
+import { canLimitZoom, validateRates } from './fixtureRates';
 import { validateProgram, type Program } from './programFields';
 import { expandDeclarations } from './fixtureStorage';
 import { validFraming, type Framing } from './framing';
@@ -101,6 +101,8 @@ export interface Fixture extends StageFixture {
   panRate?: number;
   tiltRate?: number;
   settleSeconds?: number;
+  /** Operator limit on preview and outgoing zoom travel in °/s. Absent means unknown. */
+  zoomRate?: number;
   pan: number;
   tilt: number;
 }
@@ -459,6 +461,8 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
       if (f.ledCount !== f.personality.cells || f.profile !== personalityProfile(f.personality))
         throw Error('Check the patched mode for ' + f.name + '.');
     }
+    if (f.zoomRate !== undefined && !canLimitZoom(f))
+      throw Error(f.name + ' · A zoom limit requires a mapped zoom channel with known angular endpoints.');
     ids.add(f.id);
     pixels += f.ledCount;
   });

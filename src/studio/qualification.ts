@@ -128,6 +128,7 @@ function assignmentTag(row: PatchRow, plan?: RoutePlan) {
     // Retain legacy tags until the operator supplies calibration data.
     ...((f.photometry || f.bladeFit || f.prismFit || f.accessory || f.panRate !== undefined || f.tiltRate !== undefined || f.settleSeconds !== undefined)
        ? [f.photometry, f.bladeFit, f.panRate, f.tiltRate, f.settleSeconds, f.prismFit, f.accessory] : []),
+    ...(f.zoomRate !== undefined ? ['zoomRate', f.zoomRate] : []),
   ]);
   let hash = 2166136261;
   for (let i = 0; i < input.length; i++) hash = Math.imul(hash ^ input.charCodeAt(i), 16777619);

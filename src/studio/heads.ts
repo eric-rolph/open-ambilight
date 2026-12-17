@@ -572,6 +572,21 @@ export function blendPose(
 // A live lens sample, shared by the preview and output drives. The array
 // identity changes on a new cue or edit. Never attach it to a saved pose.
 export type ZoomSample = { keys: readonly TrackingKey[]; age: number; target: number; span: number };
+type LensTravel = { range: readonly [number, number]; step?: number };
+
+// The encoder parks an unassigned lens at its narrow end, even when
+// increasing channel values close the lens. Releasing a claim must be
+// rate limited on its way there, just like any other target.
+function lensAngle(zoom: number | undefined, travel?: LensTravel) {
+  if (!travel) return zoom;
+  const [min, max] = travel.range;
+  return clamp(zoom ?? min, min, max);
+}
+
+function limitLens(old: number | undefined, goal: number | undefined, step?: number) {
+  if (step === undefined || goal === undefined || old === undefined) return goal;
+  return clamp(goal, old - step, old + step);
+}
 
 // A bounded critically damped response approximates the yoke's inertia without
 // allowing a large frame delta to teleport a head. Paused inspection remains exact.
@@ -586,7 +601,7 @@ export class HeadDrive {
   private priorTilt = 0;
   constructor(private position: Aim) {}
 
-  update(goal: Aim, now: number | undefined, zoom?: ZoomSample) {
+  update(goal: Aim, now: number | undefined, zoom?: ZoomSample, travel?: LensTravel) {
     const prior = this.clock;
     const previousZoom = this.priorZoom;
     this.priorZoom = zoom;
@@ -606,9 +621,14 @@ export class HeadDrive {
     this.priorTilt = targetTilt;
     this.priorPanPath = panPath;
     this.priorTiltPath = tiltPath;
+    const targetZoom = lensAngle(goal.zoom, travel);
+    const oldZoom = lensAngle(this.position.zoom, travel);
     if (prior === undefined || now === undefined) {
       this.panRate = this.tiltRate = 0;
-      return (this.position = goal);
+      // A connected manual desk can keep its lens clock while the rest
+      // of the pose is inspected at a stopped transport position.
+      const angle = limitLens(oldZoom, targetZoom, travel?.step);
+      return (this.position = angle === goal.zoom ? goal : { ...goal, zoom: angle });
     }
     const old = this.position;
     let dt = clamp(now - prior, 0, 0.1);
@@ -617,10 +637,10 @@ export class HeadDrive {
     let { pan, tilt } = old;
     let { panRate, tiltRate } = this;
     const next = { ...goal };
-    if (old.zoom !== undefined && goal.zoom !== undefined) {
+    if (oldZoom !== undefined && targetZoom !== undefined) {
       const response = 1 - Math.exp(-dt * 11);
-      const error = goal.zoom - old.zoom;
-      next.zoom = old.zoom + error * response;
+      const error = targetZoom - oldZoom;
+      next.zoom = oldZoom + error * response;
       if (
         continuous &&
         zoom &&
@@ -632,14 +652,15 @@ export class HeadDrive {
         // residual error, not the trajectory itself. Cuts and excessive
         // steps keep the ordinary response. Never pass the target or move
         // farther than the existing full-range step response permits.
-        const travel = zoom.target - previousZoom.target;
+        const delta = zoom.target - previousZoom.target;
         const limit = zoom.span * response;
-        if (travel * error > 0 && Math.abs(travel) <= limit) {
-          const step = error * response + travel * (1 - response);
+        if (delta * error > 0 && Math.abs(delta) <= limit) {
+          const step = error * response + delta * (1 - response);
           const bound = Math.min(Math.abs(error), limit);
-          next.zoom = old.zoom + clamp(step, -bound, bound);
+          next.zoom = oldZoom + clamp(step, -bound, bound);
         }
       }
+      if (travel) next.zoom = limitLens(oldZoom, next.zoom, travel.step);
     }
     while (dt > 0) {
       const h = Math.min(dt, 1 / 120);

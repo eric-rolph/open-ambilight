@@ -94,6 +94,8 @@ export interface Playback {
   previousAge?: number;
   /** Monotonic seconds during playback. Omit for instantaneous focus inspection. */
   motionTime?: number;
+  /** Only rate-limited zoom remains clocked during live manual operation with transport stopped. */
+  liveZoomTime?: number;
   audio: AudioAnalysisFrame;
   blackout: boolean;
   solo?: StageGroupRole;
@@ -615,6 +617,7 @@ export class ShowEngine {
   private readonly intensityOnly = new Set<string>();
   private readonly fittings = new Map<string, Equipment>();
   private outputDrives = new Map<string, HeadDrive>();
+  private lastMotorTick?: number;
   private temp = new Uint8Array(0);
   private readonly gainLookup = { gain: NaN, table: new Uint8Array(256) };
   private mixBuffer = new Float64Array(0);
@@ -856,6 +859,12 @@ export class ShowEngine {
   render(p: Playback) {
     this.frame.fxTime = p.fxTime ?? p.time;
     const { show, cue, mix, time } = p;
+    // A skipped fixture (blackout, solo or zero master) must not bank travel
+    // for its next lit frame. A replayed timestamp cannot grant travel twice.
+    const now = p.motionTime ?? p.liveZoomTime;
+    const lastTick = this.lastMotorTick;
+    const zoomSeconds = now === undefined || lastTick === undefined ? undefined : clamp(now - lastTick, 0, 0.1);
+    this.lastMotorTick = now === undefined ? undefined : Math.max(now, lastTick ?? now);
     // Same-patch set changes keep the drive state but can reassign a pixel feed.
     if (show.fixtures !== this.surfaceRig) this.bindPixels(show.fixtures);
     this.stamp++;
@@ -1148,16 +1157,24 @@ export class ShowEngine {
               zoom = { keys, age: cueAge, target: base.zoom, span: range[1] - range[0] };
           }
         }
+        // Only validated modes with known endpoints accept a fixture rate.
+        // Apply it after every source has had its turn, including a release.
+        const rate = f.zoomRate;
+        const range = rate !== undefined && this.fittings.get(f.id)?.range;
+        const lensTravel = range && rate !== undefined
+          ? { range, step: zoomSeconds === undefined ? undefined : rate * zoomSeconds }
+          : undefined;
         const visual = this.drives.get(f.id)!.update(
           preview,
           p.motionTime,
           preview.zoom === goal.zoom ? zoom : undefined,
+          lensTravel,
         );
         if (probe) {
           probe.goal = samplePose(goal);
           probe.pickup = !!pickup;
         }
-        const motors = this.outputDrives.get(f.id)!.update(goal, p.motionTime, zoom);
+        const motors = this.outputDrives.get(f.id)!.update(goal, p.motionTime, zoom, lensTravel);
         this.outputAim.set(f.id, motors);
         // Inspect the output drive AFTER damping. Never send the audience flyout
         // back to the drive or apply a second round of preview smoothing to it.

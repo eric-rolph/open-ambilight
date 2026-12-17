@@ -47,6 +47,7 @@ const COLUMNS = {
   bladeFit: 'Blade calibration (JSON)',
   photometry: 'Open white photometry (JSON)',
   matchedPreview: 'Match preview to fixture',
+  zoomRate: 'Zoom limit (deg/s)',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
 const optional = new Set<keyof Fixture>([
@@ -56,6 +57,7 @@ const optional = new Set<keyof Fixture>([
   'bladeFit',
   'photometry',
   'matchedPreview',
+  'zoomRate',
   'zoom',
   'focusDistance',
   'gobo',
@@ -73,6 +75,7 @@ const numbers = new Set<keyof Fixture>([
   'panRate',
   'tiltRate',
   'settleSeconds',
+  'zoomRate',
   'ledCount',
   'dmxUniverse',
   'dmxChannel',
@@ -112,7 +115,10 @@ const jsonColumns = {
 const isJsonColumn = (key: keyof Fixture): key is keyof typeof jsonColumns => Object.hasOwn(jsonColumns, key);
 export function exportCsv(fixtures: readonly Fixture[]): string {
   validateRig([...fixtures]);
-  const columns = keys.filter(k => k === 'matchedPreview' ? fixtures.some(f => f[k] !== undefined) : (k !== 'accessory' && k !== 'prismFit' && k !== 'bladeFit' && k !== 'photometry') || fixtures.some(f => f[k]));
+  const columns = keys.filter((k) =>
+    !['matchedPreview', 'zoomRate', 'accessory', 'prismFit', 'bladeFit', 'photometry'].includes(k) ||
+    fixtures.some((f) => f[k] !== undefined),
+  );
   const rows = fixtures.map((f, i) =>
     [
       i + 1,

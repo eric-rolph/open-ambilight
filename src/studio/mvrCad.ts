@@ -272,7 +272,7 @@ export function localMountEdits(
         ['focus', 'pan', 'tilt', 'zoom', 'iris', 'frost', 'framing', 'focusDistance', 'gobo'],
       ],
       ['accessory', ['accessory']],
-      ['calibration', ['panRate', 'tiltRate', 'settleSeconds', 'prismFit', 'bladeFit', 'photometry']],
+      ['calibration', ['panRate', 'tiltRate', 'settleSeconds', 'zoomRate', 'prismFit', 'bladeFit', 'photometry']],
     ];
     for (const [label, keys] of groups)
       if (keys.some((key) => JSON.stringify(f[key]) !== JSON.stringify(baseline[key]))) changed.push(label);

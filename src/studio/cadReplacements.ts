@@ -159,7 +159,7 @@ export function projectCadModes(show: Show, id: string, key: string, choices: Re
   for (const [unit, mode] of new Map(choices).set(id, key)) {
     const f = patch.get(unit), p = modes.get(mode);
     if (f && p && mode !== f.personality?.catalog)
-      patch.set(unit, applyPersonality({ ...f, panRate: undefined, tiltRate: undefined, settleSeconds: undefined }, p));
+      patch.set(unit, applyPersonality({ ...f, panRate: undefined, tiltRate: undefined, settleSeconds: undefined, zoomRate: undefined }, p));
   }
   return patch;
 }

@@ -246,7 +246,7 @@ export function compareRehearsals(earlier: Show, current: Show): ChangeReport {
           )
             return seconds(v);
           if (key === 'watts') return number(v) + ' W';
-          if (key === 'panRate' || key === 'tiltRate') return number(v) + '°/s';
+          if (key === 'panRate' || key === 'tiltRate' || key === 'zoomRate') return number(v) + '°/s';
           if (key === 'settleSeconds') return seconds(v);
           if (
             key === 'cable' ||
