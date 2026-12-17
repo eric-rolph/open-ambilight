@@ -172,6 +172,18 @@ Run `python scripts/smoke_scenic_beam.py http://127.0.0.1:5264/ --evidence path/
 
 Run `python scripts/smoke_cad_aim.py http://127.0.0.1:5264/ --evidence path/to/folder` against a local build. It reconstructs the opening position and beam diameter from the exported pan, tilt, zoom, iris and frost values, checks a later frame and compares cue 2 against the version without a width hold.
 
+### Follow a moving mark
+
+A replacement can match the opening mark and miss the next beat. Use **Scan whole cue** on a main cue, then **Largest gap** to see the worst separation of two unobstructed centers. The purple graph shows the maximum separation per interval. The amber tracks above it show partial shadowing, which can occur even when the centers match.
+
+1. Choose **Follow original motion** to draft a path on the receiving head. The original needs a single lit center on the deck throughout the cue. The solver checks both drawings for missing scenery, solves the receiving pan and tilt, and tests angle limits, movement rates and sampled obstructions. It fits up to 128 marks to the original 40 Hz samples within a 20 mm target. That figure describes the fit before motor response.
+2. Select a gold dot or a numbered mark. Drag on the deck, enter metres, insert a midpoint, change its time or delete a mark. Keep the first at zero. **Show frame** replays up to the nearest motor tick. **Direct mark with AI** previews a proposed position for just the selected mark. The width field is shared. A diameter sets the opening width and holds the fitted optics, so the projected diameter may change during motion.
+3. **Use single mark** replaces the draft with the selected position. Rewinding and scrubbing retain your draft. Switching a cue, fixture pair or production can discard it. Scans and exports include only held changes.
+4. Choose **Hold motion for this cue**, then **Scan whole cue** again. Review the measured maximum, mean, shadows and width separately. **Frame path** brings the gold marks back. **Release target** removes the correction. Apply the production only after reviewing the proposed changes.
+5. Save the CAD review to keep editable deck positions and times. Version 7 stores the path in metres and seconds from GO. The crew sheet and version 2 equipment request include these marks. The show stores protected, cue-only pan and tilt keyframes. Tracking resumes in the next cue. Independent playback steps do not accept these timed moves.
+
+This is a virtual focus rehearsal. It cannot establish clearance, predict every intervening ray or replace a physical focus check.
+
 ### Direct a transfer with AI
 
 Select a destination for the opening passage. Open **Direct with AI** and describe the change. On the 400-fixture Nightfall practice rig, pin the first pattern to #2 and try this brief.

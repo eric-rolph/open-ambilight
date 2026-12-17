@@ -425,7 +425,8 @@ def run(page, base, kit, evidence, small, motion=False):
 
     scan = sweep('sweep', True)
     expect(q('#mi-seconds')).to_have_text('+0.025 s')
-    graph = result.locator('canvas')
+    expect(q('#mi-beam-follow')).to_be_disabled()
+    graph = result.get_by_role('slider')
     graph.press('End')
     expect(q('#mi-seconds')).to_have_text(f"+{scan['bins'][-1]['tick']/40:.3f} s")
     q('#mi-beam-scan-jump').click()

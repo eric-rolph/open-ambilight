@@ -568,8 +568,15 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         ? `Origin  ${area.left.toFixed(2)}, ${area.front.toFixed(2)} m`
         : 'Front left · 0, 0';
     el('size').textContent = `${+area.width.toFixed(2)} × ${+area.depth.toFixed(2)} m`;
+    // A saved path can cover the very centers the operator needs to compare.
+    // Keep the clean beam view until framing or editing that path again.
+    const visiblePath = framePath || !same ? path.keys : undefined;
     el('note').textContent =
-      (path.keys ? 'Gold line connects the marks. Select a dot to edit or drag it. ' : '') +
+      (visiblePath
+        ? 'Gold line connects the marks. Select a dot to edit or drag it. '
+        : path.keys
+          ? 'Choose Frame path to see the marks. '
+          : '') +
       (draft?.ellipse ? 'Gold dashes show your draft. ' : '') +
       (a.strike || b.strike || obstruction ? 'Red × marks a blocked center. ' : '') +
       (a.shadow?.hits.length || b.shadow?.hits.length || draft?.shadow?.hits.length
@@ -584,10 +591,10 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       area,
       a,
       b,
-      same && !path.keys ? undefined : mark,
+      same && !visiblePath ? undefined : mark,
       draft,
       obstruction,
-      path.keys,
+      visiblePath,
       path.index,
     );
   }
@@ -629,7 +636,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     if (!eligible || e.button !== 0 || !e.isPrimary) return;
     canvas.setPointerCapture(e.pointerId);
     dragArea = area;
-    if (path.keys) {
+    if (path.keys && (crop || !button('hold').disabled)) {
       const r = canvas.getBoundingClientRect();
       let nearest = 12,
         selected = -1;
