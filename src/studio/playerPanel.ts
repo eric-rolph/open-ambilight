@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import type { Show } from './model';
 import { type StudioAudio, isLauncher } from './audio';
 import { visibleColors } from './arcColor';
@@ -50,7 +51,7 @@ export function openPlayerPanel(source: Show, audio: StudioAudio, practice = fal
   const sensitivity = audio.sensitivity;
   const allow = patch.valid && !!patch.universes.length;
   const count = show.fixtures.filter((f) => f.enabled).length;
-  const sourceLabel = recorded ? audio.title : demo ? 'Nightfall' : '';
+  const sourceLabel = recorded ? audio.title : demo ? SYNTH_STUDY : '';
   let mode: PlayerPlan['mode'] = track?.mode ?? 'timeline';
   let controller: AbortController | undefined;
   let bins: Uint8Array | undefined = recorded ? track?.bins : undefined;
@@ -148,7 +149,7 @@ export function openPlayerPanel(source: Show, audio: StudioAudio, practice = fal
         (select.value === 'clock'
           ? 'Audio-driven layers receive silence.'
           : select.value === 'nightfall'
-            ? 'Nightfall drives the lights without monitor sound.'
+            ? SYNTH_STUDY + ' drives the lights without monitor sound.'
             : hash || (track?.bins && track.beatSha256)
               ? 'Music analysis drives the lights. Link the original file in rehearsal to hear it.'
               : 'Music analysis drives the lights. Relink the song in Studio before export to enable monitor sound.');

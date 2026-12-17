@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { openBalance } from './balancePanel';
 import { recordEdits } from './programFields';
 import { cueFor, withBalances } from './balancePlan';
@@ -76,7 +77,7 @@ export function openTour(
   const music = probe
     ? (time: number) => probe((time * track.buffer!.duration) / source.duration)
     : undefined;
-  const soundtrack = music ? track.title : 'Nightfall test signal';
+  const soundtrack = music ? track.title : SYNTH_STUDY;
   if (!source.fixtures.length) throw Error('Add fixtures to the source show before transferring it.');
   const compact = matchMedia('(max-width:855px),(max-height:565px)');
   const ai = isLauncher(),

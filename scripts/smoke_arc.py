@@ -352,7 +352,7 @@ def exercise(browser, strip):
     # Export both formats. Change a single cue, then check that a mismatched
     # file is rejected and a valid file restores the selected cue exactly.
     arc("music").click()
-    expect(arc("reading")).to_contain_text("Nightfall mix", timeout=20000)
+    expect(arc("reading")).to_contain_text("Synth study mix", timeout=20000)
     expect(arc("change")).to_contain_text("Rainbow")
     expect(arc("meters").locator("div")).to_have_count(6)
     check_sheet(download(arc("csv"), "arc.csv"), final)

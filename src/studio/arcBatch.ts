@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { session, usesCloud } from './modelConnection';
 import { measureDemo } from './arcDemo';
 import { arcStyles, type ArcStyle } from './arcDesign';
@@ -31,10 +32,10 @@ async function measureSong(
 ) {
   const progress = (fraction: number) => stage('Measuring music · ' + Math.round(fraction * 100) + '%');
   const { show } = item;
-  // Mirror the set transport. Nightfall starts on the downbeat. Local files
+  // Mirror the set transport. The synth starts on the downbeat. Local files
   // use the set's own pickup, which can differ from a saved show grid.
   if (item.audio === 'demo') {
-    stage('Measuring Nightfall');
+    stage('Measuring ' + SYNTH_STUDY);
     return measureDemo({ ...show, beatOffset: 0 }, show.bpm, signal, progress);
   }
   if (!file) throw Error('Relink the original recording.');
@@ -85,7 +86,7 @@ export async function buildArcBatch(
     }
   }
   if (!queue.length)
-    throw Error('Choose an enabled song with unlocked cues and a linked recording or Nightfall demo.');
+    throw Error('Choose an enabled song with unlocked cues and a linked recording or ' + SYNTH_STUDY + '.');
 
   for (const [index, { item, label, ids, file, step }] of queue.entries()) {
     const stage = (text: string) => {
@@ -120,7 +121,7 @@ export async function buildArcBatch(
       const colors = new Set(changed.map((j) => arcPalettes[arcOf(item.show.cues[j]).palette]));
       steps[step] = [
         label,
-        item.audio === 'demo' ? 'Nightfall' : 'Local recording',
+        item.audio === 'demo' ? SYNTH_STUDY : 'Local recording',
         mode === 'ai' ? engine : 'Browser score',
         count(changed.length, 'cue') + ' changed',
         locked && count(locked, 'locked cue') + ' skipped',

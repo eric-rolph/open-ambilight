@@ -1,6 +1,9 @@
 import { clamp01 } from '../engine/math';
 import type { AudioAnalysisFrame, SongSection } from '../types';
 
+// Keep the original two-minute synthesizer distinct from the 3:02 recording.
+// Existing show files and player commands still use the legacy source IDs.
+export const SYNTH_STUDY = 'Synth study';
 export const NIGHTFALL_LENGTH = 120;
 export const DEMO_RATE = 24000;
 const TAU = Math.PI * 2;

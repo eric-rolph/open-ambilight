@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { groups, type Fixture, type Show } from './model';
 import { feedName, pixelInput, pixelKind, pixelOn } from './pixelLook';
 import type { TraceReport, TraceRow, TraceSource } from './outputTrace';
@@ -10,7 +11,7 @@ export const attributeLabels = {
 export type Attribute = keyof typeof attributeLabels;
 
 export const signalLabels: Record<TraceSource,string> = {
-  measured:'Nightfall analysis', recording:'Recorded spectrum', nightfall:'Demo synthesizer', clock:'Beat clock only',
+  measured:'Nightfall analysis', recording:'Recorded spectrum', nightfall:SYNTH_STUDY, clock:'Beat clock only',
 };
 
 export function channelName(f: Fixture, offset: number): string {

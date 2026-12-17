@@ -19,11 +19,7 @@ export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '',
         'id="play"',
       );
 
-  const source = mtc && audio.seekable
-    ? 'Timecode only'
-    : audio.source === 'demo' && !audio.silentClock
-      ? 'Demo songs'
-      : title;
+  const source = mtc && audio.seekable ? 'Timecode only' : title;
   const label = source === 'Nightfall · Showcase'
     ? '<span><span class="showcase-song">Nightfall · </span>Showcase</span>'
     : '<span>' + esc(source) + '</span>';

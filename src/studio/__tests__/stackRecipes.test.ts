@@ -159,6 +159,8 @@ describe('Nightfall · Curtain call', () => {
     const schedule = (s: typeof show) =>
       s.cues.map(({ name, trigger, fade, time }) => ({ name, trigger, fade, time }));
     expect(schedule(show)).toEqual(schedule(source));
+    expect(show.cues[0].notes).toContain('GO with Synth study at zero.');
+    expect(source.cues[0].notes).toContain('GO with Synth study at zero.');
     expect(show.duration).toBe(source.duration);
     expect(show.bpm).toBe(source.bpm);
     expect(validateShow(JSON.parse(JSON.stringify(show)))).toEqual(show);

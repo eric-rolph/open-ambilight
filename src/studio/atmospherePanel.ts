@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { units } from './atmosphere';
 import type { DmxOutput } from './dmx';
 
@@ -19,7 +20,7 @@ export function attachAtmosphere(dialog: HTMLDialogElement, dmx: DmxOutput) {
       <input aria-label="${label}" id="${id}" type="range" min="0" max="${max}" value="0" step="1" style="width:100%"></label>`;
   panel.innerHTML = `<h3>Manual atmosphere</h3>
     <p>${name} · U${universe}.${channel}${haze ? '–' + (channel + 1) : ''} · <a href="${chart}" target="_blank" rel="noopener noreferrer">DMX chart ↗</a></p>
-    <p>Reserve this entire universe for this unit. Stop playback and select Nightfall. Set levels and hold for up to one second. Release to stop.</p>
+    <p>Reserve this entire universe for this unit. Select ${SYNTH_STUDY} as the audio source and pause playback. Set levels and hold for up to one second. Release to stop.</p>
     <div class="pair">${slider('manualAir', 'Output', 25)}${haze ? slider('manualFan', 'Fan', 100) : ''}</div>
     <label class="check"><input type="checkbox" id="manualCheck">I verified the unit, route, address, local shutoff and venue approval.</label>
     <p id="manualState" role="status"></p>
@@ -76,7 +77,7 @@ export function attachAtmosphere(dialog: HTMLDialogElement, dmx: DmxOutput) {
       : manual!.resting
         ? 'Released · cooling down'
         : !manual!.ready
-          ? 'Locked · use paused Nightfall, positive master and no blackout, Director or timecode'
+          ? 'Locked · use paused ' + SYNTH_STUDY + ', positive master and no blackout, Director or timecode'
           : !selected
             ? 'Off · select positive levels and complete the check'
             : 'Off · press and hold to request output';

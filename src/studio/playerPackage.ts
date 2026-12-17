@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { validateShow, type Show } from './model';
 import { buildPatch } from './patch';
 
@@ -44,7 +45,7 @@ function verify(plan: PlayerPlan, length: number) {
     s.cues.slice(1).some((c) => c.trigger?.kind === 'hit')
   )
     throw Error(
-      'Audio triggers need a recording or Nightfall. Edit these triggers before using a silent stack.',
+      'Audio triggers need a recording or ' + SYNTH_STUDY + '. Edit these triggers before using a silent stack.',
     );
 }
 

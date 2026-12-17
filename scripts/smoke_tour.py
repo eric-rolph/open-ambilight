@@ -79,7 +79,7 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     # A/B pause and audio monitoring use one clock, independent of Studio transport.
     t("listen").click()
     expect(t("listen")).to_have_attribute("aria-pressed", "true")
-    expect(t("listen")).to_have_attribute("title", "Mute Nightfall test signal")
+    expect(t("listen")).to_have_attribute("title", "Mute Synth study")
     p.wait_for_timeout(200)
     t("listen").click()
     seek(1)

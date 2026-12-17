@@ -136,8 +136,8 @@ describe('Set list Song arc scoring', () => {
     expect(draft.steps[0]).toMatch(/Skipped in the set/);
     expect(draft.steps[1]).toMatch(/silent show clock/);
     expect(draft.steps[2]).toMatch(/all cues locked/);
-    expect(draft.steps[3]).toMatch(/Song 4.*Nightfall/);
-    expect(draft.steps[4]).toMatch(/Song 6.*Nightfall/);
+    expect(draft.steps[3]).toMatch(/Song 4.*Synth study/);
+    expect(draft.steps[4]).toMatch(/Song 6.*Synth study/);
     expect(measureDemo).toHaveBeenCalledTimes(2);
     expect(vi.mocked(measureDemo).mock.calls[0][0].beatOffset).toBe(0);
     expect(draft.list.items[4]).toEqual(base.items[4]);

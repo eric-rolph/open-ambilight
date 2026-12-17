@@ -6,7 +6,7 @@ import {
 } from '../driver/audioReactive';
 import { BridgeClientDriver } from '../driver/bridgeClient';
 import type { AudioAnalysisFrame } from '../types';
-import { DEMO_RATE, NIGHTFALL_LENGTH, Nightfall } from './nightfall';
+import { DEMO_RATE, NIGHTFALL_LENGTH, Nightfall, SYNTH_STUDY } from './nightfall';
 import { PCInput } from './pcAudio';
 import { identifyAudio } from './audioIdentity';
 import type { PlayerPlan } from './playerPackage';
@@ -37,7 +37,7 @@ type Recording = {
 
 const PEAK_COUNT = 1024;
 const titles = {
-  demo: 'Nightfall',
+  demo: SYNTH_STUDY,
   file: 'Local track',
   mic: 'Microphone',
   system: 'PC audio',
@@ -735,7 +735,7 @@ export class StudioAudio {
       worker.terminate();
       this.mix = undefined;
       this.muted = true;
-      this.onError('The demo could not be mixed. Silent rehearsal is still available.');
+      this.onError('Could not mix ' + SYNTH_STUDY + '. Silent rehearsal is still available.');
     };
     worker.postMessage(this.score.bpm);
   }

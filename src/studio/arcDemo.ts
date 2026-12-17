@@ -1,4 +1,4 @@
-import { DEMO_RATE } from './nightfall';
+import { DEMO_RATE, SYNTH_STUDY } from './nightfall';
 import { scanArc, type ArcEvidence } from './arcMusic';
 import type { Show } from './model';
 
@@ -33,7 +33,7 @@ export async function measureDemo(
     }
     function fail() {
       close();
-      reject(Error('Could not render Nightfall.'));
+      reject(Error('Could not render ' + SYNTH_STUDY + '.'));
     }
     const timeout = setTimeout(fail, 30000);
     signal.addEventListener('abort', abort, { once: true });

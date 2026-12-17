@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { dialog as root, clock, pad, icon, download, esc } from './ui';
 import { clamp, cueAt, resolveMask, validateShow, type Show } from './model';
 import { isLauncher } from './audio';
@@ -100,7 +101,7 @@ export function openMarks(
     source,
     local,
     canMonitor(source.duration, track.buffer),
-    music ? track.title : 'Nightfall test signal',
+    music ? track.title : SYNTH_STUDY,
   );
   function status(text: string, warn = false) {
     write('cm-status', text);

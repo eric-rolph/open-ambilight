@@ -1,7 +1,7 @@
 import { motorRequest } from './motorRequest';
 import { mountMotors } from './motorPanel';
 import { hasMotor } from './fixtureRates';
-import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
+import { Nightfall, NIGHTFALL_LENGTH, SYNTH_STUDY } from './nightfall';
 import { mountParts } from './partsPanel';
 import { cueDuration, type DetailLane } from './transition';
 import { banks, editIndividuals, timingSource, type Bank } from './individualTime';
@@ -714,7 +714,7 @@ export function openTiming(
     source,
     isLauncher(),
     canMonitor(source.duration, track.buffer),
-    music ? track.title : 'Nightfall test signal',
+    music ? track.title : SYNTH_STUDY,
   );
   put('tm-first', i + 1);
   put('tm-last', i + 1);

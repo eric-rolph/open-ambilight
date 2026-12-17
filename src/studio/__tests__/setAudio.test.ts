@@ -96,7 +96,7 @@ describe('setlist standby decks', () => {
     expect(deck.peaks).toHaveLength(0);
     deck.dispose();
   });
-  it('runs a seekable one-shot clock with beats but no Nightfall analysis or audio permissions', async () => {
+  it('runs a seekable one-shot clock with beats but no synth analysis or audio permissions', async () => {
     const advance = clock();
     const sink = vi.fn(),
       worker = vi.fn();
@@ -142,11 +142,11 @@ describe('setlist standby decks', () => {
     expect(worker).not.toHaveBeenCalled();
     await deck.select('demo');
     expect(deck.silentClock).toBe(false);
-    expect(deck.title).toBe('Nightfall');
+    expect(deck.title).toBe('Synth study');
     expect(deck.peaks.length).toBeGreaterThan(0);
     deck.dispose();
   });
-  it('prepares Nightfall silently at its own duration and resumes score analysis on demand', async () => {
+  it('prepares Synth study silently at its own duration and resumes score analysis on demand', async () => {
     const advance = clock();
     const deck = new StudioAudio();
     await deck.standby('demo', NIGHTFALL_LENGTH, 128, 0);
@@ -158,6 +158,7 @@ describe('setlist standby decks', () => {
       loop: false,
       time: 0,
       duration: NIGHTFALL_LENGTH,
+      title: 'Synth study',
     });
     await deck.play();
     advance(45);

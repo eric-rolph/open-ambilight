@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import type { Placement, Study } from './referenceScore';
 import { alignMusic, frameTimes, musicLabels, type MusicEvent, type MusicKind } from './referenceTiming';
 import { scanMusic, inPassage, syncPassage, type ReferenceSong, type Landmark } from './referenceSong';
@@ -51,7 +52,7 @@ export function musicPanel({
     : track.bins
       ? 'Recorded spectrum'
       : track.demo
-        ? 'Nightfall · demo'
+        ? SYNTH_STUDY + ' · 2:00'
         : 'Show clock';
   button('scan-song').disabled = !available;
   kind.innerHTML = Object.entries(musicLabels)

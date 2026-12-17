@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { arcColors, arcPalettes, type ArcPalette } from './arcLook';
 import { aiArc, arcOf, arcEnd } from './arcPlan';
 import type { ArcStyle } from './arcDesign';
@@ -27,7 +28,7 @@ type Host = {
 const signed = (x: number) => (x >= .05 ? '+' : '') + (Math.abs(x) < .05 ? '0' : x.toFixed(1));
 const swatch = (key: ArcPalette) => '<span class="ca-swatches">' +
   (arcColors(key) ?? ['#767483','#a6a6b4','#d2d5df']).map(c => '<i style="background:' + c + '"></i>').join('') + '</span>';
-const labels = { measured:'Nightfall analysis', recording:'Recording spectrum', nightfall:'Demo score', clock:'Show clock' };
+const labels = { measured:'Nightfall analysis', recording:'Recording spectrum', nightfall:SYNTH_STUDY, clock:'Show clock' };
 const keys = Object.keys(arcPalettes) as ArcPalette[];
 const viewNames = Object.keys(frameViews) as RehearsalCamera[];
 

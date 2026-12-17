@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { cueDuration } from './transition';
 import { connectionLabel } from './modelConnection';
 import { openArc } from './arcPanel';
@@ -60,7 +61,7 @@ const cmd = (k: string) => dialog.querySelector<HTMLButtonElement>('[data-sl="' 
 const parts = (s: Show) => s.cues.map((c) => visibleColors(c, c.layers[lead(c)]));
 const source = (it: SetItem) =>
   it.audio === 'demo'
-    ? 'Nightfall'
+    ? SYNTH_STUDY
     : it.audio === 'clock'
       ? 'Show clock'
       : attached(it)
@@ -369,7 +370,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
      }
      <label>Operator notes<textarea id="sl-notes" rows="3" maxlength="4000" placeholder="Call, pickup or changeover…">${esc(it.notes)}</textarea></label></div>
      <div class="sl-group"><h3>Audio</h3>
-     <label>Source<select id="sl-source">${opts({ demo: 'Nightfall · demo', clock: 'Show clock · silent', file: 'Local music file' }, it.audio)}</select></label>
+     <label>Source<select id="sl-source">${opts({ demo: SYNTH_STUDY + ' · 2:00', clock: 'Show clock · silent', file: 'Local music file' }, it.audio)}</select></label>
      ${
        it.audio === 'file'
          ? `<small class="${attached(it) ? '' : 'sl-warning'}">${esc(it.file?.name ?? 'No file')} · ${attached(it) ? 'Ready' : 'Missing'}</small><div class="sl-row">${button('link', 'Link file', 'Music2', 'box')}${button('relink', 'Relink all', 'FolderOpen', 'box')}</div>

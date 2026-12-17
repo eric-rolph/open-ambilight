@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { isLauncher } from './audio';
 import { localRequest } from './director';
 import { clamp, cueAt, validateShow, type Show } from './model';
@@ -536,7 +537,7 @@ export function openChoreography(
     source,
     local,
     canMonitor(source.duration, track.buffer),
-    music ? track.title : 'Nightfall test signal',
+    music ? track.title : SYNTH_STUDY,
   );
   q('track').innerHTML = overview(source, track.peaks);
   const refreshLooks = looksPanel({

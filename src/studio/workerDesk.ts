@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import './assistant.css';
 import './workerDesk.css';
 import { dialog, esc, clock, icon, toast, download } from './ui';
@@ -72,7 +73,7 @@ export function openWorkerDesk(
     : recording
       ? 'Recorded spectrum'
       : demo
-        ? 'Nightfall · score'
+        ? SYNTH_STUDY + ' · 2:00'
         : show.beatSha256 ? 'Beat grid · recording missing' : 'Beat grid';
   const canListen =
     !audio.silentClock &&

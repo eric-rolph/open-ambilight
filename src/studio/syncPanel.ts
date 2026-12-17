@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { dialog as root, clock, pad, icon, download, esc } from './ui';
 import { clamp, cueAt, validateShow, type Show } from './model';
 import { isLauncher } from './audio';
@@ -63,7 +64,7 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     : undefined;
   const length = source.duration;
   const canListen = !!(track.buffer || track.demo) && canMonitor(length, track.buffer);
-  const title = track.buffer ? track.title : track.demo ? 'Nightfall test signal' : 'Show clock';
+  const title = track.buffer ? track.title : track.demo ? SYNTH_STUDY : 'Show clock';
   const controller = new AbortController(),
     { signal } = controller;
   let draft = source,

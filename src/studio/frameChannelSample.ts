@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import type { Show } from './model';
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { commonRecording } from './pairedFrames';
@@ -86,7 +87,7 @@ export function frameChannelSample(
   const left = a.read(ms),
     right = b.read(ms);
   const labels = {
-    nightfall: 'Demo score',
+    nightfall: SYNTH_STUDY,
     clock: 'Show clock',
     recording: 'Local recording',
     measured: 'Nightfall analysis',

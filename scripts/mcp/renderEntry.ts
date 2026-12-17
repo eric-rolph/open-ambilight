@@ -1,4 +1,5 @@
 // Built in memory. Only Studio's offline rehearsal modules run in the page.
+import { SYNTH_STUDY } from '../../src/studio/nightfall';
 import { compareLooks } from '../../src/studio/compareLooks';
 import { auditionColor, type ColorGoal } from '../../src/studio/colorAudition';
 import { alterArc } from '../../src/studio/arcPlan';
@@ -19,7 +20,7 @@ type LookRequest = Pick<LookGoal, 'wall' | 'cameras'> & {
 const audioFor = (a: Show, b: Show) =>
   commonRecording(a, b) ? 'Nightfall recording analysis at unit sensitivity' : 'Neutral input';
 const scope = 'Independent score seeks. Screen appearance only. No external media, live inputs, executors, motor history or hardware.';
-const sources = { measured: 'Nightfall recording analysis', nightfall: 'Nightfall demo score',
+const sources = { measured: 'Nightfall recording analysis', nightfall: SYNTH_STUDY,
   recording: 'Recording spectrum', clock: 'Show clock' };
 const width = 640, height = 360;
 

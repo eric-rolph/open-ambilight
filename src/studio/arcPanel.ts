@@ -8,7 +8,7 @@ import type { Moment } from './songScan';
 import { serializeTourShow } from './tourShow';
 import { measureDemo } from './arcDemo';
 import { recordEdits, type Author } from './programFields';
-import { NIGHTFALL_LENGTH } from './nightfall';
+import { NIGHTFALL_LENGTH, SYNTH_STUDY } from './nightfall';
 import { arcFallback, scanArc } from './arcMusic';
 import { arcPalettes, arcShapes, clearArcExplanation, type ArcLook, type ArcPalette, type ArcShape } from './arcLook';
 import { dimensions, arcStyles, type Dimension, type ArcStyle } from './arcDesign';
@@ -109,7 +109,7 @@ export function openArc(
   const name = track.buffer
     ? track.title
     : demo
-      ? 'Nightfall'
+      ? SYNTH_STUDY
       : liveScore
         ? 'Live performance'
         : 'Cue timeline';
@@ -118,7 +118,7 @@ export function openArc(
   const demoScan = demo && !track.buffer && Math.abs(length - NIGHTFALL_LENGTH) < 0.001;
   let meters = arcFallback(source, track.moments, !track.buffer),
     analyzing = !!track.buffer || demoScan,
-    origin = track.moments ? 'Director estimates' : demo ? 'Demo estimates' : 'Cue estimates';
+    origin = track.moments ? 'Director estimates' : demo ? SYNTH_STUDY + ' estimates' : 'Cue estimates';
   let job: AbortController | undefined,
     readTicket = 0;
   let chart: Dimension = 'level',
@@ -1002,7 +1002,7 @@ export function openArc(
   if (analyzing) {
     const progress = (f: number) => {
       if (ready() && !back.length && !drag && !pending)
-        say('Reading ' + (demoScan ? 'Nightfall' : 'the recording') + ' · ' + Math.round(f * 100) + '%');
+        say('Reading ' + (demoScan ? SYNTH_STUDY : 'the recording') + ' · ' + Math.round(f * 100) + '%');
     };
     const analysis = track.buffer
       ? scanArc(track.buffer, { ...source, beatOffset: track.offset }, signal, progress)
@@ -1011,7 +1011,7 @@ export function openArc(
       .then((rows) => {
         if (!ready()) return;
         meters = rows;
-        origin = demoScan ? 'Nightfall mix' : 'Recording';
+        origin = demoScan ? SYNTH_STUDY + ' mix' : 'Recording';
         analyzing = false;
         render();
         if (!back.length && !drag && !pending)

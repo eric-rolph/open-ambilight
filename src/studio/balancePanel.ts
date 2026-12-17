@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { isLauncher } from './audio';
 import { balanceZones, neutralGrade, inZone, type BalanceGrade, type BalanceZone } from './balance';
 import { measureLook, contributingLayers, type BalanceLook, type ZoneMeter } from './balanceMeter';
@@ -71,7 +72,7 @@ export function openBalance(
     ? fileProbe(track.buffer, track.bpm, track.offset, track.sensitivity)
     : undefined;
   const music = probe ? (t: number) => probe((t * track.buffer!.duration) / source.duration) : undefined;
-  const soundtrack = music ? track.title : 'Nightfall test signal';
+  const soundtrack = music ? track.title : SYNTH_STUDY;
   const events = new AbortController();
   const root = nested ? document.createElement('dialog') : dialog;
   const q = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>('#bm-' + id)!;

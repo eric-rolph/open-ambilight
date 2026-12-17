@@ -1,8 +1,11 @@
+import { SYNTH_STUDY } from './nightfall';
 import { cueDuration } from './transition';
 import { uid, validateShow, type Colors, type Cue, type CueTrigger, type Layer, type Show } from './model';
 import { createShow, makeLayer } from './presets';
 import { linkLayer, makeEntry } from './library';
 import { section } from './revision';
+
+const SYNTH_CALL = 'GO with ' + SYNTH_STUDY + ' at zero.';
 
 export const stackRecipes = [
   { id: 'manual', name: 'Manual GO', detail: 'Clear all automatic links. Call every cue yourself.' },
@@ -141,7 +144,7 @@ type PixelPhrase = [
 ];
 // prettier-ignore
 const pixels: Record<number, PixelPhrase> = {
-  0: ['Prism split','Lagoon','fan',.38,.88,'Sunset',.52,'off','GO with Nightfall at zero. Let the two sides open over the pink glow.'],
+  0: ['Prism split','Lagoon','fan',.38,.88,'Sunset',.52,'off',SYNTH_CALL + ' Let the two sides open over the pink glow.'],
   8: ['Single voice','Lamplight','pulse',.22,.59,'Moonlight',.22,'off','Let a single warm pool move through the blue.'],
   16: ['Twin tides','Jade','mirror',.73,.93,'Moonlight',.44,'bass','Follow the vocal fade plus two and a half seconds. The bass answers on opposite sides.'],
   32: ['Counterpoint','Orchid','tracer',.84,.9,'Lagoon',.48,'snareOnset','Watch the two lines cross on the snare.'],
@@ -163,7 +166,7 @@ const pixels: Record<number, PixelPhrase> = {
   252: ['Curtain glow','Lamplight','wash',0,.37,'Copper',.72,'off','GO at the last bar or on the conductor’s release. Leave the steady gradient up for applause.'],
 };
 
-/** Nightfall has 64 four-beat bars at 128 BPM. Enter positions in beats so
+/** The synth score has 64 four-beat bars at 128 BPM. Enter positions in beats so
  * the tempo links, operator calls and ordinary timeline share one score. */
 export function createStackDemo(rig: 'sandstone' | 'amphitheatre' | 'strip120' = 'sandstone'): Show {
   const show = createShow(rig);
@@ -334,7 +337,7 @@ export function createStackDemo(rig: 'sandstone' | 'amphitheatre' | 'strip120' =
     'Prismatic overture',
     'go',
     0,
-    'GO with Nightfall at zero. The voice enters after two bars. Stand by the first kick return at 45 s.',
+    SYNTH_CALL + ' The voice enters after two bars. Stand by the first kick return at 45 s.',
     // Both pipes are bright and fully spread at t=0, including silent preview.
     { ...overhead('Lagoon', 'canopy', 1, 3, 'open', 0.35), effect: 'wash' },
     { ...edge('Sunset', 'lattice', 0.97, 0.36), effect: 'wash', gobo: 'open', zoom: 3 },

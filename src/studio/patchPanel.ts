@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import { comparePlacement } from './patchCompare';
 import { parameterCount } from './dmxParameters';
 import { remapDesk } from './deskRig';
@@ -216,7 +217,7 @@ export function openPatchStudio(source: Show, save: (show: Show) => void, option
     q('strip').innerHTML = currentGrid.strip;
     q('used').textContent = currentGrid.used + ' used · ' + (512 - currentGrid.used) + ' free';
     q('slot').textContent = sampling
-      ? 'DMX samples · Nightfall audio model · Hover a channel for its value.'
+      ? 'DMX samples · ' + SYNTH_STUDY + ' · Hover a channel for its value.'
       : 'Select a block or click a free channel to set the start.';
     const used = snap.patch.universes;
     button('prevU').disabled = !used.some((n) => n < universe);
@@ -565,7 +566,7 @@ export function openPatchStudio(source: Show, save: (show: Show) => void, option
         map();
         status(
           sampling
-            ? 'Offline sample · Cue, master and group levels with demo audio. No live overrides or playback takes.'
+            ? 'Offline sample · Cue, master and group levels with ' + SYNTH_STUDY + '. No live overrides or playback takes.'
             : 'Showing channel assignments.',
         );
         return;
@@ -595,7 +596,7 @@ export function openPatchStudio(source: Show, save: (show: Show) => void, option
             bytes![j],
             fixtures[index]?.name ?? '',
             name,
-            'Nightfall',
+            SYNTH_STUDY,
           ]),
         );
         return csv('Cue ' + (+val('cue') + 1) + ' U' + universe + ' DMX sample', writeCsv(data));
