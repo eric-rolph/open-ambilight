@@ -1,0 +1,108 @@
+dialog.color-desk[open] {
+  display:flex; flex-direction:column; width:min(1240px,97vw); max-width:100vw; max-height:96dvh; padding:0;
+  overflow:hidden; background:#16171f; border:1px solid #414353; border-radius:12px;
+  font-size:13px; font-variant-numeric:tabular-nums;
+}
+.color-desk::backdrop { background:#070810d9 }
+.color-desk [hidden] { display:none!important }
+.color-desk :is(button,select,textarea,input) { font-size:12px; min-width:0 }
+.color-desk :is(button,select) { min-height:32px }
+.color-desk button { height:auto; justify-content:center }
+.color-desk :focus-visible { outline:2px solid #aaa4ff; outline-offset:1px }
+.color-desk :is(header,footer,h2,summary),.ca-navigation,.ca-count,#ca-times,.ca-controls label,.ca-pictures figcaption {
+  display:flex; align-items:center; gap:8px; margin:0;
+}
+.color-desk :is(header,footer) { padding:12px 18px; background:#191a24; flex-shrink:0 }
+.color-desk header { border-bottom:1px solid #353644; gap:16px }
+.color-desk h2 { font-size:16px; color:var(--text); white-space:nowrap; padding:0 }
+.color-desk h2 svg { color:#beb0ff }
+#ca-cue { width:min(320px,50vw) }
+#ca-close { margin-left:auto; color:#d8d7e5; border-color:transparent; background:none }
+.ca-body { display:grid; grid-template-columns:290px minmax(0,1fr); min-height:0; overflow:auto }
+.ca-controls,.ca-review { padding:16px 18px; min-width:0 }
+.ca-controls { border-right:1px solid #333543; background:#1b1c26 }
+.ca-controls fieldset { border:0; padding:0; min-width:0; margin:0 0 15px }
+.ca-controls legend,.ca-controls label { padding:0; font-size:12px; font-weight:600; color:#dcdfed }
+.ca-controls legend { margin:0 0 8px }
+.ca-controls button[aria-pressed=true],#ca-times button[aria-pressed=true] {
+  color:#e7deff; background:#352e50; border-color:#8471b7;
+}
+.ca-controls button[aria-pressed=true]:disabled { opacity:1 }
+.ca-controls button[aria-pressed=true] { box-shadow:inset 0 0 0 1px #8170b4 }
+#ca-run:not(:disabled) { color:#e0d9ff; background:#343049; border:1px solid #635986 }
+#ca-run:not(:disabled):hover { background:#474064 }
+.ca-goal,.ca-picks,.ca-views { display:grid; grid-template-columns:1fr 1fr; gap:4px }
+.ca-controls button { padding:5px 7px; border-radius:6px; min-height:30px; color:#c3c6d6 }
+.ca-picks button { justify-content:start; gap:7px }
+.ca-swatches { display:inline-flex; width:31px; height:13px; overflow:hidden; border-radius:3px; flex-shrink:0 }
+.ca-swatches i { flex:1 }
+.ca-count,.ca-controls label { justify-content:space-between }
+.ca-controls small,#ca-note,#ca-rows small { display:block; font-size:11px; color:#b0b3c4; line-height:1.45 }
+#ca-reset { border:none; background:none; color:#c9bdff; padding-right:0 }
+.ca-controls details { margin-bottom:16px }
+.ca-controls summary { cursor:pointer; color:#c9bdff; font-size:12px }
+#ca-brief { margin:8px 0; width:100%; resize:vertical }
+#ca-ai { margin:6px 0 }
+#ca-advice { font-size:12px; line-height:1.5; margin:0 }
+#ca-limit { width:66px; margin-left:auto }
+.ca-limit + small { margin:4px 0 10px }
+#ca-wall { width:140px }
+.ca-review { display:flex; flex-direction:column; gap:12px }
+#ca-briefing { color:#c3c5d5; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere }
+.ca-pictures {
+  display:flex; align-items:center; justify-content:center; gap:2px; border-radius:8px;
+  overflow:hidden; color:#c7c5dd; background:#0a0b10; min-height:160px; text-align:center;
+}
+.ca-pictures figure { flex:1; min-width:0; margin:0; max-width:640px }
+.ca-pictures canvas { display:block; width:100%; height:auto }
+.ca-pictures figcaption { background:#232531; color:#e7e6f1; padding:9px 11px; font-size:12px; font-weight:550 }
+.ca-pictures figcaption i { width:13px; height:13px; border-radius:3px }
+.ca-navigation { flex-wrap:wrap }
+#ca-angle { width:auto; max-width:155px }
+#ca-times { gap:4px; flex-wrap:wrap }
+#ca-times button { font-variant-numeric:tabular-nums }
+#ca-detail { margin-left:auto; color:#c8bfff }
+#ca-reason { font-size:12px; color:#aab2c8; line-height:1.5 }
+#ca-rows .ca-row {
+  display:grid; grid-template-columns:minmax(120px,1.6fr) 1fr 1fr 1.1fr .8fr;
+  text-align:right; gap:5px; align-items:center; font-variant-numeric:tabular-nums;
+  border:none; border-radius:0; border-bottom:1px solid #303241; width:100%; padding:10px; background:none;
+}
+#ca-rows .ca-row > span:first-child { display:flex; gap:8px; align-items:center }
+#ca-rows .ca-head { color:#aab0c9; font-size:11px }
+#ca-rows button.ca-row:hover { background:#232531 }
+#ca-rows button.ca-row[aria-pressed=true] { background:#302b45; box-shadow:inset 3px 0 0 #bca6fc }
+#ca-rows [data-pass=true] { color:#8de1ce }
+#ca-rows [data-pass=false] { color:#dec08f }
+#ca-rows p { margin:12px 0 5px; font-size:13px; line-height:1.45 }
+#ca-note { margin-top:auto }
+.color-desk footer { border-top:1px solid #343542 }
+.color-desk footer div { flex:1; font-size:12px; color:#c7cadb; line-height:1.5 }
+#ca-progress { display:block; margin-top:3px; width:min(100%,320px); height:5px; accent-color:#ac92fc }
+#ca-stage { min-width:140px }
+@media(max-width:900px) {
+  .ca-body { grid-template-columns:250px minmax(0,1fr) }
+  .ca-controls,.ca-review { padding:12px }
+  #ca-detail { margin-left:0 }
+  .ca-picks button { font-size:11px }
+}
+@media(max-width:745px) {
+  dialog.color-desk[open] { max-height:100dvh; width:100vw; border-radius:0 }
+  .ca-body { display:block }
+  .ca-controls { border-right:none; border-bottom:1px solid #343542 }
+  .color-desk :is(header,footer) { flex-wrap:wrap; gap:6px; padding:9px 12px }
+  .color-desk h2 { font-size:14px }
+  #ca-cue { flex:1; width:auto }
+  .color-desk footer div { flex:0 0 100% }
+  .color-desk footer button { flex:1 }
+  .ca-controls fieldset { margin-bottom:10px }
+  .ca-controls .ca-picks { grid-template-columns:repeat(auto-fit,minmax(106px,1fr)) }
+  .ca-views { grid-template-columns:repeat(auto-fit,minmax(114px,1fr)) }
+  #ca-rows .ca-row { grid-template-columns:1.5fr .9fr .85fr 1fr .9fr; font-size:11px; padding:9px 4px }
+  #ca-rows .ca-swatches { display:none }
+  #ca-rows .ca-head { font-size:10px }
+  #ca-times { order:1; width:100% }
+  .ca-pictures { flex-direction:column }
+  .ca-pictures figure { width:100% }
+  #ca-detail { margin-left:auto }
+}

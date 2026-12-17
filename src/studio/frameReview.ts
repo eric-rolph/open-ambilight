@@ -14,6 +14,7 @@ type Review = {
   versions: { name: string; read(): Show }[];
   seekLabel?: string;
   source?: Show;
+  initialWall?: RehearsalWallMode;
   inspected?: { music: Awaited<ReturnType<TraceMusic>>; start?: number };
   seek(time: number, playback?: PlaybackPair, originalLeft?: boolean): void;
 };
@@ -66,7 +67,7 @@ const tool = (id: string, symbol: Icon, title: string, label = '') =>
   `<button type="button" id="fr-${id}" title="${title}" aria-label="${title}">${icon(symbol)}${label}</button>`;
 
 /** Two immutable timeline snapshots. Only "Go to frame" moves the Assistant cursor. */
-export function openFrameReview({ original, draft, at, music, name, camera, versions, seek, seekLabel, inspected, source = original }: Review) {
+export function openFrameReview({ original, draft, at, music, name, camera, versions, seek, seekLabel, inspected, initialWall, source = original }: Review) {
   const view = document.createElement('dialog');
   view.className = 'frame-review';
   view.setAttribute('aria-labelledby', 'fr-title');
@@ -106,7 +107,8 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       <span id="fr-message" role="status">Preparing frames…</span>
     </div>
     <div class="fr-stats">
-      <div id="fr-a"></div><strong id="fr-change" title="Share of pixels differing by at least 8 of 255 in any RGB component"></strong><div id="fr-b"></div>
+      <div id="fr-a"></div><div class="fr-reading"><strong id="fr-change" title="Share of pixels differing by at least 8 of 255 in any RGB component"></strong>
+        <span id="fr-color" aria-live="polite"></span></div><div id="fr-b"></div>
     </div>
     <div class="fr-transport">
       <div class="fr-track"><div id="fr-ticks"></div><div id="fr-marks" aria-hidden="true"></div>
@@ -126,6 +128,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
   const get = <T extends HTMLElement = HTMLElement>(id: string) => view.querySelector<T>('#fr-' + id)!;
   const base = get<HTMLSelectElement>('base'), cues = get<HTMLSelectElement>('cue');
   const lens = get<HTMLSelectElement>('camera'), wall = get<HTMLSelectElement>('wall');
+  if (initialWall) wall.value = initialWall;
   const scrub = get<HTMLInputElement>('scrub'), split = get<HTMLInputElement>('split');
   const save = get<HTMLButtonElement>('save'), go = get<HTMLButtonElement>('go');
   const stage = get('stage'), images = get('images'), message = get('message');
@@ -149,6 +152,14 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
     const { before, after, metrics: m } = pair;
     if (mode === 'diff') images.replaceChildren(difference(pair));
     else images.replaceChildren(before, after);
+    const d = m.delta.color;
+    const describe = (label: string) => label === 'uncertain' ? 'Unclear' : label[0].toUpperCase() + label.slice(1);
+    const reading = get('color');
+    reading.textContent = d.direction === 'uncertain' && d.colorfulnessDirection === 'uncertain' ? 'Color unclear' :
+      d.direction === 'similar' && d.colorfulnessDirection === 'similar' ? 'Similar color' :
+      [d.direction, d.colorfulnessDirection].filter(s => s !== 'similar' && s !== 'uncertain').map(describe).join(' · ') || 'No clear shift';
+    reading.title = 'B vs A · ' + d.reason + ' Warmth ' + d.warmthPoints.toFixed(1) +
+      ' pt · Colorfulness ' + d.colorfulnessPoints.toFixed(1) + ' pt';
     get('change').textContent = percent(m.delta.changedPct) + ' changed' + (mode === 'diff' ? ' · 3×' : '');
   }
 
@@ -159,7 +170,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
     message.textContent = text;
     message.hidden = false;
     get('wipe').hidden = true;
-    for (const el of [images, get('a'), get('b'), get('change'), get('history'), get('source')]) el.replaceChildren();
+    for (const el of [images, get('a'), get('b'), get('change'), get('color'), get('history'), get('source')]) el.replaceChildren();
   }
 
   let job: AbortController | undefined;

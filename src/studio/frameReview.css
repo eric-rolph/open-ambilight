@@ -150,3 +150,7 @@ dialog.frame-review {
   #fr-history:not(:empty) { order: 1; flex: 0 0 100% }
   .fr-lens select { font-size: 11px }
 }
+
+.fr-stats > .fr-reading { flex-direction: column; justify-content: center; gap: 1px; line-height: 1.35; text-align: center }
+#fr-color { color: #91dcce; font-size: 11px }
+@media (max-width: 480px) { #fr-color { max-width: 98px } }

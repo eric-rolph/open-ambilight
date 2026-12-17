@@ -4,6 +4,8 @@ import { connectionLabel } from './modelConnection';
 import './assistant.css';
 import { linkPanel } from './linkPanel';
 import { isLauncher } from './audio';
+import { openColorDesk } from './colorDesk';
+import { confirmColor } from './colorProposal';
 import { openCueBalance } from './cueBalanceDesk';
 import { openWheelDesk } from './wheelDesk';
 import { confirmBalance } from './balanceTargets';
@@ -190,6 +192,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
         ${button('light-preview', 'Preview', 'Eye', 'class="box" title="Preview locally (' + ctrl + ' + Enter)"')}
         ${launcher ? button('light-ai', 'Draft with AI', 'Sparkles', 'class="box"') : ''}
         ${button('optics', 'Fixture optics', 'Aperture', 'title="Inspect gobos, prisms and encoded wheel positions"')}
+        ${button('colors', 'Audition colors', 'Paintbrush', 'title="Compare palettes on the current cue from several cameras"')}
         ${button('balance', 'Balance cues', 'Sun', 'title="Compare and adjust screen brightness across cues"')}
         ${button('light-review', 'Review', undefined, 'hidden')}
       </div>
@@ -1262,6 +1265,42 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
           at = clamp(time,base.cues[first].time,(base.cues[first+1]?.time ?? base.duration)-.00001);
           refreshIndex(first);
           transport();
+        }};
+      },
+    });
+  };
+  action('colors').onclick = () => {
+    if (controller || (!plan && lines.value.trim())) return lightStatus('Finish or preview the current draft first.', true);
+    const initial = plan, base = plan?.show ?? show, previous = lines.value;
+    const first = lightChoices[targets.selectedIndex]?.ids[0] ?? lightIndex;
+    const generation = editGeneration;
+    const current = () => {
+      if (!dialog.open || controller || previous !== lines.value || plan !== initial || generation !== editGeneration ||
+          (sourceCurrent && !sourceCurrent())) throw Error('The project changed. Open Audition colors again.');
+    };
+    playing = sync = false;
+    stamp = 0;
+    transport();
+    openColorDesk({
+      original: show, base, cue:first+1, music, meters:meters(),
+      ai:launcher ? { style:$<HTMLSelectElement>('light-style').value as ArcStyle,
+        brief:lightWords.value.trim(), enabled:!!$('light-options').querySelector('input[value="palette"]:checked') } : undefined,
+      check(cue,palette,line) {
+        current();
+        const text = [previous.trimEnd(),line].filter(Boolean).join('\n');
+        const checked = planSteps(pos,text);
+        confirmColor(base,checked.show,cue,palette);
+        return { show:checked.show, stage(time,frame) {
+          current();
+          const first=cue-1;
+          setDraft(text,undefined,{prompt:'',scope:{label:'Audition colors',ids:[first]},first,
+            summary:'Cue '+cue+' · '+arcPalettes[palette]});
+          if (followup) followup.checked = true;
+          previewPlan(checked);
+          if (plan===checked) {
+            seekOutput(true,time);
+            parked={ show:visible, time:at, frame };
+          }
         }};
       },
     });
