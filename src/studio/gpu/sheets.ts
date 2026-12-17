@@ -2,7 +2,7 @@ import type { Frame } from '../engine';
 import { axes } from '../heads';
 import type { Fixture, Venue } from '../model';
 import { type Camera } from './camera';
-import { attributes, Pass, type Target } from './gl';
+import { attributes, Pass, type Shadows, type Target } from './gl';
 import { hazeRange } from './haze';
 import vertex from './sheet.vert?raw';
 import fragment from './sheet.frag?raw';
@@ -161,7 +161,7 @@ export class Sheets {
     noise: WebGLTexture,
     haze: number,
     scale: number,
-    casters: Float32Array,
+    shadows: Shadows,
     airTime: number,
   ) {
     const { gl, pass, plan } = this;
@@ -184,7 +184,7 @@ export class Sheets {
       gl.UNSIGNED_BYTE,
       plan.cells,
     );
-    pass.shadows(casters);
+    pass.shadows(shadows);
     pass.float('uLightScale', scale);
     pass.float('uHaze', haze);
     pass.float('uGain', Math.min(1, Math.pow(26 / plan.rows.length, 0.56)));

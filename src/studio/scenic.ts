@@ -72,6 +72,10 @@ export function createPiece(kind: SetPiece['kind'], venue: Venue): SetPiece {
 
 type Emit = (a: Point3, b: Point3, c: Point3, tint: number) => void;
 
+export function stairCount(height: number): number {
+  return Math.max(3, Math.min(14, Math.round(height / 0.18)));
+}
+
 export function transform(p: SetPiece, center: Point3) {
   const rad = Math.PI / 180;
   const [sy, cy, sx, cx, sz, cz] = [
@@ -177,7 +181,7 @@ export function triangles(p: SetPiece, center: Point3, emit: Emit) {
       break;
     }
     case 'stairs': {
-      const count = Math.max(3, Math.min(14, Math.round(h / 0.18)));
+      const count = stairCount(h);
       for (let i = 1; i <= count; i++) {
         const rise = (h * i) / count;
         box(0, (rise - h) / 2, d * ((i - 0.5) / count - 0.5), w, rise, d / count, i % 2 ? 0.9 : 1);

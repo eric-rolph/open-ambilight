@@ -2,7 +2,7 @@ import type { Show } from '../model';
 import { isRedRocksSite, redRocksTerrain } from './redRocksTerrain';
 import { rockFace } from '../sandstone';
 import { bowlPoint, bowlSegments } from '../redBowl';
-import { origin, triangles } from '../scenic';
+import { origin, stairCount, transform, triangles } from '../scenic';
 
 type V = [number, number, number];
 const tau = Math.PI * 2;
@@ -1028,6 +1028,7 @@ function projectorBodies(mesh: Mesh, show: Show) {
 
 export function buildScenery(show: Show, bowl = false) {
   const mesh = new Mesh();
+  const oriented: { area: number; data: number[] }[] = [];
   const { width: w, height: h, depth: d, backdrop } = show.venue;
   const scenic = show.scenic && backdrop !== 'black';
   const house = bowl && backdrop === 'rock';
@@ -1056,24 +1057,46 @@ export function buildScenery(show: Show, bowl = false) {
     for (const piece of show.set) {
       const center = origin(piece, show.venue, fixtures);
       if (!center) continue;
-      // Only solids exactly described by an axis-aligned box. A truss, an
-      // open mesh or the bounding box of a rotated wall would block empty air.
-      if ((piece.kind === 'box' || piece.kind === 'panel') && !piece.yaw && !piece.pitch && !piece.roll) {
-        const { width, height, depth } = piece;
-        if (center[1] + height / 2 > 0)
-          platforms.push({ center: world(center), size: [width, height, depth], volume: width * height * depth });
-      }
       const color = rgb(parseInt(piece.color.slice(1), 16));
+      let top = -Infinity;
       triangles(piece, center, (a, b, c, tint) => {
+        top = Math.max(top, a[1], b[1], c[1]);
         mesh.facet(world(a), world(c), world(b), mul(color, tint), Surface.Hardware);
+      });
+      // Only exact primitive solids. A truss or an open mesh must never
+      // shadow the entire space inside its bounding box.
+      if (top <= 0 || piece.mesh || !['box', 'panel', 'stairs'].includes(piece.kind)) continue;
+      const { width, height, depth } = piece;
+      const steps = piece.kind === 'stairs' ? stairCount(height) : 0;
+      if (!steps && !piece.yaw && !piece.pitch && !piece.roll) {
+        platforms.push({ center: world(center), size: [width, height, depth], volume: width * height * depth });
+        continue;
+      }
+      // The inverse of an orthogonal basis is its transpose. Pack its three
+      // axes in camera coordinates once, including the Y reflection, so the
+      // shader can recover local elevation and upstage depth by dot products.
+      const rotate = transform(piece, [0, 0, 0]);
+      const axis = ([x, y, z]: V, length: number) => [x, -y, z, length / 2];
+      oriented.push({
+        area: Math.max(width * height, width * depth, height * depth),
+        data: [
+          ...world(center), steps,
+          ...axis(rotate(1, 0, 0), width),
+          ...axis(rotate(0, 1, 0), height),
+          ...axis(rotate(0, 0, 1), depth),
+        ],
       });
     }
     platforms.sort((a, b) => b.volume - a.volume);
     for (const p of platforms.slice(0, 6 - mesh.casters.length)) mesh.caster(p.center, p.size);
+    // Keep the six existing fast slots. Rank the six additional solids by
+    // largest face, so a wide, thin wall isn't displaced by a small box.
+    oriented.sort((a, b) => b.area - a.area);
   }
   return {
     vertices: mesh.data.subarray(0, mesh.count * 10),
     indices: new Uint32Array(mesh.indices),
     casters: new Float32Array(mesh.casters.flat()),
+    oriented: new Float32Array(oriented.slice(0, 6).flatMap((p) => p.data)),
   };
 }

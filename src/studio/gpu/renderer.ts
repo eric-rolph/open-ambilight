@@ -14,7 +14,7 @@ import { SheetPlan, Sheets } from './sheets';
 import { Emitters, emitVertex, emitFragment, headScale, lampRGB } from './emitters';
 import { AdaptiveQuality, resolution, rayBudget, tiers, type Settings } from './quality';
 import { cameraFor, type Camera, type Viewpoint } from './camera';
-import { attributes, Pass, Target, fullscreen, randomTexture } from './gl';
+import { attributes, Pass, Target, fullscreen, randomTexture, type Shadows } from './gl';
 import venueVS from './venue.vert?raw';
 import venueFS from './venue.frag?raw';
 import beamVS from './beam.vert?raw';
@@ -153,7 +153,7 @@ export class Renderer {
   private float: boolean;
   private maxSize: number;
   private count = 0;
-  private casters: Float32Array = new Float32Array(0);
+  private shadows: Shadows = { casters: new Float32Array(0), oriented: new Float32Array(0) };
   private lamps: Fixture[] = [];
   private splitters = new Map<string, NonNullable<ReturnType<typeof prismOptics>>>();
   private slopes = new Float64Array(40);
@@ -224,8 +224,8 @@ export class Renderer {
   }
   private build(show: Show, bowl: boolean) {
     const gl = this.gl;
-    const { vertices, indices, casters } = buildScenery(show, bowl);
-    this.casters = casters;
+    const { vertices, indices, casters, oriented } = buildScenery(show, bowl);
+    this.shadows = { casters, oriented };
     gl.bindVertexArray(this.mesh);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.points);
     gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
@@ -520,7 +520,7 @@ export class Renderer {
       lights.float('uLightScale', targets.scale);
       lights.float('uTime', airTime);
       lights.float('uHaze', haze ? settings.haze : 0);
-      lights.shadows(this.casters);
+      lights.shadows(this.shadows);
       lights.int('uSamples', samples);
       gl.bindVertexArray(batch.quads);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lamps);
@@ -544,7 +544,7 @@ export class Renderer {
         this.noise,
         haze ? settings.haze : 0,
         targets.scale,
-        this.casters,
+        this.shadows,
         airTime,
       );
       gl.disable(gl.BLEND);
@@ -557,7 +557,7 @@ export class Renderer {
     const mist = haze ? settings.haze : 0;
     if (fx) {
       fx.prepare(show, frame.fxTime, black);
-      fx.draw(false, show, c, gb, this.noise, tier, targets.scale, mist, ambient, this.casters);
+      fx.draw(false, show, c, gb, this.noise, tier, targets.scale, mist, ambient, this.shadows);
     }
     targets.resolved.bind();
     const resolve = this.composite.use();
@@ -579,7 +579,7 @@ export class Renderer {
     gl.uniform3f(resolve.u('uSpillLeft'), lr * spill, lg * spill, lb * spill);
     gl.uniform3f(resolve.u('uSpillRight'), rr * spill, rg * spill, rb * spill);
     resolve.draw();
-    fx?.draw(true, show, c, gb, this.noise, tier, 0.5 * 2 ** (settings.exposure * 0.5), mist, ambient, this.casters);
+    fx?.draw(true, show, c, gb, this.noise, tier, 0.5 * 2 ** (settings.exposure * 0.5), mist, ambient, this.shadows);
     if (settings.bloom && !black) {
       this.blur(targets.resolved, targets.small, 1, 0, 0.057);
       this.blur(targets.small, targets.near, 0, 0.76, 0);

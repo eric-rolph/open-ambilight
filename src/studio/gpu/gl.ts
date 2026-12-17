@@ -3,6 +3,7 @@ import type { Camera } from './camera';
 import type { Venue } from '../model';
 
 type GL = WebGL2RenderingContext;
+export type Shadows = { casters: Float32Array; oriented: Float32Array };
 export const fullscreen = `out vec2 uv;
 void main(){
     uv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
@@ -58,9 +59,11 @@ export class Pass {
   int(name: string, i: number) {
     this.gl.uniform1i(this.u(name), i);
   }
-  shadows(casters: Float32Array) {
+  shadows({ casters, oriented }: Shadows) {
     this.int('uCasterCount', casters.length / 6);
     if (casters.length) this.gl.uniform3fv(this.u('uCasters[0]'), casters);
+    this.int('uOrientedCount', oriented.length / 16);
+    if (oriented.length) this.gl.uniform4fv(this.u('uOriented[0]'), oriented);
   }
   texture(name: string, unit: number, t: WebGLTexture) {
     const gl = this.gl;

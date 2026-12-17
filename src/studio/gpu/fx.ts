@@ -2,7 +2,7 @@ import type { Show } from '../model';
 import { projectionFor, projectionCenter, projectionLimits } from '../projection';
 import { fxLevel, fxSourceX, laserControls, laserPreviewLimit, type EffectClip } from '../fx';
 import type { Camera } from './camera';
-import { attributes, Pass, type Target } from './gl';
+import { attributes, Pass, type Shadows, type Target } from './gl';
 import volumeVertex from './fxVolume.vert?raw';
 import volumeFragment from './fxVolume.frag?raw';
 import detailVertex from './fxDetail.vert?raw';
@@ -202,7 +202,7 @@ export class FxRenderer {
     scale: number,
     haze: number,
     ambient: readonly number[],
-    casters: Float32Array,
+    shadows: Shadows,
   ) {
     const { gl, plan } = this;
     const start = fine ? 2 : 0;
@@ -224,7 +224,7 @@ export class FxRenderer {
       const mist = plan.counts[2] ? plan.counts[0] : 0;
       pass.int('uMistCount', mist);
       if (mist) gl.uniform4fv(pass.u('uMist[0]'), plan.data, plan.first(0), mist * fxStride);
-      pass.shadows(casters);
+      pass.shadows(shadows);
     } else {
       gl.uniform3f(pass.u('uAmbient'), ambient[0], ambient[1], ambient[2]);
       pass.int('uSteps', [4, 6, 8, 11][tier]);
