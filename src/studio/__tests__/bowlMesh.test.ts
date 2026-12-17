@@ -45,8 +45,8 @@ function blocked(scene: Scene, width: number, height: number, depth: number, vie
   return false;
 }
 
-it('keeps the empty audience geometry below the crowd budget and out of representative sightlines', () => {
-  const show = createShow('amphitheatre');
+it.each(['amphitheatre', 'redrocks'])('keeps the %s bowl in budget and out of representative sightlines', template => {
+  const show = createShow(template);
   const { width, height, depth } = show.venue;
   const scene = buildScenery(show, true);
   expect(scene.indices.length / 3).toBeLessThan(85000);

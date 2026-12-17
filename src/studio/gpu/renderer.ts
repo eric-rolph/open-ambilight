@@ -5,6 +5,7 @@ import { clamp, type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
 import { beamEnvelope, fixtureGate, writeFramePlanes, extraTransmission } from '../optics';
 import { beamTangent, referenceCd, stagePhotometry } from '../photometry';
+import { isRedRocksSite } from './redRocksTerrain';
 import { buildScenery } from './scenery';
 import { Spectators } from './spectators';
 import { FxRenderer } from './fx';
@@ -418,7 +419,7 @@ export class Renderer {
     const airTime = frame.fxTime !== undefined && frame.fxTime >= 0
       ? frame.fxTime : ((now || performance.now()) / 1000) % 8192;
     const bowl = v.backdrop === 'rock' && !!pose.house;
-    const key = [v.width, v.height, v.depth, v.backdrop, show.scenic, bowl].join('/');
+    const key = [v.width, v.height, v.depth, v.backdrop, show.scenic, bowl, bowl && isRedRocksSite(show)].join('/');
     if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set) {
       this.build(show,bowl);
       this.sceneryKey = key;

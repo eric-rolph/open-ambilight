@@ -1,4 +1,5 @@
 import type { Show } from '../model';
+import { isRedRocksSite, redRocksTerrain } from './redRocksTerrain';
 import { rockFace } from '../sandstone';
 import { bowlPoint, bowlSegments } from '../redBowl';
 import { origin, triangles } from '../scenic';
@@ -28,6 +29,7 @@ const enum Surface {
   People,
   Booth,
   Screen,
+  Terrain = 11, // Receiver is rock after the venue material pass.
 }
 const dark = rgb(0x191b24),
   steel = rgb(0x30333e),
@@ -122,13 +124,14 @@ class Mesh {
   }
 }
 
-function deck(mesh: Mesh, w: number, h: number, d: number, scenic: boolean) {
+function deck(mesh: Mesh, w: number, h: number, d: number, scenic: boolean, mapped: boolean) {
   mesh.face([0, h, 0], [w, h, 0], [w, h, d], [0, h, d], rgb(0x242834), Surface.Deck);
   if (!scenic) return;
   // Black pit below the touring deck, extending underneath the spectators.
   const scale = Math.min(h, w * 0.55, d * 1.3);
   const pit = h + 0.185 * scale;
-  mesh.face(
+  // The mapped wings have their own terrain and a drop to the access road.
+  if (!mapped) mesh.face(
     [-0.65 * w, pit, -d],
     [1.65 * w, pit, -d],
     [1.65 * w, pit, 1.35 * d],
@@ -866,6 +869,23 @@ function audienceBowl(mesh: Mesh, w: number, h: number) {
   }
 }
 
+// Registration, elevation provenance and local cut-outs are documented in
+// docs/red-rocks-terrain.md. Color is art direction, not satellite imagery.
+function surveyedLandscape(mesh: Mesh, w: number, h: number) {
+  const { x, z, rise, normals, indices } = redRocksTerrain();
+  const start = mesh.count;
+  const sandstone = rgb(0xc36d4b), shale = rgb(0x624038), scrub = rgb(0x494538);
+  for (let k = 0; k < rise.length; k++) {
+    const right = x[k % x.length], up = z[Math.floor(k / x.length)];
+    const n: V = [normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]];
+    const ledge = clamp((0.97 + n[1]) * 3 + (rise[k] - 20) * 0.012);
+    const band = noise((right + up) * 0.037, (rise[k] - up * 0.47) * 0.16);
+    const stone = mix(shale, sandstone, 0.36 + 0.64 * band);
+    mesh.push([w * 0.5 + right, h - rise[k], up], n, mix(scrub, stone, ledge), Surface.Terrain);
+  }
+  for (const i of indices) mesh.indices.push(start + i);
+}
+
 // Carry the terrace into a continuous hillside so a camera above the house
 // sees terrain between the seating, cliff faces and upper concourse.
 function hillside(mesh: Mesh, w: number, h: number) {
@@ -1011,12 +1031,14 @@ export function buildScenery(show: Show, bowl = false) {
   const { width: w, height: h, depth: d, backdrop } = show.venue;
   const scenic = show.scenic && backdrop !== 'black';
   const house = bowl && backdrop === 'rock';
-  deck(mesh, w, h, d, scenic);
-  if (backdrop === 'rock') canyon(mesh, w, h, d);
+  const mapped = house && isRedRocksSite(show);
+  deck(mesh, w, h, d, scenic, mapped);
+  if (mapped) surveyedLandscape(mesh, w, h);
+  else if (backdrop === 'rock') canyon(mesh, w, h, d);
   else if (scenic) drape(mesh, w, h, d);
   if (house) {
     audienceBowl(mesh, w, h);
-    monoliths(mesh, w, h);
+    if (!mapped) monoliths(mesh, w, h);
     stageRoof(mesh, w, h, d);
   }
   if (scenic && !show.set?.some((p) => p.id.startsWith('venue-'))) {
