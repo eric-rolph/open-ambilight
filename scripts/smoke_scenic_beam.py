@@ -352,8 +352,8 @@ def follow_width(page, small, capture, download, save, rehearse, pair, original,
     print('PASS lens, protected position, independent edits, handoff, rescore, reload, muted undo/redo.')
 
 
-def run(page, base, kit, evidence, small, motion=False, lens=False, pace=False):
-    lens = lens or pace
+def run(page, base, kit, evidence, small, motion=False, lens=False, pace=False, history=False):
+    lens = lens or pace or history
     q = page.locator
     errors = []
 
@@ -512,6 +512,44 @@ def run(page, base, kit, evidence, small, motion=False, lens=False, pace=False):
         hold.click()
     expect(distance).to_have_text('0.00 m apart')
     expect(q('#mi-beam-width-delta')).to_have_text('Ø within 1 mm')
+    if history:
+        expect(q('#mi-history')).to_be_visible()
+        q('#mi-cue').select_option('main/1')
+        expect(q('#mi-history')).to_be_visible()
+        q('#mi-start').click()
+        expect(q('#mi-delta')).to_contain_text('shared DMX')
+        expect(q('#mi-history')).to_have_attribute('aria-pressed', 'false')
+
+        def measure(prefix, prior):
+            q('#mi-beam-scan').click()
+            expect(q('#mi-beam-scan-save')).to_be_visible(timeout=65000)
+            record = json.loads(download('#mi-beam-scan-save', prefix + '.json'))
+            assert record['cueIndex'] == 1 and record['fromStart'] == prior
+            assert record['historyFrames'] == (math.ceil(before['cues'][1]['time'] * 40) if prior else 0)
+            return record
+
+        direct = measure('direct', False)
+        q('#mi-history').click()
+        expect(q('#mi-signal')).to_contain_text('From show start', timeout=65000)
+        expect(q('#mi-beam-scan-save')).to_be_hidden()
+        prior = measure('history', True)
+        assert direct['frames'] == prior['frames']
+        expect(q('#mi-beam-scan-status')).to_contain_text('prior frames')
+        graph = q('#mi-beam-scan-result canvas').first
+        graph.click(position={'x': 80, 'y': 14})
+        expect(q('#mi-seconds')).not_to_have_text('+0.000 s')
+        expect(q('#mi-signal')).to_contain_text('From show start')
+        capture('history')
+        q('#mi-step').click()
+        expect(q('#mi-signal')).to_contain_text('From show start')
+        q('#mi-history').click()
+        expect(q('#mi-beam-scan-save')).to_be_hidden()
+        expect(q('#mi-delta')).to_contain_text('shared DMX')
+        close()
+        assert save() == before and not errors, errors
+        print('PASS', len(before['fixtures']), 'fixtures, prior frames', prior['historyFrames'],
+              'cue frames', prior['frames'], 'scan, replay, step, reset, no edits.')
+        return
     if lens:
         if not kit:
             q('#mi-beam-scan').click()
@@ -700,6 +738,7 @@ if __name__ == '__main__':
     parser.add_argument('--kits', type=Path)
     parser.add_argument('--evidence', type=Path)
     parser.add_argument('--motion', action='store_true', help='Transfer a moving focus on an unobstructed deck')
+    parser.add_argument('--history', action='store_true', help='Compare direct cue entry with a full motor replay')
     parser.add_argument('--pace', action='store_true', help='Rehearse a slower virtual spare with a zoom speed limit')
     parser.add_argument('--lens', action='store_true', help='Transfer lens timing from a v7 movement review')
     args = parser.parse_args()
@@ -720,7 +759,7 @@ if __name__ == '__main__':
                                               service_workers='block', reduced_motion='reduce')
                 page = context.new_page()
                 try:
-                    run(page, args.url.rstrip('/') + '/', args.kits / room if args.kits else None, evidence, small, args.motion, args.lens, args.pace)
+                    run(page, args.url.rstrip('/') + '/', args.kits / room if args.kits else None, evidence, small, args.motion, args.lens, args.pace, args.history)
                 except Exception:
                     if evidence and not page.is_closed():
                         page.screenshot(path=evidence / 'failure.png')

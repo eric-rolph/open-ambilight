@@ -28,6 +28,8 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   // Preserve the exact comparison time while editing a draft. The range
   // thumb has fewer positions than a long cue has frames.
   let position = age.valueAsNumber / 1000;
+  const history = find<HTMLButtonElement>('history');
+  const fromStart = () => !history.hidden && history.getAttribute('aria-pressed') === 'true';
   const timing = find('seconds');
   const source = find('signal');
   const delta = find('delta');
@@ -62,8 +64,9 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     step.disabled = true;
     stage.busy(true);
     beams.busy(true);
-    channels.clear('Replaying from cue start…');
-    message('Replaying from cue start…');
+    const replay = fromStart() ? 'Replaying from show start…' : 'Replaying from cue start…';
+    channels.clear(replay);
+    message(replay);
     worker.postMessage({ kind: 'replay', tick } satisfies CadRequest);
   });
   let transferPair: ChannelOwners | undefined;
@@ -86,7 +89,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     const [a, b] = frames();
     if (!a || !b) return;
     const id = view.highlight;
-    transferPair = beams.draw(view, a, b, motor(), pending || playing, loaded, sample?.age);
+    transferPair = beams.draw(view, a, b, motor(), pending || playing, loaded, sample?.age, sample?.fromStart);
     find('highlight').hidden = !!effectiveOwners();
     const visible = stage.draw({
       after: view.after, a, b, at: sample?.at ?? pair!.a.age,
@@ -206,7 +209,8 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
           peak.from + ' → ' + peak.to,
         ].join(' · ')
       : '';
-    message(clock(at, true) + ' · ' + signalLabels[loaded!.audio] + ' · ' + Math.round(mix * 100) + '% fade');
+    message(clock(at, true) + ' · ' + signalLabels[loaded!.audio] + ' · ' + Math.round(mix * 100) + '% fade' +
+      (sample.fromStart ? ' · From show start' : ''));
     delta.textContent = [
       d.changed.toLocaleString() + ' of ' + d.compared.toLocaleString() + ' shared DMX slots changed',
       d.assigned ? d.assigned + ' added' : '',
@@ -265,6 +269,10 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       w.onmessage = ({ data }: MessageEvent<CadResponse>) => {
         if (!current()) return;
         if ('error' in data) return failure(data.error);
+        if ('progress' in data) {
+          message('Replaying from show start · ' + Math.floor(data.progress * 100) + '%');
+          return;
+        }
         if ('channels' in data) return receive(data.channels, data.request);
         pending = false;
         stage.busy(playing);
@@ -289,6 +297,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
         music: sound,
         index: row.index,
         fraction: position,
+        fromStart: fromStart(),
       } satisfies CadRequest);
     } catch (error) {
       if (current()) failure(error);
@@ -300,9 +309,12 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     const { row, after } = view;
     const independent = row.slot !== undefined;
     controls.hidden = independent;
+    history.hidden = independent;
     info.textContent = independent
       ? 'Isolated playback step · direct recall without music or fades.'
-      : 'Shared clock · fades, music analysis and recorded takes. Seeking starts at the requested pose. Playback may slow on complex rigs. No hardware output.';
+      : fromStart()
+        ? 'Both rigs replay earlier motion. Frames align to this GO every 25 ms. Motor rehearsal uses the song clock. Seeking and looping may pause. No hardware output.'
+        : 'Shared clock · fades, music analysis and recorded takes. Seeking starts at the requested pose. Playback may slow on complex rigs. No hardware output.';
     delta.textContent = '';
     if (!independent) {
       clearPlots();
@@ -323,6 +335,11 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       inspect();
     }
   }
+  history.onclick = () => {
+    history.setAttribute('aria-pressed', String(!fromStart()));
+    seek();
+    beams.resetScan();
+  };
   play.onclick = () => {
     if (playing) return pause();
     if ((!worker && !pending) || (sample?.last && !loop.enabled)) {

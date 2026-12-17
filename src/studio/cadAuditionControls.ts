@@ -14,6 +14,7 @@ export function auditionControls(scoreChoice: string, practice = false) {
           <button type="button" id="mi-play" aria-pressed="false">Play cue</button>
           <button type="button" id="mi-step" title="Advance both views 25 ms" class="box">+25 ms</button>
         </div>
+        <button id="mi-history" hidden type="button" class="box" aria-pressed="false" title="Rebuild both rigs from the start of the show on each seek. This takes longer.">Replay from show start</button>
         <div id="mi-loop" hidden></div>
         <span id="mi-signal"></span>
       </div>

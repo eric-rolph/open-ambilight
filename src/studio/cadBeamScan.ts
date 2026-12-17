@@ -2,7 +2,7 @@ import { beamRig, beamSpot, type BeamSpot } from './cadBeam';
 import { followBeam, type BeamKey } from './cadBeamFollow';
 import { followWidth, type WidthKey } from './cadBeamWidthFollow';
 import { holdOptics } from './cadAimHold';
-import { cadTimeline } from './cadTimeline';
+import { cadFrames, cadTimeline } from './cadTimeline';
 import type { Show } from './model';
 import type { TraceMusicData } from './outputTrace';
 
@@ -13,6 +13,7 @@ export type BeamScanInput = {
   after: Show;
   index: number;
   music: TraceMusicData;
+  fromStart?: boolean;
   source: string;
   to: string;
   sourceMount?: Head['mount'];
@@ -55,6 +56,8 @@ export type BeamScanBin = BeamMoment & {
 };
 
 export type BeamScan = {
+  fromStart: boolean;
+  historyFrames: number;
   frames: number;
   rate: number;
   start: number;
@@ -162,14 +165,27 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
     right = beamRig(after);
   const a = side(left, source, input.sourceMount),
     b = side(right, to, input.toMount);
-  const timeline = cadTimeline(before, after, index, music, 0);
   const start = before.cues[index].time;
   const duration = (before.cues[index + 1]?.time ?? before.duration) - start;
-  // cadTimeline considers the last tick reached once the next tick is
-  // within one nanosecond of the next cue. Timeline.last is authoritative.
-  const estimate = Math.max(1, Math.ceil((duration - 1e-9) * timeline.rate));
+  // Progress includes the replay, but event ticks, aggregates and fitted
+  // paths always start at the selected GO. Keep at most 101 updates.
+  const estimate = cadFrames(duration);
+  const prior = input.fromStart ? cadFrames(start) : 0;
+  let lastProgress = 0;
+  function reportProgress(frames: number) {
+    const percent = Math.floor((frames * 100) / (prior + estimate));
+    if (percent > lastProgress && percent < 100) {
+      progress?.(percent / 100);
+      lastProgress = percent;
+    }
+  }
+  const timeline = cadTimeline(before, after, index, music, 0, input.fromStart, (f) =>
+    reportProgress(f * prior),
+  );
   const bins = Math.min(256, estimate);
   const report: BeamScan = {
+    fromStart: timeline.current.fromStart,
+    historyFrames: timeline.current.historyFrames,
     frames: 0,
     rate: timeline.rate,
     start,
@@ -191,7 +207,6 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
   const widths: WidthKey[] = [];
   let sumGap = 0,
     sumWidth = 0,
-    lastProgress = 0,
     priority = -1;
   for (;;) {
     const { motorBefore, motorAfter, at, fraction, last } = timeline.current;
@@ -272,11 +287,7 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
       }
     }
     if (last) break;
-    const percent = Math.floor((report.frames * 100) / estimate);
-    if (percent > lastProgress && percent < 100) {
-      progress?.(percent / 100);
-      lastProgress = percent;
-    }
+    reportProgress(prior + report.frames);
     timeline.next();
   }
   if (report.widthPairs) report.meanDiameter = sumWidth / report.widthPairs;

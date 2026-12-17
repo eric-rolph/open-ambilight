@@ -196,7 +196,8 @@ export function cueScan(
     motion(r);
     report = r;
     result.hidden = save.hidden = false;
-    status.textContent = r.frames + ' frames · ' + r.rate + ' Hz · ' + r.duration.toFixed(3) + ' s';
+    status.textContent = r.frames + ' frames · ' + r.rate + ' Hz · ' + r.duration.toFixed(3) + ' s' +
+      (r.fromStart ? ' · ' + r.historyFrames + ' prior frames' : '');
     const event = problem(r);
     el('gap-trace').hidden = !r.peakGap;
     peak.hidden = !r.peakGap || event?.label === 'Largest gap';
@@ -304,7 +305,8 @@ export function cueScan(
             source,
             to,
             basis:
-              'Virtual motor targets from cue entry, before channel rounding. Authored scenery, unmasked samples. RGB drive is not illuminance.',
+              (report.fromStart ? 'Virtual motor targets from show start' : 'Virtual motor targets from cue entry') +
+              ', before channel rounding. Authored scenery, unmasked samples. RGB drive is not illuminance.',
             ...report,
           },
           null,
@@ -385,9 +387,11 @@ export function cueScan(
         input.index !== next.index ||
         input.source !== next.source ||
         input.to !== next.to ||
+        input.fromStart !== next.fromStart ||
         input.music !== next.music
       )
         clear();
+      if (!input && next.fromStart) status.textContent = 'Carry prior motion into both rigs.';
       input = next;
       age = time;
       locked = busy;

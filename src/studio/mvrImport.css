@@ -369,6 +369,16 @@ dialog.mi-panel {
     color: var(--aqua);
     min-width: 74px;
   }
+  & #mi-history {
+    min-height: 32px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+  }
+  & #mi-history[aria-pressed='true'] {
+    color: var(--aqua);
+    background: #21373f;
+    border-color: currentColor;
+  }
   & #mi-signal {
     font-size: 12px;
     color: var(--aqua);

@@ -1,7 +1,8 @@
-import { cadTimeline, type CadTimeline } from './cadTimeline';
+import { cadFrames, cadTimeline, type CadTimeline } from './cadTimeline';
 import type { CadChannels } from './cadChannels';
 import type { Show } from './model';
 import type { TraceMusicData } from './outputTrace';
+import { PLAYER_RATE } from './playerPackage';
 
 type Start = {
   kind: 'start';
@@ -10,6 +11,7 @@ type Start = {
   music: TraceMusicData;
   index: number;
   fraction: number;
+  fromStart?: boolean;
 };
 export type CadRequest =
   | Start
@@ -19,6 +21,7 @@ export type CadRequest =
   | { kind: 'channels'; request: number };
 export type CadResponse =
   | { sample: CadTimeline['current'] }
+  | { progress: number }
   | { error: string }
   | { channels: CadChannels; request: number };
 
@@ -28,6 +31,11 @@ const host = self as unknown as {
   postMessage(m: CadResponse, options?: StructuredSerializeOptions): void;
   onmessage: (event: MessageEvent<CadRequest>) => void;
 };
+function locate({ before, after, index, music, fromStart }: Start, fraction: number) {
+  return cadTimeline(before, after, index, music, fraction, fromStart, (progress) =>
+    host.postMessage({ progress }),
+  );
+}
 // One requested step at a time. Both sets of poses leave the worker in the
 // same message. Slow plots slow the review instead of skipping changes.
 host.onmessage = ({ data }) => {
@@ -35,9 +43,9 @@ host.onmessage = ({ data }) => {
     if (data.kind === 'start') source = data;
     if (!source) throw Error('Choose a cue before inspecting its playback.');
     if (data.kind === 'start' || data.kind === 'locate') {
-      // Fresh players reset both motor clocks and recorded playback history.
+      // Always reconstruct both clocks, including on a loop back to In.
       clock = undefined;
-      clock = cadTimeline(source.before, source.after, source.index, source.music, data.fraction);
+      clock = locate(source, data.fraction);
       host.postMessage({ sample: clock.current });
       return;
     }
@@ -45,8 +53,16 @@ host.onmessage = ({ data }) => {
     if (data.kind === 'replay') {
       // Recreate the same history as the scan. An ordinary seek would snap
       // both yokes to the target and could hide a mid-fade intersection.
-      clock = cadTimeline(source.before, source.after, source.index, source.music);
-      for (let n = 0; n < data.tick && !clock.current.last; n++) clock.next();
+      if (!Number.isSafeInteger(data.tick) || data.tick < 0) throw Error('Choose a valid scan frame.');
+      if (source.fromStart) {
+        const { before, index } = source;
+        const duration = (before.cues[index + 1]?.time ?? before.duration) - before.cues[index].time;
+        const tick = Math.min(data.tick, cadFrames(duration) - 1);
+        clock = locate(source, tick / PLAYER_RATE / duration);
+      } else {
+        clock = locate(source, 0);
+        for (let n = 0; n < data.tick && !clock.current.last; n++) clock.next();
+      }
       host.postMessage({ sample: clock.current });
       return;
     }

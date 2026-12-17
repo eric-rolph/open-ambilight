@@ -466,6 +466,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       if (!eligible) throw Error('The comparison changed. Ask again.');
     },
   );
+  let fromStart = false;
   function paint() {
     if (!data || !view || !chosen || !next || root.hidden || !root.open) return;
     const { a, b, motor } = data;
@@ -480,6 +481,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
             after: view.after,
             music,
             index: view.row.index,
+            fromStart,
             source: chosen.source,
             to: chosen.to,
             sourceMount: previous?.heads.get(chosen.source)?.mount,
@@ -863,6 +865,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
   return {
     // A transport seek restarts the preview worker without changing the
     // production. Retain the draft and scan, but never edit a stale frame.
+    resetScan() { review.clear(); },
     suspend() {
       director.reset();
       locked = true;
@@ -889,7 +892,8 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         paint();
       }
     },
-    draw(v: Comparison, a: Frame, b: Frame, motor: boolean, busy: boolean, sound?: TraceMusicData, time = 0) {
+    draw(v: Comparison, a: Frame, b: Frame, motor: boolean, busy: boolean, sound?: TraceMusicData, time = 0, history = false) {
+      fromStart = history;
       music = sound;
       age = time;
       if (!v.transfer) {
