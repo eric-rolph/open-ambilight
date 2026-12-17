@@ -64,13 +64,14 @@ Consult [ETC RDMnet](https://github.com/ETCLabs/RDMnet), [ETC lighthack](https:/
 
 Use working copies. For each application, save a populated native project, close it, reopen it in its originating editor, play or inspect it, change one feature through Studio and another in the editor, return it and compare both edits and all untouched content. Exercise missing media, unavailable dependencies and an incompatible version. Save evidence by application version and direction.
 
-| Application | Starting evidence at the baseline | Required qualification |
+| Application | Recorded evidence | Required qualification |
 | --- | --- | --- |
-| grandMA3 onPC | Label revisions survived native backup reload on sequences without programmed fixture values | Populated backups with fixture values, phasers, presets, tracked sequences, executors, linked timecode and measured playback |
-| ETC Eos and Augment3d | Sample archive edits preserved database bytes | Native reload, full cue programming, patch, tracking, palettes, focus, geometry and visual playback |
+| grandMA3 onPC | Six direct label edits survived a populated sequence reload. A spare-slot import changed 2,945 phaser records, including in an unedited control | Populated backups with fixture values, phasers, presets, tracked sequences, executors, linked timecode and measured playback |
+| ETC Eos and Augment3d | Concert mount change survived an offline 3.3.11.29 reload with cue 9 recalled at 37. Database migration detected | Broader native reloads, full cue programming, patch, tracking, palettes, focus, geometry and visual playback |
 | Vectorworks Spotlight | MVR return comparison | Native VWX editing, hierarchy and symbol preservation, save and reload plus an independently verified MVR return |
 | TouchDesigner | Archive rebuild and graph inspection | Editor reload and cooking, graph edits, expressions, paths, media and playback across representative complex projects |
-| REAPER | Version 7.86 passed a muted Nightfall playback check with 183 PCM windows | Repeat and broaden to other arrangements, tracks, tempo maps, regions, routing, media relinking and timecode |
+| REAPER | Version 7.86 passed muted Nightfall playback with 183 PCM windows and a three-track arrangement with relinked media, tempo points, sends and regions | Multiple takes, automation, plug-ins, MIDI, unusual media, third-party projects and external synchronization |
+| Ableton Live, QLC+ and xLights | Studio revisions and file comparisons with public examples and synthetic failure cases | Native open, save, close and reopen on each supported version. Verify media, device, fixture and effect behavior against unedited controls |
 
 Keep existing Resolume and Max return checks green. Report direct native editing, vendor-assisted workflows, exchange-only paths and read-only preservation separately. Record precise limitations when a vendor interface, license, installed application, private corpus or device is unavailable. See [native projects](native-projects.md) and [REAPER exchange](reaper-exchange.md).
 

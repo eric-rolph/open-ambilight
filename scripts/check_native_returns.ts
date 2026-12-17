@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, realpathSync, writeFileSync, lstatSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
+import { traceEdits } from '../src/studio/nativeLineage';
 import { createShow } from '../src/studio/presets';
 import { productionNightfall } from '../src/studio/nightfallRig';
 import { maLabelLines, maLabelPlan } from '../src/studio/maLabelPlan';
@@ -84,6 +85,16 @@ function compare(
   };
 }
 
+// Exercise the same three-way attribution that operators see in Native projects.
+// Return counts only. File paths and individual names stay out of this summary.
+function retainedEdits(
+  kind: ReturnTypeKey, source: Uint8Array, sent: Uint8Array, returned: Uint8Array, retained: number, external = 0,
+) {
+  const { counts, unchanged } = traceEdits(kind, source, sent, returned);
+  assert.deepEqual(counts, { retained, external, reverted: 0, diverged: 0 });
+  return { counts, unchanged };
+}
+
 function maReload(prefix: string, count: number, rig: typeof show) {
   const file = (label: string) => readFileSync(join(root, 'grandma3', prefix + label));
   const source = file('In.xml'),
@@ -109,6 +120,7 @@ function maReload(prefix: string, count: number, rig: typeof show) {
     },
     deliberateEdit: compare('xml', source, revision, count, count),
     reproducedRevision: sent,
+    lineage: retainedEdits('xml', source, revision, returned, count),
     consoleImport: compare('xml', revision, before, count),
     reopened,
   };
@@ -245,6 +257,7 @@ if (args.includes('--populated')) {
       revision: compare('xml', source, revision, 6, 6),
       spareSlotImport: {
         programmingPreserved: false,
+        lineage: retainedEdits('xml', source, revision, reopened, 6, 2945),
         phasers: 4066,
         steps: 5623,
         changedPhasers: changes.length,
@@ -257,6 +270,7 @@ if (args.includes('--populated')) {
       },
       inPlaceLabels: {
         verifiedInstructions: plan.length,
+        lineage: retainedEdits('xml', source, revision, returned, 6),
         rejectedImportedProgramming: true,
         firstCue: compare('xml', source, first, 6, 1),
         remainingCues: compare('xml', first, labeled, 6, 5),
@@ -289,6 +303,7 @@ if (args.includes('--media')) {
     return {
       hashes: [source, sent, saved, reopened].map(sha),
       edits: compare('avc', source, sent, 35, 21),
+      lineage: retainedEdits('avc', source, sent, reopened, 21),
       firstSave: compare('avc', sent, saved, 35),
       secondSave: compare('avc', saved, reopened, 35),
       fromStudio,
@@ -572,6 +587,7 @@ if (args.includes('--concert')) {
     return {
       method: 'Recreated Studio move and compared native save. Database bytes are opaque. Cue inspection requires Eos.',
       source: sha(source), sent: sha(sent), returned: sha(returned),
+      lineage: retainedEdits('esf3d', source, sent, returned, 1),
       sceneVersion: b.sceneVersion, preservedSceneMembers: Object.keys(first).length,
       ...report,
     };
