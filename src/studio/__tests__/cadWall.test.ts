@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { wallLayout } from '../../walls/panelPlot';
+import { projectWallFrame } from '../../walls/demo';
 import { arrange } from '../../walls/score';
 import { chooseProductionCues, prepareProduction } from '../cadProduction';
 import type { CadProductionDraft } from '../cadProductionDraft';
@@ -11,11 +12,13 @@ import { validateShow, type Show } from '../model';
 import { applyCadRevision, defaultCad } from '../mvrCad';
 import { inspectMvr } from '../mvrScene';
 import { nightfallShowcase } from '../nightfallShowcase';
+import { nightfallRecordingShow } from '../nightfallRecording';
 import { exportPortablePlot } from '../portablePlot';
 import { createShow, fixture } from '../presets';
 import { bindWall, projectWall } from '../projectWall';
+import { spliceWall } from '../sectionSplice';
 import { buildPlan } from '../showPlan';
-import { wallSource } from '../wallCommands';
+import { wallMoment, wallSource } from '../wallCommands';
 
 function project() {
   const s = createShow('blank');
@@ -223,6 +226,97 @@ describe('CAD video wall', () => {
     expect(() => transferWall(show, revised)).toThrow(/pinned wall shot 1/);
     revised.wallScore!.music = '4'.repeat(64);
     expect(() => transferWall(show, revised)).toThrow(/recording/);
+  });
+
+  it('rehearses an attached first-drop revision against the implicit demo even when no cabinet moves', () => {
+    const show = nightfallShowcase();
+    const from = show.cues[6].time, to = show.cues[7].time;
+    const before = wallSource(show)!;
+    const { score } = spliceWall(before, show.duration, [{ from, to, paint: () => ({ look: 15 }), pin: true }]);
+    const revised = { ...show, wallScore: bindWall(show, score) };
+    const result = reviseWall(show, revised);
+    expect(result.report).toMatchObject({
+      active: true, firstEdit: 2, moved: 0, changed: 0, attached: true, cuts: 10, pinned: 1,
+    });
+    const after = projectWall(result.show)!;
+    const pick = result.report!.firstEdit!;
+    const moment = wallMoment(show, after, pick);
+    expect(moment.cueIndex).toBe(6);
+    expect(projectWallFrame(show, before, moment.previewTime).look).toBe(13);
+    expect(projectWallFrame(result.show, after, moment.previewTime).look).toBe(15);
+    const resume = wallMoment(show, after, pick + 1);
+    expect(resume.cueIndex).toBe(7);
+    const left = projectWallFrame(show, before, resume.previewTime);
+    const right = projectWallFrame(result.show, after, resume.previewTime);
+    expect(left.look).toBe(right.look);
+    expect(left.seconds).toBeCloseTo(right.seconds, 10);
+    const keep = reviseWall(show, revised, { mode: 'keep' });
+    expect(keep.report).toMatchObject({ firstEdit: 2, locked: 128 });
+    expect(projectWall(keep.show)).toEqual(score);
+    expect(show.wallScore).toBeUndefined();
+  });
+
+  it('offers a full-screen comparison for arena edits without inventing a patch of cabinets', () => {
+    const show = nightfallRecordingShow('arena');
+    expect(reviseWall(show, show)).toEqual({ show });
+    const { score } = spliceWall(wallSource(show)!, show.duration, [{
+      from: show.cues[6].time, to: show.cues[7].time, paint: () => ({ look: 15 }), pin: true,
+    }]);
+    const revised = { ...show, wallScore: bindWall(show, score) };
+    const result = reviseWall(show, revised);
+    expect(result.report).toMatchObject({
+      active: true, scenic: true, before: 0, after: 0, cuts: 10, pinned: 1, firstEdit: 2,
+    });
+    expect(result.show.wallScore).toEqual(revised.wallScore);
+    expect(result.show.wallScore?.mapping).toBeUndefined();
+    expect(show.wallScore).toBeUndefined();
+    const unrelated = { ...show, fixtures: show.fixtures.map(f => ({ ...f, id: 'test-' + f.id })) };
+    expect(reviseWall(unrelated, revised).report).toBeUndefined();
+  });
+
+  it('permits a split that preserves automatic edges but blocks changed edges, pin removal and globals', () => {
+    const show = nightfallShowcase();
+    const before = wallSource(show)!;
+    before.scenes[3].pinned = true; // Auto hit becomes explicit when the shot moves to position five.
+    show.wallScore = bindWall(show, before);
+    const { score } = spliceWall(before, show.duration, [{
+      from: show.cues[7].time, to: show.cues[11].time, paint: () => ({ gain: 12 }),
+    }]);
+    const revised = { ...show, wallScore: bindWall(show, score) };
+    const result = transferWall(show, revised);
+    expect(result.report).toMatchObject({ firstEdit: 3, cuts: 10, pinned: 1 });
+    expect(projectWall(result.show)!.scenes[4]).toEqual({ ...before.scenes[3], transition: 'hit' });
+    const draft = revised.wallScore.score;
+    for (const transition of [undefined, 'dip', 'cut'] as const) {
+      draft.scenes[4].transition = transition;
+      expect(() => transferWall(show, revised)).toThrow(/pinned wall shot 4/);
+    }
+    draft.scenes[4].transition = 'hit';
+    const explicit = structuredClone(show);
+    explicit.wallScore!.score.scenes[3].transition = 'hit';
+    expect(() => transferWall(explicit, show)).toThrow(/pinned wall shot 4/);
+    for (const patch of [{ mask: 1 }, { mesh: true }, { fit: 0 }, { mix: 50 }, { blend: 2 }, { events: [] }]) {
+      const other = { ...revised, wallScore: bindWall(show, { ...draft, ...patch }) };
+      expect(() => transferWall(show, other)).toThrow(/pinned wall shot 4/);
+    }
+    draft.scenes.splice(4, 1);
+    expect(() => transferWall(show, revised)).toThrow(/removes pinned wall shot 4/);
+  });
+
+  it('keeps event content independent of field order and detects color-only and pin-only drafts', () => {
+    const show = project();
+    show.wallScore!.score.events = [{ time: 1, kind: 2, strength: 0.33 }];
+    const revised = structuredClone(show);
+    const score = revised.wallScore!.score;
+    score.events = [{ kind: 2, strength: 0.33, time: 1 }];
+    expect(transferWall(show, revised).report).toMatchObject({ active: false });
+    score.scenes[1].ink = '#ff4444';
+    expect(transferWall(show, revised).report).toMatchObject({ active: true, firstEdit: 1 });
+    score.scenes[1].ink = show.wallScore!.score.scenes[1].ink;
+    score.scenes[1].pinned = true;
+    expect(transferWall(show, revised).report).toMatchObject({ active: true, firstEdit: 1 });
+    score.events[0].strength = 0.35;
+    expect(() => transferWall(show, revised)).toThrow(/pinned wall shot 1/);
   });
 
   it('rejects imported transforms, unknown commands, duplicate and invalid identities, and ambiguous fit sources', () => {

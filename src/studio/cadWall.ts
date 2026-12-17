@@ -1,7 +1,9 @@
 import { wallLayout } from '../walls/panelPlot';
-import { exitFade, transitionAt, type Scene } from '../walls/score';
+import { arrange, exitFade, transitionAt, type Scene, type Score } from '../walls/score';
 import type { Fixture, Show } from './model';
+import { recordingHash, recordingLength } from './nightfallRecording';
 import {
+  bindWall,
   projectWall,
   validCabinetId,
   validateProjectWall,
@@ -50,6 +52,10 @@ export type CadWallReport = {
   newMuted: number;
   cuts: number;
   pinned: number;
+  /** Revised shot index of the first new cut or changed image, if present. */
+  firstEdit?: number;
+  /** One full-width scenic screen with no corresponding patch of RGB tiles. */
+  scenic?: true;
 };
 
 function check(ok: unknown): asserts ok {
@@ -103,35 +109,60 @@ function unavailable(f?: Fixture): CadWallPanel['reason'] {
   return f.enabled ? undefined : 'muted';
 }
 
-// A lighting rescore may accompany a drawing. If a wall edit accompanied it
-// too, protect the actual pinned frames, including the next shot's fade.
-function preserveShots(original: ProjectWall, next: ProjectWall) {
+// A splice writes out an automatic transition if the new index would
+// otherwise play a different one. An explicit operator choice must survive.
+function sameShot(a: Scene, i: number, b: Scene, j: number) {
+  return transitionAt(a, i) === transitionAt(b, j) &&
+    Object.keys({ ...a, ...b }).every(k =>
+      (k === 'transition' && !a.transition) || a[k as keyof Scene] === b[k as keyof Scene],
+    );
+}
+
+function sameSettings(a: Score, b: Score) {
+  // Missing events run the automatic flash track. An empty array mutes it.
+  return a.mask === b.mask && a.mesh === b.mesh && a.fit === b.fit && a.blend === b.blend &&
+    a.mix === b.mix && a.events?.length === b.events?.length &&
+    !a.events?.some(({ time, kind, strength }, i) => {
+      const event = b.events![i];
+      return time !== event.time || kind !== event.kind || strength !== event.strength;
+    });
+}
+
+// Preserve the actual pinned frames, including the next shot's fade. Locate
+// new images by time so the preview opens on the edit, not a shortened lead.
+function reviewShots(original: ProjectWall, next: ProjectWall) {
   if (original === next) return;
   if (original.music !== next.music || original.duration !== next.duration)
     throw Error('Resolve the wall recording and duration before transferring cabinet choices.');
   const before = original.score.scenes,
     after = next.score.scenes;
-  const index = new Map(after.map((s, i) => [s.time, i]));
-  for (const [i, shot] of before.entries()) {
-    if (!shot.pinned) continue;
-    const j = index.get(shot.time),
-      other = j === undefined ? undefined : after[j];
-    const end = before[i + 1],
-      revisedEnd = j === undefined ? undefined : after[j + 1];
-    if (
-      j === undefined ||
-      !other ||
-      [...Object.keys(shot), ...Object.keys(other)].some(
-        (k) => shot[k as keyof Scene] !== other[k as keyof Scene],
-      ) ||
-      transitionAt(shot, i) !== transitionAt(other, j) ||
-      end?.time !== revisedEnd?.time ||
-      (end && revisedEnd && exitFade(shot, end) !== exitFade(other, revisedEnd))
-    )
+  const global = !sameSettings(original.score, next.score);
+  const index = new Map(before.map((s, i) => [s.time, i]));
+  let first: number | undefined;
+  for (const [j, other] of after.entries()) {
+    const i = index.get(other.time);
+    if (i === undefined) {
+      first ??= j;
+      continue;
+    }
+    index.delete(other.time);
+    const shot = before[i], end = before[i + 1], revisedEnd = after[j + 1];
+    const changed = !sameShot(shot, i, other, j);
+    if (changed) first ??= j;
+    if (shot.pinned && (global || changed || end?.time !== revisedEnd?.time ||
+        (end && revisedEnd && exitFade(shot, end) !== exitFade(other, revisedEnd))))
       throw Error(
         'The revision changes pinned wall shot ' + (i + 1) + ' or its fade. Restore it before transferring.',
       );
   }
+  for (const i of index.values())
+    if (before[i].pinned) throw Error('The revision removes pinned wall shot ' + (i + 1) + '.');
+  return first ?? (global || index.size ? 0 : undefined);
+}
+
+function arena(show: Show) {
+  return show.fixtures.length === 48 && show.fixtures[0]?.id === 'night-arena-1' &&
+    !show.fixtures.some(f => f.kind === 'matrix');
 }
 
 /** Compare by stable Studio fixture ID, after CAD identity reconciliation.
@@ -145,14 +176,21 @@ export function transferWall(
 ): { show: Show; report?: CadWallReport } {
   const plan: CadWallPlan = choices === undefined ? { mode: 'existing' } : validateWallPlan(choices);
   const overrides = new Map(plan.overrides?.map((p) => [p.id, p]));
-  const original = before.wallScore;
+  const scenic = arena(before) && arena(revised);
+  let original = before.wallScore;
+  // On the small Nightfall stage, compare the original built-in screen
+  // only when a section edit already attached a revised score.
+  if (!original && scenic && before.name === 'Nightfall' && before.beatSha256 === recordingHash &&
+      before.duration === recordingLength && projectWall(revised)) {
+    original = bindWall(before, { format: 'open-ambilight/walls-1', scenes: arrange(), mix: 0, mask: 0, mesh: false });
+  }
   if (!original) {
     if (plan.mode !== 'existing' || overrides.size)
       throw Error('Save a video wall score before mapping cabinets.');
     return { show: revised };
   }
   const wall = revised.wallScore ?? original;
-  preserveShots(original, wall);
+  const firstEdit = reviewShots(original, wall);
   const prior = byId(wallLayout(before));
   const fit = byId(wallLayout({ ...revised, wallScore: undefined }));
   const left = new Map(before.fixtures.map((f) => [f.id, f]));
@@ -229,6 +267,7 @@ export function transferWall(
     show,
     report: {
       active: !!(
+        firstEdit !== undefined ||
         added ||
         removed ||
         relocated ||
@@ -239,6 +278,8 @@ export function transferWall(
         original.mapping?.length
       ),
       attached: !!projectWall(show),
+      ...(firstEdit !== undefined ? { firstEdit } : {}),
+      ...(scenic ? { scenic: true } : {}),
       panels,
       before: prior.size,
       after: fit.size,

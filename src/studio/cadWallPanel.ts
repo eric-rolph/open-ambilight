@@ -1,10 +1,11 @@
 import { Display } from '../walls/display';
 import { projectWallFrame } from '../walls/demo';
+import { looks, sceneAt, type Score } from '../walls/score';
 import { reviseWall } from './cadWallSource';
 import type { CadWallPlan, CadWallReport, CadWallPanel } from './cadWall';
 import type { Show } from './model';
 import { wallSource, wallMoment, nightfallWall } from './wallCommands';
-import type { WallUV } from './projectWall';
+import { projectWall, type WallUV } from './projectWall';
 import { clock, icon } from './ui';
 import './cadWall.css';
 
@@ -68,6 +69,9 @@ export function mountCadWall(
     origin = select('origin');
   const stage = get<HTMLButtonElement>('stage');
   const score = wallSource(original);
+  let proposed: Show = original;
+  let timeline: Score | undefined;
+  let timelineKey = '';
   const labels = (s: Show) => new Map(s.fixtures.map((f, i) => [f.id, '#' + (i + 1) + ' · ' + f.name]));
   const initialNames = labels(original);
   // Measure the union of panel crops on a transparent 2:1 canvas. This
@@ -95,7 +99,7 @@ export function mountCadWall(
   feed.width = 960;
   feed.height = 480;
   let display: Display | undefined,
-    drawn = -1,
+    drawn: { score: Score; at: number } | undefined,
     plan: CadWallPlan | undefined,
     report: CadWallReport | undefined;
   let shown = false,
@@ -106,39 +110,50 @@ export function mountCadWall(
     (e) => {
       e.preventDefault();
       display = undefined;
-      drawn = -1;
+      drawn = undefined;
       draw();
     },
     { signal },
   );
   feed.addEventListener('webglcontextrestored', draw, { signal });
-  if (score) {
+  // Use revised cut boundaries for both stills and the 3D jump. A split
+  // creates a new choice even when the return shares its original name.
+  function shots(show: Show, firstEdit?: number) {
+    proposed = show;
+    const next = firstEdit === undefined ? score : projectWall(show);
+    const key = next ? JSON.stringify(next) : '';
+    if (key === timelineKey) return;
+    timelineKey = key;
+    timeline = next;
+    if (!timeline) {
+      shot.replaceChildren();
+      return;
+    }
+    const changed = timeline !== score;
     shot.replaceChildren(
-      ...score.scenes.map(
-        (s, i) => new Option(clock(s.time) + ' · ' + s.name + (s.pinned ? ' · Pinned' : ''), String(i)),
+      ...timeline.scenes.map(
+        (s, i) => new Option(clock(s.time, changed) + ' · ' + s.name +
+          (changed ? ' · ' + looks[s.look] : '') + (s.pinned ? ' · Pinned' : ''), String(i)),
       ),
     );
-    shot.selectedIndex = Math.max(
-      0,
-      score.scenes.findIndex((s) => s.pinned),
-    );
+    shot.selectedIndex = firstEdit ?? Math.max(0, timeline.scenes.findIndex((s) => s.pinned));
   }
-  const moment = () => wallMoment(original, score!, shot.selectedIndex);
-  function frame() {
-    if (!score) return false;
+  const moment = () => wallMoment(original, timeline!, shot.selectedIndex);
+  function frame(show: Show, track: Score, at: number) {
     try {
       const gl = feed.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true });
       if (!gl || gl.isContextLost()) return false;
-      if (drawn === shot.selectedIndex) return true;
+      if (drawn?.score === track && drawn.at === at) return true;
+      drawn = undefined;
       display ??= new Display(gl);
       display.draw({
-        ...projectWallFrame(original, score, moment().previewTime),
-        mask: score.mask,
-        mesh: score.mesh,
+        ...projectWallFrame(show, track, at),
+        mask: track.mask,
+        mesh: track.mesh,
         mix: 0,
         photo: undefined,
       });
-      drawn = shot.selectedIndex;
+      drawn = { score: track, at };
       return true;
     } catch {
       return false;
@@ -146,20 +161,21 @@ export function mountCadWall(
   }
   function draw() {
     if (!report || root.hidden || !root.open || blocked) return;
-    const hasImage = frame();
-    get('source').textContent = hasImage
-      ? (nightfallWall(original) ? 'Generator still · ' : 'Generator still without music response · ') +
-        clock(moment().previewTime, true) +
-        (score!.scenes[shot.selectedIndex].slot ? ' · Media offline' : '')
-      : 'Crop outlines only';
+    const at = timeline ? moment().previewTime : 0;
+    const left = score?.scenes[sceneAt(score.scenes, at)];
+    const chosen = timeline?.scenes[shot.selectedIndex];
+    let images = 0;
     const current = report.panels.find((p) => p.id === unit.value);
     for (const side of ['left', 'right']) {
+      const right = side === 'right';
+      const track = right ? timeline : score;
+      const hasImage = track && frame(right ? proposed : original, track, at);
+      if (hasImage) images++;
       const canvas = get<HTMLCanvasElement>(side);
       const ctx = canvas.getContext('2d')!;
       ctx.fillStyle = '#0b0d16';
       ctx.fillRect(0, 0, 960, 480);
       if (hasImage) ctx.drawImage(feed, 0, 0);
-      const right = side === 'right';
       const paths = new Map<CadWallPanel, Path2D>();
       const union = new Path2D();
       for (const p of report.panels) {
@@ -169,8 +185,8 @@ export function mountCadWall(
         paths.set(p, path);
         union.addPath(path);
       }
-      get(right ? 'new-area' : 'old-area').textContent = coverage(report, side, union);
-      if (hasImage) {
+      get(right ? 'new-area' : 'old-area').textContent = report.scenic ? '' : coverage(report, side, union);
+      if (hasImage && !report.scenic) {
         ctx.fillStyle = 'rgba(4,6,17,.83)';
         ctx.fillRect(0, 0, 960, 480);
         ctx.save();
@@ -209,6 +225,12 @@ export function mountCadWall(
           }
       };
     }
+    get('source').textContent = images === 2 && left && chosen
+      ? (nightfallWall(original) ? 'Generator still · ' : 'Generator still without music response · ') +
+        clock(at, true) +
+        (score !== timeline ? ' · ' + looks[left.look] + ' → ' + looks[chosen.look] : '') +
+        (left.slot || chosen.slot ? ' · Media offline' : '')
+      : images ? 'One generator unavailable' : 'Crop outlines only';
   }
   function inspect() {
     const p = report?.panels.find((p) => p.id === unit.value);
@@ -317,43 +339,54 @@ export function mountCadWall(
       report = result.report;
       if (!report || (!report.active && !plan)) return revised;
       const r = report;
+      shots(result.show, r.firstEdit);
       root.hidden = false;
       if (!shown || blocked) {
         root.open = true;
         shown = true;
       }
       root.classList.toggle('mc-blocked', blocked);
-      const implicit = !original.wallScore && !plan;
+      const implicit = !original.wallScore && !revised.wallScore && !plan;
       mode.value = plan?.mode ?? 'existing';
-      mode.options[0].textContent = original.wallScore
-        ? 'Current settings'
-        : plan?.overrides?.length
-          ? 'Save demo with overrides'
-          : 'Leave demo unlinked';
-      mode.disabled = blocked;
-      shot.disabled = !score;
-      stage.disabled = blocked || pending || !score || implicit || !r.after;
+      mode.options[0].textContent = r.scenic
+        ? 'Full screen'
+        : original.wallScore || revised.wallScore
+          ? 'Current settings'
+          : plan?.overrides?.length
+            ? 'Save demo with overrides'
+            : 'Leave demo unlinked';
+      mode.disabled = blocked || !!r.scenic;
+      shot.disabled = !timeline;
+      stage.disabled = blocked || pending || !timeline || implicit || (!r.after && !r.scenic);
       get<HTMLButtonElement>('reset').disabled = !plan;
       get('total').textContent = blocked
         ? 'Review required'
-        : r.moved +
-          ' moved · ' +
-          r.changed +
-          ' reframed · ' +
-          r.locked +
-          ' locked' +
-          (plan?.overrides
-            ? ' · ' + plan.overrides.length + (plan.overrides.length === 1 ? ' override' : ' overrides')
-            : '');
-      get('base').textContent = r.before + ' cabinets · ' + r.cuts + ' shots · ' + r.pinned + ' pinned';
-      get('result').textContent =
-        r.after +
-        ' cabinets · ' +
-        r.added +
-        ' new · ' +
-        r.removed +
-        ' unavailable' +
-        (r.newMuted ? ' · ' + r.newMuted + ' new muted' : '');
+        : r.scenic
+          ? 'Scenic screen · ' + r.cuts + ' shots'
+          : r.moved + ' moved · ' + r.changed + ' reframed · ' + r.locked + ' locked' +
+            (r.firstEdit === undefined ? '' : ' · Artwork revised') +
+            (plan?.overrides
+              ? ' · ' + plan.overrides.length + (plan.overrides.length === 1 ? ' override' : ' overrides')
+              : '');
+      const beforeShots = score ?? original.wallScore?.score;
+      get('base').textContent =
+        (r.scenic ? '' : r.before + ' cabinets · ') + (beforeShots?.scenes.length ?? r.cuts) + ' shots · ' +
+        (beforeShots?.scenes.filter((s) => s.pinned).length ?? r.pinned) + ' pinned';
+      get('result').textContent = r.scenic
+        ? r.cuts + ' shots · ' + r.pinned + ' pinned'
+        : r.after + ' cabinets' +
+          (r.firstEdit === undefined ? '' : ' · ' + r.cuts + ' shots · ' + r.pinned + ' pinned') +
+          (r.added || r.removed || r.firstEdit === undefined
+            ? ' · ' + r.added + ' new · ' + r.removed + ' unavailable' : '') +
+          (r.newMuted ? ' · ' + r.newMuted + ' new muted' : '');
+      root.querySelector<HTMLElement>('.mc-bottom')!.style.display = r.scenic ? 'none' : '';
+      root.querySelectorAll<HTMLElement>('.mc-key span:not(:last-child)').forEach(el => el.hidden = !!r.scenic);
+      if (r.scenic) {
+        if (!blocked) get('info').textContent = 'Compare the same moment on the scenic screen. No cabinets to assign.';
+        get('hint').textContent = 'Preview only · Blackouts take priority on stage.';
+        draw();
+        return result.show;
+      }
       if (!blocked)
         get('info').textContent = implicit
           ? 'This change can disconnect the demo screen. Choose a framing option to save its shots on the revised rig.'
