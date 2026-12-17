@@ -17,7 +17,7 @@ import {
   type Instruction,
 } from './tracking';
 import { individualWindow, partFor, type DetailLane } from './transition';
-import { withTransfer, type TransferStep } from './transferHistory';
+import { apertureTransferIssue, withTransfer, type TransferStep } from './transferHistory';
 
 export type CadRoute = { playback?: number; first: number; attribute: string; to: string };
 export type CadRouteNeed = {
@@ -51,6 +51,8 @@ type Binding = { attr?: string; lanes?: string[]; reason: string };
 type Decision = { span: Span; need: CadRouteNeed; values: Map<string, Instruction['value']> };
 
 function mapped(from: Fixture, to: Fixture, attr: Attribute, value: Instruction['value']) {
+  if ((attr === 'iris' || attr === 'frost') && (!from.personality || !to.personality ||
+    apertureTransferIssue(from.personality, to.personality, attr, value))) return;
   if (
     isNative(attr) &&
     (from.personality?.manufacturer !== to.personality?.manufacturer ||
@@ -93,7 +95,8 @@ function family(attr: Attribute): DetailLane[] {
   if (attr === 'color' || attr.endsWith(':color')) return ['color'];
   if (isNative(attr)) return ['framing'];
   if (isWheel(attr)) return ['gobo'];
-  return attr === 'pan' || attr === 'tilt' || attr === 'zoom' ? [attr] : ['gobo'];
+  return attr === 'pan' || attr === 'tilt' || attr === 'zoom' || attr === 'iris' || attr === 'frost'
+    ? [attr] : ['gobo'];
 }
 
 function overlaps(a: string, b: string) {
@@ -162,7 +165,7 @@ function decisions(show: Show, id: string, candidate: Fixture, excluded: Readonl
           ...(t.parts?.flatMap((p) => p.fixtures) ?? []),
         ]);
         for (const f of ids)
-          for (const lane of ['up', 'down', 'color', 'pan', 'tilt', 'zoom', 'framing', 'gobo'] as const)
+          for (const lane of ['up', 'down', 'color', 'pan', 'tilt', 'zoom', 'iris', 'frost', 'framing', 'gobo'] as const)
             if (partFor(t, f, lane) || individualWindow(t, f, lane))
               bind(f, { lanes: [lane], reason: 'individual timing or a cue part' });
       }

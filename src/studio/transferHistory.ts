@@ -1,3 +1,4 @@
+import { beamByte, beamControls, beamLevel, type BeamMap } from './beamControl';
 import { catalogGobo, isWheel, matchingDetent, wheelSelector } from './goboSlots';
 import type { Cue, Fixture } from './model';
 import { isNative, nativeLanes, nativeMap } from './nativeFrame';
@@ -37,12 +38,44 @@ export type TransferStep = {
 function channel(p: Personality, start: number, attr: string) {
   if (attr === 'gobo') return;
   const motor = nativeMap(p);
-  const offset = isWheel(attr)
+  const offset = attr === 'iris' || attr === 'frost'
+    ? beamControls(p).find(m => m.key === attr)?.slot ?? -1
+    : isWheel(attr)
     ? wheelSelector(p, attr)
     : isNative(attr) && motor
       ? motor.offset + motor.stride * nativeLanes.indexOf(attr)
       : p.channels.findIndex(c => c.role === (attr === 'level' ? 'dimmer' : attr) && !c.cell);
   if (offset >= 0 && start > 0 && start + offset <= 512) return start + offset;
+}
+
+// A fine iris has a limited stationary range (the remaining words can be
+// macros). Indexed optics occupy a short list of stops, not all 256 bytes.
+function increments(map: BeamMap) {
+  return map.stops ? map.stops.length - 1 : Math.abs(map.range![1] - map.range![0]);
+}
+
+/** Compare the actual attainable aperture before accepting a transfer.
+ * A finer drive can still reproduce a different value if the old drive
+ * rounded the requested percentage to an indexed stop. Never silently
+ * change that stop or downgrade the original resolution during a fade. */
+export function apertureTransferIssue(from: Personality | undefined, to: Personality | undefined, attr: string, value?: unknown): string | undefined {
+  if (attr !== 'iris' && attr !== 'frost') return;
+  const a = from && beamControls(from).find(m => m.key === attr);
+  const b = to && beamControls(to).find(m => m.key === attr);
+  if (!a || !b) return 'No verified ' + attr + ' control on both modes.';
+  const resolution = increments(b);
+  if (increments(a) > resolution)
+    return 'Reduced ' + attr + ' precision. Keep at least ' + (increments(a) + 1) + ' stationary positions.';
+  if (value == null) return;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1)
+    return 'Check the ' + attr + ' percentage.';
+  const prior = beamLevel(a, beamByte(a, value));
+  const next = beamLevel(b, beamByte(b, value));
+  // A continuous range can reproduce a coarse stop to half of one
+  // addressable step. Two discrete filters need the same nominal stop.
+  const tolerance = b.stops ? 0 : Math.abs(b.range![3] - b.range![2]) / (2 * resolution);
+  if (prior === undefined || next === undefined || Math.abs(prior - next) > tolerance + 1e-12)
+    return 'The selected ' + attr + ' value would land at a different stop.';
 }
 export function selectorChannel(f: Fixture, attr: string): number | undefined {
   if (f.personality) return channel(f.personality, f.dmxChannel, attr);
@@ -161,6 +194,7 @@ export function validateTransfers(
     if (s.value !== null) checkValue(attr, s.value);
     const p = catalog!.get(s.from.mode)!, q = catalog!.get(s.to.mode)!;
     if (!supportsValue(p, attr, s.value) || !supportsValue(q, attr, s.value)) throw invalid();
+    if (apertureTransferIssue(p, q, attr, s.value)) throw invalid();
     if (isNative(attr) && (p.manufacturer !== q.manufacturer || p.name !== q.name)) throw invalid();
     if (isWheel(attr)) {
       const head = (personality: Personality) => ({

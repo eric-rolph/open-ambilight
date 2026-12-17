@@ -1,4 +1,5 @@
 import { attributeSource } from './attributeSource';
+import { beamByte, beamControls, beamLevel } from './beamControl';
 import { callNumber } from './callNumbers';
 import { customChannels, wireRoles } from './controlPatch';
 import type { Fixture, Show } from './model';
@@ -100,8 +101,7 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
               key === 'cell:' + m.cell + ':' + p.attr ||
               (!m.cell && key.startsWith('cell:') && key.endsWith(':' + p.attr)),
           ) ||
-            (['focusDistance', 'iris', 'frost'].includes(p.attr) &&
-              (p.attr === 'focusDistance' ? 'focus' : p.attr) === role)),
+            (p.attr === 'focusDistance' && role === 'focus')),
       );
       if (!hits.length) continue;
       const target =
@@ -117,6 +117,18 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
     const { source, parent, fallback, claim, next, nextLane } = data;
     const lines: string[] = [];
     if (source) lines.push(num(source.index) + ' · ' + describeMove(source, key));
+    // The same normalized percentage can map to different stops on two
+    // heads. Both the coarse and fine bytes belong to this one instruction.
+    if (f.personality && (key === 'iris' || key === 'frost') && typeof data.effective?.value === 'number') {
+      const map = beamControls(f.personality).find(m => m.key === key && (m.slot === slot || m.fine === slot));
+      if (map) {
+        const word = beamByte(map, data.effective.value);
+        const stop = beamLevel(map, word);
+        const role = map.fine === undefined ? 'Byte' : '16-bit word';
+        if (stop !== undefined)
+          lines.push('Fitted tracking target · ' + +(stop * 100).toFixed(4) + '% · ' + role + ' ' + word);
+      }
+    }
     if (parent && fallback)
       lines.push('Fixture ' + fallback + ' · ' + num(parent.index) + ' · ' + describeMove(parent, fallback));
     for (const group of data.transfers) {

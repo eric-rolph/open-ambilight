@@ -15,7 +15,7 @@ import { cook, pointKey } from './recipeDesk';
 import { attributeLabel, rowAttributes, trackingBounds, trackingIssue, type Attribute } from './tracking';
 import { touringChart } from './touring';
 import { serializeTourShow } from './tourShow';
-import { remapTransfer, withTransfer } from './transferHistory';
+import { apertureTransferIssue, remapTransfer, withTransfer } from './transferHistory';
 
 const modes = new Map(factory.map((p) => [p.catalog!, p]));
 const sameProduct = (f: Fixture, p: Personality) =>
@@ -200,7 +200,8 @@ function reviewProgram(show: Show, before: Rig, after: Rig) {
   function checkAttribute(id: string, where: string, attr: Attribute, value?: unknown) {
     const to = after.get(id)!;
     if (to === before.get(id)) return;
-    const issue = trackingIssue(to, attr, value);
+    const issue = trackingIssue(to, attr, value) ??
+      apertureTransferIssue(before.get(id)!.personality, to.personality, attr, value);
     if (issue) throw Error(where + ' · ' + to.name + ' · ' + attributeLabel(attr) + ' · ' + issue);
   }
   function review(stack: Cue[], index: number, where: string, playback?: number) {
@@ -241,7 +242,7 @@ function reviewProgram(show: Show, before: Rig, after: Rig) {
     // Losing just one member can silently redistribute timing, even when
     // both the old and the new recipe still validate.
     for (const recipe of cue.recipes ?? []) {
-      const { members: prior, p } = cook(show.desk!, recipe, before);
+      const { members: prior, p, steps } = cook(show.desk!, recipe, before);
       const message = where + ' · Review group ' + recipe.group + ' and preset ' + recipe.preset +
         ' (' + p.attr + ') before changing which fixtures receive this recipe.';
       let current: typeof prior;
@@ -251,6 +252,9 @@ function reviewProgram(show: Show, before: Rig, after: Rig) {
         throw Error(message);
       }
       if (cadRecipeChanged(prior, current)) throw Error(message);
+      if (p.attr === 'iris' || p.attr === 'frost')
+        for (const m of prior) for (const step of steps)
+          checkAttribute(m.id, where, p.attr, step.value);
     }
     if (tracking !== cue.tracking) changes.push({ stack, index, cue: { ...cue, tracking } });
   }

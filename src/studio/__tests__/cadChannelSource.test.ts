@@ -40,7 +40,9 @@ describe('CAD slot inputs from the patch', () => {
     for (const slot of [42, 43, 44]) expect(lanes(slot)).toEqual(['prism2']);
     for (const slot of [47, 48]) expect(lanes(slot)).toEqual(['blade1a']);
     for (const slot of [63, 64]) expect(lanes(slot)).toEqual(['moduleturn']);
-    for (const slot of [13, 14, 37, 38]) {
+    for (const slot of [37, 38]) expect(lanes(slot)).toEqual(['iris']);
+    expect(lanes(45)).toEqual(['frost']);
+    for (const slot of [13, 14]) {
       expect(lanes(slot)).toEqual([]);
       expect(channelInputs(f, slot - 1).notes.join(' ')).toMatch(/no direct tracking lane/i);
     }

@@ -30,7 +30,7 @@ import { cuePreserves, layerPreserves } from './programming';
 import { fieldKept, fieldSource } from './programFields';
 import { cook } from './recipeDesk';
 import { touringChart } from './touring';
-import { transferSteps } from './transferHistory';
+import { apertureTransferIssue, transferSteps } from './transferHistory';
 import {
   attributeLabel,
   preserveTrackingInterval,
@@ -306,7 +306,8 @@ export function cadModeImpact(
               : 'No matching pattern or rotation control could be verified.'
             : isNative(attr) && !same
               ? 'Blade travel requires the same product.'
-              : trackingIssue(to, attr, mapped);
+              : trackingIssue(to, attr, mapped) ??
+                apertureTransferIssue(f!.personality, to.personality, attr, mapped);
         const slot = isWheel(attr) && catalogGobo(attr, mapped);
         const cell = value === null && attr.startsWith('cell:');
         const action =
@@ -416,7 +417,7 @@ export function cadModeImpact(
               ...source(cue, 'assert'),
               detail: attr === 'all' ? 'All parameters' : attributeLabel(attr),
             },
-            attr === 'all' ? '' : trackingIssue(to, attr),
+            attr === 'all' ? '' : trackingIssue(to, attr) ?? apertureTransferIssue(f!.personality, to.personality, attr),
             '',
             null,
           );
@@ -443,6 +444,12 @@ export function cadModeImpact(
         const old = membership(prior),
           proposed = membership(next);
         if (!changed && !old) continue;
+        if (!changed && (prior.p.attr === 'iris' || prior.p.attr === 'frost')) {
+          for (const step of prior.steps) {
+            const mismatch = apertureTransferIssue(f!.personality, to.personality, prior.p.attr, step.value);
+            if (mismatch) { error = mismatch; break; }
+          }
+        }
         const detail = join(
           'Group ' + r.group,
           'Preset ' + r.preset,
@@ -577,7 +584,7 @@ export function cadModeImpact(
         detail: attr === 'all' ? 'All parameters' : attributeLabel(attr),
         protected: false,
       },
-      attr === 'all' ? '' : trackingIssue(to, attr),
+      attr === 'all' ? '' : trackingIssue(to, attr) ?? apertureTransferIssue(f!.personality, to.personality, attr),
       '',
       null,
     );
