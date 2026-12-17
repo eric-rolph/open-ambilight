@@ -1,3 +1,4 @@
+import { projectWall } from './projectWall';
 import { nativeShow, references, validateBundle, type FixtureRef, type ProductionBundle } from './bundleData';
 import { uid, validateShow, numberIn, type Show, type Cue, type Fixture } from './model';
 import { autoPatch, buildPatch } from './patch';
@@ -454,6 +455,8 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
     }
   }
   validateShow(next);
+  if (next.wallScore && !projectWall(next) && (b.kind === 'show' || projectWall(show)))
+    warnings.push('Saved wall cuts remain offline until the original recording and duration match.');
   if (
     options.warnings &&
     (b.kind === 'show' || b.kind === 'rig' || b.kind === 'cues' || b.kind === 'library')

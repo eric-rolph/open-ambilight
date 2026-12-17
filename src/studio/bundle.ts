@@ -1,3 +1,6 @@
+import { cmx, saveList } from '../walls/edl';
+import { writeTimeline } from '../walls/interchange';
+import { projectWall } from './projectWall';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { exportCsv, exportCueCsv, videoCallsCsv, exportMvr } from './exchange';
 import { exportPortablePlot } from './portablePlot';
@@ -271,6 +274,25 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
   if (entries['music/cues.mid'])
     optional('music/Cue monitor.maxpat', () => strToU8(maxCueMonitor(show.cues.length)),
       'Open in Max 9 beside cues.mid to check incoming text and marker count. No hardware output.');
+  if (recovery.wallScore) {
+    const { score, music, duration } = recovery.wallScore;
+    notes.push(
+      'Wall Studio · ' + duration + ' s · ' + music,
+      projectWall(recovery)
+        ? 'The wall uses the same recording and duration as the show.'
+        : 'Offline wall. These cuts refer to a different recording or duration. Restore the original track before editing.',
+      'Media is not included. Relink numbered slots in Wall Studio. Laser choices are simulations only.',
+    );
+    optional('video/wall.json', () => {
+      const bytes = strToU8(saveList(score, music));
+      if (bytes.length > 1024 * 1024) throw Error('Exceeds the 1 MiB import limit. Use production.json.');
+      return bytes;
+    }, 'Load the matching recording in Wall Studio and open this editable score.');
+    optional('video/wall.otio', () => strToU8(writeTimeline(score, music, duration)),
+      'Single video track, 30 fps. Preserve clip and timeline metadata to retain the wall looks and exact times.');
+    optional('video/wall.edl', () => strToU8(cmx(score.scenes, duration)),
+      'CMX cuts at 30 fps. Includes logical reels and source trims only. Use the native score for exact playback.');
+  }
   optional('video/cues.tsv', () => exportTable(show),
     'TouchDesigner Table DAT. Review the cue IDs, nominal seconds and video references. Only names and starts return to Studio.');
   optional('music/cues.rpp', () => exportReaper(show),

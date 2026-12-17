@@ -1,3 +1,4 @@
+import { projectWall } from './projectWall';
 import {
   kinds,
   numberIn,
@@ -42,6 +43,7 @@ export type ProductionBundle = Base &
         bpm: number;
         beatOffset?: number;
         beatSha256?: string;
+        wallScore?: Show['wallScore'];
         timecode?: Show['timecode'];
         desk?: Show['desk'];
         projection?: Show['projection'];
@@ -155,6 +157,7 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         bpm,
         beatOffset: show.beatOffset,
         beatSha256: show.beatSha256,
+        wallScore: show.wallScore,
         ...(show.timecode ? { timecode: structuredClone(show.timecode) } : {}),
         ...(show.desk ? {desk:show.desk}:{}),
         projection: show.projection,
@@ -424,7 +427,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         common +
           rigFields +
           (b.kind === 'show'
-            ? ' cues duration bpm beatOffset beatSha256 timecode desk referencePassages lyrics master levels effects executors take library projection equipmentPreview outputAimPreview'
+            ? ' cues duration bpm beatOffset beatSha256 wallScore timecode desk referencePassages lyrics master levels effects executors take library projection equipmentPreview outputAimPreview'
             : ''),
       );
       const fixtures = unpackRig(b),
@@ -534,6 +537,7 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     ...(b.referencePassages === undefined ? {} : { referencePassages: b.referencePassages }),
     ...(b.lyrics === undefined ? {} : { lyrics: b.lyrics }),
     ...(b.beatSha256 === undefined ? {} : { beatSha256: b.beatSha256 }),
+    ...(b.wallScore === undefined ? {} : { wallScore: structuredClone(b.wallScore) }),
     master,
     levels,
     cues,
@@ -640,6 +644,11 @@ export function bundleSummary(b: ProductionBundle): string {
           (b.effects?.length ?? 0) +
           ' previews · ' +
           seconds(b.duration);
+      if (b.kind === 'show' && b.wallScore) {
+        const count = b.wallScore.score.scenes.length;
+        stats += ' · ' + count + (count === 1 ? ' wall cut' : ' wall cuts') +
+          (projectWall(b) ? '' : ' (recording mismatch)');
+      }
       if (b.kind === 'show' && b.lyrics?.length)
         stats += ' · ' + b.lyrics.length + (b.lyrics.length === 1 ? ' lyric line' : ' lyric lines');
   }

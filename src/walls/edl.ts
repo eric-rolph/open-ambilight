@@ -1,12 +1,11 @@
 import { fps, formatCode, framesPerDay, parseCode, type Rate } from '../studio/timecode';
-import { laserPatterns } from '../studio/fx';
-import { flashNames, type Flash } from '../studio/flashScore';
+import { limit, readWallList } from './scoreData';
 import { recordingHash } from '../studio/nightfallRecording';
 import { lookPresets, loadScore, looks, sceneAt, type Scene, type Score } from './score';
 
 // Record out is exclusive and always equals the next record in. Keeping the
 // first cut at zero makes a seek a pure lookup without replaying prior edits.
-export const limit = 512;
+export { limit };
 export const endOf = (cuts: Scene[], i: number, length: number) => cuts[i + 1]?.time ?? length;
 export const sourceTime = (cut: Scene, t: number) => (cut.inPoint ?? 0) + Math.max(0, t - cut.time);
 const minimum = 0.1;
@@ -49,127 +48,12 @@ export function saveList(score: Score, music: string) {
 export function loadList(input: unknown, music: string, duration: number): Score {
   const x = input as Omit<Score, 'format'> & { format: string; music: string };
   if (x?.format === 'open-ambilight/walls-1' && music === recordingHash) return loadScore(input);
-  const valid = (n: number, max = 100) => Number.isInteger(n) && n >= 0 && n <= max;
-  const color = (s: string) => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s);
-  const bad = Error('Choose a valid wall score saved for this music.');
-  if (
-    x?.format !== 'open-ambilight/walls-2' ||
-    !Array.isArray(x.scenes) ||
-    !x.scenes.length ||
-    x.scenes.length > limit ||
-    x.scenes[0]?.time !== 0 ||
-    !valid(x.mask, 2) ||
-    !valid(x.mix) ||
-    typeof x.mesh !== 'boolean' ||
-    !valid(x.blend ?? 0, 3) ||
-    !valid(x.fit ?? 0, 2)
-  )
-    throw bad;
+  if (x?.format !== 'open-ambilight/walls-2') throw Error('Choose a valid wall score saved for this music.');
   if (x.music !== music)
     throw Error(
       'Load the matching song first. The score identifies the exact audio file by its SHA-256 hash.',
     );
-  const scenes = x.scenes.map((s, i): Scene => {
-    if (
-      !s ||
-      !Number.isFinite(s.time) ||
-      s.time >= duration ||
-      (i && s.time - x.scenes[i - 1].time < 0.09999) ||
-      !valid(s.look, looks.length - 1) ||
-      !valid(s.speed, 200) ||
-      !valid(s.detail) ||
-      !valid(s.amount) ||
-      !valid(s.gain) ||
-      !valid(s.flash, flashNames.length - 1) ||
-      !valid(s.power) ||
-      !color(s.ink) ||
-      !color(s.flare) ||
-      typeof s.name !== 'string' ||
-      !s.name.trim() ||
-      s.name.length > 80 ||
-      /[\x00-\x1f]/.test(s.name) ||
-      !valid(s.slot ?? 0, 6) ||
-      !Number.isFinite(s.inPoint ?? 0) ||
-      (s.inPoint ?? 0) < 0 ||
-      (s.inPoint ?? 0) > 86400 ||
-      (s.reverse !== undefined && typeof s.reverse !== 'boolean') ||
-      (s.generated !== undefined && typeof s.generated !== 'boolean') ||
-      (s.pinned !== undefined && typeof s.pinned !== 'boolean') ||
-      (s.transition !== undefined && !['cut', 'dip'].includes(s.transition)) ||
-      !['score', 'off', ...laserPatterns].includes(s.laser ?? 'score')
-    )
-      throw bad;
-    const {
-      time,
-      name,
-      look,
-      ink,
-      flare,
-      speed,
-      detail,
-      amount,
-      gain,
-      flash,
-      power,
-      pinned,
-      generated,
-      reverse,
-      slot,
-      inPoint,
-      transition,
-      laser,
-    } = s;
-    return {
-      time,
-      name,
-      look,
-      ink,
-      flare,
-      speed,
-      detail,
-      amount,
-      gain,
-      flash,
-      power,
-      pinned,
-      generated,
-      reverse,
-      slot,
-      inPoint,
-      transition,
-      laser,
-    };
-  });
-  const events = x.events;
-  if (
-    events !== undefined &&
-    (!Array.isArray(events) ||
-      events.length > 1 + duration / 1.29 ||
-      events.some(
-        (e, i) =>
-          !e ||
-          !Number.isFinite(e.time) ||
-          e.time < 0 ||
-          e.time >= duration ||
-          (i && e.time - events[i - 1].time < 1.29999) ||
-          !valid(e.kind, flashNames.length - 1) ||
-          e.kind < 2 ||
-          !Number.isFinite(e.strength) ||
-          e.strength <= 0 ||
-          e.strength > 1,
-      ))
-  )
-    throw bad;
-  return {
-    format: 'open-ambilight/walls-1',
-    mask: x.mask,
-    mix: x.mix,
-    mesh: x.mesh,
-    blend: x.blend,
-    fit: x.fit,
-    scenes,
-    events: events?.map(({ time, kind, strength }: Flash) => ({ time, kind, strength })),
-  };
+  return readWallList(x, duration);
 }
 
 // One continuous V track. A logical reel identifies a generator or media slot.

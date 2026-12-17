@@ -1,3 +1,4 @@
+import { validateProjectWall, type ProjectWall } from './projectWall';
 import { validateScoreOrigin, type ScoreOrigin } from './scoreOrigin';
 import { validatePassages, type ReferencePassage } from './referencePassages';
 import { canLimitZoom, validateRates } from './fixtureRates';
@@ -297,6 +298,7 @@ export interface Show {
   outputAimPreview?: boolean;
   lyrics?: LyricLine[];
   referencePassages?: ReferencePassage[];
+  wallScore?: ProjectWall;
   timecode?: ClockSettings;
   library?: LibraryEntry[];
   executors?: Executor[];
@@ -492,6 +494,7 @@ export function validateShow(s: Show): Show {
     s.cues.length > 512
   )
     throw Error('Choose a valid Open Ambilight Studio show.');
+  if (s.wallScore !== undefined) validateProjectWall(s.wallScore);
   if (s.timecode !== undefined) validateClock(s.timecode, s.duration);
   expandDeclarations(s);
   validateRig(s.fixtures, s.venue);

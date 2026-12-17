@@ -1,34 +1,8 @@
 import { recordingGrid, recordingLength, recordingMap } from '../studio/nightfallRecording';
 
-import type { laserPatterns } from '../studio/fx';
 import { exposure, scoreFlashes, flashNames, shutterSweep, type Flash } from '../studio/flashScore';
-// IDs are persisted in native scores and LOOK reels. Append new entries.
-export const firstPattern = 6;
-export const looks = [
-  'Eclipse', 'Arcade', 'Gold dust', 'Gravity', 'Skyline', 'Aurora',
-  'Silk', 'Battens', 'Slipstream', 'Rotor', 'Blades', 'Prism',
-  'Umbra', 'Vault', 'Duplex', 'Crown',
-];
-export type Scene = {
-  reverse?: boolean;
-  generated?: boolean;
-  slot?: number;
-  inPoint?: number;
-  pinned?: boolean;
-  transition?: 'cut' | 'dip';
-  laser?: 'score' | 'off' | (typeof laserPatterns)[number];
-  name: string;
-  time: number;
-  look: number;
-  ink: string;
-  flare: string;
-  speed: number;
-  detail: number;
-  amount: number;
-  gain: number;
-  flash: number;
-  power: number;
-};
+import { looks, type Scene, type Score } from './scoreData';
+export { firstPattern, looks, type Scene, type Score } from './scoreData';
 
 export const nightMap = recordingMap();
 // Keep the measured attack times, including the 1.3 s minimum spacing.
@@ -151,6 +125,18 @@ export function sceneAt(scenes: Scene[], t: number) {
     scenes.findLastIndex((s) => s.time <= t),
   );
 }
+// A shot's out point depends on the *next* cut. Reuse this rule when
+// checking whether a proposal would change a protected shot's final frames.
+export function exitFade(previous: Scene, next: Scene) {
+  return next.transition === 'cut' ? 0 : Math.min(next.look === 1 ? 0.24 : 0.5, (next.time - previous.time) / 2);
+}
+// The original nine-shot sequence opens immediately on its four releases.
+// An explicit edit always overrides that legacy behavior.
+export function enterFade(scenes: Scene[], i: number, duration: number): number {
+  const scene = scenes[i];
+  if (!i || scene.transition === 'cut' || (scene.transition !== 'dip' && [2, 3, 6, 7].includes(i))) return 0;
+  return Math.min(0.5, ((scenes[i + 1]?.time ?? duration) - scene.time) / 2);
+}
 export function wallFrame(
   scenes: Scene[],
   t: number,
@@ -164,15 +150,12 @@ export function wallFrame(
     scene = hold ?? scenes[i];
   const next = hold ? undefined : scenes[i + 1];
   // Withdraw before the main downbeats and let the last echo decay.
+  const fade = next && exitFade(scene, next);
   const fall = next
-    ? next.transition === 'cut'
-      ? 1
-      : clamp((next.time - t) / Math.min(next.look === 1 ? 0.24 : 0.5, (next.time - scene.time) / 2))
+    ? fade ? clamp((next.time - t) / fade) : 1
     : clamp((duration - t) / Math.min(2.5, Math.max(0.05, (duration - scene.time) / 2)));
-  const rise =
-    !hold && i && scene.transition !== 'cut' && (scene.transition === 'dip' || ![2, 3, 6, 7].includes(i))
-      ? clamp((t - scene.time) / Math.min(0.5, ((next?.time ?? duration) - scene.time) / 2))
-      : 1;
+  const entrance = hold ? 0 : enterFade(scenes, i, duration);
+  const rise = entrance ? clamp((t - scene.time) / entrance) : 1;
   const reverse = scene.reverse ?? scene.name === 'Firebreak';
   const seconds = (((scene.inPoint ?? 0) + t - scene.time) * scene.speed / 100) * (reverse ? -1 : 1);
   return {
@@ -185,16 +168,6 @@ export function wallFrame(
   };
 }
 
-export type Score = {
-  format: 'open-ambilight/walls-1';
-  scenes: Scene[];
-  mask: number;
-  mix: number;
-  mesh: boolean;
-  blend?: number;
-  fit?: number;
-  events?: Flash[];
-};
 export function loadScore(input: unknown): Score {
   const x = input as Score;
   const template = arrange();
