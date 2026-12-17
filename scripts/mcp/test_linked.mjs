@@ -9,6 +9,24 @@ import { createJiti } from 'jiti';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { openSession } from './session.mjs';
+import { compareArtistBrief } from './artistBrief.mjs';
+
+test('English brief checks distinguish selected fields from locks and verify the proposed direction', () => {
+  const check = (brief,fields,changes=[],surface,replacePixels=false) =>
+    compareArtistBrief({cues:[7],fields,surface,replacePixels},brief,changes).status;
+  const width = [{cue:7,field:'width',before:80,after:65}];
+  const wall = [{cue:7,field:'pixelLevel',before:90,after:76}];
+  assert.equal(check('Wider beam on Q7', ['width'], width), 'conflict');
+  assert.equal(check('Narrower beam on Q7', ['width'], width), 'review');
+  assert.equal(check('Brighter wall in cue 7', ['pixelLevel'], wall,'matrix',true), 'conflict');
+  assert.equal(check('Dim the wall on cue 7 and keep its pattern intact', ['pixelLevel'],wall,'matrix',true), 'review');
+  assert.equal(check('Prism on cue 7 without changing the lighting', ['optic']), 'review');
+  assert.equal(check('Change cue 7 palette. Keep lights at the same brightness.', ['palette']), 'review');
+  assert.equal(check('Warmer colors at cue 7', ['palette']), 'clarify');
+  assert.equal(check('Reuse the profile', ['level']), 'clarify');
+  assert.equal(check('Use the profile for cue 7 through 9', ['level']), 'conflict');
+  assert.equal(check('Use the profile for cues 7-100000000', ['level']), 'clarify');
+});
 
 const jiti = createJiti(import.meta.url);
 const { createShow } = jiti('../../src/studio/presets.ts');
@@ -84,7 +102,7 @@ test('tab mode cannot read or write files, inspect a fallback show or apply comm
   }
   const { client, call, pair, post } = await connect(t, '--render');
   const names = (await client.listTools()).tools.map(x => x.name);
-  assert.equal(names.length, 23);
+  assert.equal(names.length, 24);
   const resource = await client.readResource({uri:'ambilight://studio/capabilities'});
   const caps = JSON.parse(resource.contents[0].text);
   assert.deepEqual([...caps.tools].sort(), [...names].sort());
@@ -530,10 +548,29 @@ test('a Studio artist order binds the working draft and blocks every broader pro
   assert.deepEqual(info.artistOrder, artistOrder);
   assert.deepEqual((await call('studio_link')).artistOrder, artistOrder);
   assert.match(info.guide, /propose_artist.*useShared=true/);
+  assert.match(info.guide, /Cues 12, 23.*Pattern.*Optics.*Matrix.*Keep programmed pixels/);
+  assert.match(info.guide, /1 to 48 characters/);
   const caps = await client.readResource({ uri:'ambilight://studio/capabilities' });
   assert.match(JSON.parse(caps.contents[0].text).artistOrder, /inspect_show.*artistOrder/);
   const prompt = await client.getPrompt({ name:'reuse_artist', arguments:{ brief:'The selected controls' } });
   assert.match(prompt.messages[0].content.text, /artistOrder.*propose_artist.*useShared=true/);
+  const checkBrief = brief => call('check_artist_brief',{revision,brief});
+  const approved = await checkBrief('Use the wall pattern and prism for cues 12 and 23 only. Keep lighting.');
+  assert.equal(approved.status,'review');
+  assert.deepEqual(approved.cues,[12,23]);
+  for (const brief of ['Every cue should turn white', 'Change the master for cues 12, 23',
+    'Use the prism for cue 12 alone', 'Overwrite the wall on cues 12, 23',
+    'Change the strip at cues 12 and 23', 'No optics on cues 12 and 23'])
+    assert.notEqual((await checkBrief(brief)).status,'review',brief);
+  await call('check_artist_brief',{revision:'0'.repeat(64),brief:'Cue 7'},/revision/i);
+  const preflight = await client.getPrompt({ name:'review_artist_brief', arguments:{revision, brief:'Only touch cue 25'} });
+  const check = preflight.messages[0].content.text;
+  assert.match(check,/Authorized cue numbers: 12, 23/);
+  assert.match(check,/Authorized controls: pattern, optic/);
+  assert.match(check,/matrix.*forbidden/);
+  assert.match(check,/Only touch cue 25/);
+  assert.doesNotMatch(check,/Private rehearsal|cue 12 arc lock|open-ambilight/);
+  await assert.rejects(client.getPrompt({name:'review_artist_brief',arguments:{revision:'0'.repeat(64),brief:'Cue 23'}}));
   const args = { revision, name: 'Director choice' };
   const blocked = /Studio fixed.*useShared/i;
   // Even matching overrides must be omitted. Only the actual shared snapshot

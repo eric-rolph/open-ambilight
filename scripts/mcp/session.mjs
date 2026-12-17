@@ -14,9 +14,10 @@ const { agentImpact } = studio('agentImpact');
 const { explainOutput } = studio('explainOutput');
 const { artistFormat, readArtist } = studio('artistBook');
 const { captureDirection, personalizeDirection } = studio('artistAssistant');
-const { readArtistOrder, planArtistOrder } = studio('artistScope');
+const { artistOrderLabel, readArtistOrder, planArtistOrder } = studio('artistScope');
 export const artistOrderGuide = 'Studio fixed the artist profile, cues, controls and parent for this revision. ' +
   'Call propose_artist with exactly revision, name and useShared=true. Omit all other arguments. ' +
+  'Use a short name of 1 to 48 characters. If the brief conflicts with the selection, ask the operator to update it. ' +
   'Inspect or compare the result before delivery. To change scope, ask the operator to share again.';
 const { readLinkMusic } = studio('linkMusic');
 const { rehearsalSignal } = studio('replayMusic');
@@ -295,7 +296,13 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
   const context = snapshot && {
     selection, selectionView: sharedDraft ?? 'source', sharedDraft, analysisSections: map?.moments.length,
     ...(artistOrder && { artistOrder: structuredClone(artistOrder) }),
-    guide: artistOrder ? artistOrderGuide : sharedDraft
+    guide: artistOrder ? [
+      'Inspection complete. The operator approved exactly this draft: ' + artistOrderLabel(artistOrder) + '.',
+      'Compare the request to the approved cue numbers, controls, surface and replacement permission.',
+      'If they conflict, stop and ask the operator to change the selection. Never propose a different edit.',
+      'If they agree, the next tool is propose_artist. Use a short draft name, for example "Artist variation".',
+      artistOrderGuide,
+    ].join(' ') : sharedDraft
       ? 'Pass sharedDraft as id to inspect the working draft and as parent to extend it. Omit for the source. Shared commands are hidden and preserved in follow-ups. Inspect their field changes with review_changes.'
       : 'The selection belongs to the shared source. New drafts start at that selection unless you supply an anchor. Follow-ups keep the original anchor.',
   };
@@ -380,6 +387,12 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       const { samples, sources, skipped } = captureDirection(view(against), view(id), cues, map, scope);
       const profile = samples.length ? readArtist({ format: artistFormat, samples }) : null;
       return { profile, sources, skipped, scope: scope.surface || scope.optics ? [scope.lighting !== false && 'Song arc', scope.surface, scope.optics && 'optics'].filter(Boolean).join(', ') : 'Song arc only' };
+    },
+    artistPreview(expected) {
+      checkRevision(expected);
+      if (!artistOrder) throw Error('Choose cues and fields in Studio and share that snapshot first.');
+      const prior=sharedDraft ? find(sharedDraft).draft.text : '';
+      return planArtistOrder(base,view(sharedDraft),sharedArtist.samples,artistOrder,prior,map).changes;
     },
     proposeArtist({ revision: expected, name, parent, profile, useShared, cues, ...scope }) {
       checkRevision(expected);

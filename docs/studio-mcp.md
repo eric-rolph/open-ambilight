@@ -14,6 +14,8 @@ Select a saved profile in the Studio link panel immediately before sharing. This
 
 > Use the shared preferences on the next two impacts. Explain which examples fit, leave the opening alone and send a version for review.
 
+For a fixed selection, see [Limit a paired proposal](#limit-a-paired-proposal). The following options apply to open proposals.
+
 Clients that support MCP prompts can choose `reuse_artist` and enter the brief. The prompt explains the controls to the model. Confirm the chosen cues and fields before accepting the proposal. In particular, keeping the lighting unchanged requires `lighting: false`.
 
 Call `propose_artist` with the revision, a name and `useShared: true`. Optionally specify a parent and up to 48 one-based cue numbers. Omit cues for the whole song. Check `changes`, `skipped`, `unsupported` and the omission counts. Match strength measures similarity and agreement. It is not a probability. Review the full proposal with `review_changes`. A null proposal leaves all drafts alone. To compare different treatments, branch from the same unpersonalized draft.
@@ -75,9 +77,18 @@ Use Node 22, run `npm ci` in your Open Ambilight checkout, then register the fol
 
 **Session limits.** One tab per server. The server listens only on IPv4 loopback in this mode. The site never launches it. The code goes in a masked field, never in a URL. A tab that stops checking in for 75 seconds loses the link. Use **Disconnect** or `disconnect_studio` to revoke it sooner. Request a new code after disconnect. Use [file exchange](#connect-a-client) if your browser blocks local connections. Do not combine `--studio` with `--show`, `--versions` or `--out`.
 
+### Limit a paired proposal
+
+In **Show assistant → MCP**, select a profile or the built-in **Nightfall Orchid (example)**. Before sharing, open **Choose cues & fields**. Follow the [Firebreak exercise](show-assistant.md#artist-profiles) to compare a look. Choose **Set limits**, read the summary, then **Share snapshot**. Setting limits on its own sends nothing. The snapshot still contains the full show and all examples of this one profile, including edits to fields outside your selection. The controls constrain edits, not what the client can inspect.
+
+1. Call `inspect_show`. If `artistOrder` exists, show the selected cues, fields, pixel surface and replacement policy to the operator. Check for differences with the brief. Call `check_artist_brief` with the current `revision` and the literal English `brief`. It compares cue numbers, common control names, pixel permissions and a few numeric directions. Pause on `conflict` or `clarify`. A `review` response still needs human judgment. Clients that support prompts can request `review_artist_brief` with the same arguments for a separate model check. A model can miss conflicts. Check explicit cue numbers and restrictions yourself and ask the operator about any disagreement.
+2. For a matching request, call `propose_artist` with exactly `revision`, a short `name` (1–48 characters) and `useShared: true`. The server automatically extends the shared draft. Omit the parent, profile, cues and all other overrides. Generic proposals and learning new examples are disabled on this revision.
+3. Read the proposed edits, skipped cues and restoration counts. Compare simulated output and rendered frames when available. If there are no eligible edits, explain why. Otherwise use `send_to_studio` with the current revision and exactly one draft ID. Studio independently replays the original prefix and checks the selection, commands and resulting show before offering a preview. The operator can revise the proposal in Studio.
+4. For another pass, select a profile and set limits again. Profile sharing and audio analysis are one-time choices. Within the same assistant session, sharing again after a restricted request requires new limits or explicitly allowing other proposals. Closing Show assistant ends the session. Starting a fresh session defaults to open proposals with preferences and extra analysis off.
+
 ### Client behavior
 
-- Call `inspect_show` after each share. `selection` is the playhead and target at sharing time. If `sharedDraft` exists, use that ID to inspect the preview, as `parent` to extend it, and as `against` for comparisons. Omitting the parent starts from the source. Studio marks those alternatives as replacements. Shared step text stays hidden from the model, though resulting changes are inspectable.
+- Call `inspect_show` after each share. `selection` is the playhead and target at sharing time. For open proposals, if `sharedDraft` exists, use that ID to inspect the preview, as `parent` to extend it, and as `against` for comparisons. Omitting the parent starts from the source. Studio marks those alternatives as replacements. Shared step text stays hidden from the model, though resulting changes are inspectable.
 - Review each draft, then call `send_to_studio` with the current `revision` and an array of new draft IDs in `ids`. One batch can be outstanding. Read `lastDelivery` through `studio_link`. A preview records no approval. Studio validates every proposal against the source before offering any of them.
 - Editing locally makes incoming work stale. **Share latest** replaces the entire remote session, including pending drafts, and rotates its revision even for identical shows. Keep wanted versions first. A shared draft takes one of the twelve in-memory slots. Limits are 16 MiB per show, 1 MiB of separate section analysis and 2 MiB per transfer of steps.
 - Applying a change, running a live show, releasing locks, replacing the project and operating physical effects are outside this link. For a new production, start with a Studio template or import your rig and share it.
