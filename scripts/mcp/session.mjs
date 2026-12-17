@@ -35,7 +35,7 @@ const { colorChoices, verifiedColorStep, confirmColor } = studio('colorProposal'
 const { parseModeLine } = studio('modeLimits');
 const { modeChoices, modeStep, verifyModeDraft } = studio('modeSelection');
 const { confirmBalance } = studio('balanceTargets');
-const { transferSource, exportVersions, importVersions, packetLimit } = studio('assistantVersions');
+const { transferSource, exportVersions, importVersions, packetLimit, usesScore } = studio('assistantVersions');
 const { serializeTourShow } = studio('tourShow');
 const { validateShow } = studio('model');
 const { preflight } = studio('preflight');
@@ -175,6 +175,11 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
   if (snapshot?.music) snapshot = { ...snapshot, music: undefined };
   const map = readLinkAnalysis(snapshot?.analysis, base);
   const source = await transferSource(base, map);
+  // An older tab sends moments only. Do not infer that an absent hit list
+  // means the tab had none, or return a different score under the same name.
+  const scoring = !map || (snapshot.analysis.scoring !== 'private' && !!snapshot.analysis.score);
+  if (snapshot?.analysis?.score && source.score !== snapshot.analysis.score)
+    throw Error('Section scoring analysis mismatch. Share the current snapshot again.');
   if (snapshot && (!snapshot.portable ||
       (source.portable !== snapshot.portable && source.legacyPortable !== snapshot.portable)))
     throw Error('Studio source fingerprint mismatch.');
@@ -247,6 +252,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       edit.anchor = { cue, layer, fixture: fixture ?? undefined };
     }
     const data = agentDraft(base, edit, seed, prior, map);
+    if (!scoring && usesScore(data.draft)) throw Error('Share section scoring analysis in Studio first.');
     verify?.(data.plan.show);
     if (reply && Buffer.byteLength(JSON.stringify({ ...reply, proposal: draftSummary(data) })) > 127 * 1024)
       throw Error('Artist review too large. Select fewer cues or a shorter parent.');
@@ -258,6 +264,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     const incoming = importVersions(snapshot.versions, source);
     if (incoming.length !== 1) throw Error('Share one working draft.');
     const [{ draft, created }] = incoming;
+    if (!scoring && usesScore(draft)) throw Error('Share section scoring analysis in Studio first.');
     const data = replayEdit(base, draft, seed, map);
     sharedDraft = remember('Studio draft', data, created, data.plan.steps.length).id;
   }
@@ -295,6 +302,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
   }
   const context = snapshot && {
     selection, selectionView: sharedDraft ?? 'source', sharedDraft, analysisSections: map?.moments.length,
+    sectionScoring: scoring ? 'available' : 'needs analysis',
     ...(artistOrder && { artistOrder: structuredClone(artistOrder) }),
     guide: artistOrder ? [
       'Inspection complete. The operator approved exactly this draft: ' + artistOrderLabel(artistOrder) + '.',

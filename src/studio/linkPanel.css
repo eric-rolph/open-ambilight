@@ -41,11 +41,12 @@
 #sl-panel code { color:#e1d5ff; font-size:12px }
 #sl-session { margin-top:10px; padding-left:10px; border-left:2px solid var(--cyan) }
 #sl-panel[data-state=stale] #sl-session { border-color:#e5a875 }
-#sl-audio-state.sl-shared { color:var(--cyan) }
+#sl-audio-state.sl-shared, #sl-score-state.sl-shared { color:var(--cyan) }
 #sl-audio { margin:10px 0 }
 #sl-audio label { display:flex; align-items:center; gap:8px; color:var(--text); cursor:pointer }
-#sl-music { flex:none; margin:0; width:15px; height:15px; accent-color:var(--violet) }
-#sl-panel #sl-audio-info { margin:4px 0 0 23px }
+#sl-music, #sl-score { flex:none; margin:0; width:15px; height:15px; accent-color:var(--violet) }
+#sl-scoring { margin-top:10px }
+#sl-panel #sl-audio-info, #sl-panel #sl-score-info { margin:4px 0 0 23px }
 .sl-source { justify-content:space-between; margin-bottom:2px }
 .sl-source strong { min-width:0; font-size:13px; color:var(--text) }
 #sl-revision { font:11px ui-monospace,Consolas,monospace; color:#a8b0c5; flex-shrink:0 }

@@ -1,5 +1,6 @@
 import { expandDeclarations, serializeNative } from './fixtureStorage';
 import type { Show } from './model';
+import { recordingHash, recordingMap } from './nightfallRecording';
 import { maxCommand, maxSteps, planSteps } from './planSteps';
 import type { PlanPosition } from './showPlan';
 import type { SongMap } from './songScan';
@@ -15,6 +16,7 @@ export type SessionDraft = { current: Rehearsal; past: Rehearsal[]; future: Rehe
 export type Version = {
   project: string;
   base: string;
+  score?: string;
   name: string;
   created: number;
   draft: Rehearsal;
@@ -29,7 +31,7 @@ export const historyLimit = 24;
 // declared object IDs and their references in factory shows. User files and
 // Director snapshots always require exact IDs. Order, mask keys, patches,
 // targeting and timings remain part of the digest.
-export async function rehearsalBase(project: string, show: Show, map?: SongMap, factory = false) {
+export async function rehearsalBase(project: string, show: Show, map?: SongMap, factory = false, includeMusic = true) {
   const json = JSON.stringify([project, show, map?.moments, map?.profile]);
   const ids = new Map<string, number>();
   if (factory) {
@@ -39,7 +41,56 @@ export async function rehearsalBase(project: string, show: Show, map?: SongMap, 
   }
   const source = ids.size ? json.replace(/"([\da-f-]{36})"/gi, (all, id) =>
     ids.has(id) ? '"\\u0000' + ids.get(id) + '"' : all) : json;
-  return sha256(source);
+  return sha256(includeMusic && map ? source + await scoreFingerprint(show, map) : source);
+}
+
+// Section scoring reads the exact grid, transients and isolated instruments.
+// Include the implicit Nightfall analysis too. Hash the data itself: a recording
+// SHA identifies the audio, not which analysis of that recording was used.
+export function scoreFingerprint(show: Show, map?: SongMap) {
+  const song = map ?? (show.beatSha256 === recordingHash ? recordingMap() : undefined);
+  const study = song?.study;
+  return sha256(JSON.stringify(['section-score/1', song && [
+    song.bpm, song.offset, song.duration, song.moments, song.profile,
+    song.hits?.map(h => [h.time, h.band, h.strength]),
+    study && [study.sha256, study.beats, study.downbeats, study.sections,
+      ...[study.kick, study.drums, study.bass, study.vocals, study.other].map(a => Array.from(a))],
+  ]]));
+}
+
+// Keep the historical show key for unrelated commands, so adding a stem
+// study never orphans a manually programmed look. Guard the whole undo stack.
+export function usesScore(draft: Rehearsal) {
+  return /^\s*rescore\s+sections\b/im.test(draft.text);
+}
+type MusicSource = { score?: string; alignment?: string };
+
+// A whole-show rescore uses only the map alignment test, moments and
+// profile. The latter two already belong to the legacy show fingerprint.
+function alignment(show: Show, map?: SongMap) {
+  if (!map) return;
+  const compatible = !map.study || !show.beatSha256 || map.study.sha256 === show.beatSha256;
+  return sha256(JSON.stringify(['rescore/1', map.duration, compatible, map.moments, map.profile]));
+}
+
+export async function rehearsalSources(project: string, show: Show, map?: SongMap, factory = false) {
+  const [base, score, grid] = await Promise.all([
+    rehearsalBase(project, show, map, factory, false), scoreFingerprint(show, map), alignment(show, map),
+  ]);
+  return { base, score, alignment: grid };
+}
+
+export class RehearsalMusicError extends Error {}
+function musicError() {
+  return new RehearsalMusicError('Scoring needs matching music analysis. Reopen the original analysis or review the steps again.');
+}
+
+export function musicBinding(drafts: Rehearsal[], source: MusicSource = {}) {
+  if (drafts.some(usesScore)) {
+    if (!source.score || !/^[\da-f]{64}$/.test(source.score)) throw musicError();
+    return source.score;
+  }
+  if (drafts.some(d => /^\s*rescore\s/im.test(d.text))) return source.alignment;
 }
 
 async function sha256(source: string) {
@@ -75,21 +126,28 @@ export function checkAnchor(show: Show, pos: PlanPosition) {
 }
 
 const sessionKey = (base: string) => 'open-ambilight/rehearsal/1/' + base;
-export function writeRehearsal(base: string, value?: SessionDraft) {
+function timeline(entry: SessionDraft) {
+  return [entry.current, ...entry.past, ...entry.future];
+}
+export function writeRehearsal(base: string, value?: SessionDraft, source?: MusicSource) {
   if (!value) return sessionStorage.removeItem(sessionKey(base));
-  sessionStorage.setItem(sessionKey(base), JSON.stringify({
+  const entry = {
     current: readDraft(value.current),
     past: value.past.slice(-historyLimit).map(readDraft),
     future: value.future.slice(-historyLimit).map(readDraft),
-  }));
+  };
+  const score = musicBinding(timeline(entry), source);
+  sessionStorage.setItem(sessionKey(base), JSON.stringify({ ...entry, score }));
 }
-export function readRehearsal(base: string): SessionDraft | undefined {
+export function readRehearsal(base: string, source?: MusicSource): SessionDraft | undefined {
   const raw = sessionStorage.getItem(sessionKey(base));
   if (!raw) return;
-  const entry: SessionDraft = JSON.parse(raw);
+  const entry: SessionDraft & { score?: string } = JSON.parse(raw);
   if (![entry.past, entry.future].every(rows => Array.isArray(rows) && rows.length <= historyLimit))
     throw Error('Invalid draft history.');
-  return { current: readDraft(entry.current), past: entry.past.map(readDraft), future: entry.future.map(readDraft) };
+  const value = { current: readDraft(entry.current), past: entry.past.map(readDraft), future: entry.future.map(readDraft) };
+  if (musicBinding(timeline(value), source) !== entry.score) throw musicError();
+  return value;
 }
 
 export function readVersion(item: Version, project: string): Version {
@@ -102,6 +160,7 @@ export function readVersion(item: Version, project: string): Version {
     throw Error('Invalid rehearsal version.');
   const { base, name, created, colors, cue, time } = item;
   const value: Version = { project, base, name: name.trim(), created, colors, cue, time, draft: readDraft(item.draft) };
+  if (typeof item.score === 'string' && /^[\da-f]{64}$/.test(item.score)) value.score = item.score;
   if (item.look) {
     const { level, motion, width } = item.look;
     if ([level, motion, width].every(n => Number.isFinite(n) && n >= 0 && n <= 100))
@@ -151,7 +210,7 @@ export function removeVersion(item: Version) {
     get.onsuccess = () => {
       const current = get.result as Version | undefined;
       if (!current) return;
-      if (current.created !== item.created || JSON.stringify(current.draft) !== JSON.stringify(item.draft))
+      if (current.score !== item.score || current.created !== item.created || JSON.stringify(current.draft) !== JSON.stringify(item.draft))
         return data.transaction.abort();
       data.delete(key);
     };
@@ -171,9 +230,10 @@ export async function readVersions(project: string) {
 // Recompute presentation and validation from the destination's show. Require
 // the exact file IDs here, even when a demo has generated fresh copies.
 const format = 'open-ambilight/rehearsal-versions/1';
+const scoredFormat = 'open-ambilight/rehearsal-versions/2';
 export const packetLimit = 2 * 1024 * 1024;
 type Portable = Pick<Version, 'name' | 'draft' | 'created'>;
-type TransferSource = { source: string; portable: string; legacyPortable?: string };
+type TransferSource = MusicSource & { source: string; portable: string; legacyPortable?: string };
 
 // A native save pools repeated GDTF declarations. Reopening appends their
 // fidelity field after the inline mode. Follow that exact storage rule only
@@ -198,42 +258,50 @@ function portableHash(show: Show, map?: SongMap) {
 
 export async function transferSource(show: Show, map?: SongMap): Promise<TransferSource> {
   const layout = transferLayout(show);
-  const [source, portable, legacyPortable] = await Promise.all([
-    rehearsalBase('transfer', show, map), portableHash(layout, map),
+  const [identity, portable, legacyPortable] = await Promise.all([
+    rehearsalSources('transfer', show, map), portableHash(layout, map),
     // Earlier packets rounded the original in-memory key order. Keep this
     // fallback local to the reader so the wire format remains unchanged.
     layout === show ? undefined : portableHash(show, map),
   ]);
-  return legacyPortable ? { source, portable, legacyPortable } : { source, portable };
+  const { base: source, ...music } = identity;
+  return { source, portable, ...music, ...(legacyPortable && { legacyPortable }) };
 }
 
-export function exportVersions({ source, portable }: TransferSource, items: Version[]) {
+export function exportVersions(identity: TransferSource, items: Version[]) {
+  const { source, portable } = identity;
   const versions = items.map(v => {
     const { name, draft, created } = readVersion(v, items[0].project);
     if (v.base !== items[0].base) throw Error('Choose versions from one show.');
+    if (v.score !== undefined && musicBinding([draft], identity) !== v.score) throw musicError();
     return { name, draft, created };
   });
-  const text = JSON.stringify({ format, source, portable, versions }, null, 2);
+  const score = musicBinding(versions.map(v => v.draft), identity);
+  const text = JSON.stringify({ format: score ? scoredFormat : format, source, portable, score, versions }, null, 2);
   if (!versions.length || versions.length > 128 || new TextEncoder().encode(text).length > packetLimit)
     throw Error('Use up to 128 versions and 2 MiB per transfer.');
   return text;
 }
 
-export function importVersions(text: string, { source, portable, legacyPortable }: TransferSource): Portable[] {
+export function importVersions(text: string, identity: TransferSource): Portable[] {
+  const { source, portable, legacyPortable } = identity;
   if (text.length > packetLimit || new TextEncoder().encode(text).length > packetLimit)
     throw Error('Version files can be up to 2 MiB.');
   const packet = JSON.parse(text);
-  if (packet?.format !== format || !Array.isArray(packet.versions) || !packet.versions.length ||
+  if ((packet?.format !== format && packet?.format !== scoredFormat) || !Array.isArray(packet.versions) || !packet.versions.length ||
       packet.versions.length > 128) throw Error('Choose a Studio versions file.');
   if (packet.source !== source && (!portable || packet.portable !== portable) &&
       (!legacyPortable || packet.portable !== legacyPortable))
     throw Error('Different source show. Open the original show and matching analysis first.');
   const names = new Set<string>();
-  return packet.versions.map(({ name, draft, created }: Portable) => {
+  const versions: Portable[] = packet.versions.map(({ name, draft, created }: Portable) => {
     if (typeof name !== 'string' || !name.trim() || name.length > 48 || name !== name.trim() ||
         names.has(name) || !Number.isSafeInteger(created) || created < 0 || !draft?.text)
       throw Error('Check version names, times and steps.');
     names.add(name);
     return { name, created, draft: readDraft(draft) };
   });
+  const score = musicBinding(versions.map(v => v.draft), identity);
+  if (packet.score !== score || (score ? scoredFormat : format) !== packet.format) throw musicError();
+  return versions;
 }

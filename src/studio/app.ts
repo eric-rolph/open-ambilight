@@ -3042,11 +3042,16 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
   const { view, yaw, elevation, zoom, plan: top } = scene;
   originalCamera = { view, yaw, elevation, zoom, plan: top, house:scene.house };
   delete root.dataset.drawer;
+  // Director swaps maps after analysis, but marking a live section replaces
+  // just the moments array. Keep the preview frozen in both cases.
+  const scoreMap = source?.map;
+  const scoreMoments = scoreMap?.moments;
+  const sameAnalysis = () => source?.map === scoreMap && source?.map?.moments === scoreMoments;
   auditionPlan = openAssistant({
     show,
     outputGuide: guide && !loadedProject,
     sourceCurrent: () => !history.changedElsewhere && !chase && source === director &&
-      source?.track === track && source?.synced === lock && stamp === JSON.stringify(s),
+      source?.track === track && source?.synced === lock && sameAnalysis() && stamp === JSON.stringify(s),
     incomingStep,
     explainAt: explain instanceof URLSearchParams && explain.has('at') ? Number(explain.get('at')) :
       explain ? (source?.seconds ?? (follow ? trackTime() : cue().time)) : undefined,
@@ -3056,7 +3061,7 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
     projectKey,
     factory: !!example && !loadedProject && !history.undoable && show === s,
     pos,
-    map: source?.map,
+    map: scoreMap && structuredClone(scoreMap),
     isDirector: !!source,
     music: exchangeMusic(show,!!source?.live),
     frozen: !!source?.live && !source.synced,
@@ -3087,6 +3092,7 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
         source !== director ||
         source?.track !== track ||
         source?.synced !== lock ||
+        !sameAnalysis() ||
         stamp !== JSON.stringify(s)
       )
         throw Error('The project changed during review. Reopen the assistant to use the current show.');

@@ -1,7 +1,7 @@
 import type { ArtistSample } from './artistBook';
 import { checkArtistReturn, type ArtistOrder } from './artistScope';
 import { checkSharedDraft, replayEdit } from './agentReplay';
-import { exportVersions, importVersions, transferSource, type Rehearsal } from './assistantVersions';
+import { exportVersions, importVersions, scoreFingerprint, transferSource, usesScore, type Rehearsal } from './assistantVersions';
 import { linkAnalysis } from './linkAnalysis';
 import { linkMusic } from './linkMusic';
 import { cueAt, type Show } from './model';
@@ -37,13 +37,16 @@ export function linkAvailable(url:URL) {
     (url.origin==='https://eric-rolph.github.io' && url.pathname.startsWith('/open-ambilight/'));
 }
 
-export async function sharedScore(show:Show,map:SongMap|undefined,state:LinkView,sample?:TraceMusicData) {
+export async function sharedScore(show:Show,map:SongMap|undefined,state:LinkView,sample?:TraceMusicData,includeScore=false) {
   const {draft,position,view,time}=state;
   if (draft) checkSharedDraft(show,draft);
-  const analysis=linkAnalysis(show,map);
+  const analysis=linkAnalysis(show,map,includeScore);
+  if (draft && usesScore(draft) && analysis?.scoring==='private')
+    throw Error('Include section scoring analysis this time to share this draft.');
   const music=sample && linkMusic(show,sample);
   const packed=JSON.parse(serializeTourShow(show));
   const source=await transferSource(show,map);
+  if (analysis && analysis.scoring!=='private') analysis.score=source.score;
   const versions=draft && exportVersions(source,[{
     project:'studio',base:source.source,name:'Studio draft',created:Date.now(),draft,colors:[],cue:position.cue,time,
   }]);
@@ -79,6 +82,8 @@ function describe(name:string,replayed:ReturnType<typeof replayEdit>,prior?:Rehe
 export async function readOffers(show:Show,map:SongMap|undefined,source:LinkSource,
   packet:string,prior:Rehearsal|undefined,signal:AbortSignal, restriction?:OrderedReview) {
   const entries=importVersions(packet,source);
+  if (source.score!==await scoreFingerprint(show,map))
+    throw Error('Music analysis changed. Share the latest snapshot before reviewing section edits.');
   if (restriction && entries.length!==1) throw Error('Send exactly one artist proposal for this request.');
   if (entries.length>12) throw Error('Send up to 12 proposals together.');
   signal.throwIfAborted();

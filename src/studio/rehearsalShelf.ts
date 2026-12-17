@@ -1,7 +1,7 @@
 import { swatches } from './arcGraph';
 import { arcOf } from './arcPlan';
 import {
-  readRehearsal, readVersions, rehearsalBase, removeVersion, saveVersions, writeRehearsal,
+  readRehearsal, readVersions, rehearsalSources, musicBinding, RehearsalMusicError, removeVersion, saveVersions, writeRehearsal,
   checkAnchor, exportVersions, importVersions, packetLimit, transferSource,
   type Rehearsal, type SessionDraft, type Version,
 } from './assistantVersions';
@@ -37,6 +37,8 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
   const packet = find<HTMLInputElement>('packet'), progress = find('transfer-status');
   let transferring = false;
   let base: string | undefined, versions: Version[] = [];
+  let music: Awaited<ReturnType<typeof rehearsalSources>> | undefined;
+  const matches = (v: Version) => v.base === base && v.score === musicBinding([v.draft], music);
   let current: Pick<Version, 'draft' | 'cue' | 'time' | 'colors' | 'look'> | undefined;
   let working: SessionDraft | undefined, discarded = false, saving = false;
   let unavailable = '', sessionError = '';
@@ -67,7 +69,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
   find('hide-shelf').onclick = () => { open(false); toggle.focus(); };
 
   function render() {
-    const matching = versions.filter(v => v.base === base);
+    const matching = versions.filter(matches);
     send.disabled = transferring || !matching.length;
     receive.disabled = transferring || !base || !!unavailable;
     const active = current && matching.find(v => v.draft.text === current!.draft.text &&
@@ -81,8 +83,9 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
     compare.title = active?.name ?? 'Switch saved versions at the current time';
     toggle.innerHTML = icon('History') + 'Versions' + (versions.length ? ` <b>${versions.length}</b>` : '');
     saved.innerHTML = versions.map((v, i) => {
-      const same = v.base === base;
-      const label = same ? 'Cue ' + (v.cue + 1) + ' · ' + clock(v.time, true) : 'Show changed · export only';
+      const same = matches(v);
+      const label = same ? 'Cue ' + (v.cue + 1) + ' · ' + clock(v.time, true) :
+        v.base === base ? 'Music analysis changed · export only' : 'Show changed · export only';
       const look = v.look;
       const detail = same && look && v.draft.focus ?
         `<small>Light ${look.level}% · Motion ${look.motion}% · Width ${look.width}%</small>` : '';
@@ -99,7 +102,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
   }
 
   function load(version: Version, atPosition = false) {
-    if (version.base !== base) return;
+    if (!matches(version)) return;
     try {
       restore(version.draft, undefined, atPosition);
       open(false);
@@ -110,7 +113,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
     }
   }
   compare.onchange = () => {
-    const selected = versions.find(v => v.base === base && v.name === compare.value);
+    const selected = versions.find(v => matches(v) && v.name === compare.value);
     if (selected) load(selected, true);
   };
   async function refresh() {
@@ -127,7 +130,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
   };
   send.onclick = async () => {
     try {
-      const matching = versions.filter(v => v.base === base);
+      const matching = versions.filter(matches);
       const source = await transferSource(show, map);
       if (!shelf.isConnected || !dialog.open) return;
       download(show.name + '.versions.json', exportVersions(source, matching));
@@ -155,8 +158,8 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
       const batch: Version[] = [];
       for (const [i, entry] of incoming.entries()) {
         const prior = existing.find(v => v.base === base && v.name === entry.name);
-        if (prior && JSON.stringify(prior.draft) === JSON.stringify(entry.draft)) continue;
-        if (prior) throw Error('“' + entry.name + '” already has different steps. No versions imported.');
+        if (prior && matches(prior) && JSON.stringify(prior.draft) === JSON.stringify(entry.draft)) continue;
+        if (prior) throw Error('“' + entry.name + '” already has different steps or analysis. No versions imported.');
         report(`Checking ${i + 1} of ${incoming.length}…`);
         await new Promise<void>(resolve => setTimeout(resolve, 0));
         if (!shelf.isConnected || !dialog.open) return;
@@ -166,7 +169,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
         if (focus && !focus.ids.every(index => result.show.cues[index]))
           throw Error('Missing cues in “' + entry.name + '”.');
         const cue = focus?.first ?? result.position.cue;
-        batch.push({ ...entry, ...thumbnail(result.show, cue), project: projectKey, base });
+        batch.push({ ...entry, ...thumbnail(result.show, cue), project: projectKey, base, score: musicBinding([entry.draft], music) });
       }
       if (batch.length) await saveVersions(batch);
       await refresh();
@@ -212,7 +215,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
       return status('Give this version a name.', true);
     }
     const snapshot = current;
-    const version = { ...snapshot, project: projectKey, base, name: title, created: Date.now() };
+    const version = { ...snapshot, project: projectKey, base, score: musicBinding([snapshot.draft], music), name: title, created: Date.now() };
     saving = true;
     status('Saving…');
     try {
@@ -240,7 +243,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
     recovery.hidden = true;
     if (!base) return;
     try {
-      writeRehearsal(base, working);
+      writeRehearsal(base, working, music);
       sessionError = '';
     } catch {
       sessionError = 'Tab recovery is unavailable. ' + fallback;
@@ -254,7 +257,8 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
   find('discard').onclick = discard;
   async function init() {
     try {
-      base = await rehearsalBase(projectKey, show, map, factory);
+      music = await rehearsalSources(projectKey, show, map, factory);
+      base = music.base;
     } catch {
       unavailable = 'Version matching is unavailable. ' + fallback;
       status();
@@ -263,7 +267,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
     if (working || discarded) persist();
     else if (shelf.isConnected) {
       try {
-        const draft = readRehearsal(base);
+        const draft = readRehearsal(base, music);
         if (draft) {
           const focus = draft.current.focus?.first ?? draft.current.pos.cue;
           recovery.querySelector('small')!.textContent = 'Cue ' + (focus + 1) + ' · This tab';
@@ -276,8 +280,8 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
             }
           };
         }
-      } catch {
-        sessionError = 'Could not recover this tab’s draft.';
+      } catch (e) {
+        sessionError = e instanceof RehearsalMusicError ? e.message : 'Could not recover this tab’s draft.';
       }
     }
     try { await refresh(); }
@@ -291,7 +295,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, planSteps, rest
     ready,
     receiveFile,
     comparisons() {
-      return versions.filter(v => v.base === base).map(v => ({
+      return versions.filter(matches).map(v => ({
         name: v.name,
         read: () => {
           checkAnchor(show, v.draft.pos);

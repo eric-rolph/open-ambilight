@@ -54,8 +54,12 @@ function checkSnapshot(snapshot) {
         (recording && (typeof music.bins !== 'string' || !music.bins.length ||
           music.bins.length > spectrumLimit || music.bins.length % 4))) return false;
   }
-  if (analysis !== undefined && ((!exact(analysis, ['moments']) && !exact(analysis, ['moments', 'profile'])) ||
-      Buffer.byteLength(JSON.stringify(analysis)) > analysisLimit)) return false;
+  if (analysis !== undefined) {
+    const keys = ['moments'];
+    for (const field of ['profile', 'clock', 'scoring', 'score'])
+      if (analysis && Object.hasOwn(analysis, field)) keys.push(field);
+    if (!exact(analysis, keys) || Buffer.byteLength(JSON.stringify(analysis)) > analysisLimit) return false;
+  }
   return show && typeof show === 'object' && !Array.isArray(show) &&
     typeof portable === 'string' && /^[a-f0-9]{64}$/.test(portable) &&
     exact(selection, ['cue', 'layer', 'fixture', 'time']) && positive(selection.cue) && positive(selection.layer) &&

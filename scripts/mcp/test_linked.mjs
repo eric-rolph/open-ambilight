@@ -36,6 +36,7 @@ const { readLinkAnalysis } = jiti('../../src/studio/linkAnalysis.ts');
 const { sharedScore, readOffers, replayOffer } = jiti('../../src/studio/linkReview.ts');
 const { serializeTourShow } = jiti('../../src/studio/tourShow.ts');
 const { rehearsal, transferSource, exportVersions, importVersions } = jiti('../../src/studio/assistantVersions.ts');
+const { recordingMap } = jiti('../../src/studio/nightfallRecording.ts');
 const { nightfallShowcase } = jiti('../../src/studio/nightfallShowcase.ts');
 const entry = fileURLToPath(new URL('./server.mjs', import.meta.url));
 
@@ -743,4 +744,37 @@ test('late asynchronous fit cannot attach a draft to a different snapshot', asyn
   assert.throws(() => session.renderInput({ times: [2], camera: 'front' }), /expired/);
   assert.throws(() => session.studioReview({ revision: session.revision, ids: [] }), /expired/);
   assert.throws(() => session.propose({ revision: session.revision, name: 'Late', lines: ['master 27%'] }), /expired/);
+});
+
+test('linked section edits require the same attacks, instrument levels and musical clock', async t => {
+  const { call, pair } = await connect(t);
+  const tab = await pair();
+  const base = nightfallShowcase();
+  const map = structuredClone(recordingMap());
+  const pos = { cue: 0, layer: 0, fixture: 0 };
+  const state = { view: base, position: pos, time: 1 };
+  const lines = ['rescore sections 6 keep 7 chrome ' + base.cues.length + ' keep'];
+  const bundled = await sharedScore(base, map, state);
+  assert.equal(bundled.payload.analysis.scoring, 'nightfall');
+  await tab('share', { snapshot: bundled.payload });
+  map.hits[0].strength *= .5;
+  const limited = await sharedScore(base, map, state);
+  assert.equal(limited.payload.analysis.scoring, 'private');
+  const earlier = await tab('share', { snapshot: limited.payload });
+  await call('propose_edit', { revision: earlier.revision, name: 'Only the drop', lines }, /section scoring analysis/i);
+  const { source, payload } = await sharedScore(base, map, state, undefined, true);
+  const bad = structuredClone(payload);
+  bad.analysis.scoring.hits[0][2] *= .5;
+  await tab('share', { snapshot: bad }, 400);
+  const { revision } = await tab('share', { snapshot: payload });
+  const proposed = await call('propose_edit', { revision, name: 'Only the drop', lines });
+  const result = await call('inspect_cue', { id: proposed.id, cue: 7 });
+  await call('send_to_studio', { revision, ids: [proposed.id] });
+  const { delivery } = await tab('poll');
+  const [offer] = await readOffers(base, map, source, delivery.packet, undefined, new AbortController().signal);
+  const replayed = replayOffer(base, map, source, offer.draft).show;
+  assert.deepEqual(result.layers, JSON.parse(JSON.stringify(agentCue(replayed, 7).layers)));
+  map.hits[0].time += .01;
+  await assert.rejects(readOffers(base, map, source, delivery.packet, undefined, new AbortController().signal),
+    /analysis changed/i);
 });

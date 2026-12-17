@@ -1,5 +1,6 @@
 import { linkAvailable, linkCode, readOffers, replayOffer, sharedScore,
   type LinkOffer, type LinkSource, type LinkView, type OrderedReview } from './linkReview';
+import { bundledAnalysis } from './linkAnalysis';
 import type { Show } from './model';
 import type { TraceMusic } from './outputPanel';
 import { signalLabels } from './outputReview';
@@ -30,7 +31,7 @@ type LinkConfig = {
 type Peer = {base:string;key:string};
 type Lease = {
   peer:Peer; revision:string; source:LinkSource; view:ReturnType<LinkConfig['capture']>;
-  music?:string; artists?:number; restriction?:OrderedReview;
+  music?:string; score?:boolean; artists?:number; restriction?:OrderedReview;
   stale:boolean; inbox?:{id:string; rows:LinkOffer[]; packet:string};
 };
 const message=(error:unknown)=>error instanceof Error?error.message:'Check the Studio connection.';
@@ -77,12 +78,18 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pa
       <div class="sl-source"><strong id="sl-name"></strong><span id="sl-revision"></span></div>
       <div id="sl-meta"></div>
       <div id="sl-audio-state"></div>
+      <div id="sl-score-state" hidden></div>
       <div id="sl-artist-state"></div>
     </div>
     <div id="sl-audio">
       <label><input type="checkbox" autocomplete="off" id="sl-music" aria-describedby="sl-audio-info">
         Include Output check analysis this time</label>
       <p id="sl-audio-info">Adds sensitivity and, for recordings, 40 Hz spectrum data to the local snapshot. No audio file is attached.</p>
+      <div id="sl-scoring" hidden>
+        <label><input type="checkbox" autocomplete="off" id="sl-score" aria-describedby="sl-score-info">
+          Include section scoring analysis this time</label>
+        <p id="sl-score-info">Shares hit timing, available instrument levels and recording fingerprint with the local server for section edits.</p>
+      </div>
       <label for="sl-artist">Artist preferences for this snapshot</label>
       <select id="sl-artist" autocomplete="off" aria-describedby="sl-artist-info" style="width:100%;min-width:0"></select>
       <p id="sl-artist-info"></p>
@@ -113,6 +120,9 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pa
     <p id="sl-boundary" hidden></p>`;
   const code=find<HTMLInputElement>('sl-code'),start=find('sl-start'),session=find('sl-session');
   const include=find<HTMLInputElement>('sl-music'),audioState=find('sl-audio-state');
+  const includeScore=find<HTMLInputElement>('sl-score'),scoreState=find('sl-score-state');
+  const customScoring=!!(map?.hits || map?.study) && !bundledAnalysis(show,map);
+  find('sl-scoring').hidden=!customScoring;
   const artist=find<HTMLSelectElement>('sl-artist'),artistInfo=find('sl-artist-info');
   let artistSnapshot:string|null|undefined;
   let limits:{order:ArtistOrder;choice:string;current():boolean}|undefined;
@@ -192,7 +202,7 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pa
     return {format:artistFormat,samples:entry.samples};
   }
   function resetSharing() {
-    include.checked=false;
+    include.checked=includeScore.checked=false;
     artist.value='';
     resetLimits();
   }
@@ -217,17 +227,20 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pa
     start.hidden=find('sl-pair').hidden=!!tab;
     session.hidden=!tab;
     share.disabled=code.disabled=working;
-    include.disabled=working||!!count;
+    include.disabled=includeScore.disabled=working||!!count;
     artist.disabled=working||!!count||artist.options.length<2;
     if (count) resetSharing();
     find('sl-audio').hidden=!!count;
     audioState.textContent=tab?.music?'Shared · '+tab.music:'Output check analysis off';
     audioState.hidden=!tab;
+    scoreState.hidden=!tab||!customScoring;
+    scoreState.textContent=tab?.score?'Shared · Section scoring analysis':'Section scoring analysis off';
+    scoreState.classList.toggle('sl-shared',!!tab?.score);
     audioState.classList.toggle('sl-shared',!!tab?.music);
     find('sl-artist-state').textContent=tab?.artists
       ? 'Shared · '+tab.artists+' artist example'+(tab.artists===1?'':'s')+' · Name omitted'+(tab.restriction?' · Only '+artistOrderLabel(tab.restriction.order):'')
       : 'Artist preferences off';
-    find('sl-boundary').textContent=(tab?.music && !count ? 'Leave unchecked to remove analysis on the next share. ' : '')+
+    find('sl-boundary').textContent=((tab?.music || tab?.score) && !count ? 'Leave unchecked to remove analysis on the next share. ' : '')+
       'Share latest replaces the snapshot and remote drafts. Closing Show assistant disconnects.';
     find('sl-tools').hidden=!tab&&!working;
     refresh.hidden=!tab||!!count;
@@ -404,7 +417,7 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pa
     if (needsRelease()&&!unrestricted.checked)
       return tell('Select a profile and limits again or explicitly allow other proposals.',true);
     // Consent is for one snapshot only, including failed or cancelled attempts.
-    const withMusic=include.checked,choice=artist.value,expected=artistSnapshot,approved=limits;
+    const withMusic=include.checked,withScore=includeScore.checked,choice=artist.value,expected=artistSnapshot,approved=limits;
     resetSharing();
     let invite:ReturnType<typeof linkCode>|undefined;
     let view:ReturnType<typeof capture>;
@@ -432,7 +445,7 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pa
         }
         if (signal.aborted || !alive()) return;
       }
-      const {source,payload}=await sharedScore(show,map,view,sample);
+      const {source,payload}=await sharedScore(show,map,view,sample,withScore);
       if (signal.aborted || !alive()) return;
       if (!view.current()) throw Error('The draft changed. Check your steps before sharing.');
       if (!peer && invite) {
@@ -457,7 +470,7 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pa
       if (typeof revision!=='string' || !/^[0-9a-f]{64}$/.test(revision)) throw Error('Invalid Studio revision.');
       limited=!!restriction;
       tab={peer:peer!,revision,view,source,stale:!view.current(),artists:profile?.samples.length,restriction,
-        music:sample && signalLabels[sample.audio]+' · '+sample.sensitivity+'× sensitivity'};
+        score:withScore,music:sample && signalLabels[sample.audio]+' · '+sample.sensitivity+'× sensitivity'};
       tell(tab.stale?'Local edits since sharing. Share latest to continue.':restriction?'Connected. Ask the assistant to propose the selected artist edits.':'Connected. Waiting for proposals.',tab.stale);
     } catch(e) {
       if (!signal.aborted) stop(message(e),true);

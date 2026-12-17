@@ -67,6 +67,54 @@ async def check(page, client, base, song):
         await q('#dialog [data-act="loadAudio"]').click()
     await (await picker.value).set_files(song)
     await expect(q("#director-state .ready")).to_be_visible(timeout=30000)
+    # Keep Director active to exercise its custom hit list separately from
+    # the optional Output check spectrum. Only a digest goes in a review file.
+    await page.keyboard.press("Control+k")
+    await q("#sa-link").click()
+    section = q("#sl-score")
+    await expect(section).to_be_visible()
+    await expect(section).not_to_be_checked()
+    waiting = await tool("studio_link")
+    await q("#sl-code").fill(waiting["code"])
+    await q("#sl-share").click()
+    await expect(q("#sl-status")).to_contain_text("Connected")
+    assert uploads[-1]["analysis"]["scoring"] == "private"
+    assert (await tool("inspect_show"))["sectionScoring"] == "needs analysis"
+    await section.check()
+    await q("#sl-refresh").click()
+    await expect(q("#sl-score-state")).to_contain_text("Shared")
+    await expect(section).not_to_be_checked()
+    info = await tool("inspect_show")
+    assert info["sectionScoring"] == "available"
+    assert uploads[-1]["analysis"]["scoring"]["hits"] and "music" not in uploads[-1]
+    lines = ["rescore sections " + str(len(uploads[-1]["show"]["cues"])) + " chrome"]
+    proposal = await tool("propose_edit", revision=info["revision"], name="Chrome", lines=lines)
+    await tool("send_to_studio", revision=info["revision"], ids=[proposal["id"]])
+    try:
+        await expect(q("#sl-keep")).to_be_visible(timeout=10000)
+    except AssertionError:
+        print(await q("#sl-status").inner_text(), flush=True)
+        raise
+    await q("#sl-keep").click()
+    await expect(q("#sa-transfer-status")).to_contain_text("Imported 1")
+    async with page.expect_download() as delivered:
+        await q("#sa-send").click()
+    packet = json.loads((await (await delivered.value).path()).read_text(encoding="utf-8-sig"))
+    assert packet["score"] == uploads[-1]["analysis"]["score"]
+    assert "hits" not in json.dumps(packet)
+    await q("#sa-versions").click()
+    if not await q("#sl-dismiss").is_visible():
+        await q("#sa-link").click()
+    await q("#sl-dismiss").click()
+    await expect(q("#sl-inbox article")).to_have_count(0)
+    await q("#sl-refresh").click()
+    await expect(q("#sl-score-state")).to_contain_text("off")
+    assert uploads[-1]["analysis"]["scoring"] == "private"
+    await q("#sl-disconnect").click()
+    await q("#sa-cancel").click()
+    await expect(q("#dialog")).to_be_hidden()
+    uploads.clear()
+    print("Director hits withheld, shared once, scored through MCP, saved as a bound version then withheld again.")
     await q('#top [data-act="design"]').click()
     await page.get_by_role("button", name="Discard draft & continue").click()
     await expect(q("#dialog")).to_be_hidden()
