@@ -112,7 +112,7 @@ export function directLighting(show: Show, { scope, words }: LightEdit) {
 // Compile the editable values only. Model explanations never become executable
 // text. Adjacent equal edits share a step, preserving the 24-step plan limit.
 export function lightSteps(before: Show, after: Show, scope: LightScope, previous = '',
-  fields = Object.keys(lightFields) as LightField[], origin?: 'artist') {
+  fields = Object.keys(lightFields) as LightField[], origin?: 'artist', reservedSteps=0) {
   const groups: { start: number; end: number; command: string }[] = [];
   const diffs = new Map<LightField, string[]>();
   let changed = 0, locked = 0;
@@ -141,7 +141,7 @@ export function lightSteps(before: Show, after: Show, scope: LightScope, previou
   const prior = previous.trim() ? planSteps(previous) : [];
   // Pack adjacent singletons only when necessary. Never bridge a gap,
   // include a locked cue or rewrite an existing step.
-  if (prior.length + groups.length > maxSteps) {
+  if (prior.length + groups.length + reservedSteps > maxSteps) {
     for (let i = 0; i < groups.length - 1; i++) {
       const current = groups[i];
       if (current.start !== current.end) continue;
@@ -155,7 +155,7 @@ export function lightSteps(before: Show, after: Show, scope: LightScope, previou
       }
     }
   }
-  if (prior.length + groups.length > maxSteps)
+  if (prior.length + groups.length + reservedSteps > maxSteps)
     throw Error('This would exceed 24 steps. Choose a smaller range or use Song arc for a full score.');
   const text = [...prior, ...groups.map(line)].join('\n');
   // State what actually passed the operator's filters. Model prose can

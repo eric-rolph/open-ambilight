@@ -360,6 +360,151 @@ test('a linked artist is opt-in per share, reviewed as ordinary commands and cle
   assert.deepEqual(await tab('poll'), {});
 });
 
+test('linked Nightfall transfers pixel and optical preferences while keeping the operator wheel and cue-only boundary', async t => {
+  const { call, pair } = await connect(t);
+  const tab = await pair();
+  const base = nightfallShowcase();
+  const initial = await tab('share', { snapshot: await capture(base) });
+  const scope = { lighting: false, surface: 'matrix', optics: true };
+  const { id: edit } = await call('propose_edit', {
+    revision: initial.revision, name: 'Shared example', lines: ['cue 7 design matrix pattern orbit backing jade pixels 61 optic fan'],
+  });
+  const { profile } = await call('capture_artist', {
+    revision: initial.revision, ...scope, id: edit, approved: true, cues: [7],
+  });
+  assert.deepEqual(profile.samples[0].edits, { pattern: 'orbit', backing: 'jade', pixelLevel: -14, optic: 'fan' });
+
+  const prefix = ['cue 1 note Private rehearsal', 'cue 23 fixture 1 fixedgobo 1 only',
+    'cue 23 pixels matrix ripple rose speed -50 level 70 detail 5 response 35'];
+  const snapshot = await capture(base, prefix);
+  const { revision } = await tab('share', { snapshot: { ...snapshot, artist: profile } });
+  const { sharedDraft: parent } = await call('inspect_show');
+  assert.ok(parent);
+  const ask = { revision, parent, useShared: true, cues: [23], ...scope };
+  const optics = await call('propose_artist', { ...ask, name: 'Preserve video' });
+  assert.deepEqual(optics.changes.map(c => c.field), ['optic']);
+  const current = await call('inspect_cue', { id: parent, cue: 23 });
+  const kept = await call('inspect_cue', { id: optics.proposal.id, cue: 23 });
+  assert.deepEqual(kept.pixelTracks, current.pixelTracks);
+  const blocked = await call('propose_edit', { revision, parent, name: 'Lock successor', lines: ['cue 24 arc lock'] });
+  const noRestore = await call('propose_artist', { ...ask, parent: blocked.id, name: 'Require restore' });
+  assert.equal(noRestore.proposal, null);
+  assert.equal(noRestore.skipped[0].cue, 23);
+  assert.match(noRestore.skipped[0].reason, /restore|writable|boundary/i);
+  const both = await call('propose_artist', { ...ask, replacePixels: true, name: 'Orbit and prism' });
+  assert.deepEqual(both.changes.map(c => c.field).sort(), ['backing','optic','pattern','pixelLevel']);
+  assert.equal(both.optics[0].applied, 167);
+  assert.equal(both.optics[0].kept, 1);
+  assert.equal(both.optics[0].restore, 24);
+  assert.doesNotMatch(JSON.stringify(both), /Private rehearsal/);
+  const offerId = both.proposal.id;
+  assert.equal(both.proposal.sharedSteps, prefix.length);
+  const proposal = await call('inspect_cue', { id: offerId, cue: 23 });
+  const next = await call('inspect_cue', { id: offerId, cue: 24 });
+  assert.deepEqual(proposal.arc, current.arc);
+  assert.deepEqual(proposal.pixelTracks[0], { ...current.pixelTracks[0], pattern: 'orbit', palette: 'jade', level: 56 });
+  assert.deepEqual(proposal.pixelTracks.slice(1), current.pixelTracks.slice(1));
+  assert.deepEqual(proposal.simulatedEffects, current.simulatedEffects);
+  assert.deepEqual(await tab('poll'), {});
+  await call('send_to_studio', { revision, ids: [offerId] });
+  const { delivery } = await tab('poll');
+  assert.doesNotMatch(delivery.packet, /open-ambilight\/artist/);
+  const source = await transferSource(base);
+  const [{ draft: prior }] = importVersions(snapshot.versions, source);
+  const [offer] = await readOffers(base, undefined, source, delivery.packet, prior, new AbortController().signal);
+  assert.equal(offer.kind, 'extended');
+  const original = replayOffer(base, undefined, source, prior).show;
+  const approved = replayOffer(base, undefined, source, offer.draft).show;
+  assert.deepEqual(approved.fixtures, original.fixtures);
+  assert.deepEqual(approved.effects, original.effects);
+  assert.deepEqual(approved.executors, original.executors);
+  assert.deepEqual(approved.cues.slice(0,22), original.cues.slice(0,22));
+  assert.deepEqual(approved.cues.slice(24), original.cues.slice(24));
+  assert.match(approved.cues[22].arc.reason, /^Artist direction/);
+  assert.deepEqual(approved.cues[23].arc, original.cues[23].arc);
+  assert.deepEqual(proposal, { ...JSON.parse(JSON.stringify(agentCue(approved, 23))), personalized: true });
+  assert.deepEqual(next, { ...JSON.parse(JSON.stringify(agentCue(approved, 24))), personalized: false });
+  const [first, second] = approved.fixtures;
+  assert.deepEqual(approved.cues[22].tracking[first.id], original.cues[22].tracking[first.id]);
+  assert.deepEqual(approved.cues[23].tracking[first.id], original.cues[23].tracking[first.id]);
+  assert.equal(approved.cues[22].tracking[second.id].prism2.kind, 'move');
+  assert.equal(approved.cues[23].tracking[second.id].prism2.kind, 'restore');
+  const fresh = await tab('share', { snapshot });
+  await call('propose_artist', { ...ask, revision: fresh.revision, name: 'Revoked' }, /artist|profile|shared/i);
+  assert.deepEqual(await tab('poll'), {});
+});
+
+test('linked design proposals preserve an edited strip, require replacement opt-in and respect pins and banks', async t => {
+  const { call, pair } = await connect(t);
+  const tab = await pair();
+  const base = createShow('strip120');
+  const existing = { target: 'strip', pattern: 'ripple', palette: 'rose', level: 70, speed: -50, detail: 5, response: 35 };
+  base.cues[0].pixels = { ...existing };
+  const initial = await tab('share', { snapshot: await capture(base) });
+  const lines = ['cue 1 design strip replace pattern orbit backing jade pixels 61'];
+  const human = await call('propose_edit', { revision: initial.revision, name: 'Strip correction', lines });
+  const approved = { revision: initial.revision, id: human.id, approved: true, cues: [1] };
+  assert.equal((await call('capture_artist', approved)).profile, null);
+  const { profile } = await call('capture_artist', { ...approved, surface: 'strip', lighting: false });
+  assert.equal(profile.samples[0].surface, 'strip');
+  assert.deepEqual(profile.samples[0].edits, { pattern: 'orbit', backing: 'jade', pixelLevel: -9 });
+
+  const prefix = ['cue 1 pixels strip speed 84', 'cue 1 note Confidential operator note'];
+  const snapshot = await capture(base, prefix);
+  const { revision } = await tab('share', { snapshot: { ...snapshot, artist: profile } });
+  const { sharedDraft: parent } = await call('inspect_show');
+  assert.ok(parent);
+  const ask = { revision, name: 'Keep tempo', useShared: true, cues: [1], parent, surface: 'strip', lighting: false };
+  const withheld = await call('propose_artist', ask);
+  assert.equal(withheld.proposal, null);
+  assert.equal((await call('inspect_show')).drafts.length, 1);
+  const proposed = await call('propose_artist', { ...ask, replacePixels: true });
+  const { id } = proposed.proposal;
+  assert.deepEqual(proposed.changes.map(c => c.field).sort(), ['backing','pattern','pixelLevel']);
+  assert.equal(proposed.proposal.sharedSteps, prefix.length);
+  assert.doesNotMatch(JSON.stringify(proposed), /Confidential operator note/);
+  const expected = { ...existing, pattern: 'orbit', palette: 'jade', level: 61, speed: 84 };
+  const preview = await call('inspect_cue', { id, cue: 1 });
+  assert.deepEqual(preview.pixelTracks, [expected]);
+  assert.deepEqual((await call('inspect_cue', { id: parent, cue: 1 })).pixelTracks, [{ ...existing, speed: 84 }]);
+  assert.deepEqual((await call('inspect_cue', { cue: 1 })).pixelTracks, [existing]);
+  assert.deepEqual(await tab('poll'), {});
+  await call('send_to_studio', { revision, ids: [id] });
+  const { delivery } = await tab('poll');
+  assert.doesNotMatch(delivery.packet, /open-ambilight\/artist/);
+  const source = await transferSource(base);
+  const [{ draft: prior }] = importVersions(snapshot.versions, source);
+  const [offer] = await readOffers(base, undefined, source, delivery.packet, prior, new AbortController().signal);
+  assert.equal(offer.kind, 'extended');
+  const local = replayOffer(base, undefined, source, offer.draft).show;
+  assert.deepEqual(local.cues[0].pixels, expected);
+  assert.equal(local.cues[0].notes, 'Confidential operator note');
+  assert.deepEqual(local.fixtures, base.fixtures);
+  assert.deepEqual(local.cues.slice(1), base.cues.slice(1));
+  assert.deepEqual(base.cues[0].pixels, existing);
+
+  // Neither changing snapshots nor an explicit replacement grants ownership
+  // of a protected surface or a bank that covers every enabled pixel.
+  for (const protectedCue of [
+    { program: { pinned: ['pixels'] } },
+    { program: { fields: { pixels: 'operator' } } },
+    { pixels: { ...existing, target: 'strip-center' } },
+    { pixels: { ...existing, level: 0 } },
+  ]) {
+    const changed = structuredClone(base);
+    Object.assign(changed.cues[0], protectedCue);
+    const fresh = await tab('share', { snapshot: { ...await capture(changed), artist: profile } });
+    const result = await call('propose_artist', {
+      ...ask, parent: undefined, revision: fresh.revision, replacePixels: true,
+    });
+    assert.equal(result.proposal, null);
+    assert.equal(result.skipped[0].cue, 1);
+    assert.deepEqual((await call('inspect_show')).drafts, []);
+    assert.deepEqual((await call('inspect_cue', { cue: 1 })).pixelTracks, [changed.cues[0].pixels]);
+    assert.deepEqual(await tab('poll'), {});
+  }
+});
+
 test('every successful share rotates revision and discards old offers, including identical snapshots', async t => {
   const { call, pair, client } = await connect(t);
   const tab = await pair();

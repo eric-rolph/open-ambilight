@@ -209,6 +209,166 @@ test('artist capture requires approval, isolates the chosen comparison and retur
   assert.equal((await call('inspect_show')).drafts.length, 4);
 });
 
+test('Nightfall artist opt-in carries nine fields to a compatible rig, verifies bytes and reopens without drift', async t => {
+  const path = temp(t);
+  const { call, client } = await connect(t, '--out', path);
+  const { revision, artistTools } = await call('inspect_show');
+  assert.deepEqual(artistTools.surfaces.slice().sort(), ['matrix','strip']);
+  assert.deepEqual(artistTools.personalized, []);
+  assert.equal(artistTools.optics.fan, 168);
+  const guide = await call('command_guide', { topic: 'design' });
+  assert.match(guide.reference, /cue 7 design matrix pattern orbit backing jade pixels 61 optic fan/);
+  const create = (name, lines, parent) => call('propose_edit', { revision, name, lines, parent });
+  const cue = (cue, id) => call('inspect_cue', { cue, id });
+  const parent = await create('Private first pass', ['cue 7 arc echo orchid level 85 motion 80 width 70']);
+  const human = await create('Correction', ['cue 7 design matrix pattern orbit backing jade pixels 61 optic fan'], parent.id);
+  const scope = { optics: true, surface: 'matrix' };
+  const request = { revision, id: human.id, approved: true, cues: [7] };
+  const arc = { level: -13, palette: 'orchid', width: -20, motion: -20, shape: 'echo' };
+  const design = { pattern: 'orbit', backing: 'jade', pixelLevel: -14, optic: 'fan' };
+  const ordinary = await call('capture_artist', request);
+  assert.deepEqual(ordinary.profile.samples[0].edits, arc);
+  assert.equal(ordinary.profile.samples[0].surface, undefined);
+  const isolated = await call('capture_artist', { ...request, ...scope, against: parent.id });
+  assert.deepEqual(isolated.profile.samples[0].edits, design);
+  const { profile } = await call('capture_artist', { ...request, ...scope });
+  assert.equal(profile.samples.length, 1);
+  assert.equal(profile.samples[0].surface, 'matrix');
+  assert.deepEqual(profile.samples[0].edits, { ...arc, ...design });
+  assert.doesNotMatch(JSON.stringify(profile), /Nightfall|rivale|Private|@index|fixture|tracking/i);
+  await call('capture_artist', { ...request, ...scope, approved: false }, /invalid|approved/i);
+
+  const ask = { revision, profile, cues: [23], name: 'Only lighting' };
+  await call('propose_artist', { ...ask, surface: 'strip-ambient' }, /invalid|surface/i);
+  await call('capture_artist', { ...request, lighting: false }, /choose|surface/i);
+  await call('propose_artist', { ...ask, lighting: false }, /choose|surface/i);
+  await call('propose_artist', { ...ask, replacePixels: true }, /surface/i);
+  const wrong = await call('propose_artist', { ...ask, lighting: false, surface: 'strip', replacePixels: true });
+  assert.equal(wrong.proposal, null);
+  assert.deepEqual(wrong.changes, []);
+  assert.deepEqual(wrong.unsupported.sort(), Object.keys(profile.samples[0].edits).sort());
+  const original = await cue(23);
+  const defaults = await call('propose_artist', ask);
+  assert.deepEqual(defaults.unsupported.sort(), Object.keys(design).sort());
+  assert.deepEqual(defaults.changes.map(c => c.field).sort(), Object.keys(arc).sort());
+  const lights = await cue(23, defaults.proposal.id);
+  assert.deepEqual(lights.pixelTracks, original.pixelTracks);
+  assert.deepEqual(lights.tracking, original.tracking);
+
+  const locked = await create('Preserve finale', ['cue 28 arc lock']);
+  const both = await call('propose_artist', {
+    ...ask, ...scope, parent: locked.id, cues: [12, 23, 28], name: 'Concert treatment',
+  });
+  assert.deepEqual(both.unsupported, []);
+  assert.deepEqual(both.changes.filter(c => c.cue === 23).map(c => c.field).sort(), Object.keys(profile.samples[0].edits).sort());
+  assert.equal(both.changes.some(c => c.cue === 28), false);
+  assert.match(both.skipped.find(c => c.cue === 28).reason, /lock/i);
+  assert.deepEqual(both.optics.map(r => [r.cue, r.intent, r.applied, r.kept, r.unavailable, r.restore]),
+    [[12, 'fan', 144, 24, 232, 13], [23, 'fan', 168, 0, 232, 24]]);
+  assert.equal(both.surface, 'matrix');
+  assert.equal(both.omittedOptics, 0);
+  const combined = both.proposal.id;
+  assert.deepEqual((await call('inspect_show', { id: combined })).artistTools.personalized, [12, 23]);
+  // The restoration after cue 23 adds inherited tracking history to later
+  // cues. Check the locked cue's direct edits and all simulated DMX bytes.
+  const { tracking: priorTracking, ...prior } = await cue(28, locked.id);
+  const { tracking: finalTracking, ...finale } = await cue(28, combined);
+  assert.deepEqual(finale, prior);
+  assert.equal(finalTracking.editsHere, priorTracking.editsHere);
+  assert.equal(finalTracking.operator, priorTracking.operator);
+  const finalFrame = await call('compare_output', { id: combined, against: locked.id, times: [152], playback: 'score' });
+  assert.equal(finalFrame.samples[0].changed, 0);
+  const changed = await cue(23, combined);
+  assert.deepEqual(changed.arc, lights.arc);
+  assert.deepEqual(changed.pixelTracks.filter(p => p.target !== 'matrix'), original.pixelTracks);
+  assert.deepEqual(changed.pixelTracks.find(p => p.target === 'matrix'),
+    { target: 'matrix', pattern: 'orbit', palette: 'jade', level: 61, speed: 75, detail: 4, response: 50 });
+  assert.deepEqual(changed.simulatedEffects, original.simulatedEffects);
+  assert.equal(changed.tracking.editsHere, 168);
+  assert.equal(changed.program.fields.pixels, 'assistant');
+  assert.deepEqual(await cue(23), original);
+  const reserved = await call('inspect_optics', { fixture: 1, id: combined, time: 61 });
+  assert.deepEqual(reserved.after.wheels, reserved.before.wheels);
+  // Recompute after the arc correction. The narrower fan has a
+  // different indexed position from the same intent on the untouched arc.
+  const corrected = await call('inspect_optics', { fixture: 1, id: combined, time: 121 });
+  const adjusted = corrected.after.wheels.find(w => w.key === 'prism2');
+  assert.equal(adjusted.readback, 'rivale-65:1@index27');
+  assert.deepEqual(adjusted.bytes.map(x => x.value), [192,34,143]);
+
+  // Isolate design fields. The unmodified width on this rig indexes prism 2
+  // at 23%. Read back the physical selector and both motion bytes in software.
+  const only = await call('propose_artist', { ...ask, ...scope, lighting: false, name: 'Glass and pixels' });
+  assert.deepEqual(only.changes.map(c => c.field).sort(), Object.keys(design).sort());
+  const id = only.proposal.id;
+  assert.deepEqual((await cue(23, id)).arc, original.arc);
+  assert.match(only.proposal.lines.join('\n'), /design artist/);
+  const prism = async time => (await call('inspect_optics', { id, fixture: 1, time })).after.wheels.find(w => w.key === 'prism2');
+  const on = await prism(121);
+  assert.equal(on.status, 'matched');
+  assert.equal(on.readback, 'rivale-65:1@index23');
+  assert.deepEqual(on.bytes.map(x => [x.universe, x.channel, x.value]), [[1,42,192],[1,43,29],[1,44,112]]);
+  const off = await prism(129);
+  assert.equal(off.origin.kind, 'restore');
+  assert.equal(off.readback, 'rivale-65:0');
+  const sample = { fixture: 193, times: [119, 121, 129], playback: 'score' };
+  const { samples } = await call('compare_output', { id, ...sample });
+  assert.deepEqual(samples.map(x => x.changed > 0), [false, true, false]);
+  const channel = await call('explain_output', { id, fixture: 193, time: 121, attr: 'color', cell: 1 });
+  const rgb = channel.channels.map(x => [x.universe, x.channel, x.value]);
+  assert.deepEqual(rgb, [[36,1,6],[36,2,47],[36,3,28]]);
+  assert.deepEqual(samples[1].channels.filter(x => x.after.cell === 1).map(x => [x.universe,x.channel,x.after.value]), rgb);
+
+  const file = await call('export_review', { ids: [combined, id] });
+  const packet = join(path, file.file);
+  assert.doesNotMatch(readFileSync(packet, 'utf8'), /open-ambilight\/artist|Private first pass/);
+  await client.close();
+  const reload = await connect(t, '--versions', packet);
+  const info = await reload.call('inspect_show');
+  const [concert, accents] = info.drafts;
+  assert.deepEqual(await reload.call('inspect_cue', { id: concert.id, cue: 23 }), changed);
+  assert.deepEqual((await reload.call('compare_output', { id: accents.id, ...sample })).samples, samples);
+  for (const version of info.drafts) {
+    const again = await reload.call('propose_artist', {
+      ...ask, ...scope, revision: info.revision, name: 'No drift', parent: version.id, lighting: false, replacePixels: true,
+    });
+    assert.equal(again.proposal, null);
+    assert.deepEqual(again.changes, []);
+    const learned = await reload.call('capture_artist', {
+      ...request, ...scope, revision: info.revision, id: version.id, cues: [23],
+    });
+    assert.equal(learned.profile, null);
+  }
+  assert.equal((await reload.call('inspect_show')).drafts.length, 2);
+});
+
+test('a whole Nightfall pass packs adjacent designs and restores each wheel on its own boundary', async t => {
+  const { call } = await connect(t);
+  const { revision } = await call('inspect_show');
+  const scope = { revision, surface: 'matrix', optics: true, lighting: false };
+  const passage = 'cue 7-8 design matrix pattern orbit backing jade pixels 61 optic fan' +
+    ' | matrix pattern ripple backing ember pixels 58 optic halo';
+  const human = await call('propose_edit', { revision, name: 'Two cues', lines: [passage] });
+  const { profile } = await call('capture_artist', { ...scope, id: human.id, cues: [7, 8], approved: true });
+  assert.deepEqual(profile.samples.map(s => s.edits.optic), ['fan', 'halo']);
+  const pass = await call('propose_artist', { ...scope, name: 'Whole song', profile });
+  const { id, lines } = pass.proposal;
+  const cues = [7, 8, 9, 10, 12, 13, 14, 15, 23, 24, 25, 26, 28, 29];
+  assert.deepEqual((await call('inspect_show', { id })).artistTools.personalized, cues);
+  assert.deepEqual(pass.optics.map(r => r.cue), cues);
+  assert.equal(pass.changes.length, cues.length * 4);
+  assert.equal(pass.omittedChanges + pass.omittedOptics, 0);
+  assert.ok(lines.length < cues.length && lines.every(line => line.length <= 240));
+  const wheels = async time => (await call('inspect_optics', { id, fixture: 1, time })).after.wheels
+    .filter(w => w.key.startsWith('prism')).map(w => [w.key, w.origin.cue, w.origin.kind, w.readback]);
+  assert.deepEqual((await wheels(121))[1], ['prism2', 23, 'move', 'rivale-65:1@index23']);
+  assert.deepEqual(await wheels(129), [
+    ['prism1', 24, 'move', 'rivale-65:1@forward35'], ['prism2', 24, 'restore', 'rivale-65:0'],
+  ]);
+  assert.deepEqual((await wheels(148))[0], ['prism1', 27, 'restore', 'rivale-65:0']);
+  assert.equal((await call('capture_artist', { ...scope, id, cues, approved: true })).profile, null);
+});
+
 test('wheel rehearsal separates preview patterns from encoded slots and follows the restored source', async t => {
   const { client, call } = await connect(t);
   const { tools } = await client.listTools();

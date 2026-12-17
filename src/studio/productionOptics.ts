@@ -1,9 +1,10 @@
 import { type Fixture, type Show, type Cue } from './model';
-import { type GoboWheel, goboWheels, goboSlots, wheelSelector, driveWidth } from './goboSlots';
+import { type GoboWheel, goboWheels, goboSlots, wheelSelector, driveWidth, isWheel } from './goboSlots';
 import { type TrackingRow, type Edit, editTrackingBatch, instruction } from './tracking';
 import { guardProtectedTracking } from './trackingCommands';
 import { fieldKept } from './programFields';
 import { serializeNative } from './fixtureStorage';
+import { cook } from './recipeDesk';
 
 export type OpticalIntent = 'inherit' | 'texture' | 'fan' | 'halo' | 'clear';
 type Request = Exclude<OpticalIntent, 'inherit'>;
@@ -145,6 +146,7 @@ export function orchestrateOptics(
   if (intents.every((intent, i) => intent === 'inherit' || skip(i))) return { show, rows };
   const rig = units(show);
   const reserved = reservations(show);
+  const patch = show.desk && new Map(show.fixtures.map((f) => [f.id, f]));
   const active = new Map<string, TrackingRow>();
   const cues = show.cues.slice();
   let changed = false;
@@ -155,6 +157,13 @@ export function orchestrateOptics(
       row = rows[i];
     const touched = owners(cue, active);
     if (intent === 'inherit' || skip(i)) continue;
+    // A linked recipe owns its resolved members even during a dark step.
+    if (show.desk && patch)
+      for (const line of cue.recipes ?? []) {
+        const { p, members } = cook(show.desk, line, patch);
+        if (p.attr === 'gobo' || isWheel(p.attr))
+          for (const { id } of members) touched.add(id);
+      }
     const edits: Edit[] = [];
     const savedGobos = cue.layers.filter(l=>l.enabled && (fieldKept(l,'gobo') || !!l.links?.beam));
     let boundary = 0,

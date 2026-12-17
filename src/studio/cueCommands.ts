@@ -1,3 +1,4 @@
+import { applyDesignCommand } from './designCommands';
 import {
   blends,
   cueAt,
@@ -537,6 +538,8 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
   if (every) return subdivide(show, seconds(every[1], show.bpm));
   if (!/^cues?\s+/i.test(input)) throw Error('Try insert cue at 0:30 Lights up.');
   const { selected, action, arc, locking, locked } = cueEdit(show.cues, input, active);
+  const design = /^design\s+(.+)$/i.exec(action);
+  if (design) return applyDesignCommand(show,selected,design[1]);
   const pixels = /^pixels\s+(.+)$/i.exec(action);
   if (pixels) return pixelCommand(show, selected, pixels[1]);
   if (arc) {

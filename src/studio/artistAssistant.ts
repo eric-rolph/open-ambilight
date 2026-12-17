@@ -8,7 +8,11 @@ import {
   type ArtistField,
   type ArtistSample,
 } from './artistBook';
-import { applyArtist, captureArtist } from './artistMatch';
+import { applyArtist, captureArtist, artistContext } from './artistMatch';
+import { captureArtistOptics } from './artistOptics';
+import { artistPixelEdits, artistPixelRow, pixelBacking } from './artistPixels';
+import { applyDesigns, designSteps, type Design } from './designCommands';
+import type { PixelKind } from './pixelLook';
 import { inventory } from './equipment';
 import { serializeNative } from './fixtureStorage';
 import { lightFields, lightSteps, type LightField } from './lightDirection';
@@ -34,9 +38,32 @@ function selection(show: Show, cues: readonly number[]) {
   return cues.map((c) => c - 1).sort((a, b) => a - b);
 }
 
-/** Capture is an explicit comparison of two versions on the same timeline.
- * Keep only song arc edits. A new rig must never count as a style change. */
-export function captureDirection(before: Show, after: Show, cues: readonly number[], map?: SongMap) {
+export type ArtistScope = {
+  lighting?: boolean;
+  surface?: PixelKind;
+  optics?: boolean;
+  replacePixels?: boolean;
+};
+
+function checkScope(scope: ArtistScope) {
+  if (scope.lighting === false && !scope.surface && !scope.optics)
+    throw Error('Choose lighting, a pixel surface or optics.');
+  if (scope.replacePixels && !scope.surface)
+    throw Error('Choose a surface before allowing pixel replacement.');
+  if (scope.surface !== undefined && scope.surface !== 'strip' && scope.surface !== 'matrix')
+    throw Error('Choose matrix or strip.');
+}
+
+/** Compare two versions on the same timeline. A new rig must never count
+ * as a style correction. Additional lanes are opt-in on both operations. */
+export function captureDirection(
+  before: Show,
+  after: Show,
+  cues: readonly number[],
+  map?: SongMap,
+  scope: ArtistScope = {},
+) {
+  checkScope(scope);
   const ids = selection(before, cues);
   if (
     before.duration !== after.duration ||
@@ -58,6 +85,7 @@ export function captureDirection(before: Show, after: Show, cues: readonly numbe
     sources: number[] = [];
   const skipped: { cue: number; reason: string }[] = [];
   const unique = new Set<string>();
+  const optics = scope.optics ? captureArtistOptics(before, after, ids) : undefined;
   for (const i of ids) {
     const cue = i + 1,
       a = before.cues[i],
@@ -90,12 +118,23 @@ export function captureDirection(before: Show, after: Show, cues: readonly numbe
     for (const key of fields)
       if (oldLook[key] === newLook[key] || fieldKept(a, 'arc.' + key) || fieldKept(b, 'arc.' + key))
         Reflect.set(light, key, from[i].light[key]);
-    const raw = captureArtist(from[i], { ...to[i], light, origin: 'Edited' }, story[i], meters[i]);
-    if (!raw) {
-      skip('No eligible song arc correction. Check protection, blackout, equipment and audio.');
+    const raw =
+      scope.lighting === false
+        ? undefined
+        : captureArtist(from[i], { ...to[i], light, origin: 'Edited' }, story[i], meters[i]);
+    const pixels = scope.surface ? artistPixelEdits(before, after, i, scope.surface) : {};
+    const optic = optics?.get(i);
+    const context = artistContext(story[i], meters[i]);
+    const edits = { ...raw?.edits, ...pixels, ...(optic ? { optic } : {}) };
+    if (!context || !Object.keys(edits).length) {
+      skip('No eligible correction. Check scope, protection, blackout, equipment and audio.');
       continue;
     }
-    const sample = checkedSample(raw),
+    const sample = checkedSample({
+        ...context,
+        edits,
+        ...(Object.keys(pixels).length ? { surface: scope.surface } : {}),
+      }),
       key = JSON.stringify(sample);
     if (unique.has(key)) {
       skip('Duplicate example.');
@@ -127,11 +166,25 @@ function proof(candidate: Show, base: Show, affected: Set<number>) {
       ...show,
       cues: show.cues.map((cue, i) => {
         if (!affected.has(i)) return cue;
-        const { arc, program, ...rest } = cue;
+        const { arc, program, tracking, pixels, pixelTracks, ...rest } = cue;
         if (arc) validateArc(arc);
         return {
           ...rest,
           arc: arc && { ...neutralArc(), locked: undefined, reason: undefined, ...arc },
+          tracking:
+            tracking &&
+            (Object.fromEntries(
+              Object.keys(tracking)
+                .sort()
+                .map((id) => [
+                  id,
+                  Object.fromEntries(
+                    Object.entries(tracking[id]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+                  ),
+                ]),
+            ) as typeof tracking),
+          pixels,
+          pixelTracks,
           program,
         };
       }),
@@ -152,29 +205,58 @@ export function personalizeDirection(
   prior = '',
   map?: SongMap,
   base = before,
+  scope: ArtistScope = {},
 ) {
+  checkScope(scope);
   const ids = cues === undefined ? before.cues.map((_, i) => i) : selection(before, cues);
-  const examples = checkedSamples(samples);
-  const supplied = examples.flatMap((s) => Object.keys(s.edits) as ArtistField[]);
-  const unsupported = [...new Set(supplied.filter((key) => !supported(key)))];
+  const examples = checkedSamples(samples).map((sample) =>
+    sample.edits.backing === 'source'
+      ? { ...sample, edits: { ...sample.edits, backing: 'follow' as const } }
+      : sample,
+  );
+  if (new Set(examples.map((e) => JSON.stringify(e))).size !== examples.length)
+    throw Error('Remove the duplicate artist example. Source and follow have the same meaning.');
+  const { surface, replacePixels = false, lighting = true, optics = false } = scope;
+  const unsupported = [
+    ...new Set(
+      examples.flatMap((s) =>
+        (Object.keys(s.edits) as ArtistField[]).filter((key) =>
+          supported(key) ? !lighting : key === 'optic' ? !optics : !surface || surface !== s.surface,
+        ),
+      ),
+    ),
+  ];
   const meters = evidence(before, map),
     story = productionStory(before, meters);
   const rows = directProduction(before, meters, before, undefined, []);
+  if (surface) for (const i of ids) rows[i] = artistPixelRow(before, i, rows[i], surface, replacePixels);
   const result = applyArtist(before, rows, story, meters, ids, examples, {
-    lighting: true,
-    pixels: false,
-    replacePixels: false,
-    optics: false,
+    lighting,
+    pixels: !!surface,
+    replacePixels,
+    optics,
     effects: false,
     projection: false,
   });
-  const { changes, skipped } = result;
-  const review = { changes, skipped, unsupported };
+  const skipped = result.skipped.slice();
+  const changes = result.changes.filter(({ cue, field, after, before: from }) => {
+    if (field !== 'backing') return true;
+    const palette = result.rows[cue - 1].light.palette;
+    return (
+      pixelBacking(after as NonNullable<Design['backing']>, palette) !==
+      pixelBacking(from as NonNullable<Design['backing']>, palette)
+    );
+  });
+  for (const cue of new Set(result.changes.map((c) => c.cue)))
+    if (!changes.some((c) => c.cue === cue))
+      skipped.push({ cue, reason: 'Already matched the resolved backing color.' });
+  const review = { changes, skipped, unsupported, surface };
   if (!changes.length)
     return {
       ...review,
+      optics: [],
       lines: [] as string[],
-      summary: 'No eligible song arc changes.',
+      summary: 'No eligible artist changes.',
       verify: (_next: Show) => {
         throw Error('There are no artist changes to replay.');
       },
@@ -183,26 +265,65 @@ export function personalizeDirection(
   const eligible = new Set(ids),
     affected = new Set<number>();
   const candidate = { ...before, cues: before.cues.slice() };
+  const designs = new Map<number, Design>();
   for (const { cue, field, before: from, after } of changes) {
     const i = cue - 1,
       c = candidate.cues[i];
     if (
       !eligible.has(i) ||
-      !supported(field) ||
       c.arc?.locked ||
-      fieldKept(c, 'arc.' + field) ||
+      c.arc?.level === 0 ||
       before.cues[i].arc?.reason === artistReason ||
-      arcOf(c)[field] !== from ||
-      result.rows[i].light[field] !== after ||
       from === after
     )
       throw Error('Invalid or protected artist adjustment. Review the cue selection.');
-    const arc = { ...arcOf(c), [field]: after, reason: artistReason };
-    validateArc(arc);
-    candidate.cues[i] = { ...c, arc };
-    affected.add(i);
+    if (supported(field)) {
+      if (
+        !lighting ||
+        fieldKept(c, 'arc.' + field) ||
+        arcOf(c)[field] !== from ||
+        result.rows[i].light[field] !== after
+      )
+        throw Error('Invalid artist lighting adjustment.');
+      const arc = { ...arcOf(c), [field]: after, reason: artistReason };
+      validateArc(arc);
+      candidate.cues[i] = { ...c, arc };
+      affected.add(i);
+    } else {
+      if (result.rows[i][field] !== after) throw Error('Invalid design adjustment.');
+      const d = designs.get(i) ?? {};
+      if (field === 'optic') {
+        if (!optics || after === 'inherit') throw Error('Choose an eligible optic.');
+        d.optic = after as Design['optic'];
+      } else {
+        if (!surface || rows[i].surface !== surface) throw Error('Choose an available surface.');
+        d.surface = surface;
+        if (replacePixels) d.replace = true;
+        Reflect.set(d, field, after);
+      }
+      designs.set(i, d);
+    }
   }
-  const step = lightSteps(before, candidate, { label: 'Artist direction', ids }, prior, undefined, 'artist');
-  const lines = planSteps(step.text).slice(prior.trim() ? planSteps(prior).length : 0);
-  return { ...review, lines, summary: step.summary, verify: proof(candidate, base, affected) };
+  const designLines = designSteps(designs);
+  const step = affected.size
+    ? lightSteps(
+        before,
+        candidate,
+        { label: 'Artist direction', ids },
+        prior,
+        undefined,
+        'artist',
+        designLines.length,
+      )
+    : undefined;
+  const lines = planSteps([step?.text ?? prior, ...designLines].join('\n')).slice(
+    prior.trim() ? planSteps(prior).length : 0,
+  );
+  const final = applyDesigns(candidate, designs, true);
+  for (const i of designs.keys()) affected.add(i);
+  for (const r of final.reviews) if (r.restore) affected.add(r.restore - 1);
+  const summary = designs.size
+    ? changes.length + ' adjustments across ' + new Set(changes.map((c) => c.cue)).size + ' cues.'
+    : step!.summary;
+  return { ...review, lines, summary, optics: final.reviews, verify: proof(final.show, base, affected) };
 }

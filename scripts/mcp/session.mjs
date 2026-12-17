@@ -22,7 +22,10 @@ const { compareWheels, compareWheelRange, wheelMenu } = studio('wheelEvidence');
 const { wheelSteps, verifyWheelSteps, directions, wheelValue } = studio('wheelDirection');
 const { arcEnd } = studio('arcPlan');
 const { cueDuration } = studio('transition');
-const { arcPalettes, neutralArc } = studio('arcLook');
+const { inventory } = studio('equipment');
+const { availableSurfaces } = studio('productionScore');
+const { opticalInventory } = studio('productionOptics');
+const { arcPalettes, neutralArc, artistReason } = studio('arcLook');
 const { colorChoices, verifiedColorStep, confirmColor } = studio('colorProposal');
 const { parseModeLine } = studio('modeLimits');
 const { modeChoices, modeStep, verifyModeDraft } = studio('modeSelection');
@@ -312,6 +315,8 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       }
       const { audio, sensitivity } = signalFor(show, show);
       return { ...info, revision, view: id ?? 'source',
+        artistTools: { surfaces: availableSurfaces(inventory(show.fixtures)), optics: opticalInventory(show),
+          personalized: show.cues.flatMap((c,i) => c.arc?.reason === artistReason ? [i+1] : []) },
         artist: { shared: !!sharedArtist, examples: sharedArtist?.samples.length ?? 0 },
         rehearsal: { audio, sensitivity, shared: !!sharedMusic, takeEvents: show.take?.length ?? 0, rate: PLAYER_RATE },
         canExport: !!folder, ...(snapshot && { ...context, canSend: true }), drafts: [...items].map(([id, { name }]) => ({ id, name })) };
@@ -319,6 +324,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     cue({ id, cue, layer }) {
       const show = id ? find(id).plan.show : base;
       const info = agentCue(show, cue, layer);
+      info.personalized = show.cues[cue-1].arc?.reason === artistReason;
       if (map && info.music?.source !== 'live capture') info.music = musicRows(show, map)[cue - 1];
       return info;
     },
@@ -350,23 +356,24 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       return catalog(plan?.show ?? base, plan, args, map);
     },
     propose: args => propose(args),
-    captureArtist({ revision: expected, approved, id, against, cues }) {
+    captureArtist({ revision: expected, approved, id, against, cues, ...scope }) {
       checkRevision(expected);
       if (approved !== true || !id) throw Error('Only capture a draft that the operator explicitly approved.');
-      const { samples, sources, skipped } = captureDirection(view(against), view(id), cues, map);
+      const { samples, sources, skipped } = captureDirection(view(against), view(id), cues, map, scope);
       const profile = samples.length ? readArtist({ format: artistFormat, samples }) : null;
-      return { profile, sources, skipped, scope: 'Song arc only' };
+      return { profile, sources, skipped, scope: scope.surface || scope.optics ? [scope.lighting !== false && 'Song arc', scope.surface, scope.optics && 'optics'].filter(Boolean).join(', ') : 'Song arc only' };
     },
-    proposeArtist({ revision: expected, name, parent, profile, useShared, cues }) {
+    proposeArtist({ revision: expected, name, parent, profile, useShared, cues, ...scope }) {
       checkRevision(expected);
       if ((profile !== undefined) === (useShared === true))
         throw Error('Supply one artist profile or request the one shared by Studio.');
       const selected = useShared ? sharedArtist : readArtist(profile);
       if (!selected) throw Error('No artist profile was shared with this snapshot.');
       const prior = parent ? find(parent).draft.text : '';
-      const result = personalizeDirection(view(parent), selected.samples, cues, prior, map, base);
+      const result = personalizeDirection(view(parent), selected.samples, cues, prior, map, base, scope);
       const { changes, skipped, unsupported, summary, lines } = result;
       const review = {
+        surface: result.surface, optics: result.optics.slice(0,48), omittedOptics: Math.max(0,result.optics.length-48),
         summary, unsupported, changes: changes.slice(0,96), skipped: skipped.slice(0,32),
         omittedChanges: Math.max(0,changes.length-96), omittedSkips: Math.max(0,skipped.length-32),
       };

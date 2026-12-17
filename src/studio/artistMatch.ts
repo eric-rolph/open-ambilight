@@ -16,7 +16,7 @@ const choice = (options: object, value: unknown) =>
   typeof value === 'string' && Object.hasOwn(options, value);
 const backing = { ...arcPalettes, follow: '', contrast: '' };
 
-function context(beat: StoryBeat, meter: ArcEvidence) {
+export function artistContext(beat: StoryBeat, meter: ArcEvidence) {
   if (
     !beat ||
     !meter ||
@@ -59,7 +59,7 @@ export function captureArtist(
   beat: StoryBeat,
   meter: ArcEvidence,
 ): ArtistSample | undefined {
-  const music = context(beat, meter);
+  const music = artistContext(beat, meter);
   if (!music || excluded(before) || excluded(after) || after.origin !== 'Edited') return;
   const edits: ArtistSample['edits'] = {};
   const delta = (x: number, y: number) => Math.max(-20, Math.min(20, y - x));
@@ -132,7 +132,7 @@ export function filterArtistCapture(
   policy: Partial<Policies> = {},
 ): ArtistSample | undefined {
   const cue = show.cues[i];
-  if (!sample || !cue || cue.arc?.locked || cue.arc?.level === 0) return;
+  if (!sample || !cue || cue.arc?.locked || cue.arc?.level === 0 || cue.arc?.reason === artistReason) return;
   const controls = channels(show, policy);
   if (!controls.enabled) return;
   const copy = { ...sample, edits: { ...sample.edits } };
@@ -265,10 +265,11 @@ export function applyArtist(
     if (!controls.enabled) return 'No enabled fixtures.';
     if (cue.arc?.locked) return 'Kept a locked cue.';
     if (cue.arc?.level === 0) return 'Kept the blackout.';
+    if (cue.arc?.reason === artistReason) return 'Already personalized. Start from an unpersonalized draft.';
     if (row.origin === 'Edited') return 'Kept a hand-edited cue.';
     const reason = excluded(row);
     if (reason) return reason;
-    const music = context(beat, meters[i]);
+    const music = artistContext(beat, meters[i]);
     if (!music) return 'No usable music evidence.';
     const matches = samples
       .map((sample, index) => ({ sample, index, weight: similarity(music, sample) }))

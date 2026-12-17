@@ -18,7 +18,23 @@ Call `propose_artist` with the revision, a name and `useShared: true`. Optionall
 
 Only with explicit operator approval, call `capture_artist` with the revision, draft ID, chosen cues and `approved: true`. Use `against` to isolate corrections relative to an earlier draft. Pass the returned `profile` to `propose_artist` instead of `useShared`. The confirmation is a client assertion. The server does not write a library or infer consent from an accepted proposal.
 
-The two tools handle palette, envelope, level, motion and width. Use Studio's **Artist profiles** for compatible screen patterns, pixel levels, backing colors and optics. No preference includes effect triggers or hardware commands.
+Both tools use palette, envelope, level, motion and width by default. Set `lighting` to false to leave those five controls alone. Opt into `surface` (matrix or strip) and `optics` independently on each call. A profile can carry nine controls. No preference includes effect triggers or hardware commands.
+
+## Direct pixels and optics together
+
+Start with `inspect_show.artistTools` for available surfaces, optical capacity and previously personalized cues. Actual eligibility depends on routing, cue protections and existing playback owners. Use `propose_edit` with commands like these, or select the same controls in the Show assistant.
+
+```text
+cue 7 design matrix pattern orbit backing jade pixels 61 optic fan
+cue 12-13 design optic texture | optic halo
+cue 23 design strip replace backing contrast pixels 80
+```
+
+A range can repeat one design or use one per cue separated by `|`. Keep adjacent optical changes together. The compiler selects compatible wheels on the destination rig, respects reservations and restores previous tracking after the passage. Choose `texture`, `fan`, `halo` or `clear`. The last choice opens available wheels for that cue. Omit the optic to keep tracking.
+
+Use `follow` for a linked backing or `contrast` for a complementary swatch resolved from the final cue palette. Pixel levels run from 1 to 100. To change a programmed surface, explicitly allow replacement with `replace` or `replacePixels: true` on `propose_artist`. Individual bank overrides stay intact. A lit shared surface needs at least one eligible receiver.
+
+For an approved correction on cue 7, pass `surface: "matrix"` and `optics: true` to both artist tools. Capture recognizes a named optic only when the complete generated instructions and restoration match. Review `optics` for counts of applied, held and unavailable fixtures and any restore cue. Check `omittedOptics` on large results. Generated steps include the word `artist` to prevent compounding a correction on a repeated pass. Inspect or branch from the source to try a different direction.
 
 ## Link an open Studio tab
 

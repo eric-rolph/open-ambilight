@@ -47,7 +47,7 @@ const partners: Record<ArcLook['palette'], ArcLook['palette']> = {
   rainbow: 'moon',
   source: 'source',
 };
-export function backingPalette(d: Proposal, light = d.light) {
+export function backingPalette<T extends Pick<Proposal, 'backing' | 'light'>>(d: T, light: ArcLook = d.light) {
   return d.backing === 'contrast'
     ? partners[light.palette]
     : !d.backing || d.backing === 'follow'

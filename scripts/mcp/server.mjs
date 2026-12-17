@@ -81,7 +81,7 @@ topics('show-assistant', {
 });
 topics('effects-timeline', { effects: '## Ask for a change' });
 topics('cue-tracking', { tracking: '## Direct an assistant', ranges: '### Use ranges in the assistant' });
-topics('studio-mcp', { comparison: '### Choose between two versions', artist: '## Reuse artist preferences', modes: '## Rehearse a fixture substitution', colorCheck: '## Audition a color direction', rehearse: '## Rehearse the recorded take', optics: '## Inspect a wheel through a cue change', wheels: '## Propose a wheel edit' });
+topics('studio-mcp', { comparison: '### Choose between two versions', artist: '## Reuse artist preferences', design:'## Direct pixels and optics together', modes: '## Rehearse a fixture substitution', colorCheck: '## Audition a color direction', rehearse: '## Rehearse the recorded take', optics: '## Inspect a wheel through a cue change', wheels: '## Propose a wheel edit' });
 const independent = new Set(['command_guide', 'studio_link', 'disconnect_studio']);
 const guard = 'Use the step syntax below. Skip references to UI actions, local models, start and arc unlock. FX are simulated.';
 // Invalidate long jobs if the shared tab, file or selected draft changes.
@@ -234,12 +234,18 @@ const artistProfile = z.strictObject({
     }),
   })).min(1).max(48),
 });
+const artistScope = {
+  lighting: z.boolean().optional().describe('Include palette, shape, motion, width and level. Defaults to true.'),
+  surface: z.enum(['matrix','strip']).optional().describe('Include shared pattern, backing and level on this surface. Bank overrides stay intact.'),
+  optics: z.boolean().optional().describe('Include equipment-aware textures, linear and circular prisms and open wheels. Restores on the next cue.'),
+};
 tool('capture_artist',
-  'Only after explicit operator approval, compare selected draft cues to the source or against. Return anonymous reusable song arc preferences. Does not save or share them. See command_guide topic artist.',
-  { revision, id, against: id.optional(), cues: artistCues, approved: z.literal(true) }, 'captureArtist');
+  'Only after explicit operator approval, compare selected draft cues to the source or against. Return anonymous reusable preferences. Song arc by default. Opt in to pixels and optics. Does not save or share them. See command_guide topic artist.',
+  { revision, id, against: id.optional(), cues: artistCues, approved: z.literal(true), ...artistScope }, 'captureArtist');
 tool('propose_artist',
-  'Match an approved profile to similar musical moments. Provide profile or useShared, never both. Omit cues to review the whole show. Returns a draft or null and explains matches. Song arc only. See command_guide topic artist.',
-  { ...draft, profile: artistProfile.optional(), useShared: z.literal(true).optional(), cues: artistCues.optional() },
+  'Match an approved profile to similar musical moments. Provide profile or useShared, never both. Omit cues to review the whole show. Returns a draft or null and explains matches. Song arc by default. Opt in to pixels and optics. See command_guide topics artist and design.',
+  { ...draft, profile: artistProfile.optional(), useShared: z.literal(true).optional(), cues: artistCues.optional(),
+    ...artistScope, replacePixels: z.boolean().optional().describe('Explicitly allow changing an existing shared surface. Requires surface. Defaults to false.') },
   'proposeArtist', false);
 tool('propose_edit', 'Create a named in-memory draft. Supply exactly one of direction, style or lines. Optional parent appends a follow-up without changing the earlier version. Up to 12 drafts.',
   {
@@ -350,7 +356,7 @@ const capabilities = {
   transport:'stdio', source:values.studio?'paired snapshot':values.show?'file':'Nightfall Showcase',
   tools:toolNames,
   workflows:[
-    ['Music and creative direction', ['show','color','artist','colorCheck','comparison']],
+    ['Music and creative direction', ['show','color','artist','design','colorCheck','comparison']],
     ['Cues, transitions and tracking', ['cues','tracking','ranges','balance','marks']],
     ['Movement and focus', ['motion','loops']],
     ['Rig, patch and optics', ['patch','modes','optics','wheels']],
