@@ -50,6 +50,31 @@ class BeamTargetTest(unittest.TestCase):
             "diameter": {"type": "number", "minimum": 0},
         })
 
+    def test_timed_width_constrains_one_mark_and_rejects_unreachable_targets(self):
+        data = beam()
+        data["current"]["diameter"] = 1.25
+        data["lens"] = dict(secondsFromGo=0.65, limitDegPerSecond=20, minDiameter=1.2, maxDiameter=1.35)
+        ok = dict(data["current"], diameter=1.26)
+        complete = Mock(return_value=ok)
+        self.assertEqual(ai.direct(data, complete=complete)["diameter"], 1.26)
+        moved = ai.direct(data, complete=Mock(return_value=dict(ok, x=0, depth=0)))
+        self.assertEqual({k: moved[k] for k in ok}, ok)
+        payload = complete.call_args.args[0]
+        schema = payload["response_format"]["json_schema"]["schema"]["properties"]
+        self.assertEqual(schema["diameter"], dict(type="number", minimum=1.2, maximum=1.35))
+        self.assertEqual(schema["x"]["enum"], [0])
+        self.assertEqual(schema["depth"]["enum"], [12.5])
+        self.assertEqual(json.loads(payload["messages"][-1]["content"])["lens"], data["lens"])
+        for bad in (1.19, 1.351, 0):
+            with self.assertRaises(ai.ModelError):
+                ai.direct(data, complete=Mock(return_value=dict(ok, diameter=bad)))
+        for edit in [dict(maxDiameter=1.21), dict(minDiameter=1.27), dict(limitDegPerSecond=True),
+                     dict(limitDegPerSecond=3601), dict(secondsFromGo=-1), dict(extra=0)]:
+            complete.reset_mock()
+            with self.assertRaises(ValueError):
+                ai.direct(dict(data, lens=dict(data["lens"], **edit)), complete=complete)
+            complete.assert_not_called()
+
     def test_position_only_mode_forces_follow_cue_even_on_a_prior_width_hold(self):
         data = {**beam(), "canSize": False, "current": beam()["original"], "brief": "x" * 600}
         edge = dict(x=18, depth=0, diameter=0)

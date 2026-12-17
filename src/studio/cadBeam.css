@@ -268,3 +268,32 @@ dialog.mi-panel #mi-beam {
 }
 #mi-beam .bm-body:has(#mi-beam-lens:not([hidden])) { align-items:start; }
 #mi-beam .bm-body > div { min-width:0; }
+
+#mi-beam #mi-beam-window:not(:empty) {
+  display:block;
+  color:#98e9d9;
+  margin-top:6px;
+  line-height:1.4;
+}
+#mi-beam .bm-pace {
+  background: #15242b;
+  border-left: 2px solid #58ebce;
+  padding: 8px 10px;
+  margin: 10px 0;
+  & strong { color:#74e6cc; }
+  & .bm-fields { margin-top:5px; }
+  & #mi-beam-pace-change:empty { display:none; }
+  &:has(.bm-blocked) {
+    background:#2b2023;
+    border-color:#ffaf94;
+    & strong { color:#ffc1a3; }
+  }
+  line-height: 1.4;
+  & label:first-child { min-width: 105px; }
+  & #mi-beam-pace-status { color: #87e7d6; margin-top: 7px; }
+  & #mi-beam-pace-status.bm-blocked { color:#ffaf94; }
+  & #mi-beam-pace-change:not(:empty) { display:block; margin: 4px 0; color:#d7c2ff; }
+  & #mi-beam-rate-help { display:block; margin-top:3px; }
+  & input:read-only { color:#bdc3d7; }
+  & #mi-beam-pace { background:#85e9d0; color:#0b292b; }
+}

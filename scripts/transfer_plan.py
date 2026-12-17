@@ -45,8 +45,9 @@ def _beam_point(point, width, depth):
 
 def suggest_beam_target(data, model, complete, model_error):
     """Limit disclosure to two marks and the deck. Studio verifies the resulting motor pose."""
+    allowed = {"task", "brief", "width", "depth", "canSize", "original", "current"}
     if (not isinstance(data, dict) or data.get("task") != "beam_target"
-            or set(data) != {"task", "brief", "width", "depth", "canSize", "original", "current"}):
+            or set(data) not in (allowed, allowed | {"lens"})):
         raise ValueError("Reopen the beam comparison to draft a target.")
     brief = data["brief"].strip() if isinstance(data["brief"], str) else ""
     if not 1 <= len(brief) <= 600:
@@ -65,8 +66,25 @@ def suggest_beam_target(data, model, complete, model_error):
     schema = {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
     context = {"width": width, "depth": depth, "canSize": can_size, "original": data["original"],
                "current": data["current"], "brief": brief}
+    guide = BEAM_GUIDE
+    if "lens" in data:
+        window = data["lens"]
+        if (not can_size or not isinstance(window, dict)
+                or set(window) != {"secondsFromGo", "limitDegPerSecond", "minDiameter", "maxDiameter"}
+                or not number(window["secondsFromGo"], 0, 3600)
+                or not number(window["limitDegPerSecond"], .01, 3600)
+                or not number(window["minDiameter"], 0, data["current"]["diameter"])
+                or window["minDiameter"] <= 0
+                or not number(window["maxDiameter"], data["current"]["diameter"], sys.float_info.max)):
+            raise ValueError("Check the width window for this zoom limit.")
+        context["lens"] = window
+        guide += (" For a timed lens edit only adjust diameter. Preserve current x and depth exactly."
+                  " Stay between lens.minDiameter and lens.maxDiameter in metres. The limit is an operator estimate.")
+        for key in ("x", "depth"):
+            fields[key] = {"type": "number", "enum": [data["current"][key]]}
+        fields["diameter"] = {"type": "number", "minimum": window["minDiameter"], "maximum": window["maxDiameter"]}
     result = complete({
-        "model": model, "messages": [{"role": "system", "content": BEAM_GUIDE},
+        "model": model, "messages": [{"role": "system", "content": guide},
                                      {"role": "user", "content": json.dumps(context, allow_nan=False)}],
         "response_format": {"type": "json_schema", "json_schema": {
             "name": "beam_target", "strict": True, "schema": schema}},
@@ -74,6 +92,10 @@ def suggest_beam_target(data, model, complete, model_error):
     })
     if not _beam_point(result, width, depth) or (not can_size and result["diameter"] != 0):
         raise model_error("The proposed beam target is outside the allowed controls. The draft is unchanged.")
+    if "lens" in data and not window["minDiameter"] <= result["diameter"] <= window["maxDiameter"]:
+        raise model_error("That diameter exceeds the zoom travel available at this mark.")
+    if "lens" in data:
+        result = {**data["current"], "diameter": result["diameter"]}
     return {**result, "model": model}
 
 

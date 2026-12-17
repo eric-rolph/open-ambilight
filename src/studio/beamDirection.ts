@@ -1,3 +1,4 @@
+import type { LensWindow } from './cadBeamLimits';
 import { isLauncher } from './audio';
 import { localRequest } from './directorRequest';
 import { connectionLabel, session } from './modelConnection';
@@ -9,6 +10,7 @@ export type BeamContext = {
   canSize: boolean;
   original: Values;
   current: Values;
+  lens?: LensWindow;
 };
 
 export function readBeamProposal(reply: unknown, deck: BeamContext, routed = false): Values {
@@ -49,7 +51,8 @@ function promptFor(input: BeamContext & { brief: string }) {
     'Reply with exactly {"x":number,"depth":number,"diameter":number} in absolute metres. No notes.',
     'Origin is the front left as seen by the audience. X increases to audience right, depth increases upstage.',
     'Stay within the deck width and depth. Preserve unrequested values from current. For the original use original.',
-    'Diameter 0 follows the existing zoom animation. If canSize is false, return diameter 0.',
+    input.lens ? 'Only change the diameter. Keep x and depth fixed. Respect lens.minDiameter and lens.maxDiameter. A limit is a planning assumption.' :
+      'Diameter 0 follows the existing zoom animation. If canSize is false, return diameter 0.',
     JSON.stringify(input),
   ].join('\n');
 }
@@ -110,7 +113,7 @@ export function beamDirection(
     ask.hidden = !isLauncher();
     get('share').textContent =
       (ask.hidden ? 'Use the prompt with your model.' : connectionLabel() + '.') +
-      ' Includes only your brief, deck dimensions and beam targets. Preview before holding.';
+      ' Shares your brief, deck dimensions, beam targets and any selected width limits. Preview before holding.';
   }
   panel.ontoggle = () => {
     reset();

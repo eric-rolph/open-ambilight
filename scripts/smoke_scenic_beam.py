@@ -168,7 +168,7 @@ def follow_motion(page, small, capture, download, save, rehearse, pair, original
     print('PASS motion, key edits, crew report, rescore, review reload, muted commit, undo/redo.')
 
 
-def follow_width(page, small, capture, download, save, rehearse, pair, original, keep, slots):
+def follow_width(page, small, capture, download, save, rehearse, pair, original, keep, slots, paced=False):
     """Open the moving-focus review, then transfer the independently timed lens."""
     q = page.locator
     beam, hold = q('#mi-beam'), q('#mi-beam-hold')
@@ -245,28 +245,75 @@ def follow_width(page, small, capture, download, save, rehearse, pair, original,
             capture('phone')
     q('#mi-start').click()
     expect(hold).to_be_enabled()
-    rate = q('#mi-beam-width-note').inner_text()
+    speed = q('#mi-beam-pace-status')
+    rate = speed.inner_text()
     assert 'unverified' in rate
+    cap = 1 if small else 20  # synthetic slower lenses
+    if paced:
+        limit = q('#mi-beam-rate')
+        limit.fill('0')
+        expect(hold).to_be_disabled()
+        expect(speed).to_contain_text('Enter')
+        limit.fill(str(cap))
+        expect(speed).to_contain_text('exceed')
+        expect(hold).to_be_disabled()
+        q('#mi-apply').click()
+        expect(q('#mi-beam-status')).to_contain_text('Hold your lens draft')
+        q('#mi-beam-peak-rate').click()
+        assert int(pick.input_value()) > 0
+        limit.scroll_into_view_if_needed()
+        print('BEFORE',speed.inner_text(),flush=True)
+        capture('excess')
+        for w,h in [(320,660),(390,844),(768,1024),(1920,1080)]:
+            page.set_viewport_size(dict(width=w,height=h))
+            assert beam.evaluate('e=>e.scrollWidth<=e.clientWidth+1'), w
+        q('#mi-beam-pace').click()
+        expect(hold).to_be_enabled()
+        expect(speed).to_contain_text('Within limit')
+        change = q('#mi-beam-pace-change').inner_text()
+        assert 'adjusted' in change
+        print('AFTER',speed.inner_text(),change,flush=True)
+        capture('paced')
+        q('#mi-beam-undo-pace').click()
+        expect(hold).to_be_disabled()
+        expect(speed).to_contain_text('exceed')
+        q('#mi-beam-pace').click()
+        expect(hold).to_be_enabled()
+        expect(q('#mi-beam-pace-change')).to_have_text(change)
     hold.click()
     expect(q('#mi-beam-status')).to_contain_text('width marks')
     expect(hold).to_be_disabled()
     end = scan('tracking')
     assert start['peakDiameter']['value']>.5
-    assert end['peakDiameter']['value']<.02 and end['meanDiameter']<.01
+    if paced:
+        assert end['zoomLimitDegPerSecond']==cap and end['zoomSteps']==frames-1
+        assert end['peakMotorRate']['value']<=cap+1e-6
+        assert end['peakDiameter']['value']<start['peakDiameter']['value']
+    else:
+        assert end['peakDiameter']['value']<.02 and end['meanDiameter']<.01
     assert all(start[k]==end[k] for k in ['motion','peakGap','meanGap','peakDrive'])
     review = download('#mi-save-review', 'lens-review.cad.json')
-    assert json.loads(review)['format']=='open-ambilight/cad-review-8'
+    assert json.loads(review)['format']==f'open-ambilight/cad-review-{9 if paced else 8}'
     request = json.loads(download('#mi-spare-report', 'request.json'))
-    assert request['format']=='open-ambilight/equipment-request-3'
+    assert request['format']==f'open-ambilight/equipment-request-{4 if paced else 3}'
     receiver = request['requests'][0]
     rid = receiver['receiver']['id']
     target = receiver['deckTargetsM'][0]
     assert target['path']==[dict(secondsFromGo=p['time'], x=p['x'], depth=p['depth']) for p in marks]
-    assert target['widths']==[dict(secondsFromGo=p['time'], diameter=p['diameter']) for p in widths]
+    wanted = [dict(secondsFromGo=p['time'], diameter=p['diameter']) for p in widths]
+    if paced:
+        assert target['widths'][0]==wanted[0] and target['widths']!=wanted
+        assert [w['secondsFromGo'] for w in target['widths']]==[w['time'] for w in widths]
+        assert receiver['receiver']['zoomLimitDegPerSecond']==cap
+        assert target['zoomDemand']['peakDegPerSecond']<=cap+1e-6
+    else:
+        assert target['widths']==wanted
     q('#mi-spare-sheet').click()
     expect(page.frame_locator('#mi-crew iframe').locator('article')).to_contain_text('Timed beam diameter')
     sheet = download('#mi-sheet-save','equipment.html')
     assert b'Timed beam diameter' in sheet
+    if paced:
+        assert b'Operator zoom limit' in sheet
     q('#mi-sheet-close').click()
     assert len(slots('tracking'))==65
 
@@ -286,6 +333,8 @@ def follow_width(page, small, capture, download, save, rehearse, pair, original,
         return result
 
     first=approved('lens-muted.show.json')
+    if paced:
+        assert next(f for f in first['fixtures'] if f['id']==rid)['zoomRate']==cap
     q('#redo').click()
     assert save()==first
     q('#undo').click()
@@ -303,7 +352,8 @@ def follow_width(page, small, capture, download, save, rehearse, pair, original,
     print('PASS lens, protected position, independent edits, handoff, rescore, reload, muted undo/redo.')
 
 
-def run(page, base, kit, evidence, small, motion=False, lens=False):
+def run(page, base, kit, evidence, small, motion=False, lens=False, pace=False):
+    lens = lens or pace
     q = page.locator
     errors = []
 
@@ -469,7 +519,7 @@ def run(page, base, kit, evidence, small, motion=False, lens=False):
             q('#mi-beam-follow').click()
             hold.click()
         expect(q('#mi-beam-status')).to_contain_text('marks held')
-        follow_width(page, small, capture, download, save, rehearse, first_pair, before, keep, slots)
+        follow_width(page, small, capture, download, save, rehearse, first_pair, before, keep, slots, paced=pace)
         assert not errors, errors
         return
     if motion:
@@ -650,6 +700,7 @@ if __name__ == '__main__':
     parser.add_argument('--kits', type=Path)
     parser.add_argument('--evidence', type=Path)
     parser.add_argument('--motion', action='store_true', help='Transfer a moving focus on an unobstructed deck')
+    parser.add_argument('--pace', action='store_true', help='Rehearse a slower virtual spare with a zoom speed limit')
     parser.add_argument('--lens', action='store_true', help='Transfer lens timing from a v7 movement review')
     args = parser.parse_args()
     parsed = urlsplit(args.url)
@@ -669,7 +720,7 @@ if __name__ == '__main__':
                                               service_workers='block', reduced_motion='reduce')
                 page = context.new_page()
                 try:
-                    run(page, args.url.rstrip('/') + '/', args.kits / room if args.kits else None, evidence, small, args.motion, args.lens)
+                    run(page, args.url.rstrip('/') + '/', args.kits / room if args.kits else None, evidence, small, args.motion, args.lens, args.pace)
                 except Exception:
                     if evidence and not page.is_closed():
                         page.screenshot(path=evidence / 'failure.png')

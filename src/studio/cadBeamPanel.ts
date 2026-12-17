@@ -1,3 +1,6 @@
+import { paceMarkup } from './cadBeamPacePanel';
+import { zoomDemand } from './cadBeamPace';
+import { spareId } from './cadSpare';
 import { beamLens, lensMarkup } from './cadBeamLensPanel';
 import { solveWidthKeys, poseAlongPath, type WidthKey } from './cadBeamWidthFollow';
 import { beamDirection, directionMarkup } from './beamDirection';
@@ -19,7 +22,7 @@ type Point = { x: number; depth: number; diameter?: number; path?: BeamKey[]; wi
 export type BeamTransfer = {
   plans: ReadonlyMap<string, CadAdaptation>;
   routed: Show;
-  edit: (source: string, index: number, to: string, point?: Point) => void;
+  edit: (source: string, index: number, to: string, point?: Point, spareRate?: number | null) => void;
 };
 type Comparison = { transfer?: BeamTransfer; row: CadCue; after: Show };
 type Pair = ReturnType<typeof activeBeamTransfers>[number];
@@ -51,6 +54,7 @@ ${lensMarkup}
 <button id="mi-beam-match-size" type="button" class="box">Match width</button>
 <button id="mi-beam-clear-size" type="button" class="box">Follow cue</button></div>
 <small id="mi-beam-size-note" role="status"></small></div>
+${paceMarkup}
 <div class="bm-actions">
 <button type="button" id="mi-beam-hold">Hold for this cue</button>
 <button type="button" id="mi-beam-reset" class="box" hidden>Reset draft</button>
@@ -322,6 +326,10 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     if (path.keys) showPoint(path.keys[0]);
     else setMark(saved());
     size.value = String(saved()?.diameter ?? '');
+    const fixture = view?.after.fixtures.find((f) => f.id === chosen?.to);
+    const isSpare =
+      !!chosen && !!view?.transfer?.plans.get(chosen.source)?.spare && spareId(chosen.source) === chosen.to;
+    lens.pace.reset(fixture?.zoomRate, isSpare);
     lens.load(saved()?.widths);
   }
   button('reset').onclick = () => {
@@ -331,6 +339,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     }
   };
   function choose() {
+    root.removeAttribute('data-lens-draft');
     review.clear();
     director.reset();
     chosen = pairs[pick.selectedIndex];
@@ -387,7 +396,9 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     const widths = lens.keys.map((k, i) =>
       i === lens.index && diameter !== undefined ? { ...k, diameter } : k,
     );
-    solveWidthKeys(next, chosen.to, positions, widths, entryOptics());
+    const keys = solveWidthKeys(next, chosen.to, positions, widths, entryOptics());
+    if (zoomDemand(keys, lens.pace.rate).over)
+      throw Error('This change exceeds the zoom limit. Try a smaller change or adjust the timing.');
   }
   const scope = el<HTMLSelectElement>('scope');
   scope.onchange = () => {
@@ -413,6 +424,11 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         width,
         depth: d,
         canSize: !issueSize,
+        ...(next && lens.keys && path.keys && scope.value === 'width' && lens.pace.rate !== undefined
+          ? {
+              lens: lens.window(),
+            }
+          : {}),
         original: {
           x: round(data.a.hit.x),
           depth: round(data.a.hit.depth),
@@ -447,8 +463,9 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         x.value = String(proposal.x);
         depth.value = String(proposal.depth);
       }
-      if (lens.keys) lens.set(proposal.diameter);
-      else size.value = proposal.diameter ? String(proposal.diameter) : '';
+      if (lens.keys) {
+        if (scope.value !== 'position') lens.set(proposal.diameter);
+      } else size.value = proposal.diameter ? String(proposal.diameter) : '';
       paint();
       if (!eligible) throw Error('The comparison changed. Ask again.');
     },
@@ -581,12 +598,13 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         ? JSON.stringify(path.keys) === JSON.stringify(target.path)
         : Math.hypot(target.x - p.x, target.depth - p.depth) < 0.00001) &&
       target.diameter === p.diameter &&
-      JSON.stringify(target.widths) === JSON.stringify(lens.keys);
+      JSON.stringify(target.widths) === JSON.stringify(lens.keys) &&
+      !(lens.keys && lens.pace.changed);
     button('reset').hidden = !!same || !eligible || (!target && !x.value && !depth.value && !size.value);
     let sizeNote = issueSize ?? 'Leave blank to follow the cue’s zoom, iris and frost.';
     let validSize = p.diameter === undefined;
     if (lens.keys) {
-      validSize = !!lensStep;
+      validSize = !!lensStep && !lens.pace.blocked;
       if (eligible && !same && lensStep && path.keys && optics) {
         const pose = poseAlongPath(next, chosen.to, path.keys, lensStep.time);
         const preview = { ...optics, ...pose, zoom: lensStep.value };
@@ -616,6 +634,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     button('hold').disabled = !mark || !!same || !validSize || !path.valid;
     el('angles').textContent = hint;
     el('angles').classList.toggle('bm-blocked', !!obstruction);
+    root.toggleAttribute('data-lens-draft', !!lens.keys && !same);
     review.draft(!!eligible && !same && (!!x.value || !!depth.value || !!size.value));
     button('nearby').hidden = button('nearby').disabled = !obstruction;
     canvas.classList.toggle('aimable', eligible);
@@ -710,7 +729,8 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
             ...(lens.keys ? { widths: lens.keys } : {}),
           }
         : selected;
-      view.transfer.edit(chosen.source, view.row.index, chosen.to, remove ? undefined : target);
+      const rateChange = !remove && lens.keys && lens.pace.changed ? (lens.pace.rate ?? null) : undefined;
+      view.transfer.edit(chosen.source, view.row.index, chosen.to, remove ? undefined : target, rateChange);
     } catch (e) {
       el('status').textContent = e instanceof Error ? e.message : 'Prepare the revision again.';
     }
@@ -853,6 +873,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       data = undefined;
     },
     clear() {
+      root.removeAttribute('data-lens-draft');
       review.clear();
       director.reset();
       data = undefined;
@@ -874,6 +895,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       music = sound;
       age = time;
       if (!v.transfer) {
+        root.removeAttribute('data-lens-draft');
         review.clear();
         director.reset();
         view = undefined;

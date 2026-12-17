@@ -70,6 +70,9 @@ export type BeamScan = {
   meanDiameter?: number;
   widthPairs: number;
   lens?: ReturnType<typeof followWidth> | { issue: string };
+  zoomLimitDegPerSecond?: number;
+  peakMotorRate?: BeamPeak;
+  zoomSteps?: number;
   peakDrive?: BeamPeak;
   bins: BeamScanBin[];
   motion?: ReturnType<typeof followBeam> | { issue: string };
@@ -178,6 +181,12 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
     widthPairs: 0,
     bins: [],
   };
+  const rate = right.heads.get(to)!.f.zoomRate;
+  if (rate !== undefined) {
+    report.zoomLimitDegPerSecond = rate;
+    report.zoomSteps = 0;
+  }
+  let lastZoom: number | undefined;
   const samples: BeamKey[] = [];
   const widths: WidthKey[] = [];
   let sumGap = 0,
@@ -195,6 +204,16 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
       const time = moment.tick / timeline.rate;
       samples.push({ time, x: p.x, depth: p.depth });
       if (x.diameter && x.diameter > 0) widths.push({ time, diameter: x.diameter });
+    }
+    // Measure actual continuous virtual poses, including transitions.
+    // Exclude the opening seek and any gaps rather than assuming zero.
+    if (rate !== undefined) {
+      const zoom = motorAfter.aim.get(to)?.zoom;
+      if (zoom !== undefined && lastZoom !== undefined) {
+        report.peakMotorRate = peak(report.peakMotorRate, moment, Math.abs(zoom - lastZoom) * timeline.rate);
+        report.zoomSteps!++;
+      }
+      lastZoom = zoom;
     }
     const drive = rgbDelta(motorBefore.rgb.get(source), motorAfter.rgb.get(to));
     report.peakDrive = peak(report.peakDrive, moment, drive);

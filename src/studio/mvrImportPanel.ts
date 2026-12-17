@@ -1015,6 +1015,13 @@ export function openMvrImport(
     append.onchange = () => { inherit.checked = false; refresh(); };
     target.onclick = () => {
       if (!draft || target.disabled) return;
+      const unheld=host.querySelector<HTMLDetailsElement>('#mi-beam[data-lens-draft]');
+      if (mode==='cad' && unheld && !unheld.hidden) {
+        unheld.open=true;
+        el('beam-status').textContent='Hold your lens draft or choose Reset draft before applying this production.';
+        el('beam-reset').scrollIntoView({block:'center'});
+        return;
+      }
       try {
         apply(
           draft.next,

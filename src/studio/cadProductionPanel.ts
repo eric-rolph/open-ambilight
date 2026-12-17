@@ -1,3 +1,4 @@
+import { spareId,assertSpare } from './cadSpare';
 import { firstBeamCue, type AimHold } from './cadAimHold';
 import { mountModeReview } from './cadModeReview';
 import { mountCadMarkReview } from './cadMarkReview';
@@ -324,8 +325,9 @@ export function productionPanel(
         const ids = new Set(transfer.routes.map(r => r.to));
         const destinations = (cad ?? original).fixtures.filter(t => ids.has(t.id)).map(t => t.name);
         if (transfer.spare) {
-          const { universe, start } = transfer.spare;
-          destinations.push('Extra fixture · U' + slotAddress(universe, start));
+          const { universe, start, zoomRate } = transfer.spare;
+          destinations.push('Extra fixture · U' + slotAddress(universe, start) +
+            (zoomRate === undefined ? '' : ' · Zoom limit '+zoomRate+'°/s'));
         }
         const detail = document.createElement('small');
         detail.textContent = destinations.length
@@ -872,10 +874,20 @@ export function productionPanel(
       return review;
     },
     get transfers(): ReadonlyMap<string, CadAdaptation> { return adaptations; },
-    editAim(source: string, index: number, to: string, point?: Omit<AimHold,'index'|'to'>) {
+    editAim(source: string, index: number, to: string, point?: Omit<AimHold,'index'|'to'>, spareRate?:number|null) {
       const plan = adaptations.get(source);
       if (!plan || !cad || !review || !proposed || request) throw Error('Prepare the revision first.');
       const { holds = [], ...base } = plan;
+      // The lens limit belongs to the extra fixture, never to a cue or
+      // a different receiver. Revalidate every existing hold in the worker.
+      if (spareRate !== undefined) {
+        if(!point?.widths || !plan.spare || to!==spareId(source))throw Error('Review the spare and its width marks first.');
+        const spare = {...plan.spare};
+        if(spareRate === null)delete spare.zoomRate;
+        else spare.zoomRate=spareRate;
+        assertSpare(spare);
+        base.spare=spare;
+      }
       const targets = holds.filter(h => h.index !== index || h.to !== to);
       if (point) targets.push({index, to, x: point.x, depth: point.depth,
         ...(point.diameter === undefined ? {} : { diameter: point.diameter }),

@@ -103,7 +103,13 @@ def run(page, kit, live, evidence, lens=False):
     expect(ask).to_have_text('Suggest target', timeout=150000)
     assert len(inputs) == len(replies) == 1, (errors, status.inner_text())
     data = inputs[0]
-    assert set(data) == {'task', 'brief', 'width', 'depth', 'canSize', 'current', 'original'}
+    timed = 'zoomDemand' in before
+    assert set(data) == {'task', 'brief', 'width', 'depth', 'canSize', 'current', 'original'} | ({'lens'} if timed else set())
+    if timed:
+        window = data['lens']
+        assert window['secondsFromGo']==before['widths'][1]['secondsFromGo']
+        assert window['limitDegPerSecond']==float(q('#mi-beam-rate').input_value())
+        assert window['minDiameter']<=data['current']['diameter']<=window['maxDiameter']-.02
     assert data['brief'] == move and data['canSize']
     assert data['current']['diameter'] == (before['widths'][1]['diameter'] if lens else 0)
     assert set(data['original']) == set(data['current']) == {'x', 'depth', 'diameter'}
@@ -125,6 +131,9 @@ def run(page, kit, live, evidence, lens=False):
         expect(q('#mi-beam-hold')).to_be_disabled()
         after = report()
         before['widths'][1]['diameter'] += .02
+        if timed:
+            assert after.pop('zoomDemand')['peakDegPerSecond']<=window['limitDegPerSecond']+1e-6
+            before.pop('zoomDemand')
         assert after == before and not errors, errors
         print('PASS selected width, human revision, identical positions, other widths and opening diameter')
         return

@@ -1,3 +1,6 @@
+import { paceWidth } from './cadBeamPace';
+import { lensWindow, type LensWindow } from './cadBeamLimits';
+import { lensPace } from './cadBeamPacePanel';
 import { solveWidthKeys, type WidthKey } from './cadBeamWidthFollow';
 import type { BeamKey } from './cadBeamFollow';
 import type { beamRig } from './cadBeam';
@@ -19,6 +22,7 @@ export const lensMarkup = `<section id="mi-beam-lens" hidden aria-label="Timed b
 <button type="button" class="box" id="mi-beam-width-delete">Delete width</button>
 <button type="button" class="box" id="mi-beam-width-static">Use opening zoom only</button></div>
 <small id="mi-beam-width-note" role="status"></small>
+<small id="mi-beam-window" role="status"></small>
 </section>`;
 
 type Rig = ReturnType<typeof beamRig>;
@@ -43,6 +47,19 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
   let bottom = 0,
     span = 1,
     drag: { id: number; y: number; value: number; scale: number } | undefined;
+  const pace = lensPace(
+    root,
+    select,
+    (values) => {
+      keys = values.map((k) => ({ ...k }));
+      fill();
+      refresh();
+    },
+    refresh,
+  );
+  let range:
+    | { solution: Solution; index: number; rate: number; value?: LensWindow; error?: string }
+    | undefined;
   function label(k: WidthKey, i: number) {
     return `${i + 1} / ${keys!.length} · ${Number.isFinite(k.time) ? k.time.toFixed(3) + ' s' : 'Set time'}`;
   }
@@ -55,10 +72,12 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
     size.value = Number.isFinite(keys[0].diameter) ? String(keys[0].diameter) : '';
   }
   function load(values?: readonly WidthKey[]) {
+    pace.clear();
     cache = drag = undefined;
     keys = values?.map((k) => ({ ...k }));
     index = 0;
-    get('lens').hidden = !keys;
+    get('limits').hidden = get('lens').hidden = !keys;
+    if (!keys) pace.discard();
     get('size-fields').hidden = !!keys;
     fill();
   }
@@ -71,12 +90,14 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
   pick.onchange = () => select(pick.selectedIndex);
   time.oninput = () => {
     if (!keys || !index || !enabled) return;
+    pace.clear();
     keys[index].time = time.valueAsNumber;
     pick.options[index].text = label(keys[index], index);
     refresh();
   };
   field.oninput = () => {
     if (!keys || !enabled) return;
+    pace.clear();
     keys[index].diameter = field.valueAsNumber;
     if (!index) size.value = field.value;
     refresh();
@@ -101,6 +122,7 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
   };
   btn('delete').onclick = () => {
     if (!keys || !enabled || !index || keys.length <= 2) return;
+    pace.clear();
     keys.splice(index, 1);
     select(index - 1);
   };
@@ -109,6 +131,7 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
     const i = Math.min(index, keys.length - 2);
     const a = keys[i],
       b = keys[i + 1];
+    pace.clear();
     keys.splice(i + 1, 0, { time: (a.time + b.time) / 2, diameter: (a.diameter + b.diameter) / 2 });
     select(i + 1);
   };
@@ -120,9 +143,10 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
       h = graph.height;
     const clean = values.filter((k) => Number.isFinite(k.time) && Number.isFinite(k.diameter));
     const ds = clean.map((k) => k.diameter);
+    const scaleValues = ds.concat(pace.original?.map((k) => k.diameter) ?? []);
     if (!drag && ds.length) {
-      const lo = Math.min(...ds),
-        hi = Math.max(...ds);
+      const lo = Math.min(...scaleValues),
+        hi = Math.max(...scaleValues);
       span = Math.max(0.2, (hi - lo) * 1.5);
       bottom = (hi + lo - span) / 2;
     }
@@ -144,10 +168,31 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#58ebce';
     ctx.stroke();
+    if (pace.original) {
+      ctx.setLineDash([9, 7]);
+      ctx.beginPath();
+      pace.original.forEach((k, i) => (i ? ctx.lineTo(px(k), py(k)) : ctx.moveTo(px(k), py(k))));
+      ctx.strokeStyle = '#c4acff';
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    for (const i of pace.fast) {
+      const a = values[i - 1],
+        b = values[i];
+      ctx.fillStyle = '#f4916933';
+      ctx.fillRect(px(a) - 3, 0, px(b) - px(a) + 6, h);
+      ctx.strokeStyle = '#ff9176';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(px(a), py(a));
+      ctx.lineTo(px(b), py(b));
+      ctx.stroke();
+    }
     for (const k of clean) {
       ctx.beginPath();
       ctx.arc(px(k), py(k), k === values[index] ? 10 : 6, 0, 2 * Math.PI);
-      ctx.fillStyle = k === values[index] ? '#fff' : '#58ebce';
+      ctx.fillStyle =
+        k === values[index] ? '#fff' : pace.fast.includes(values.indexOf(k)) ? '#ff9176' : '#58ebce';
       ctx.fill();
     }
   }
@@ -175,6 +220,7 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
   };
   graph.onpointermove = (e) => {
     if (!keys || !enabled || drag?.id !== e.pointerId || !graph.hasPointerCapture(e.pointerId)) return;
+    pace.clear();
     keys[index].diameter = Math.max(0.001, +(drag.value + (drag.y - e.clientY) * drag.scale).toFixed(4));
     fill();
     refresh();
@@ -185,6 +231,11 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
   };
   return {
     load,
+    pace,
+    window() {
+      if (!range?.value) throw Error(range?.error ?? 'Check the width marks and zoom limit first.');
+      return range.value;
+    },
     get keys() {
       return keys;
     },
@@ -193,6 +244,7 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
     },
     set(diameter: number) {
       if (!keys) return;
+      pace.clear();
       keys[index].diameter = diameter;
       fill();
     },
@@ -230,17 +282,47 @@ export function beamLens(root: HTMLElement, refresh: () => void, jump: (tick: nu
       btn('add').disabled =
         !enabled || !!cache.error || keys.length >= 128 || keys[i + 1].time - keys[i].time < 0.02;
       btn('delete').disabled = !enabled || !index || keys.length <= 2;
+      const snapshot = keys;
+      pace.update(snapshot, cache.result, enabled, (rate) =>
+        paceWidth(rig, id, path!, snapshot, optics(), rate),
+      );
       draw(keys, age);
       note.classList.toggle('bm-blocked', !!cache.error);
       const zoom = cache.result;
+      const cap = pace.rate;
+      const summary = get('window');
+      if (!zoom || pace.blocked || cap === undefined || !path) {
+        range = undefined;
+        summary.textContent = '';
+      } else if (range?.solution !== zoom || range.index !== index || range.rate !== cap) {
+        range = { solution: zoom, index, rate: cap };
+        try {
+          const band = lensWindow(rig, id, path, snapshot, optics(), index, cap);
+          range.value = band;
+          const lo = Math.ceil(band.minDiameter * 1000) / 1000;
+          const hi = Math.floor(band.maxDiameter * 1000) / 1000;
+          summary.textContent =
+            lo < hi
+              ? 'At ' +
+                cap +
+                '°/s, try ' +
+                lo.toFixed(3) +
+                '–' +
+                hi.toFixed(3) +
+                ' m at this mark. AI uses this range too.'
+              : 'Less than 1 mm of travel here. Move a neighboring mark to allow more time.';
+        } catch (e) {
+          summary.textContent = range.error = e instanceof Error ? e.message : 'Review the selected mark.';
+        }
+      }
       if (!zoom) {
         note.textContent = cache.error ?? '';
         return;
       }
-      const speed = Math.max(
-        ...zoom.slice(1).map((k, i) => Math.abs(k.value - zoom[i].value) / (k.time - zoom[i].time)),
-      );
-      note.textContent = `Zoom ${zoom[index].value.toFixed(2)}° · peak request ${speed.toFixed(1)}°/s · motor speed unverified. The line connects targets. Zoom moves in degrees. Iris and frost stay at their opening values.`;
+      note.textContent =
+        'Zoom ' +
+        zoom[index].value.toFixed(2) +
+        '° · The line connects targets. Iris and frost stay at GO settings.';
       return zoom[index];
     },
   };

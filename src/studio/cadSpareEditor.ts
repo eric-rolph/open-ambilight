@@ -1,3 +1,4 @@
+import { canLimitZoom } from './fixtureRates';
 import { type CadSpare } from './cadSpare';
 import type { CadRouteNeed } from './cadRoute';
 import type { Fixture, Show } from './model';
@@ -77,6 +78,9 @@ export function spareEditor(
  <p>Drag in the plan or enter metres from front left.</p>
  <div class="extra-fields">${field('x', 'X', width)}${field('depth', 'Depth', depth)}${field('height', 'Height', height)}</div>
  <div class="extra-fields">${field('universe', 'Universe', 32768, true)}${field('start', 'Start', 513 - slots, true)}<label>End<output></output></label></div>
+ ${canLimitZoom(from) ? `<div class="extra-fields"><label>Zoom limit (°/s)
+ <input type="number" id="mi-spare-zoomRate" step="any" min="0.01" max="3600" inputmode="decimal" placeholder="Unknown" value="${spare.zoomRate??''}"></label>
+ <small>Optional. Applies to this spare across all cues. Check the actual lens on site.</small></div>` : ''}
  <div class="extra-actions">
  <button type="button" id="mi-find-slots">Find free slots</button>
  <span id="mi-slot-message" aria-live="polite"></span>
@@ -90,6 +94,7 @@ export function spareEditor(
     height: input('height').valueAsNumber,
     universe: input('universe').valueAsNumber,
     start: input('start').valueAsNumber,
+    ...(input('zoomRate')?.value || input('zoomRate')?.validity.badInput ? {zoomRate:input('zoomRate').valueAsNumber} : {}),
   });
   const draw = () => {
     const p = read(),

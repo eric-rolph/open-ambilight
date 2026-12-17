@@ -226,6 +226,18 @@ export function cueScan(
       r.peakDiameter
         ? 'max / mean Ø change ' + r.peakDiameter.value.toFixed(3) + ' / ' + r.meanDiameter?.toFixed(3) + ' m'
         : '',
+      r.zoomLimitDegPerSecond !== undefined
+        ? (r.peakMotorRate
+            ? 'Peak simulated zoom ' +
+              +r.peakMotorRate.value.toFixed(3) +
+              '°/s over ' +
+              r.zoomSteps +
+              ' steps'
+            : 'No continuous zoom samples') +
+          ' · limit ' +
+          r.zoomLimitDegPerSecond +
+          '°/s'
+        : '',
       r.peakDrive ? 'max RGB change ' + r.peakDrive.value.toFixed(0) + '/255' : '',
       r.litMismatch + ' lit mismatches',
     ]
