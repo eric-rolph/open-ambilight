@@ -1,0 +1,47 @@
+#mi-crew {
+  background: #191a25;
+  color: #f8f6ff;
+  padding: 0;
+  margin: auto;
+  width: min(872px, 96vw);
+  max-width: none;
+  height: min(940px, 95dvh);
+  max-height: none;
+  border: 1px solid #474959;
+  border-radius: 10px;
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  &::backdrop {
+    background: #040418bc;
+  }
+  & header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    flex-wrap: wrap;
+  }
+  & strong {
+    margin-right: auto;
+  }
+  & button {
+    padding: 7px 11px;
+    border-radius: 6px;
+    height: auto;
+    font-size: 13px;
+  }
+  & .primary {
+    background: #bea6ff;
+    color: #171229;
+    font-weight: 600;
+  }
+  & iframe {
+    display: block;
+    width: 100%;
+    border: 0;
+    flex: 1;
+    min-height: 0;
+  }
+}

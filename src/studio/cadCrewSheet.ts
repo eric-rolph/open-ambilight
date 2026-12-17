@@ -1,0 +1,58 @@
+import type { equipmentRequest } from './cadSpareRequest';
+import { attributeLabel, type Attribute } from './tracking';
+import { slotAddress } from './outputReview';
+import { esc } from './escapeHtml';
+
+type Request = ReturnType<typeof equipmentRequest>;
+export function crewSheet(title: string, report: Request) {
+  const pages = report.requests
+    .map(({ receiver: r, source, passages }, i) => {
+      const { x, height, depth } = r.positionM;
+      const rows = passages
+        .map((p) => {
+          const range = p.firstLabel + (p.first === p.last ? '' : '–' + p.lastLabel);
+          const section = p.playback === 'main' ? 'Cue' : 'P' + p.playback + ' · Step';
+          return `<tr><td>${esc(section)} ${esc(range)}</td><td>${esc(attributeLabel(p.attribute as Attribute))}${p.protected ? '<small>Protected</small>' : ''}</td>
+   <td>${esc(p.detail)}</td><td>${p.selectorChannel === undefined ? '—' : 'U' + slotAddress(r.universe, p.selectorChannel)}</td></tr>`;
+        })
+        .join('');
+      return `<article>
+    <header><b>Open Ambilight</b><span>Equipment request ${i + 1} / ${report.requests.length}</span></header>
+    <aside>${esc(title)} · ${esc(source.name)}</aside>
+    <h1>${esc(r.profile)}</h1>
+    <p>${esc(r.mode)} · ${esc(r.name)}</p>
+    <div class="data"><div><small>DMX patch</small>U${slotAddress(r.universe, r.start)}–${r.end}</div><div><small>X from left</small>${x} m</div><div><small>Depth from front</small>${depth} m</div><div><small>Height</small>${height} m</div></div>
+    <h2>Transferred programming</h2>
+    <table><thead><tr><th>Passage</th><th>Attribute</th><th>Instruction</th><th>Selector</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <footer><b>Planning only · Output muted</b><p>${esc(report.review)}</p></footer>
+    <small class="ref">Fixture ID · ${esc(r.id)}</small>
+   </article>`;
+    })
+    .join('');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'"><title>Equipment request · ${esc(title)}</title><style>
+ *{box-sizing:border-box}
+ body{background:#e6e6ed;color:#191a2d;font:14px/1.45 system-ui,sans-serif;margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+ article{max-width:850px;margin:0 auto 14px;padding:34px 40px;background:white;break-before:page}
+ article:first-child{break-before:auto}
+ header,.data{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px}
+ header{font-size:15px;border-bottom:2px solid #202139;padding-bottom:13px}
+ header span,aside,th,small{font-size:12px;font-weight:650;color:#535469}
+ aside{margin:26px 0 3px;font-size:14px;color:#5949a1}
+ h1{font-size:34px;letter-spacing:-1px;margin:0;line-height:1.2}
+ h2{font-size:19px;margin:24px 0 8px}
+ p{margin:5px 0}
+ .data{border:1px solid #b6c9c9;border-left:5px solid #20736e;padding:12px 17px;margin-top:20px;font-weight:650;font-size:18px;color:#155e5a}
+ small{display:block}
+ table{width:100%;font-size:13px;border-collapse:collapse}
+ th,td{text-align:left;border-bottom:1px solid #d3d3dd;padding:9px 6px 9px 0;vertical-align:top}
+ th:nth-child(1),th:nth-child(2){width:19%}
+ th:last-child{width:13%}
+ tbody tr,footer,.data{break-inside:avoid}
+ footer{margin-top:20px;font-size:13px}
+ footer b{color:#8d4b15}
+ .ref{font-size:11px;margin-top:18px;font-weight:400}
+ @media(max-width:570px){article{padding:16px}.data>div{width:45%}th,td{font-size:11px}}
+ @media print{article{padding:0;margin:0;max-width:none}body{background:white} @page{margin:15mm}}
+ </style></head><body>${pages}</body></html>`;
+}

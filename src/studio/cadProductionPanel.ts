@@ -3,7 +3,7 @@ import { mountCadMarkReview } from './cadMarkReview';
 import { openSectionDesk } from './sectionDesk';
 import { assignSuggestions, groupSections, inferMoment, resumeSections, sectionMusic, type Passage } from './sectionScore';
 import type { CadProductionDraft } from './cadProductionDraft';
-import { adaptedReplacements, adaptationPreview, rehearsalIds, type CadAdaptation } from './cadAdapt';
+import { adaptedReplacements, adaptationPreview, rehearsalIds, spareIds, type CadAdaptation } from './cadAdapt';
 import { openAdaptation } from './cadAdaptDialog';
 import { factory } from './patchCommands';
 import { cadAlternatives } from './cadReplacements';
@@ -22,7 +22,10 @@ import { isLauncher } from './audio';
 import { localRequest } from './directorRequest';
 import { connectionLabel } from './modelConnection';
 import { styles } from './score';
-import { esc } from './ui';
+import { download, esc } from './ui';
+import { equipmentRequest } from './cadSpareRequest';
+import { openCrewSheet } from './cadSpareSheet';
+import { slotAddress } from './outputReview';
 import type { Show, Fixture, Cue } from './model';
 import type { SongMap } from './songScan';
 import type { CadCue } from './mvrCadChoreography';
@@ -91,6 +94,8 @@ export const productionControls = `<details id="mi-production" hidden>
     <div class="mi-title"><strong id="mi-decision"></strong><small>Choose a cue to compare its lighting</small></div>
     <div id="mi-ribbon" role="group" aria-label="Score by cue"></div>
     <small id="mi-proof"></small>
+    <button type="button" id="mi-spare-sheet" class="box" hidden>View crew sheet</button>
+    <button type="button" id="mi-spare-report" class="box" hidden>Save request JSON</button>
     <div id="mi-mark-impact" hidden></div>
   </div>
 </details>`;
@@ -162,7 +167,7 @@ export function productionPanel(
       : ' Rehearse replacement fixtures virtually. Previews and DMX differences reflect the simulation. Apply keeps replacements muted.';
     rehearsal =
       available && simulate.checked
-        ? virtualReplacements(activeFixtureIds(original), proposed!, review!.auditionIds)
+        ? virtualReplacements(activeFixtureIds(original), proposed!, review!.auditionIds, review!.planned)
         : undefined;
     find('proposed-label').textContent = rehearsal
       ? 'Proposed · virtual replacements on'
@@ -316,6 +321,10 @@ export function productionPanel(
         edit.onclick = () => adapt(f.id, key);
         const ids = new Set(transfer.routes.map(r => r.to));
         const destinations = (cad ?? original).fixtures.filter(t => ids.has(t.id)).map(t => t.name);
+        if (transfer.spare) {
+          const { universe, start } = transfer.spare;
+          destinations.push('Extra fixture · U' + slotAddress(universe, start));
+        }
         const detail = document.createElement('small');
         detail.textContent = destinations.length
           ? transfer.routes.length + ' assignments → ' + destinations.join(', ')
@@ -345,7 +354,9 @@ export function productionPanel(
     }
     picks.replaceChildren(...items);
     picks.hidden = find('mute').hidden = !choices.size;
-    find('mute').textContent = adaptations.size
+    find('mute').textContent = spareIds(adaptations).size
+      ? 'Extra fixtures are for planning. Verify mounting, power, cable, address and focus. All replacements and receiving fixtures stay muted.'
+      : adaptations.size
       ? 'Replacements and receiving fixtures stay muted. Use virtual rehearsal to check the new beam and the transferred cues.'
       : 'Replacements keep their address and start muted. Check channel resolution and optics before enabling output.';
     unitOptions();
@@ -417,7 +428,7 @@ export function productionPanel(
     const source = cad;
     try {
       const equipment = adaptedReplacements(source, choices, adaptations);
-      const base = virtualReplacements(activeFixtureIds(original), equipment, rehearsalIds(choices, adaptations));
+      const base = virtualReplacements(activeFixtureIds(original), equipment, rehearsalIds(choices, adaptations), spareIds(adaptations));
       openSectionDesk({
         base,
         parts,
@@ -471,8 +482,22 @@ export function productionPanel(
     find('badge').textContent = label;
     status.className = 'mi-verified';
     status.textContent =
-      label + ' · ' + review.channels.toLocaleString() + ' slots in ' + review.universes + ' universes';
+      label + ' · ' + review.channels.toLocaleString() + ' slots in ' + review.universes + ' universes' +
+      (review.planned.size ? ' · ' + review.planned.size + (review.planned.size === 1 ? ' extra fixture' : ' extra fixtures') : '');
     find('scoreboard').hidden = false;
+    button('spare-report').hidden = button('spare-sheet').hidden = !review.planned.size;
+    const handoff = (sheet: boolean) => {
+      if (!review || !cad || !review.planned.size || request) return;
+      try {
+        const report = equipmentRequest(cad, review.equipment, choices, adaptations);
+        if (sheet) return openCrewSheet(root.closest('dialog'), cad.name, report);
+        download('Studio equipment request.json', JSON.stringify(report, null, 2));
+      } catch (e) {
+        status.textContent = e instanceof Error ? e.message : 'Prepare the revision again.';
+      }
+    };
+    button('spare-report').onclick = () => handoff(false);
+    button('spare-sheet').onclick = () => handoff(true);
     find('decision').textContent = review.summary || 'Existing score retained';
     find('proof').textContent =
       (adaptations.size ? [...adaptations.values()].reduce((n, plan) => n + plan.routes.length, 0) +

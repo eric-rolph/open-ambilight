@@ -18,8 +18,7 @@ export function routeTools(
 ) {
   const tools = dialog.querySelector<HTMLElement>('.adapt-tools')!;
   if (needs.some((n) => !n.targets.length)) {
-    tools.textContent = 'Add a compatible fixture or keep the current mode before making suggestions.';
-    tools.classList.add('warning');
+    tools.hidden = true;
     return;
   }
   const local = isLauncher();
@@ -53,6 +52,7 @@ export function routeTools(
   const ai = button('ask-route');
   const toggle = button('direct');
   const clear = button('clear-routes');
+  clear.hidden = !fields.some(f=>f.dataset.suggested);
   const route = session();
   tools.querySelector('#mi-model')!.textContent =
     (local ? connectionLabel() + '. ' : 'Use the prompt with your own model. ') +
@@ -184,4 +184,8 @@ export function routeTools(
         if (job === active) error(e);
       }
     };
+  return () => {
+    dialog.removeEventListener('close', stop);
+    stop();
+  };
 }

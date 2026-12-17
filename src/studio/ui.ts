@@ -1,3 +1,4 @@
+import { esc } from './escapeHtml';
 import { visibleColors } from './arcColor';
 import {
   createElement,
@@ -238,13 +239,7 @@ export function icon(i: Icon, size = 16) {
   return cache.get(key)!;
 }
 export const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-export const esc = (v: unknown) =>
-  String(v)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+export { esc };
 export const btn = (a: string, i: Icon | null, label = '', title = label, cls = '', extra = '') =>
   `<button type="button" data-act="${esc(a)}" class="${cls}" title="${esc(title)}" aria-label="${esc(title || label)}" ${extra}>${i ? icon(i) : ''}${esc(label)}</button>`;
 export const opts = (map: Record<string, string>, v: string | number) =>
