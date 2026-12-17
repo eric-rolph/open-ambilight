@@ -1,3 +1,11 @@
+import {
+  productionAnalysis,
+  productionSettings,
+  readProductionSettings,
+  type CadProductionDraft,
+  type SavedProduction,
+} from './cadProductionDraft';
+import type { SongMap } from './songScan';
 import { reviewPairs, type PairingDecisions, type PairPick } from './cadPairing';
 import type { Show } from './model';
 import {
@@ -12,6 +20,7 @@ import {
 import type { MvrStudy } from './mvrScene';
 
 const format = 'open-ambilight/cad-review-1';
+const productionFormat = 'open-ambilight/cad-review-2';
 export const maxCadReviewBytes = 8 * 1024 * 1024;
 const encoder = new TextEncoder();
 
@@ -189,13 +198,20 @@ function decode(data: ReturnType<typeof choices>, local: number, incoming: numbe
 
 // Pending pairings and conflicts can be resumed. Recheck even a file with a
 // valid checksum. It can propose decisions, never approve a revision or output.
-function verify(show: Show, study: MvrStudy, base: MvrStudy | undefined, options: ReturnType<typeof decode>) {
+function verify(
+  show: Show,
+  study: MvrStudy,
+  base: MvrStudy | undefined,
+  options: ReturnType<typeof decode>,
+  production?: ReturnType<typeof productionSettings>,
+) {
   const rig = study.rig;
   check(rig && !study.fixtureErrors.length);
   if (base) originalRows(show, base, study);
   const report = options.pairing && reviewPairs(show, study, options.pairing);
   if (!report) check((rig.cadMatch || rig.cadBase) && rig.fixtures.length === show.fixtures.length);
-  if (!options.decisions.size && !options.excluded.size) return;
+  if (!production && !options.decisions.size && !options.excluded.size) return;
+  if (production && report?.blocked) throw Error(report.blocked);
   let proposal = options;
   if (report?.blocked && options.pairing) {
     // A still-unresolved spare must not prevent saving the choices for a
@@ -206,17 +222,25 @@ function verify(show: Show, study: MvrStudy, base: MvrStudy | undefined, options
     proposal = { ...options, pairing: { picks, retain: true } };
   }
   let changes: CadChange[];
+  let revision: ReturnType<typeof applyCadRevision> | undefined;
   try {
-    changes = applyCadRevision(show, study, { ...proposal, base }).differences;
+    revision = applyCadRevision(show, study, { ...proposal, base });
+    changes = revision.differences;
   } catch (error) {
     // Preserve the operator's progress even while resolving a DMX collision.
-    if (!(error instanceof CadPatchError)) throw error;
+    if (production || !(error instanceof CadPatchError)) throw error;
     changes = error.differences;
   }
   const rows = new Set(changes.map((d) => d.row));
   const keys = new Set(changes.filter((d) => d.branch).map((d) => d.row + '/' + d.field));
   for (const i of options.excluded) check(rows.has(i));
   for (const key of options.decisions.keys()) check(keys.has(key));
+  if (production && revision) {
+    if (revision.unresolved)
+      throw Error('Resolve the drawing conflicts before restoring equipment or scoring.');
+    if (revision.focusConflict) throw Error(revision.focusConflict);
+    return readProductionSettings(production, revision);
+  }
 }
 
 function bounded(text: string) {
@@ -225,24 +249,68 @@ function bounded(text: string) {
   return text;
 }
 
-export async function saveCadReview(show: Show, study: MvrStudy, cad: CadOptions): Promise<string> {
+export async function saveCadReview(
+  show: Show,
+  study: MvrStudy,
+  cad: CadOptions,
+  proposal?: CadProductionDraft,
+  music?: SongMap,
+): Promise<string> {
   // Confirm loss of changed local fixtures in person on every resume.
   const settings = choices(cad);
-  verify(show, study, cad.base, decode(settings, show.fixtures.length, study.rig?.fixtures.length ?? 0));
-  const draft = { ...(await sources(show, study, cad.base)), settings };
+  const production = productionSettings(proposal);
+  const options = decode(settings, show.fixtures.length, study.rig?.fixtures.length ?? 0);
+  let verified: ReturnType<typeof verify>;
+  try {
+    verified = verify(show, study, cad.base, options, production);
+  } catch (error) {
+    if (!production || !(error instanceof Error)) throw error;
+    throw Error(error.message + ' Uncheck “Include equipment and score” to save only the drawing choices.');
+  }
+  const [identity, analysis, profiles] = await Promise.all([
+    sources(show, study, cad.base),
+    production ? productionAnalysis(show, production, music) : null,
+    verified?.profiles ? digest(verified.profiles) : null,
+  ]);
+  const draft = {
+    ...identity,
+    settings,
+    ...(production && { format: productionFormat, production: { ...production, analysis, profiles } }),
+  };
   return bounded(JSON.stringify({ ...draft, checksum: await digest(draft) }, null, 2));
 }
 
-export async function readCadReview(text: string, show: Show, study: MvrStudy, base?: MvrStudy) {
-  let data: Awaited<ReturnType<typeof sources>> & { settings: ReturnType<typeof choices>; checksum: string };
+type CadReview = ReturnType<typeof decode> & { production?: CadProductionDraft };
+
+export async function readCadReview(
+  text: string,
+  show: Show,
+  study: MvrStudy,
+  base?: MvrStudy,
+  music?: SongMap,
+): Promise<CadReview> {
+  let data: Awaited<ReturnType<typeof sources>> & {
+    settings: ReturnType<typeof choices>;
+    production?: SavedProduction;
+    checksum: string;
+  };
   const source = bounded(text);
   try {
     data = JSON.parse(source);
   } catch {
     throw Error('Cannot read this file. Choose a saved CAD review in JSON format.');
   }
-  fields(data, ['format', 'local', 'returned', 'original', 'settings', 'checksum']);
-  check(data.format === format);
+  const full = data?.format === productionFormat;
+  fields(data, [
+    'format',
+    'local',
+    'returned',
+    'original',
+    'settings',
+    'checksum',
+    ...(full ? ['production'] : []),
+  ]);
+  check(full || data.format === format);
   const hex = (s: string) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
   check(
     hex(data.local) &&
@@ -252,6 +320,12 @@ export async function readCadReview(text: string, show: Show, study: MvrStudy, b
   );
   check(data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings));
   const legacy = !Object.hasOwn(data.settings, 'hang');
+  if (full) {
+    check(!legacy && data.production);
+    fields(data.production, ['choices', 'style', 'sections', 'originalLooks', 'analysis', 'profiles']);
+    check(data.production.analysis === null || hex(data.production.analysis));
+    check(data.production.profiles === null || hex(data.production.profiles));
+  }
   const options = decode(
     legacy ? { ...data.settings, hang: false } : data.settings,
     show.fixtures.length,
@@ -259,7 +333,11 @@ export async function readCadReview(text: string, show: Show, study: MvrStudy, b
   );
   if (legacy) for (const key of options.decisions.keys()) check(!key.endsWith('/hang'));
   const { checksum, ...draft } = data;
-  const [expected, actual] = await Promise.all([digest(draft), sources(show, study, base, legacy)]);
+  const [expected, actual, analysis] = await Promise.all([
+    digest(draft),
+    sources(show, study, base, legacy),
+    data.production ? productionAnalysis(show, data.production, music) : null,
+  ]);
   if (expected !== checksum) throw Error('The CAD review has changed or is damaged. Choose the saved copy.');
   if (data.local !== actual.local) throw Error('Reopen the exact Studio show used to save this review.');
   if (data.returned !== actual.returned)
@@ -270,6 +348,14 @@ export async function readCadReview(text: string, show: Show, study: MvrStudy, b
         ? 'Compare the same original MVR before resuming.'
         : 'Remove the original MVR to resume this two-way review.',
     );
-  verify(show, study, base, options);
-  return options;
+  if (data.production && analysis !== data.production.analysis)
+    throw Error('Restore the same music analysis before resuming this score.');
+  const verified = verify(show, study, base, options, data.production);
+  if (!verified) return options;
+  const profiles = verified.profiles ? await digest(verified.profiles) : null;
+  if (profiles !== data.production!.profiles)
+    throw Error(
+      'The proposed factory profiles changed. Review the equipment again on this version of Studio.',
+    );
+  return { ...options, production: verified.proposal };
 }
