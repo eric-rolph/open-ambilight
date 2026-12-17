@@ -10,7 +10,7 @@
 
 ## Next rehearsal
 
-Repeat the support transfer in a native CAD editor. Test full parent trees, scenery changes, pixel surfaces and live overrides together. Repeat the incompatible substitution on a rig without an equivalent fallback. Review individual substitutions and inherited cues with an operator. Return the changed rig through Spotlight and repeat with an AI rescore on both sides of the edit. Observe first-time users and experienced programmers completing the same tasks without coaching. Continue the outstanding device, native application and artistic evaluations.
+Repeat the support transfer in a native CAD editor. Test full parent trees, scenery changes, pixel surfaces and live overrides together. Repeat the planned spare substitution with a venue-supplied plot and measured fixture optics. Review individual substitutions and inherited cues with an operator. Return the changed rig through Spotlight and repeat with an AI rescore on both sides of the edit. Observe first-time users and experienced programmers completing the same tasks without coaching. Continue the outstanding device, native application and artistic evaluations.
 
 ### Independent-host redundancy
 
@@ -19,6 +19,13 @@ Repeat the support transfer in a native CAD editor. Test full parent trees, scen
 The [single-host simulation](https://github.com/eric-rolph/open-ambilight/actions/runs/49745287299) recorded maximum sync gaps of 263.385 ms on primary loss and 266.745 ms on failback. It enforced no gap limit.
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
+
+## Cycle 34 · When no fixture can take the cue
+
+- In **Review MVR → Adapt programming**, the unavailable passages now show how many other fixtures are muted, already staged, in use or incompatible. If a transfer needs an additional receiver, choose **Plan extra fixture**. The rehearsal starts with a free DMX block and an adjacent point for the original single-cell factory mode. Drag in plan view or enter the mount in metres. **Find free slots** preserves the chosen point and reserves the original and proposed channel spans, including muted units. Changes require a new review. Manual destinations survive placement edits if still compatible.
+- Choose **Stage replacement → Prepare revision → View crew sheet** to print or save an offline request. The sheet gives patch, position, call numbers, release cues, protected passages and selector addresses. A JSON request is available alongside it. CAD review v4 remembers the intent and requires fresh preparation on reopen. Existing reviews still load. The extra fixture has its own identity, no assumed calibration, and unassigned load, cable and circuit. The wash and all receiving fixtures start muted. Undo restores the complete previous show.
+- The [Chrome rehearsal](../scripts/smoke_cad_spare.py) exercised a two-light stage and a 400-fixture Nightfall test with the other 95 matching profiles muted. Five passages moved to fixture 401 at U102.448–512. Smoke Rings used U102.482, with 16-bit framing at U102.494–495. The run checked 5,780 exported channel rows across the two rigs, occupied and overflowing addresses, releases, a changed review file, application, undo, redo, reopening and 32-cue regeneration. With `--cross-read`, pymvr 1.0.7 and pygdtf 1.4.5 confirmed the resulting three- and 401-fixture archives at 95 and 40,455 slots. The full unit run passed 4,939 tests.
+- This is a software rehearsal. The proposed point and channel space do not establish fixture availability, structural clearance, mounting, load, beam equivalence, vendor application reloads or physical output. A crew still needs to check the beam against the original focus and movement. Other source modes, unresolved conflicts on the source, and real venue operation remain open.
 
 ## Cycle 33 · Follow a cue through two fixture changes
 
