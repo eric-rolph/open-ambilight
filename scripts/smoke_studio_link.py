@@ -4,6 +4,7 @@ Requires Python mcp, Playwright and Chrome, plus npm ci in this checkout.
 Run python scripts/smoke_studio_link.py http://127.0.0.1:5264/ against a preview.
 Pass the deployed GitHub Pages URL instead to test the public tab.
 Set OA_AUDITION=1 for a measured palette round trip instead of wheel edits.
+Set OA_SUBSTITUTION=1 for a muted factory-mode proposal and isolated stage review.
 Set OA_SHOTS to save screenshots. The pairing code is never recorded.
 """
 import argparse
@@ -98,6 +99,9 @@ async def exercise(page, base, client):
 
     await page.keyboard.press("Control+k")
     working = "cue 8 arc lock\ncue 7 layer 2 phrase key 3 level 68%"
+    substitution = os.environ.get("OA_SUBSTITUTION") == "1"
+    if substitution:
+        working += "\ncue 7 fixture 1-4 indexedgobo 2@reverse25 only"
     await preview_steps(working)
     await q("#sa-cue").select_option("6")
     await q("#sa-scrub").fill("0.15")
@@ -119,6 +123,107 @@ async def exercise(page, base, client):
     assert (await tool("inspect_cue", id=parent, cue=8))["arc"]["locked"]
     assert (await tool("inspect_cue", id=parent, cue=7, layer=2))["selectedLayer"]["choreography"]["keys"][2]["level"] == .68
     print("Linked the edited source, selected cue and working draft.", flush=True)
+
+    if substitution:
+        # The shared parent has an operator-authored wheel move. The proposal
+        # must translate that exact detent rather than score a fresh demo.
+        request = dict(revision=source["revision"], parent=parent, selection="1-4", time=31.005045)
+        blocked = await tool("propose_substitution", name="Wrong product", key="jdc1-easy-11", **request)
+        assert blocked["review"]["status"] == "blocked" and "draft" not in blocked and "sample" not in blocked
+        offer = await tool("propose_substitution", name="Rivale compact", key="rivale-42", **request)
+        review, sample, draft = offer["review"], offer["sample"], offer["draft"]
+        assert review["status"] == "ready" and review["changed"] == 4
+        assert (review["beforeChannels"], review["afterChannels"]) == (260, 168)
+        assert sample["cue"] == 7 and sample["history"]["frames"] == 33 and sample["active"] == 4
+        assert sample["reduced"] and not sample["missingDrives"]
+        wheels = [r for r in sample["rows"] if r["control"] == "indexedGobo"]
+        assert [r["fixture"] for r in wheels] == [1, 2, 3, 4]
+        for row in wheels:
+            old, new = row["before"], row["after"]
+            assert old["detent"]["token"] == "rivale-65:2@reverse25"
+            assert new["detent"]["token"] == "rivale-42:2@reverse25"
+            assert old["detent"]["identity"] == new["detent"]["identity"]
+            assert [b["value"] for b in old["bytes"]] == [b["value"] for b in new["bytes"]]
+            assert [b["slot"] for b in new["bytes"]] == [21, 22, 23]
+        assert draft["confirmation"] and draft["sharedSteps"] == 3
+        assert draft["lines"] == ["fixtures 1-4 substitute rivale-42"]
+        delivery = await submit(source, draft["id"])
+        assert delivery["state"] == "queued"
+        preview = q("#sl-inbox [data-preview]").filter(has_text="Rivale compact")
+        await expect(preview).to_be_visible()
+        assert (await await_link(delivery="received"))["lastDelivery"]["id"] == delivery["id"]
+        await expect(q("#sa-lines")).to_have_value(working)
+        await preview.click()
+        assert (await await_link(delivery="previewed"))["lastDelivery"]["id"] == delivery["id"]
+        proposal = working + "\n" + draft["lines"][0]
+        await expect(q("#sa-lines")).to_have_value(proposal)
+        await expect(q("#sa-review-area")).to_contain_text("replacements muted")
+        await expect(q("#sa-ack")).not_to_be_checked()
+        await expect(q("#sa-apply")).to_be_disabled()
+        await q("#sa-restore").click()
+        await expect(q("#sa-lines")).to_have_value(working)
+        await q("#sa-redo").click()
+        await expect(q("#sa-lines")).to_have_value(proposal)
+
+        # Rehearsing a privately enabled copy must never grant Apply consent.
+        await q("#sa-mode-review").click()
+        await expect(q("#md-selection")).to_have_value("1-4")
+        await expect(q("[data-mode-key=rivale-42]")).to_have_attribute("aria-pressed", "true")
+        # Reproduce the requested MCP tick from the desk instead of relying on
+        # the tab's prior scrub position or the default time of an imported draft.
+        await q("#md-cue").select_option("7")
+        await expect(q("#md-frames")).to_be_enabled(timeout=30000)
+        await expect(q("#md-stage")).to_be_enabled()
+        await q("#md-channels").click()
+        await expect(q("#md-sheet")).to_contain_text("33 frames at 40 Hz")
+        await expect(q("#md-sheet")).to_contain_text("rivale-65:2@reverse25")
+        await expect(q("#md-sheet")).to_contain_text("rivale-42:2@reverse25")
+        await screenshot("mode-review")
+        await q("#md-frames").click()
+        await expect(q("#fr-go")).to_be_enabled(timeout=30000)
+        await expect(q("#fr-go")).to_contain_text("Back to modes")
+        await expect(q("#fr-images")).to_have_attribute("aria-label", re.compile("versus Simulated"))
+        await expect(q("#fr-images canvas")).to_have_count(2)
+        await expect(q("#fr-history")).to_contain_text("33 frames at 40 Hz")
+        await screenshot("mode-stage")
+        await q("#fr-close").click()
+        await q("#md-close").click()
+        await expect(q("#sa-lines")).to_have_value(proposal)
+        await expect(q("#sa-apply")).to_be_disabled()
+        await expect(q("#sa-ack")).not_to_be_checked()
+        await q("#sa-ack").check()
+        await expect(q("#sa-apply")).to_be_enabled()
+        await q("#sa-apply").click()
+        await expect(q("#dialog")).to_be_hidden()
+        await await_link("waiting")
+        await tool("inspect_show", reject=True)
+        saved = await export()
+        assert saved["fixtures"][4:] == before["fixtures"][4:]
+        for old, new in zip(before["fixtures"][:4], saved["fixtures"][:4], strict=True):
+            assert old["enabled"] and not new["enabled"]
+            assert old["personality"]["catalog"] == "rivale-65"
+            assert new["personality"]["catalog"] == "rivale-42"
+            assert new == {**old, "enabled": False, "personality": new["personality"]}
+            fid = old["id"]
+            assert saved["cues"][6]["tracking"][fid]["indexedGobo"]["value"] == "rivale-42:2@reverse25"
+            assert saved["cues"][7]["tracking"][fid]["indexedGobo"]["kind"] == "restore"
+            for prior, current in zip(before["cues"], saved["cues"], strict=True):
+                for attr, move in prior.get("tracking", {}).get(fid, {}).items():
+                    token = move.get("value")
+                    if isinstance(token, str) and token.startswith("rivale-65:"):
+                        assert current["tracking"][fid][attr] == {**move, "value": token.replace("rivale-65:", "rivale-42:")}
+        assert saved["cues"][7]["arc"]["locked"]
+        assert saved["cues"][6]["layers"][1]["choreography"]["keys"][2]["level"] == .68
+        await q("#undo").click()
+        assert await export() == before
+        await q("#redo").click()
+        assert await export() == saved
+        await q("#undo").click()
+        await q("#undo").click()
+        assert await export() == original
+        assert not errors, errors
+        print("MCP substitution received and reviewed. Four muted heads, translated wheels, consent, revocation and Undo passed.")
+        return
 
     if os.environ.get("OA_AUDITION") == "1":
         # A fresh renderer tests a proposal on top of a shared working draft.

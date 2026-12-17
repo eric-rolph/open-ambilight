@@ -53,6 +53,21 @@ describe('mode review shared by the operator and assistant', () => {
     expect(extended.controls).toContain('nativeBlades');
   });
 
+  it('follows an owned wheel through transparent cues to release and a separate playback interval', () => {
+    const s=pair();
+    s.cues=Array.from({length:5},(_,i)=>({...s.cues[0],id:'cue'+i,time:i*2}));
+    s.cues[0].tracking={left:{fixedGobo:{...lock,value:'rivale-65:2'}}};
+    s.cues[3].tracking={left:{fixedGobo:{owner:'operator',kind:'move',value:null}}};
+    const x={...makeExecutor(7,s.cues.slice(0,2)),trackingPriority:50};
+    x.steps[0].tracking={left:{prism1:{...lock,value:'rivale-65:1@forward50'}}};
+    s.executors=[x];
+    const {program}=reviewMode(s,[0],'rivale-42');
+    expect(program.coverage).toMatchObject({total:2,translated:2,inherited:3,spans:[
+      {fixture:1,first:1,last:3,owner:'operator',protected:true,value:'rivale-65:2',after:'rivale-42:2'},
+      {fixture:1,playback:7,first:1,last:2,after:'rivale-42:1@forward50'},
+    ]});
+  });
+
   it('forecasts actual carried settings, reduced resolution, protected moves and independent playback', () => {
     const s = pair(), cue = s.cues[0];
     s.fixtures[0].personality!.channels.find((c) => c.name === 'Color wheel')!.value = 17;

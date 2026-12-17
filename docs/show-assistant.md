@@ -257,6 +257,23 @@ Open **Assistant → Direct the lights → Balance cues**. Start with one cue or
 
 These are screen estimates. They cannot measure physical lighting or verify audience safety. For an external assistant, the [MCP rehearsal guide](studio-mcp.md#balance-a-passage-by-its-appearance) describes per-camera errors, individual samples and draft handoff.
 
+## Compare fixture modes
+
+Open [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/). Press **Ctrl+K** or **Cmd+K** and choose **Direct the lights → Compare modes**. To see how a wheel assignment carries over, preview this step first.
+
+```text
+cue 7 fixture 1-4 indexedgobo 2@reverse25 only
+```
+
+1. Enter `1-4` under **Fixtures**, press Enter and choose **Ayrton Rivale Profile · Standard 42 ch**. You can also choose a bank, filter the factory catalog or select a different fixture number. A candidate is a preliminary match. The full check runs after you select a mode.
+2. Read the patch diagram. The two rows show the selected slots and other occupied addresses in one universe. Red marks overlap. Changing these four heads from 65 channels to 42 frees 92 slots without moving the next fixture. The selection total can span multiple universes.
+3. Check **Capabilities** for changes in precision, controls, lens ranges, cell count and wheel positions. **Programming** lists stored references and examples of how wheel moves carry into later cues. An existing factory key keeps its saved channel map, including older revisions.
+4. Choose cue 7. **Channels** compares the simulated DMX at the selected time from cue start. The address is universe.channel. Each selector, rotation drive and fine byte has its own value. Use the fixture menu to inspect a single changed unit.
+5. **Compare stage** uses the previous enabled states for both pictures. **Preview muted draft** returns a single editable substitution to the Assistant. Choose **Review mode** on a final numbered substitution to revisit or replace that step. You can also [receive it from an MCP assistant](studio-mcp.md#rehearse-a-fixture-substitution).
+6. Review the muted result, confirm and apply. Use Undo to restore the preceding project. A conflict stops the whole substitution. Check the actual equipment and patch separately before enabling any output.
+
+The equivalent command is `fixtures 1-4 substitute rivale-42`. It preserves addresses and requires compatible programming, including exact wheel translations. The separate manual `swap` command resets profile settings to factory defaults and can repack the selected addresses. It requires confirmation.
+
 ## Audition colors
 
 Try this on the first drop of [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/). Press **Ctrl+K** or **Cmd+K**, open **Direct the lights** and choose **Audition colors**. Preview any unfinished steps first. Your working draft becomes the left picture.

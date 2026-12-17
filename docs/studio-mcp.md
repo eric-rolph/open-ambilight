@@ -78,9 +78,9 @@ Start with `inspect_fixtures`. For Nightfall Showcase, send `inspect_modes` with
 {"selection":"1-4","key":"rivale-42","time":31}
 ```
 
-- Review lost controls, fine resolution, wheel positions, changed addresses and recipe or calibration warnings. An unchanged start address can still have different channel functions. A blocked or unchanged request produces no draft.
+- Review lost controls, fine resolution, wheel positions, occupied slots and recipe or calibration warnings. `review.program.coverage` counts stored wheel positions and the additional cue or step values they supply through tracking. Up to 12 examples include ranges, owners, protection and corresponding factory positions. These are stored instructions. A playback or a recorded gesture may override them. An unchanged start address can still have different channel functions. A blocked or unchanged request produces no draft.
 - For more controls, pass `sample.nextStart` as `start`. Filter with `fixture` to see one changing fixture. Time snaps to the nearest 40 Hz player tick inside this cue. The sample uses the preceding enabled states in an isolated player. The actual proposal mutes changed fixtures.
-- To request an editable proposal use `propose_substitution` with the same selection, key and time, plus `revision` from `inspect_show`, a new `name` and optional `parent` instead of `id`. Inspect the draft and hand it back for review. Do not bypass a rejection with a general swap.
+- To request an editable proposal use `propose_substitution` with the same selection, key and time, plus `revision` from `inspect_show`, a new `name` and optional `parent` instead of `id`. Inspect the draft and hand it back for review. The manual factory reset command is unavailable to MCP drafts.
 - With `--render`, use `render_comparison` with the returned draft ID, its exact parent under `against` if present, `times` containing `sample.time`, `replayFrom` equal to `sample.history.start` and `modePreview:true`. This shows the proposed mode at the prior on/off states. Omit `modePreview` for the actual muted draft.
 
 ## Audition a color direction
@@ -271,10 +271,12 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `inspect_show` | Get the source revision, capability totals, patch, draft IDs and up to 64 representative cues. |
 | `inspect_cue` | Read a numbered cue, protected edits, inherited tracking, timing and rig limits. Include a layer for motion keys and focus paths. Matching Nightfall cues include stem peaks. |
 | `inspect_fixtures` | Page through fixture profiles, held and mapped slots, cells, controls, position and addresses. |
+| `inspect_modes` | [Compare a fixture selection](#rehearse-a-fixture-substitution) with a factory mode and inspect programming, address conflicts, inherited wheel positions and simulated channel values. |
 | `inspect_optics` | Inspect one fixture at one time. Compare [wheel slots, sources, simulated DMX and readback](#inspect-a-wheel-through-a-cue-change) by fixture identity. |
 | `inspect_production` | Page through musical evidence, preflight checks, scenery, simulated effects, palettes and playbacks. Estimates are labeled. |
 | `command_guide` | Look up the [Studio command language](show-assistant.md#command-reference) by topic. Use the returned topic list for patching, tracking, pixel design, choreography, simulated effects and other edits. |
 | `propose_edit` | Give the returned revision and a unique name. Choose one lighting direction, a whole-song style or an array of exact steps. Use an optional starting cue, layer and fixture or continue a parent. |
+| `propose_substitution` | Rehearse an in-place mode change and return an editable muted draft if the patch and programming pass. |
 | `propose_optics` | [Rehearse one or more wheel positions](#propose-a-wheel-edit) on a fixture range with tracking and simulated readback. |
 | `review_changes` | See editable commands, checks, confirmation requirements and pages of changed values. Studio retains the full review. |
 | `explain_output` | Trace one attribute through the programmed look, recorded playbacks, masters and simulated channels. |
@@ -305,6 +307,8 @@ For example, use `propose_edit` with the current revision from `inspect_show` an
 The same planner enforces protected fields, tracking and patch validation. Create new projects and release locks in Studio. Use `direction` for a request like “Make the first drop glacier blue with 70% motion” or `style` for a whole-song draft. Long arrangements may require smaller edits. The client can select commands and reason about results. The server runs no autonomous background edits.
 
 ## What the tests establish
+
+Run `python scripts/smoke_substitution.py URL` against a Nightfall Showcase build for the manual workflow. Set `OA_SUBSTITUTION=1` for `python scripts/smoke_studio_link.py URL` to send a rotating-gobo draft through the local MCP server. The linked test compares the Studio and MCP samples, opens both stage views, checks the approval gate, applies four muted changes and verifies Undo and Redo.
 
 Run `node scripts/mcp/qualify_color.mjs --out DIRECTORY` for paired Chrome renders in both orders, including dark, mixed and unchanged controls. It uses Node 22 and WebGL 2. For a browser rehearsal, run `python scripts/smoke_color_audition.py URL` against a Nightfall preview. Set `OA_AUDITION=1` for `python scripts/smoke_studio_link.py URL` to send a measured palette into a linked Studio tab, change it by hand and verify the saved show after Undo and Redo. The smoke tests require Python Playwright, Chrome and the Python MCP SDK for linking.
 

@@ -4,6 +4,8 @@ import { connectionLabel } from './modelConnection';
 import './assistant.css';
 import { linkPanel } from './linkPanel';
 import { isLauncher } from './audio';
+import { openModeDesk } from './modeDesk';
+import { verifyModeDraft } from './modeSelection';
 import { openColorDesk } from './colorDesk';
 import { confirmColor } from './colorProposal';
 import { openCueBalance } from './cueBalanceDesk';
@@ -192,6 +194,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
         ${button('light-preview', 'Preview', 'Eye', 'class="box" title="Preview locally (' + ctrl + ' + Enter)"')}
         ${launcher ? button('light-ai', 'Draft with AI', 'Sparkles', 'class="box"') : ''}
         ${button('optics', 'Fixture optics', 'Aperture', 'title="Inspect gobos, prisms and encoded wheel positions"')}
+        ${button('modes', 'Compare modes', 'Cable', 'title="Compare channel maps, cue programming and stage output"')}
         ${button('colors', 'Audition colors', 'Paintbrush', 'title="Compare palettes on the current cue from several cameras"')}
         ${button('balance', 'Balance cues', 'Sun', 'title="Compare and adjust screen brightness across cues"')}
         ${button('light-review', 'Review', undefined, 'hidden')}
@@ -268,7 +271,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
        <p><b>cue 2 timing part 1 stretch 75</b><br>Keep the delay and shorten this part to 75% of its duration. Try <b>cue 2 timing part 1 stretch 150</b> for a slower change.</p>
        <p><b>cue 4 mark truss early 0 2 0.25 pan,tilt</b><br>Prepare overhead heads in darkness for cue 4. Times specify delay, move and settle in seconds. Try <b>cue all mark all auto</b> to fill open windows or <b>cue 4 mark truss stretch 125</b> for a slower move. Short and blocked marks are skipped.</p>
        <p><b>cue 2-4 trigger beats 8</b><br>For the Live cue stack, try trigger go, time 3.5, follow 1 or hit kick 55%. The first cue always waits for GO.</p>
-       <p><b>fixtures 1-8 spread 10 90</b><br>Use a list, range, group or all. Positions are percentages. Also try tilt, zoom, iris 45%, frost 25%, group, rotation, name, watts, circuit, swap, patch or remove.</p>
+       <p><b>fixtures 1-8 spread 10 90</b><br>Use a list, range, group or all. Positions are percentages. Also try tilt, zoom, iris 45%, frost 25%, group, rotation, name, watts, circuit, substitute, patch or remove. Swap resets profile settings and can repatch fixtures.</p>
        <p>Groups are truss, wings, center, floor, rim and ambient. Start a new plot with <b>start blank</b>. Rebuild every look with <b>rescore prism</b>.</p>
        <p>FX are simulated. Try <b>fx score festival</b>, <b>fx add laser drop 4</b> or <b>fx last volume 75%</b>. Clip numbers match the FX timeline. Use seconds for timing.</p>
        <p><b>desk festival page 2</b> programs slots 9–16. <b>executor 3 stack 1-4</b> copies four cues. Try <b>executor 3 step 2 layer lead teal</b>. Programming never launches a playback.</p>
@@ -625,7 +628,8 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
         changed('set') ? stepCount(changed('set'), 'piece') : '',
         changed('show') ? 'Show settings' : '',
       ].filter(Boolean);
-      area.innerHTML = `<div class="sa-field"><h3>Review changes</h3>${button('revise', 'Edit steps', 'SquarePen')}</div>
+      const revision = /^fixtures\s+([\d, -]+)\s+substitute\s+([\w-]+)$/i.exec(result.steps.at(-1)?.line ?? '');
+      area.innerHTML = `<div class="sa-field"><h3>Review changes</h3>${revision ? button('mode-review','Review mode','Cable') : ''}${button('revise', 'Edit steps', 'SquarePen')}</div>
        ${
          changed('executor') || result.steps.some((s) => s.executor) || result.changes.some((c) => c.executor)
            ? `<p class="sa-notice">Preview a stored playback over the cue. Applying edits never launches it.</p>
@@ -738,6 +742,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
           }
         }
       };
+      if (revision) action('mode-review').onclick = () => compareModes(revision[1],revision[2]);
       action('revise').onclick = () => edit();
       area
         .querySelectorAll<HTMLButtonElement>('[data-edit-step]')
@@ -749,7 +754,9 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
         : result.steps.some((s) => s.destructive)
           ? deletedEvents > 0
             ? 'Apply edits and discard ' + stepCount(deletedEvents, 'recorded event')
-            : 'Confirm replacements and removals'
+            : revision && result.steps.filter(s=>s.destructive).length===1 && !result.steps.some(s=>/^(?:rescore|fx (?:score|clear))\b/i.test(s.line))
+              ? 'I reviewed the mode change. Replacements will be muted.'
+              : 'Confirm replacements and removals'
           : result.steps.some((s) => /^fx\s+(score|clear)\b/i.test(s.line))
             ? 'Replace visual effects and apply edits'
             : result.steps.some((s) => /^rescore /i.test(s.line))
@@ -1269,6 +1276,42 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       },
     });
   };
+  function compareModes(selection?:string,key?:string) {
+    if (controller || (!plan && lines.value.trim())) return lightStatus('Finish or preview the current draft first.', true);
+    const initial=plan, previous=lines.value, generation=editGeneration;
+    const latest=initial?.steps.findLast(step=>step.fixtureIndex!==undefined);
+    const fixture=(latest?.fixtureIndex??initial?.position.fixture??pos.fixture)+1;
+    const prefix=key && initial ? initial.steps.slice(0,-1).map(s=>s.line).join('\n') : previous.trimEnd();
+    const current=()=>{
+      if (!dialog.open || controller || previous!==lines.value || plan!==initial || generation!==editGeneration ||
+          (sourceCurrent && !sourceCurrent())) throw Error('The project changed. Open Compare modes again.');
+    };
+    try {
+      current();
+      const base=key ? (prefix ? planSteps(pos,prefix).show : show) : initial?.show??show;
+      playing=sync=false;
+      stamp=0;
+      transport();
+      openModeDesk({
+        original:show,base,selection:selection??String(base.fixtures[fixture-1]?fixture:1),key,
+        at,camera:camera.value,music,
+        check(choice,line) {
+          current();
+          const text=[prefix,line].filter(Boolean).join('\n');
+          const checked=planSteps(pos,text);
+          verifyModeDraft(base,checked.show,choice);
+          return {show:checked.show,stage(time) {
+            current();
+            setDraft(text);
+            if (followup) followup.checked=true;
+            previewPlan(checked);
+            if (plan===checked) seekOutput(true,time);
+          }};
+        },
+      });
+    } catch(e) { lightStatus(e instanceof Error?e.message:String(e),true); }
+  }
+  action('modes').onclick=()=>compareModes();
   action('colors').onclick = () => {
     if (controller || (!plan && lines.value.trim())) return lightStatus('Finish or preview the current draft first.', true);
     const initial = plan, base = plan?.show ?? show, previous = lines.value;

@@ -4,7 +4,7 @@ import { cadCandidate, cadReplacements } from './cadReplacements';
 import { customChannels, wireRoles } from './controlPatch';
 import { capabilities, equipment } from './equipment';
 import { hasRates } from './fixtureRates';
-import { goboSlots, goboWheels, isWheel, wheelNames } from './goboSlots';
+import { catalogGobo, goboSlots, goboWheels, isWheel, wheelNames } from './goboSlots';
 import type { Cue, Fixture, Show } from './model';
 import { nativeMap } from './nativeFrame';
 import { buildPatch, type PatchRow } from './patch';
@@ -189,9 +189,55 @@ function carriedSettings(f: Fixture, next: Fixture, number: number, settings: st
   }
 }
 
+type WheelSpan = {
+  fixture:number; playback?:number; wheel:string; first:number; last:number;
+  value:string; after?:string; owner:string; protected:boolean;
+};
+
+// A release ends inheritance just like a new position. Walk backwards once so
+// empty cues still count even when the layer is dark, masked or muted.
+function wheelCoverage(show:Show, ids:Set<string>, proposal?:Show) {
+  const numbers=new Map(show.fixtures.map((f,i)=>[f.id,i+1]));
+  const spans:WheelSpan[]=[];
+  let total=0, inherited=0, translated=0;
+  function stack(cues:Cue[], next:Cue[]|undefined, playback?:number) {
+    const end=new Map<string,number>();
+    for (let i=cues.length-1;i>=0;i--) {
+      for (const [id,values] of Object.entries(cues[i].tracking??{})) {
+        if (!ids.has(id)) continue;
+        for (const wheel of goboWheels) {
+          const move=values[wheel];
+          if (!move) continue;
+          const fixture=numbers.get(id)!, lane=fixture+'/'+wheel;
+          const last=end.get(lane)??cues.length;
+          end.set(lane,i);
+          if (move.value===null) continue;
+          const after=next?.[i].tracking?.[id]?.[wheel]?.value;
+          total++;
+          inherited+=last-i-1;
+          if (after && after!==move.value) translated++;
+          const span={fixture,playback,wheel,first:i+1,last,owner:move.owner,protected:!!move.protected,
+            value:catalogGobo(wheel,move.value)?.value??'[unknown]',after:catalogGobo(wheel,after)?.value};
+          if (spans.length<12 || (span.protected && !spans.at(-1)!.protected)) {
+            spans.push(span);
+            spans.sort((a,b)=>Number(b.protected)-Number(a.protected)||(a.playback??0)-(b.playback??0)||
+              a.first-b.first||a.fixture-b.fixture);
+            if (spans.length>12) spans.pop();
+          }
+        }
+      }
+    }
+  }
+  stack(show.cues,proposal?.cues);
+  show.executors?.forEach((x,i)=>{
+    if (x.trackingPriority!==undefined) stack(x.steps,proposal?.executors?.[i].steps,x.slot);
+  });
+  return {total,inherited,translated,spans};
+}
+
 /** Stored references, even on muted fixtures. Count a linked stack's steps
  * once but include all playbacks and recorded events that recall it. */
-function programImpact(show: Show, fixtures: Fixture[], sample: Fixture | null) {
+function programImpact(show: Show, fixtures: Fixture[], sample: Fixture | null, proposal?: Show) {
   const ids = new Set(fixtures.map((f) => f.id));
   const roles = new Set(fixtures.map((f) => f.group));
   const banks = new Set<string>();
@@ -224,7 +270,7 @@ function programImpact(show: Show, fixtures: Fixture[], sample: Fixture | null) 
   const impact = {
     cues: 0, playbacks: 0, steps: 0, takeEvents: 0, moves: 0, protected: 0, recipes: 0,
     wheels: 0, asserts: 0, parts: 0, timings: 0, marks: 0, focus: 0, layers: 0, pixels: 0, presets: 0, groups: groups.size,
-    examples: [] as string[], settings: [] as string[],
+    coverage: wheelCoverage(show,ids,proposal), examples: [] as string[], settings: [] as string[],
   };
   function count(cue: Cue, where: string, trackingOnly = false) {
     let moves = 0, locks = 0, wheels = 0;
@@ -387,7 +433,7 @@ export function reviewMode(
     ? { ...sample, id: f.id, dmxUniverse: f.dmxUniverse, dmxChannel: f.dmxChannel }
     : f));
   const neighbors = after && !after.valid ? neighborsOf(after.rows) : null;
-  const program = programImpact(show, selected, sample);
+  const program = programImpact(show, selected, sample, proposal);
   const groups = new Map<string, ModeGroup>();
   const rows: ModeRow[] = [];
   const warnings = new Set<string>();
