@@ -261,6 +261,18 @@ class ProductionSectionsTests(unittest.TestCase):
             ai.direct(request(self.brief, self.context))
 
     @patch.object(ai, "_complete")
+    def test_section_order_restates_scene_names_and_locks_beside_the_brief(self, complete):
+        context = self.prefix + "Sections 3\n" + self.summary + (
+            "1 | build+suspense | fixed style lagoon | cues 1-6\n"
+            "2 | finale | cues 7-9\n"
+            "3 | outro | fully locked | cue 10")
+        complete.return_value = {"styles": ["lagoon", "candy", "keep"]}
+        ai.direct(request(self.brief, context))
+        msg = complete.call_args.args[0]["messages"][1]["content"]
+        self.assertIn("Order: 1 build+suspense (pinned exception), 2 finale, 3 outro fixed keep", msg)
+        self.assertTrue(msg.endswith(self.brief))
+
+    @patch.object(ai, "_complete")
     def test_exact_section_count_limits_and_explicit_repetition(self, complete):
         for n in (1, 16):
             with self.subTest(n=n):

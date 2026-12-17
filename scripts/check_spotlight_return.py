@@ -1,7 +1,10 @@
-"""Audit a trusted Nightfall portable MVR and its unedited Spotlight return.
+"""Audit a trusted Nightfall portable MVR and its Spotlight return.
 
 python scripts/check_spotlight_return.py "Nightfall - Touring.mvr" "Nightfall - Spotlight.mvr"
 Tested with numpy 2.2.6, scipy 1.17.1 and trimesh 5.2.2. No Studio imports or file writes.
+Without --expected-offset-mm every fixture must be stationary. For a controlled
+move, specify the exact signed X Y Z displacement expected for every fixture.
+The tolerance is unchanged and scenery must always stay fixed.
 This deliberately checks one direct GLB per scenic object and single-break fixtures.
 Winding changes fail by default. Pass --allow-double-sided-flips to accept a complete
 reversal on a mesh only when every returned primitive explicitly renders both sides.
@@ -96,18 +99,25 @@ def patch(node):
     return u, c
 
 
-def fixture_check(source, target, before, after):
+def fixture_check(source, target, before, after, offset=(0., 0., 0.)):
     require(before.keys() == after.keys(), "Fixture UUIDs changed")
     profiles = {}
     loss = Counter()
     starts = set()
-    drift = axes = 0.0
+    offset = np.asarray(offset, dtype=float)
+    require(offset.shape == (3,) and np.isfinite(offset).all(), "Expected three finite offsets in mm")
+    drift = axes = residual = 0.0
+    outside = 0
     for uid, (lamp, original) in before.items():
         other, returned = after[uid]
         require(lamp.get("name") == other.get("name"), "Name mismatch " + uid)
         require(patch(lamp) == patch(other), "Address mismatch " + uid)
         starts.add(patch(lamp))
-        drift = max(drift, float(np.linalg.norm(original[3, :3] - returned[3, :3])))
+        displacement = returned[3, :3] - original[3, :3]
+        drift = max(drift, float(np.linalg.norm(displacement)))
+        error = float(np.linalg.norm(displacement - offset))
+        residual = max(residual, error)
+        outside += int(error > MM)
         axes = max(axes, float(np.max(np.abs(original[:3] - returned[:3]))))
         for label in ("FixtureID", "FixtureIDNumeric", "UnitNumber", "Function", "GDTFSpec"):
             if lamp.findtext(label) != other.findtext(label):
@@ -123,7 +133,8 @@ def fixture_check(source, target, before, after):
     require(len(starts) == len(before), "Duplicate DMX starts")
     return dict(fixtures=len(before), profilesByteIdentical=len(profiles), startsUnchanged=len(starts),
                 universes=len({u for u, _ in starts}), maxFixtureShiftMm=drift,
-                maxBasisComponentChange=axes, changedXmlFields=dict(loss))
+                expectedFixtureOffsetMm=offset.tolist(), maxFixtureErrorMm=residual,
+                fixturesOutsideTolerance=outside, maxBasisComponentChange=axes, changedXmlFields=dict(loss))
 
 
 def mesh(archive, item):
@@ -179,12 +190,12 @@ def compare_meshes(source, target, uid, before, after):
                 newTriangles=len(faces_b)-unchanged-flipped)
 
 
-def check(first, second, allow_flips=False):
+def check(first, second, allow_flips=False, offset=(0., 0., 0.)):
     with ZipFile(first) as source, ZipFile(second) as target:
         lamps, objects = read_scene(source)
         returned, models = read_scene(target, objects)
         require(objects.keys() == models.keys(), "Scenic UUIDs changed")
-        report = fixture_check(source, target, lamps, returned)
+        report = fixture_check(source, target, lamps, returned, offset)
         rows = [compare_meshes(source, target, key, item, models[key]) for key, item in objects.items()]
     report.update(objects=len(rows), parentIdentities=sum(r["parentIdentity"] for r in rows),
                   scenicNamesChanged=sum(r["name"] != r["returnedName"] for r in rows),
@@ -200,7 +211,7 @@ def check(first, second, allow_flips=False):
     report["geometryWithinTolerance"] = all(
         r["reciprocalPairing"] and r["maxPointDriftMm"] <= MM and not r["lostTriangles"]
         and not r["newTriangles"] for r in rows)
-    report["accepted"] = (report["geometryWithinTolerance"] and report["maxFixtureShiftMm"] <= MM
+    report["accepted"] = (report["geometryWithinTolerance"] and report["maxFixtureErrorMm"] <= MM
                           and report["maxBasisComponentChange"] <= AXIS
                           and all(not r["reversedWinding"] or (allow_flips and r["doubleSidedReturn"]
                                   and r["reversedWinding"] == r["triangles"][0]) for r in rows))
@@ -213,8 +224,10 @@ if __name__ == "__main__":
     cli.add_argument("returned", type=Path)
     cli.add_argument("--allow-double-sided-flips", action="store_true")
     cli.add_argument("--details", action="store_true", help="Include a record per scenic object.")
+    cli.add_argument("--expected-offset-mm", type=float, nargs=3, metavar=("X", "Y", "Z"), default=(0., 0., 0.),
+                     help="Signed world displacement required on every fixture, in millimetres.")
     args = cli.parse_args()
-    summary, details = check(args.source, args.returned, args.allow_double_sided_flips)
+    summary, details = check(args.source, args.returned, args.allow_double_sided_flips, args.expected_offset_mm)
     if args.details:
         summary["scenery"] = details
     print(json.dumps(summary, indent=2))
