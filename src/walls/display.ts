@@ -1,4 +1,5 @@
-import { Pass } from '../studio/gpu/gl';
+import { attributes, Pass } from '../studio/gpu/gl';
+import type { PanelPlot } from './panelPlot';
 import type { Venue } from '../studio/model';
 import type { Camera } from '../studio/gpu/camera';
 import type { wallFrame } from './score';
@@ -13,6 +14,7 @@ export type Frame = Omit<ReturnType<typeof wallFrame>, 'photo'> & {
   source?: Source | HTMLCanvasElement; mix: number; mask: number; mesh: boolean;
   patterns?: [number,number]; weights?: [number,number];
   rgb?: { width: number; height: number; data: Uint8Array<ArrayBuffer> };
+  plot?: PanelPlot;
 };
 
 const feed = `out vec2 vUV;
@@ -27,6 +29,7 @@ export class Display {
   private texture: WebGLTexture;
   private last?: Frame['source'];
   private lastTime = -1;
+  private panels?: { buffer: WebGLBuffer; vao: WebGLVertexArrayObject };
   constructor(private gl: GL, stage = false) {
     this.pass = new Pass(gl, 'Wall surface', stage ? vertex : feed,
       (stage ? '#define STAGE\n' : '') + fragment);
@@ -86,6 +89,7 @@ export class Display {
     p.float('sourceMix', src && this.last === src ? f.mix / 100 : 0);
     if (camera) {
       p.camera(camera, venue ?? study, w, h);
+      p.int('usePlot', f.plot ? 1 : 0);
       const width = venue ? venue.width * (arena ? .60 : festivalFace.width) / wall.columns : wall.cabinet;
       const height = venue ? venue.height * (arena ? .61 : festivalFace.height) / wall.rows : wall.cabinet;
       gl.uniform4f(p.u('wallSize'), wall.columns, wall.rows, width, wall.thickness);
@@ -93,14 +97,35 @@ export class Display {
       gl.uniform2f(p.u('origin'),
         venue ? venue.height * (arena ? .205 : festivalFace.y) : study.height - wall.elevation - wall.rows * wall.cabinet,
         venue ? venue.depth * (arena ? .973 : festivalFace.depth) : wall.depth);
-      gl.bindVertexArray(null);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, wall.columns * wall.rows);
+      if (f.plot) {
+        // A single instanced draw, even on large custom plots. No readback
+        // of the wall or staging of any generated pixels in the show engine.
+        if (!this.panels) {
+          const buffer = gl.createBuffer();
+          if (!buffer) throw Error('Could not allocate a wall preview.');
+          this.panels = { buffer, vao: attributes(gl, buffer, [4, 4], 1) };
+        }
+        gl.uniform4fv(p.u('plotCrop'), f.plot.crop);
+        gl.bindVertexArray(this.panels.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.panels.buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, f.plot.instances, gl.STREAM_DRAW);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, f.plot.instances.length / 8);
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      } else {
+        gl.bindVertexArray(null);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, wall.columns * wall.rows);
+      }
     } else {
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       p.draw();
     }
   }
   destroy() {
+    if (this.panels) {
+      this.gl.deleteVertexArray(this.panels.vao);
+      this.gl.deleteBuffer(this.panels.buffer);
+    }
     this.gl.deleteTexture(this.texture);
     this.pass.destroy();
   }

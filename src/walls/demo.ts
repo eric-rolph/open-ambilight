@@ -3,14 +3,53 @@ import type { Frame as DeskFrame } from '../studio/engine';
 import type { Stage } from '../studio/stage';
 import { demoMap } from '../studio/score';
 import { recordingHash, recordingLength } from '../studio/nightfallRecording';
+import { projectWall } from '../studio/projectWall';
+import { fieldKept } from '../studio/programFields';
 import { exposure, type Flash } from '../studio/flashScore';
 import { effectsFor } from './playback';
 import { endOf } from './edl';
 import { arrange, lookPresets, wallFlashes, wallFrame, sceneAt, type Scene, type Score } from './score';
 import { Display, type Frame } from './display';
+import { panelPlot } from './panelPlot';
 
 type Track = 'recording' | 'original' | 'tell';
 type Cut = [seconds: number, preset: number, level: number];
+
+function nightfall(show: Show) {
+  return show.beatSha256 === recordingHash && show.duration === recordingLength;
+}
+
+/** Evaluate the same saved cut for the editing monitor, the stage and paired
+ * stills. Other recordings have their own BPM and authored flash list. They
+ * must never borrow Nightfall's kick, bass, melody or attack times. */
+export function projectWallFrame(show: Show, score: Score, t: number) {
+  return nightfall(show)
+    ? wallFrame(score.scenes, t, score.events)
+    : wallFrame(score.scenes, t, score.events ?? [], show.duration, [0, 0, 0], undefined, show.bpm);
+}
+
+// The arena demo has a scenic screen and no corresponding RGB tiles.
+// A renamed project can still recall this rig without inventing a wall
+// behind an unrelated 48-fixture plot.
+function arenaScreen(show: Show) {
+  return show.fixtures.length === 48 && show.fixtures[0]?.id === 'night-arena-1' &&
+    !show.fixtures.some(f => f.kind === 'matrix');
+}
+
+function festivalScreen(show: Show, output?: DeskFrame) {
+  let n = 0;
+  for (const f of show.fixtures) {
+    if (f.kind !== 'matrix') continue;
+    if (!f.enabled || f.ledCount !== 64 || f.width !== .027 || f.height !== .059 ||
+        f.rotation || ('projection' in f && f.projection) || (output && output.rgb.get(f.id)?.length !== 192) ||
+        f.group !== 'center' || Math.abs(f.depth - 0.96) > 0.001 ||
+        Math.abs(f.x - (0.285 + ((n % 16) * 0.43) / 15)) > 0.001 ||
+        Math.abs(f.y - (0.35 + Math.floor(n / 16) * 0.064)) > 0.001)
+      return false;
+    n++;
+  }
+  return n === 128;
+}
 
 export function demoTrack(s: Show): Track | undefined {
   const first = s.fixtures[0]?.id;
@@ -114,45 +153,41 @@ export class DemoWallSource {
   }
   private raster?: Frame['rgb'];
   sample(show: Show, t: number, flashes: boolean, edit?: Score, output?: DeskFrame,
-    process?: (frame: Frame) => Frame, requireMatrix = false) {
+    process?: (frame: Frame, power: number) => Frame, requireMatrix = false) {
     this.overlay = undefined;
     const track = demoTrack(show);
-    if (!track || !(t >= 0 && t < show.duration) || !show.master || !show.levels.center) return;
-    // Keep the matrix's authored typography, silent cuts and solid-white cue intact.
+    const saved = projectWall(show);
+    if ((!track && !saved) || !(t >= 0 && t < show.duration) || !show.master) return;
+    // A custom video can play over an unlit stage. Keep explicit blackouts,
+    // operator holds, external video calls and the demos' authored dark cuts.
     const cue = show.cues.findLast((c) => c.time <= t);
-    if (!cue || !cue.layers.some((l) => l.level > 0)) return;
-    const screen = track === 'tell' && cue.layers.find(l => l.target === 'center' && l.level && l.name.startsWith('Screen · '));
-    if (track === 'tell' && (cue.name === 'White screen' || !screen)) return;
-    const arena = show.fixtures.length === 48;
-    const native = output?.matrixImage;
-    // Use the emitters themselves on other plots. A generic overlay must
-    // never obscure a programmed, muted or differently mapped surface.
+    if (!cue || cue.videoCall || fieldKept(cue, 'videoCall') || cue.arc?.level === 0 ||
+        cue.balance?.all?.gain === 0 || cue.balance?.matrix?.gain === 0 || cue.balance?.pixels?.gain === 0) return;
+    if (!cue.layers.some(l => l.enabled && l.level > 0) &&
+        (!saved || track || (nightfall(show) && cue.id.startsWith('night-q')) || fieldKept(cue, 'layers') ||
+          cue.layers.some(l => fieldKept(l, l.enabled ? 'level' : 'enabled')))) return;
+    const tell = track === 'tell' || (show.cues[0]?.id === 'tell-q1' && show.duration === 207.16);
+    const screen = tell && cue.layers.find(l => l.enabled && l.target === 'center' && l.level && l.name.startsWith('Screen · '));
+    if (tell && (cue.name === 'White screen' || !screen)) return;
+    const arena = arenaScreen(show);
+    const native = !!output?.matrixImage;
+    const list = !native ? (nightfall(show) ? edit : undefined) ?? saved : undefined;
     if ((native || requireMatrix) && arena) return;
-    if (!arena) {
-      let n = 0;
-      for (const f of show.fixtures) {
-        if (f.kind !== 'matrix') continue;
-        if (
-          !f.enabled || ((native || requireMatrix) && (f.ledCount !== 64 || f.width !== .027 || f.height !== .059 ||
-            f.rotation || ('projection' in f && f.projection) || output?.rgb.get(f.id)?.length !== 192)) ||
-          f.group !== 'center' ||
-          Math.abs(f.depth - 0.96) > 0.001 ||
-          Math.abs(f.x - (0.285 + ((n % 16) * 0.43) / 15)) > 0.001 ||
-          Math.abs(f.y - (0.35 + Math.floor(n / 16) * 0.064)) > 0.001
-        )
-          return;
-        n++;
-      }
-      if (n !== 128) return;
-    }
-    const key = track + show.bpm;
-    if (!this.frame || key !== this.key) {
+    // A custom surface requires an explicit saved score. If a matrix
+    // program owns the frame, leave it with the real LED renderer.
+    const custom = !arena && !festivalScreen(show, output);
+    const plot = custom && saved && list ? panelPlot(show, output, cue.balance) : undefined;
+    if (custom ? !plot : !show.levels.center || cue.balance?.center?.gain === 0) return;
+    const key = track + ':' + show.bpm;
+    if (track && !list && (!this.frame || key !== this.key)) {
       this.frame = soundtrack(track, show);
       this.key = key;
     }
-    const list = track === 'recording' && !native ? edit : undefined;
+    const cueFrame = list ? projectWallFrame(show, list, t) : track ? this.frame!(t) : undefined;
+    if (!cueFrame) return;
     const frame: Frame = {
-      ...(list ? wallFrame(list.scenes, t, list.events) : this.frame(t)),
+      ...cueFrame,
+      ...(plot ? { plot } : {}),
       mix: 0,
       mask: list?.mask ?? 0,
       mesh: list?.mesh ?? false,
@@ -187,7 +222,9 @@ export class DemoWallSource {
       [frame.ink, frame.flare] = screen.colors;
       frame.gain *= screen.level;
     }
-    frame.gain *= show.master * show.levels.center * (arena ? 0.72 : 0.85);
+    // Custom panels have independent faders applied by the vertex pass.
+    const power = show.master * (plot ? 1 : show.levels.center);
+    frame.gain *= power * (arena ? 0.72 : 0.85);
     if (native) {
       // 64 RGB points per cabinet, wired in alternating rows. Mirror the
       // plotting rule in computeFixtureLedCoords, including its partial row.
@@ -214,8 +251,8 @@ export class DemoWallSource {
     }
     if (!flashes) frame.photo = undefined;
     // Native pixels have already passed through the stage preview. Only process a procedural frame once.
-    const display = !native && process ? process(frame) : frame;
-    return { frame: display, arena };
+    const display = !native && process ? process(frame, power) : frame;
+    return { frame: display, arena, project: !!list && list === saved };
   }
 }
 
@@ -233,7 +270,7 @@ export class DemoWall {
     return this.source.renderShow(show);
   }
   attach(show: Show, t: number, flashes: boolean, edit?: Score, output?: DeskFrame,
-    process?: (frame: Frame) => Frame) {
+    process?: (frame: Frame, power: number) => Frame) {
     const sample = this.source.sample(show, t, flashes, edit, output, process);
     if (!sample) return;
     this.stage.gpu.surface = (gl, camera, w, h) => {

@@ -7,10 +7,31 @@ import { defaults, type Settings } from './gpu/quality';
 import { Renderer, type LightReference } from './gpu/renderer';
 import { isLamp } from './heads';
 import type { Show } from './model';
+import { projectWall } from './projectWall';
 import { matrixIndex } from './stage';
 
 type Side = { renderer: Renderer; prepared?: Show; display?: Display };
-export type CadStageSource = 'fixture pixels' | 'demo wall' | 'matrix program';
+export type CadStageSource = 'fixture pixels' | 'demo wall' | 'demo + fixtures' | 'matrix program' |
+  'project wall' | 'project + matrix' | 'project + demo' | 'project + fixtures';
+type WallPair = {
+  original?: WallFrame;
+  proposed?: WallFrame;
+  source: CadStageSource | 'demo + matrix';
+  leftShow?: Show;
+  rightShow?: Show;
+};
+
+type WallSample = ReturnType<DemoWallSource['sample']>;
+function projectSources(left: WallSample, right: WallSample, a: Frame, b: Frame): WallPair['source'] {
+  if (left?.project && right?.project) return 'project wall';
+  const matrix = (left?.frame.rgb || a.matrixImage) || (right?.frame.rgb || b.matrixImage);
+  if (!left?.project && !right?.project) {
+    if (!matrix) return 'demo + fixtures';
+    return left?.frame.rgb && right?.frame.rgb ? 'matrix program' : 'demo + matrix';
+  }
+  if (matrix) return 'project + matrix';
+  return left && right ? 'project + demo' : 'project + fixtures';
+}
 
 // Validate the shared plot once per immutable pair of snapshots. The frame
 // sampler additionally checks active cues, panel bounds and complete RGB data.
@@ -62,10 +83,22 @@ export class PairedWalls {
   private after?: Show;
   private matched = false;
 
-  // Studio can keep the authored wall through a palette change. A cue
-  // with explicit matrix programming only replaces the wall on its side.
-  // Require a matching rig and valid sampling on both sides even here.
-  show(before: Show, after: Show, a: Frame, b: Frame, at: number) {
+  // A saved score is an explicit decision on each side. Audition it even
+  // when the other side is a custom rig with only the ordinary LEDs. An
+  // automatic demo overlay still requires matching plots on both sides.
+  show(before: Show, after: Show, a: Frame, b: Frame, at: number): WallPair | undefined {
+    if (projectWall(before) || projectWall(after)) {
+      const left = this.left.sample(before, at, false, undefined, a);
+      const right = this.right.sample(after, at, false, undefined, b);
+      if (!left && !right) return;
+      return {
+        original: left?.frame,
+        proposed: right?.frame,
+        source: projectSources(left, right, a, b),
+        leftShow: this.left.renderShow(before),
+        rightShow: this.right.renderShow(after),
+      };
+    }
     const arena = before.fixtures.length === 48 && after.fixtures.length === 48 &&
       demoTrack(before) === 'recording' && demoTrack(after) === 'recording' && before.bpm === after.bpm;
     if (!arena && !matchedWall(before, after)) return;
@@ -77,7 +110,14 @@ export class PairedWalls {
     return { original, proposed, source };
   }
 
-  sample(before: Show, after: Show, a: Frame, b: Frame, at: number, forcePixels = false) {
+  sample(before: Show, after: Show, a: Frame, b: Frame, at: number, forcePixels = false): WallPair | undefined {
+    if (!forcePixels && (projectWall(before) || projectWall(after))) {
+      // CAD inspection favors patch fidelity. Don't hide a change in the
+      // real matrix bytes behind two similar procedural surfaces.
+      if (!a.matrixImage && !b.matrixImage && !matrixDiffers(before, a, b) && !matrixDiffers(after, a, b))
+        return this.show(before, after, a, b, at);
+      forcePixels = true;
+    }
     if (this.before !== before || this.after !== after) {
       this.matched = matchedWall(before, after);
       this.before = before;
@@ -180,11 +220,11 @@ export class CadStageRenderer {
       side.renderer.draw(show, sampled, !show.master, pose, settings, 640, review ? 360 : 400, 1, haze, now,
         wall ? (gl, camera, w, h) => {
           const display = side.display ??= new Display(gl, true);
-          display.draw(wall, camera, w, h, show.venue, review && show.fixtures.length === 48);
+          display.draw(wall, camera, w, h, show.venue, show.fixtures.length === 48);
         } : undefined, this.reference);
     };
-    render(left, before, a, wallPair?.original);
-    render(right, after, b, wallPair?.proposed);
+    render(left, wallPair?.leftShow ?? before, a, wallPair?.original);
+    render(right, wallPair?.rightShow ?? after, b, wallPair?.proposed);
     if (left.renderer.lightScale !== right.renderer.lightScale)
       throw Error('Both 3D views need the same color range for comparison.');
     return wallPair?.source ?? 'fixture pixels';

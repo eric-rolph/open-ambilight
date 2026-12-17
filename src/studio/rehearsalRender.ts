@@ -103,8 +103,8 @@ export class RehearsalRenderer {
       : stage.walls.sample(before, after, a, b, at, true);
     const source: Source = wall?.source ?? 'fixture pixels';
     const reference = { fixtures: before.fixtures.length, lamps: before.fixtures.filter(isLamp).length };
-    const left = this.draw(stage, before, a, pose, at, reference, wall?.original);
-    const right = proposal ? this.draw(stage, after, b, pose, at, reference, wall?.proposed) : left;
+    const left = this.draw(stage, wall?.leftShow ?? before, a, pose, at, reference, wall?.original);
+    const right = proposal ? this.draw(stage, wall?.rightShow ?? after, b, pose, at, reference, wall?.proposed) : left;
     return { before: left, after: right, source };
   }
 

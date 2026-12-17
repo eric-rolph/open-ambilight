@@ -1,4 +1,5 @@
 import { demoTrack } from '../walls/demo';
+import { projectWall } from './projectWall';
 import type { Frame } from './engine';
 import type { Show } from './model';
 import type { ChannelOwners } from './cadChannelPanel';
@@ -23,7 +24,7 @@ export const cadStageControls = `
       <label>Camera <select id="mi-camera"></select></label>
       <label>Compare <select id="mi-compare-mode"><option value="pair">Side by side</option><option value="wipe">Split view</option></select></label>
       <label><input id="mi-haze" type="checkbox" checked>Haze</label>
-      <label id="mi-wall-field" hidden title="Use the built-in screen when both panel layouts match. Programmed matrix pixels take priority."><input id="mi-wall" type="checkbox">Demo wall</label>
+      <label id="mi-wall-field" hidden title="Preview saved wall cuts or the built-in screen. Programmed pixels and differences in matrix output take priority."><input id="mi-wall" type="checkbox">Video wall</label>
       <button type="button" class="box" id="mi-save-pair" title="Pause to save both views with the cue, camera and selected DMX address" disabled>${icon('Download', 14)} Save pair</button>
     </div>
     <div id="mi-house" hidden>
@@ -119,7 +120,7 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
   mounts.ontoggle = selector.onchange = () => render();
   let running = false;
   const updateSave = () => { save.disabled = !active || running || !snapshot || !painted; };
-  const showWall = before.fixtures.length === 400 && !!demoTrack(before);
+  const hasWall = !!projectWall(before) || (before.fixtures.length === 400 && !!demoTrack(before));
   const showHouse = before.venue.backdrop === 'rock';
   const canvases = () => ['stage-before', 'stage-after'].map(k => get<HTMLCanvasElement>(k));
   camera.innerHTML = opts(showHouse ? { ...pairedAngles, ...houseAngles } : pairedAngles, 'front');
@@ -207,12 +208,19 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
         });
       }
       if (painted !== a) {
+        const showWall = hasWall || !!projectWall(after);
         get('wall-field').hidden = !showWall || isolated;
         const useWall = showWall && !isolated && wall.checked;
         const source = renderer.draw(before, after, a, b, pose, at, haze.checked, !isolated, useWall);
         const description = source === 'demo wall' ? 'Demo wall · preview only' :
+          source === 'demo + fixtures' ? 'Demo wall and fixture pixels · preview only' :
+          source === 'demo + matrix' ? 'Demo wall and programmed matrix · preview only' :
+          source === 'project wall' ? 'Saved wall · preview only' :
+          source === 'project + demo' ? 'Saved and demo walls · preview only' :
+          source === 'project + fixtures' ? 'Saved wall and fixture pixels · preview only' :
+          source === 'project + matrix' ? 'Saved wall and programmed matrix · preview only' :
           source === 'matrix program' ? 'Programmed matrix' :
-          useWall ? 'Fixture pixels · no shared demo wall at this time' : 'Fixture pixels';
+          useWall ? 'Fixture pixels · no shared wall at this time' : 'Fixture pixels';
         const badge = get('wall-source');
         if (badge.textContent !== description) badge.textContent = description;
         painted = a;

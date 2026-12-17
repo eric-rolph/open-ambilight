@@ -1,6 +1,9 @@
 in vec2 vUV;
 #ifdef STAGE
 flat in int face;
+in vec2 tileCoord;
+flat in float tileLevel;
+uniform bool usePlot;
 layout(location=1) out vec4 geometry;
 #endif
 layout(location=0) out vec4 base;
@@ -536,12 +539,12 @@ float weightFor(int i){
 void main(){
     vec2 uv=vUV;
 #ifdef STAGE
-    vec2 coord=uv*wallSize.xy;
+    vec2 coord=usePlot ? tileCoord : uv*wallSize.xy;
     vec2 edge=abs(fract(coord)-.5);
     vec2 px=max(fwidth(coord),vec2(.001));
     vec2 border=smoothstep(.5-px,vec2(.5),edge)*min(vec2(1.),.006/px);
     float seam=max(border.x,border.y);
-    if(face!=0 || gain==0.){
+    if(face!=0 || gain==0. || tileLevel==0.){
         geometry=vec4(.5,.5,0.,3./255.);
         base=vec4(vec3(.14,.15,.18)*(1.-.85*max(border.x*px.x,border.y*px.y)/.006),1.);
         return;
@@ -597,6 +600,6 @@ void main(){
     if(maskMode==2) color*=smoothstep(.16,.4,length(p*vec2(1.,.83)+vec2(0.,.24)));
     base=vec4(clamp(color*gain*(1.+.15*m.x*(1.-sourceMix)),0.,1.),1.);
 #ifdef STAGE
-    base.rgb*=1.-seam;
+    base.rgb*=tileLevel*(1.-seam);
 #endif
 }
