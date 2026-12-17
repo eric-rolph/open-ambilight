@@ -265,13 +265,57 @@ def run(page, base):
     retained, = report['unmatchedStudio']
     assert retained['decision'] == 'keep' and retained['name'] == before['fixtures'][1]['name']
     prepare()
-    # A replacement approved for one identity must not survive unlinking it.
+    # Preserve dormant Keep decisions across a second score and let the
+    # operator release one even when the visible score leaves the cue alone.
+    q('#mi-ribbon button').nth(1).click()
+    q('#mi-keep').check()
+    q('#mi-score').select_option('')
+    expect(q('#mi-scoreboard')).to_be_hidden()
+    expect(q('#mi-ribbon button')).to_have_count(0)
+    expect(q('#mi-apply')).to_be_disabled()
+    q('#mi-prepare').click()
+    expect(q('#mi-ready')).to_contain_text('0 cues rescored')
+    expect(q('#mi-proof')).to_contain_text('1 already unchanged')
+    q('#mi-originals summary').click()
+    expect(q('#mi-held-cues li')).to_contain_text(before['cues'][1]['name'])
+    q('#mi-held-cues button').click()
+    expect(q('#mi-originals')).to_be_hidden()
+    expect(q('#mi-proof')).not_to_contain_text('already unchanged')
+    # Unlinking a pairing invalidates its replacement and the prepared
+    # review. An independent replacement on a verified ID stays staged.
+    q('#mi-unit').select_option(index=2)
+    q('#mi-mode').select_option('rivale-42')
+    q('#mi-add-mode').click()
+    expect(q('#mi-picks li')).to_have_count(2)
+    q('#mi-sections').click()
+    q('#ss-fill').click()
+    q('#ss-parts button').nth(1).click()
+    q('#ss-style').select_option('lagoon')
+    q('#ss-pin').check()
+    q('#ss-stage').click()
+    q('#mi-prepare').click()
+    expect(q('#mi-ready')).to_contain_text('2 replacements')
     moved.select_option('')
     expect(q('#mi-apply')).to_be_disabled()
     resolve()
+    expect(q('#mi-omitted')).to_contain_text(before['fixtures'][0]['name'])
+    expect(q('#mi-scoreboard')).to_be_hidden()
+    expect(q('#mi-apply')).to_be_disabled()
+    expect(q('#mi-picks li')).to_have_count(1)
+    expect(q('#mi-picks li')).to_have_attribute('data-fixture-id', before['fixtures'][2]['id'])
+    expect(q('#mi-score')).to_have_value('sections')
+    with page.expect_download() as paired:
+        q('#mi-save-review').click()
+    decision = json.loads(paired.value.path().read_bytes())['production']
+    assert decision['choices'] == [[before['fixtures'][2]['id'], 'rivale-42']]
+    assert decision['sections'][1]['style'] == 'lagoon' and decision['sections'][1]['pinned']
+    q('#mi-picks li button').click()
     expect(q('#mi-picks li')).to_have_count(0)
+    print('PASS dormant original released, reassigned mode cleared, independent mode and pinned style preserved.')
     prepare()
-    q('#mi-impact').click()
+    expect(q('#mi-omitted')).to_be_hidden()
+    if not q('#mi-audition').evaluate('e => e.open'):
+        q('#mi-impact').click()
     expect(q('#mi-before')).to_be_visible()
     expect(q('#mi-after')).to_be_visible()
     expect(q('#mi-delta')).to_contain_text('23 released')
@@ -396,6 +440,15 @@ def run(page, base):
             q(locator).screenshot(path=Path(dest) / (name + '.png'))
 
     returned = revise(incoming, missing)
+    # Nightfall now uses every head in explicit layer selections. Model a
+    # locally unprogrammed spare for this removal exercise only. Head #2
+    # retains its masks and must stay protected from removal.
+    spare_id = before['fixtures'][3]['id']
+    for cue in before['cues']:
+        for layer in cue['layers']:
+            if spare_id in layer.get('mask', []):
+                assert len(layer['mask']) > 1
+                layer['mask'].remove(spare_id)
     before['fixtures'][3]['name'] = 'Special · local edit'
     before['fixtures'][3]['circuit'] = 'Stage left'
     open_revision(before, returned)

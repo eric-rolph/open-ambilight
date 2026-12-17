@@ -165,7 +165,14 @@ export function openMvrImport(
          <button type="button" id="mi-save-review" class="box">Save CAD review</button>
          <button type="button" id="mi-resume-review" class="box">Resume review…</button>
          <input type="file" id="mi-review-file" accept=".json" hidden>
-         <small id="mi-review-state" role="status">Saves matching and drawing choices only. Keep the Studio show and MVR files separately.</small>
+         <label id="mi-scope" hidden><input type="checkbox" id="mi-include-production" checked> Include equipment and score</label>
+         <small id="mi-review-state" role="status"></small>
+         <button type="button" id="mi-jump-review" class="box" hidden>Review equipment and score ↓</button>
+         <div id="mi-replace" hidden role="group" aria-labelledby="mi-replace-summary">
+           <span id="mi-replace-summary"></span>
+           <button type="button" id="mi-keep-review" class="box">Keep current draft</button>
+           <button type="button" id="mi-replace-review" class="box">Replace current draft</button>
+         </div>
        </div>
     </div>
     <div id="mi-pairing" hidden></div>
@@ -281,7 +288,7 @@ export function openMvrImport(
       cue.focus({ preventScroll: true });
       audition.scrollIntoView({ block: 'nearest' });
     });
-    const pairs = pairing && pairingPanel(el('pairing'), show, study, pairing, file.name, cad.excluded, (repaired) => {
+    const pairs = pairing && pairingPanel(el('pairing'), show, study, pairing, file.name, cad.excluded, (repaired, changedId) => {
       cadPage = 0;
       if (repaired) {
         for (const row of repaired) {
@@ -292,7 +299,7 @@ export function openMvrImport(
         cad.decisions.clear();
         cad.excluded.clear();
       }
-      production.resetPairs();
+      production.resetPairs(repaired, changedId);
       refresh();
     }, () => refresh());
     function compareCue() {
@@ -482,58 +489,130 @@ export function openMvrImport(
       listEdits(all);
     }
     let revision = 0;
+    type VerifiedReview = Awaited<ReturnType<typeof readCadReview>>;
     const reviewState = el('review-state');
-    const reviewHelp = reviewState.textContent;
     const reviewInput = el<HTMLInputElement>('review-file');
+    const include = el<HTMLInputElement>('include-production');
+    const brief = el<HTMLInputElement>('brief');
+    const replaceBox = el('replace');
     let readingReview = false;
+    let incoming: VerifiedReview | undefined;
+    let canApply = false;
     function reviewControls() {
-      button('save-review').disabled = button('resume-review').disabled = readingReview || baseReading || !!baseError;
+      const busy = readingReview || baseReading || !!baseError || production.busy || !!incoming;
+      button('save-review').disabled = button('resume-review').disabled = include.disabled = busy;
+      el('scope').hidden = !production.hasManualProposal || production.busy;
+      if (!production.hasManualProposal) include.checked = true;
+      target.disabled = !canApply || readingReview || !!incoming;
     }
+    function reviewHelp() {
+      if (production.busy) return 'Wait for the revision or suggestion before saving.';
+      if (!production.hasManualProposal) return 'Saves drawing choices. Keep your show and MVR files separately.';
+      if (!include.checked) return 'Drawing only. Equipment and score edits will be omitted.';
+      return 'Includes fixture and cue IDs. Keep the show and drawings separately. Briefs and approvals stay private.';
+    }
+    function contents(saved: VerifiedReview['production']) {
+      if (!saved) return 'Drawing only';
+      const count = (n: number, label: string) => n + ' ' + label + (n === 1 ? '' : 's');
+      const parts = saved.sections;
+      const score = parts
+        ? count(parts.length, 'section') + ' (' + parts.filter(p => p.pinned).length + ' pinned)'
+        : saved.style ? 'one lighting score' : 'current lighting';
+      return [count(saved.choices.size, 'mode change'), score, count(saved.originalLooks.size, 'original look') + ' kept'].join(' · ');
+    }
+    function dismiss() {
+      incoming = undefined;
+      replaceBox.hidden = true;
+    }
+    function restore(result: VerifiedReview) {
+      dismiss();
+      if (pairing && result.pairing) {
+        pairing.picks = result.pairing.picks;
+        pairing.templates!.clear();
+        pairing.supports!.clear();
+        pairing.retire!.clear();
+        pairing.discard!.clear();
+        for (const [i, t] of result.pairing.templates ?? []) pairing.templates!.set(i, t);
+        for (const [i, t] of result.pairing.supports ?? []) pairing.supports!.set(i, t);
+        for (const i of result.pairing.retire ?? []) pairing.retire!.add(i);
+        pairing.retain = result.pairing.retain;
+      }
+      for (const field of Object.keys(cadFields) as CadField[]) {
+        cad[field] = result[field];
+        host.querySelector<HTMLInputElement>('[data-cad="' + field + '"]')!.checked = result[field];
+      }
+      el<HTMLInputElement>('reaim').checked = cad.reaim = result.reaim;
+      cad.decisions = result.decisions;
+      cad.excluded.clear();
+      for (const i of result.excluded) cad.excluded.add(i);
+      cadPage = 0;
+      include.checked = true;
+      production.restore(result.production);
+      pairs?.redraw();
+      refresh();
+      button('jump-review').hidden = !result.production;
+      reviewState.textContent = 'Restored drawing choices. ' + (result.production
+        ? contents(result.production) + '. Prepare the revision again before applying.'
+        : 'Review the patch before applying.');
+    }
+    button('jump-review').onclick = () => {
+      const panel = el<HTMLDetailsElement>('production');
+      panel.open = true;
+      panel.querySelector('summary')?.focus({ preventScroll: true });
+      panel.scrollIntoView({ block: 'start' });
+    };
+    brief.addEventListener('input', () => {
+      if (!incoming && !readingReview) return;
+      revision++;
+      dismiss();
+      reviewControls();
+      reviewState.textContent = 'Direction changed. Resume again to replace your draft.';
+    });
+    button('replace-review').onclick = () => {
+      if (incoming) restore(incoming);
+      button('resume-review').focus();
+    };
+    button('keep-review').onclick = () => {
+      dismiss();
+      reviewControls();
+      reviewState.textContent = 'Kept your current draft.';
+      button('resume-review').focus();
+    };
+    include.onchange = () => {
+      reviewState.classList.remove('mi-alert');
+      button('jump-review').hidden = true;
+      reviewState.textContent = reviewHelp();
+    };
     async function transferReview(saved?: File) {
-      if (readingReview || baseReading || baseError || mode !== 'cad') return;
+      if (button('save-review').disabled || mode !== 'cad') return;
       const start = revision;
-      const current = () => !controller.signal.aborted && host.isConnected && start === revision;
+      const current = () => !controller.signal.aborted && host.isConnected && dialog.open && start === revision;
+      button('jump-review').hidden = true;
       readingReview = true;
       reviewControls();
       reviewState.textContent = saved ? 'Verifying the show and drawings…' : 'Preparing the review…';
       reviewState.classList.remove('mi-alert');
       try {
         if (!saved) {
-          const text = await saveCadReview(show, study, cad);
+          const proposal = include.checked ? production.draft() : undefined;
+          const text = await saveCadReview(show, study, cad, proposal, proposal ? song() : undefined);
           if (!current()) return;
-          download('Drawing review.cad.json', text, 'application/json');
-          reviewState.textContent = 'Drawing choices exported. Reopen the same show and drawings to resume.';
+          download((proposal ? 'Production' : 'Drawing') + ' review.cad.json', text, 'application/json');
+          reviewState.textContent = 'Exported. ' + contents(proposal) + '. Reopen the same show and drawings to resume.';
           return;
         }
         if (saved.size > maxCadReviewBytes) throw Error('Choose a CAD review up to 8 MiB.');
-        const result = await readCadReview(await saved.text(), show, study, cad.base);
+        const result = await readCadReview(await saved.text(), show, study, cad.base, song());
         if (!current()) return;
-        if (production.hasManualProposal)
-          throw Error('Finish or reset the equipment and score proposal before resuming a drawing review.');
-        if (pairing && result.pairing) {
-          pairing.picks = result.pairing.picks;
-          pairing.templates!.clear();
-          pairing.supports!.clear();
-          pairing.retire!.clear();
-          pairing.discard!.clear();
-          for (const [i, t] of result.pairing.templates ?? []) pairing.templates!.set(i, t);
-          for (const [i, t] of result.pairing.supports ?? []) pairing.supports!.set(i, t);
-          for (const i of result.pairing.retire ?? []) pairing.retire!.add(i);
-          pairing.retain = result.pairing.retain;
-        }
-        for (const field of Object.keys(cadFields) as CadField[]) {
-          cad[field] = result[field];
-          host.querySelector<HTMLInputElement>('[data-cad="' + field + '"]')!.checked = result[field];
-        }
-        el<HTMLInputElement>('reaim').checked = cad.reaim = result.reaim;
-        cad.decisions = result.decisions;
-        cad.excluded.clear();
-        for (const i of result.excluded) cad.excluded.add(i);
-        cadPage = 0;
-        production.resetPairs();
-        pairs?.redraw();
-        refresh();
-        reviewState.textContent = 'Restored drawing choices. Review the patch and prepare any replacements or score again before applying.';
+        if (!!pairing !== !!result.pairing) throw Error('Invalid CAD review for this fixture matching mode.');
+        if (production.hasManualProposal || brief.value.trim()) {
+          incoming = result;
+          reviewState.textContent = 'Verified. Choose a draft to continue.';
+          el('replace-summary').textContent = contents(result.production) +
+            '. Replacing clears current drawing choices, equipment edits, score and brief.';
+          replaceBox.hidden = false;
+          button('keep-review').focus();
+        } else restore(result);
       } catch (error) {
         if (current()) {
           reviewState.textContent = errorText(error);
@@ -553,8 +632,7 @@ export function openMvrImport(
     };
     function refresh(preserve = false) {
       revision++;
-      reviewControls();
-      reviewState.textContent = readingReview ? 'Drawing choices changed. Retry the review file.' : reviewHelp;
+      dismiss();
       reviewState.classList.remove('mi-alert');
       simulation = undefined;
       if (!preserve) auditionAdded.checked = false;
@@ -816,6 +894,10 @@ export function openMvrImport(
         el('summary').textContent = errorText(error);
         el('summary').className = baseReading ? '' : 'mi-alert';
       }
+      button('jump-review').hidden = true;
+      canApply = !target.disabled;
+      reviewControls();
+      reviewState.textContent = readingReview ? 'Draft changed. Retry the review file.' : reviewHelp();
       draw();
     }
     const picker = el<HTMLInputElement>('base');
@@ -948,6 +1030,7 @@ export function openMvrImport(
       } catch (error) {
         el('summary').className = 'mi-alert';
         el('summary').textContent = errorText(error);
+        canApply = false;
         target.disabled = true;
       }
     };

@@ -17,7 +17,7 @@ export function pairingPanel(
   decisions: PairingDecisions,
   source: string,
   excluded: ReadonlySet<number>,
-  changed: (repaired?: number[]) => void,
+  changed: (repaired?: number[], changedId?: string) => void,
   refresh: () => void,
 ) {
   const rig = study.rig!;
@@ -137,7 +137,10 @@ export function pairingPanel(
         discard.clear();
         decisions.retain = false;
         render(i);
-        changed([key, decisions.picks.get(i)].filter((id): id is number => typeof id === 'number'));
+        changed(
+          [key, decisions.picks.get(i)].filter((id): id is number => typeof id === 'number'),
+          key === 'add' || select.value === 'add' ? link.uuid : undefined,
+        );
       };
       label.append(select);
       if (typeof key === 'number') {
@@ -166,7 +169,7 @@ export function pairingPanel(
           root
             .querySelector<HTMLSelectElement>('[data-template="' + i + '"]')
             ?.focus({ preventScroll: true });
-          changed([]);
+          changed([], link.uuid);
         };
         const hint = document.createElement('small');
         hint.textContent =
@@ -240,7 +243,7 @@ export function pairingPanel(
         else retire.delete(i);
         decisions.retain = false;
         render(undefined, i);
-        changed([]);
+        changed([], show.fixtures[i].id);
       };
       if (retire.has(i) && edits.length) {
         const warning = document.createElement('label');

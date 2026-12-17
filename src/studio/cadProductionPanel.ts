@@ -1,7 +1,8 @@
 import { mountModeReview } from './cadModeReview';
 import { mountCadMarkReview } from './cadMarkReview';
 import { openSectionDesk } from './sectionDesk';
-import type { Passage } from './sectionScore';
+import { assignSuggestions, groupSections, inferMoment, resumeSections, sectionMusic, type Passage } from './sectionScore';
+import type { CadProductionDraft } from './cadProductionDraft';
 import { cadAlternatives, cadReplacements } from './cadReplacements';
 import {
   chooseProductionCues,
@@ -58,6 +59,7 @@ export const productionControls = `<details id="mi-production" hidden>
     <button type="button" class="box" id="mi-add-mode">Add replacement</button>
   </div>
   <div id="mi-mode-review" hidden></div>
+  <p class="mi-alert" id="mi-omitted" role="status" hidden></p>
   <ul id="mi-picks" hidden></ul>
   <div id="mi-mute" hidden>Replacements keep their address and start muted. Check channel resolution and optics before enabling output.</div>
   <div class="mi-scoring">
@@ -77,6 +79,11 @@ export const productionControls = `<details id="mi-production" hidden>
     <p id="mi-reply" role="status"></p>
   </details>
   <div id="mi-ready" role="status"></div>
+  <details id="mi-originals" hidden>
+    <summary></summary>
+    <small>These cues keep their original lighting through future drafts in this review, even when the current score leaves them unchanged.</small>
+    <ul id="mi-held-cues"></ul>
+  </details>
   <div id="mi-scoreboard" hidden>
     <div class="mi-title"><strong id="mi-decision"></strong><small>Choose a cue to compare its lighting</small></div>
     <div id="mi-ribbon" role="group" aria-label="Score by cue"></div>
@@ -166,12 +173,13 @@ export function productionPanel(
   const originalLooks = new Set<string>();
   const required = new Map<string, string>();
   const labels = new Map<string, string>();
+  const omitted = new Map<string, string>();
   let changes: ProductionReview['changes'] = [];
   let review: ProductionReview | undefined, proposed: Show | undefined, cad: Show | undefined;
   let request: AbortController | undefined,
     initialized = false;
   let asking = false;
-  const needsReview = () => !!(choices.size || score.value || request);
+  const needsReview = () => !!(choices.size || score.value || originalLooks.size || request);
   function cancel() {
     request?.abort();
     request = undefined;
@@ -181,10 +189,16 @@ export function productionPanel(
   }
   function clearReview() {
     held.clear();
+    changes = [];
     review = undefined;
     proposed = undefined;
     updateRehearsal();
+    ribbon.replaceChildren();
+    keep.checked = false;
+    keep.onchange = null;
     look.hidden = true;
+    find('fields').replaceChildren();
+    find('decision').textContent = find('proof').textContent = '';
     find('scoreboard').hidden = true;
     status.textContent = '';
     status.className = '';
@@ -215,7 +229,7 @@ export function productionPanel(
       new Option(alternatives.length ? 'Choose a compatible mode' : 'No matching factory mode', ''),
       ...alternatives.map((a) => new Option(a.label, a.key)),
     );
-    mode.disabled = required.has(f?.id) || !alternatives.length;
+    mode.disabled = !cad || required.has(f?.id) || !alternatives.length;
     add.disabled = true;
     add.textContent = required.has(f?.id)
       ? 'From drawing'
@@ -225,12 +239,24 @@ export function productionPanel(
     refreshModes();
   }
   function renderPicks() {
+    const note = find('omitted');
+    note.hidden = !omitted.size;
+    note.textContent = omitted.size
+      ? 'Pairing changed. Manual replacements cleared for ' + Array.from(omitted.values()).join(', ') + '. Review these fixtures again.'
+      : '';
     const items: HTMLElement[] = [];
     for (const f of (cad ?? original).fixtures) {
-      if (!choices.has(f.id)) continue;
+      const key = choices.get(f.id);
+      if (!key) continue;
+      if (!labels.has(f.id)) {
+        const candidate = cadAlternatives(f, true).find((option) => option.key === key);
+        if (candidate) labels.set(f.id, candidate.label);
+      }
       const li = document.createElement('li');
+      li.dataset.fixtureId = f.id;
+      li.dataset.modeKey = key;
       li.innerHTML =
-        '<span><b>' + esc(f.name) + '</b> · ' + esc(unitTitle(f)) + ' → ' + esc(labels.get(f.id)) + '</span>';
+        '<span><b>' + esc(f.name) + '</b> · ' + esc(unitTitle(f)) + ' → ' + esc(labels.get(f.id) ?? 'Review unavailable mode') + '</span>';
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.textContent = 'Remove';
@@ -254,8 +280,7 @@ export function productionPanel(
     picks.hidden = find('mute').hidden = !choices.size;
     unitOptions();
   }
-  function listFixtures() {
-    const selected = unit.value;
+  function listFixtures(selected = unit.value) {
     unit.replaceChildren(
       ...(cad ?? original).fixtures.map(
         (f, i) => new Option(i + 1 + ' · ' + f.name + ' / ' + unitTitle(f), f.id),
@@ -272,11 +297,12 @@ export function productionPanel(
   };
   unit.onchange = unitOptions;
   mode.onchange = () => {
-    add.disabled = !mode.value || choices.get(unit.value) === mode.value;
+    add.disabled = mode.disabled || !mode.value || choices.get(unit.value) === mode.value;
     refreshModes();
   };
   add.onclick = () => {
-    if (!unit.value || !mode.value || required.has(unit.value)) return;
+    if (!cad || !unit.value || !mode.value || required.has(unit.value)) return;
+    omitted.delete(unit.value);
     choices.set(unit.value, mode.value);
     labels.set(unit.value, mode.selectedOptions[0].text);
     renderPicks();
@@ -286,6 +312,14 @@ export function productionPanel(
     parts = undefined;
     score.querySelector('option[value="sections"]')?.remove();
     sectionButton.textContent = 'Score by section';
+  }
+  function setSections(selection: Passage[]) {
+    parts = selection;
+    let option = score.querySelector<HTMLOptionElement>('option[value="sections"]');
+    if (!option) score.add((option = new Option('', 'sections')));
+    option.textContent = 'Custom · ' + parts.length + ' sections';
+    score.value = 'sections';
+    sectionButton.textContent = 'Edit sections';
   }
   score.onchange = () => {
     if (score.value !== 'sections') resetSections();
@@ -306,12 +340,7 @@ export function productionPanel(
         cad: true,
         current: () => !signal.aborted && source === cad && !request && !!host.closest('dialog')?.open,
         stage(selection) {
-          parts = selection;
-          let option = score.querySelector<HTMLOptionElement>('option[value="sections"]');
-          if (!option) score.add((option = new Option('', 'sections')));
-          option.textContent = 'Custom · ' + parts.length + ' sections';
-          score.value = 'sections';
-          sectionButton.textContent = 'Edit sections';
+          setSections(selection);
           changed();
         },
       });
@@ -326,6 +355,7 @@ export function productionPanel(
         labels.delete(id);
       }
     originalLooks.clear();
+    omitted.clear();
     resetSections();
     score.value = '';
     renderPicks();
@@ -361,7 +391,8 @@ export function productionPanel(
       review.retained.length +
       ' cues with protected programming · ' +
       held.size +
-      ' original looks selected' +
+      (held.size === 1 ? ' original look selected' : ' original looks selected') +
+      (originalLooks.size > held.size ? ' · ' + (originalLooks.size - held.size) + ' already unchanged' : '') +
       (retargeted
         ? ' · Updated pickup colors in ' + retargeted + (retargeted === 1 ? ' earlier cue' : ' earlier cues')
         : '');
@@ -385,8 +416,64 @@ export function productionPanel(
     );
   }
 
+  function changeOriginal(index: number, retain: boolean) {
+    const id = original.cues[index].id;
+    try {
+      // Resolve the entire new selection before recording the decision. A
+      // failed recomposition must leave the last prepared preview intact.
+      if (review?.changed.has(index)) {
+        const next = new Set(held);
+        if (retain) next.add(index);
+        else next.delete(index);
+        proposed = chooseProductionCues(review, next);
+        if (retain) held.add(index);
+        else held.delete(index);
+      }
+      if (retain) originalLooks.add(id);
+      else originalLooks.delete(id);
+      if (request) cancel();
+      if (!needsReview()) clearReview();
+      else renderDecision();
+      refresh();
+    } catch (e) {
+      keep.checked = held.has(index);
+      error(e);
+    }
+  }
+  function renderOriginals() {
+    const panel = find<HTMLDetailsElement>('originals');
+    const list = find('held-cues');
+    panel.hidden = !originalLooks.size;
+    panel.querySelector('summary')!.textContent = 'Keep original lighting · ' + originalLooks.size;
+    const entries: HTMLElement[] = [];
+    if (originalLooks.size) {
+      original.cues.forEach((cue, index) => {
+        if (!originalLooks.has(cue.id)) return;
+        const li = document.createElement('li');
+        const label = 'Cue ' + callNumber(cue, index) + ' · ' + cue.name;
+        const text = document.createElement('span');
+        text.textContent = label;
+        const release = document.createElement('button');
+        release.type = 'button';
+        release.textContent = 'Release';
+        release.setAttribute('aria-label', 'Release original lighting for ' + label);
+        release.disabled = !!request;
+        const row = entries.length;
+        release.onclick = () => {
+          changeOriginal(index, false);
+          const next = list.children[row] ?? list.lastElementChild;
+          (next?.querySelector('button') ?? (panel.hidden ? score : panel.querySelector('summary')))?.focus();
+        };
+        li.append(text, release);
+        entries.push(li);
+      });
+    }
+    list.replaceChildren(...entries);
+  }
+
   function selected(index?: number) {
     look.hidden = true;
+    keep.onchange = null;
     if (!review) return;
     ribbon.querySelector('[aria-current]')?.removeAttribute('aria-current');
     if (index === undefined) return;
@@ -425,24 +512,7 @@ export function productionPanel(
             '</b></div>',
         )
         .join('');
-    keep.onchange = () => {
-      if (!review) return;
-      if (keep.checked) held.add(index);
-      else held.delete(index);
-      try {
-        proposed = chooseProductionCues(review, held);
-        const id = review.show.cues[index].id;
-        if (keep.checked) originalLooks.add(id);
-        else originalLooks.delete(id);
-        renderDecision();
-        refresh();
-      } catch (e) {
-        if (keep.checked) held.delete(index);
-        else held.add(index);
-        keep.checked = held.has(index);
-        error(e);
-      }
-    };
+    keep.onchange = () => changeOriginal(index, keep.checked);
   }
   function error(e: unknown) {
     status.textContent = e instanceof Error ? e.message : 'Could not prepare the revision.';
@@ -464,6 +534,18 @@ export function productionPanel(
   };
   function run(ask: boolean) {
     if (!cad || request) return;
+    const analysis = music();
+    let sections = parts;
+    // A single-style model suggestion must also respect pins from a score
+    // already applied to this show, even before opening the section editor.
+    if (ask && !sections && cad.cues.some((cue) => cue.scoreOrigin?.pinned)) {
+      const map = sectionMusic(cad, analysis);
+      sections = resumeSections(cad, groupSections(map?.moments ?? cad.cues.map(inferMoment), cad.duration));
+    }
+    if (ask && sections?.every((part) => part.pinned)) {
+      find('reply').textContent = 'All sections are pinned. Unpin a section before asking for suggestions.';
+      return;
+    }
     const direction = brief.value.trim();
     if (ask && !direction) {
       brief.focus();
@@ -511,11 +593,13 @@ export function productionPanel(
             );
             if (!valid()) return;
             const style = readScoreStyle(reply);
-            if (score.value !== style) clearReview();
-            resetSections();
-            score.value = style;
+            clearReview();
+            if (sections) setSections(assignSuggestions(sections, sections.map(() => style), 'model'));
+            else score.value = style;
             find('reply').textContent =
-              'Suggested ' + styles[style] + '. Adjust the style or prepare the revision.';
+              'Suggested ' + styles[style] +
+              (sections ? ' for unpinned sections. Edit sections or prepare the revision.' :
+                '. Adjust the style or prepare the revision.');
           } else {
             const next = data.review;
             for (const i of next.changed) {
@@ -537,7 +621,7 @@ export function productionPanel(
         choices,
         style: parts ? '' : score.value,
         sections: parts,
-        music: music(),
+        music: analysis,
         suggest: ask,
       } satisfies Request);
     } catch (e) {
@@ -549,27 +633,83 @@ export function productionPanel(
     if (asking) cancelSuggestion();
     else run(true);
   };
+  function omitMode(id: string) {
+    if (!choices.has(id)) return;
+    const fixture = (cad ?? original).fixtures.find((f) => f.id === id);
+    omitted.set(id, (fixture?.name ?? id) + ' (' + choices.get(id) + ')');
+    choices.delete(id);
+    labels.delete(id);
+    root.open = true;
+  }
+  function clearRequired() {
+    for (const id of required.keys()) {
+      choices.delete(id);
+      labels.delete(id);
+    }
+    required.clear();
+  }
+  let reloadFixtures = false;
   return {
     invalidate: clear,
-    resetPairs() {
+    get busy() {
+      return !!request;
+    },
+    draft(): CadProductionDraft | undefined {
+      if (request) throw Error('Wait for the current revision or suggestion before saving.');
+      const manual = new Map([...choices].filter(([id]) => !required.has(id)));
+      if (!manual.size && !score.value && !originalLooks.size) return;
+      return {
+        choices: manual,
+        style: parts ? '' : score.value,
+        ...(parts && { sections: structuredClone(parts) }),
+        originalLooks: new Set(originalLooks),
+      };
+    },
+    // readCadReview verified this intent against the resolved drawing. Rebuild
+    // labels on the next update so added fixtures use their reconciled IDs.
+    // No previous approval, request or virtual playback survives a restore.
+    restore(saved?: CadProductionDraft) {
       clear();
       choices.clear();
       labels.clear();
       required.clear();
+      originalLooks.clear();
+      omitted.clear();
+      resetSections();
+      score.value = saved?.style ?? '';
+      brief.value = '';
+      ai.open = false;
+      find<HTMLDetailsElement>('originals').open = false;
+      if (saved) {
+        for (const [id, key] of saved.choices) choices.set(id, key);
+        for (const id of saved.originalLooks) originalLooks.add(id);
+        if (saved.sections) setSections(structuredClone(saved.sections));
+        root.open = true;
+      }
+      reloadFixtures = true;
+    },
+    resetPairs(repaired?: number[], changedId?: string) {
+      clear();
+      clearRequired();
+      // An unlinked unit can return later under the same fixture ID. Require
+      // a new choice for that unit, while keeping unrelated manual work.
+      if (repaired) {
+        for (const row of repaired) omitMode(original.fixtures[row].id);
+        if (changedId) omitMode(changedId);
+      } else {
+        for (const id of choices.keys()) omitMode(id);
+      }
       renderPicks();
     },
     requireModes(modes: ReadonlyMap<string, string>) {
       if (modes.size === required.size && [...modes].every(([id, key]) => required.get(id) === key)) return;
       clear();
-      for (const id of required.keys()) {
-        choices.delete(id);
-        labels.delete(id);
-      }
-      required.clear();
+      clearRequired();
       for (const [id, key] of modes) {
         const fixture = original.fixtures.find((f) => f.id === id)!;
         const candidate = cadAlternatives(fixture, true).find((c) => c.key === key);
         if (!candidate) throw Error('Verify the new mode in Patch before using this drawing.');
+        omitMode(id);
         required.set(id, key);
         choices.set(id, key);
         labels.set(id, candidate.label);
@@ -603,22 +743,28 @@ export function productionPanel(
     },
     update(enabled: boolean, source?: Show) {
       root.hidden = !enabled;
+      const available = !!cad;
       const index = unit.selectedIndex;
       const previous = (cad ?? original).fixtures;
       cad = source;
       const current = (cad ?? original).fixtures;
-      if (
+      if (reloadFixtures) {
+        initialized = true;
+        reloadFixtures = false;
+        listFixtures(choices.keys().next().value ?? '');
+      } else if (
         initialized &&
         (previous.length !== current.length ||
           previous.some((f, i) => current[i].id !== f.id || current[i].name !== f.name))
       )
         listFixtures();
-      else if (initialized && previous[index]?.dmxChannel !== current[index]?.dmxChannel) unitOptions();
+      else if (initialized && (available !== !!cad || previous[index]?.dmxChannel !== current[index]?.dmxChannel)) unitOptions();
       else refreshModes();
+      renderOriginals();
       sectionButton.disabled = !cad || !!request;
-      prepare.disabled = !cad || !!request || !(choices.size || score.value) || !!review;
+      prepare.disabled = !cad || !!request || !needsReview() || !!review;
       suggest.disabled = !cad || (!!request && !asking);
-      button('clear').hidden = !needsReview() && !originalLooks.size;
+      button('clear').hidden = !needsReview() && !omitted.size;
       if (!review) {
         find('badge').textContent = needsReview() ? 'Review pending' : 'Optional';
         status.textContent = !cad
@@ -627,7 +773,7 @@ export function productionPanel(
             ? 'Preparing a detached preview…'
             : needsReview()
               ? 'Prepare the revision to compare your changes.' +
-                (originalLooks.size ? ' Keeping ' + originalLooks.size + ' original looks.' : '')
+                (originalLooks.size ? ' Keeping ' + originalLooks.size + (originalLooks.size === 1 ? ' original look.' : ' original looks.') : '')
               : 'Add a replacement or choose a new score. The original stays available for comparison.';
       }
     },

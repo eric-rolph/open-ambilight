@@ -72,6 +72,20 @@ dialog.mi-panel {
     align-items: center;
     gap: 6px;
   }
+  & #mi-replace {
+    display: flex;
+    align-items: center;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 9px;
+    border: 1px solid #857050;
+    border-radius: 6px;
+    background: #2c2724;
+  }
+  & #mi-replace-summary { flex: 1 1 240px; color: #ffdaae; }
+  & #mi-keep-review { color: var(--aqua); }
+  & #mi-scope { display: inline-flex; align-items: center; gap: 5px; }
   & #mi-review-state { flex: 1 1 260px; color: #c1d3da; }
   & #mi-review-state.mi-alert { color: #ffc78b; }
   & #mi-cad > div {
@@ -192,27 +206,30 @@ dialog.mi-panel {
     color: var(--aqua);
     border-color: #477682;
   }
-  & #mi-picks {
+  & :is(#mi-picks, #mi-held-cues) {
     list-style: none;
     padding: 0;
     margin: 0;
     max-height: 160px;
     overflow-y: auto;
   }
-  & #mi-picks li {
+  & :is(#mi-picks, #mi-held-cues) li {
     display: flex;
     gap: 6px;
     align-items: center;
     justify-content: space-between;
     border-block-start: 1px solid var(--border);
   }
-  & #mi-picks li > span {
+  & :is(#mi-picks, #mi-held-cues) li > span {
     min-width: 0;
   }
-  & #mi-picks button {
+  & :is(#mi-picks, #mi-held-cues) button {
     flex: none;
     color: #e9c2c1;
   }
+  & #mi-originals { margin-top: 8px; }
+  & #mi-originals summary { color: var(--aqua); cursor: pointer; }
+  & #mi-omitted,
   & #mi-mute {
     color: #ffcc98;
     font-size: 12px;
