@@ -119,6 +119,9 @@ function describe(row: PatchRow) {
       const label = optic.key === 'iris' ? 'Iris' : 'Frost';
       controls.add(label + (optic.fine !== undefined ? ' 16-bit' : optic.stops ? ' stops' : ''));
     } else if (role === 'shutterOpen') controls.add('Shutter gate');
+    else if (role === 'strobe') controls.add('Strobe / shutter');
+    else if (role === 'beamDimmer') controls.add('Hybrid strobe beam');
+    else if (role === 'panSpin' || role === 'tiltSpin') controls.add('360° continuous spin');
     else if (isFrameRole(role)) controls.add('Framing');
   });
   if (custom.mode.cells > 1) controls.add(`${custom.mode.cells} cells`);

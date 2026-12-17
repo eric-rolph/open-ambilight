@@ -1,4 +1,5 @@
 import type { Fixture, Venue } from './model';
+import { validateKineticConfig, type KineticConfig } from './kineticRig';
 
 // Metres from the front-left deck corner. Y is elevation, Z runs upstage.
 export type Point3 = [number, number, number];
@@ -7,6 +8,10 @@ export const pieceNames = {
   panel: 'Wall',
   house: 'House',
   truss: 'Truss',
+  arcTruss: 'Arc truss',
+  ringTruss: 'Halo ring',
+  ladder: 'Torm ladder',
+  polyFrame: 'Portal frame',
   cylinder: 'Column',
   stairs: 'Steps',
   mesh: 'Imported mesh',
@@ -28,6 +33,8 @@ export type SetPiece = {
   fixtureId?: string;
   /** Fixture IDs carried by this venue-relative piece, in hang order. */
   hung?: string[];
+  /** Optional automated hoist / kinetic pod choreography (rehearsal simulation). */
+  kinetic?: KineticConfig;
   mesh?: { vertices: number[]; indices: number[]; doubleSided?: boolean };
 };
 export const maxTriangles = 24000;
@@ -44,6 +51,10 @@ export function createPiece(kind: SetPiece['kind'], venue: Venue): SetPiece {
     panel: [4, 3, 0.12],
     house: [7, 5, 5],
     truss: [6, 0.36, 0.36],
+    arcTruss: [14, 0.42, 3.2],
+    ringTruss: [8, 0.42, 8],
+    ladder: [0.6, 4.8, 0.3],
+    polyFrame: [5.5, 5.5, 0.25],
     cylinder: [0.5, 3, 0.5],
     stairs: [2, 1.2, 2],
     mesh: [1, 1, 1],
@@ -58,7 +69,12 @@ export function createPiece(kind: SetPiece['kind'], venue: Venue): SetPiece {
     kind,
     name: pieceNames[kind],
     x: venue.width / 2,
-    y: kind === 'truss' ? venue.height * 0.8 : height / 2,
+    y:
+      kind === 'truss' || kind === 'arcTruss' || kind === 'ringTruss'
+        ? venue.height * 0.8
+        : kind === 'ladder' || kind === 'polyFrame'
+          ? venue.height * 0.58
+          : height / 2,
     z: venue.depth / 2,
     width,
     height,
@@ -66,7 +82,14 @@ export function createPiece(kind: SetPiece['kind'], venue: Venue): SetPiece {
     yaw: 0,
     pitch: 0,
     roll: 0,
-    color: kind === 'house' ? '#b1ab9e' : kind === 'truss' ? '#a4afc6' : '#777f99',
+    color:
+      kind === 'house'
+        ? '#b1ab9e'
+        : kind === 'truss' || kind === 'arcTruss' || kind === 'ringTruss' || kind === 'ladder'
+          ? '#a4afc6'
+          : kind === 'polyFrame'
+            ? '#d8e3f8'
+            : '#777f99',
   };
 }
 
@@ -158,6 +181,79 @@ export function triangles(p: SetPiece, center: Point3, emit: Emit) {
           box((e * len) / 2, 0, (s * dd) / 2, t, h, t);
           box((e * len) / 2, (s * dh) / 2, 0, t, t, d);
         }
+      }
+      break;
+    }
+    case 'arcTruss': {
+      // Curved overhead touring truss arch (Subtronics / Billy Strings / Brandi Carlile)
+      const segs = 12;
+      const t = Math.min(h, Math.max(0.18, d * 0.14), w * 0.04) * 0.22;
+      const chordH = h * 0.45;
+      const pt = (i: number) => {
+        const u = i / segs;
+        const a = (u - 0.5) * Math.PI;
+        return [0.5 * w * Math.sin(a), 0.5 * d * (Math.cos(a) - 0.5)] as const;
+      };
+      for (let i = 0; i < segs; i++) {
+        const [x0, z0] = pt(i);
+        const [x1, z1] = pt(i + 1);
+        const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+        const segLen = Math.hypot(x1 - x0, z1 - z0);
+        const ry = Math.atan2(z1 - z0, x1 - x0);
+        for (const s of [-1, 1]) {
+          box(mx, s * chordH, mz, segLen + t * 0.5, t, t, 1, 0, ry);
+        }
+        box(x0, 0, z0, t * 0.8, h, t * 0.8, 0.85);
+      }
+      const [xe, ze] = pt(segs);
+      box(xe, 0, ze, t * 0.8, h, t * 0.8, 0.85);
+      break;
+    }
+    case 'ringTruss': {
+      // 360° suspended circular Halo / UFO truss (Tame Impala / Coachella Quasar)
+      const segs = 18;
+      const t = Math.max(0.03, Math.min(h * 0.26, Math.min(w, d) * 0.04));
+      const rx = w * 0.5, rz = d * 0.5;
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i * Math.PI * 2) / segs;
+        const a1 = ((i + 1) * Math.PI * 2) / segs;
+        const x0 = rx * Math.cos(a0), z0 = rz * Math.sin(a0);
+        const x1 = rx * Math.cos(a1), z1 = rz * Math.sin(a1);
+        const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+        const segLen = Math.hypot(x1 - x0, z1 - z0);
+        const ry = Math.atan2(z1 - z0, x1 - x0);
+        for (const s of [-1, 1]) {
+          box(mx, s * h * 0.42, mz, segLen + t * 0.4, t, t, 1, 0, ry);
+        }
+        box(x0, 0, z0, t * 0.75, h * 0.9, t * 0.75, 0.82);
+      }
+      break;
+    }
+    case 'ladder': {
+      // Vertical hanging chandelier / torm dropper truss (Excision / Red Rocks towers)
+      const t = Math.max(0.025, Math.min(w, d) * 0.14);
+      for (const s of [-1, 1]) {
+        box(s * (w * 0.5 - t * 0.5), 0, 0, t, h, t, 1);
+      }
+      const rungs = Math.max(3, Math.min(10, Math.round(h / 0.75)));
+      for (let i = 0; i < rungs; i++) {
+        const y = -h * 0.5 + (h * i) / (rungs - 1);
+        box(0, y, 0, w, t * 0.85, t * 0.85, 0.88);
+      }
+      break;
+    }
+    case 'polyFrame': {
+      // Sculptural hexagonal portal frame (ODESZA / Excision / Khruangbin / Dom Dolla)
+      const sides = 6;
+      const t = Math.max(0.04, Math.min(w, h) * 0.045);
+      const rx = w * 0.5, ry = h * 0.5;
+      for (let i = 0; i < sides; i++) {
+        const a0 = (i * Math.PI * 2) / sides;
+        const a1 = ((i + 1) * Math.PI * 2) / sides;
+        const x0 = rx * Math.cos(a0), y0 = ry * Math.sin(a0);
+        const x1 = rx * Math.cos(a1), y1 = ry * Math.sin(a1);
+        const len = Math.hypot(x1 - x0, y1 - y0);
+        box((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0, len + t * 0.4, t, Math.max(t, d), 1, Math.atan2(y1 - y0, x1 - x0));
       }
       break;
     }
@@ -256,6 +352,10 @@ export function validateSet(pieces: SetPiece[], venue: Venue): void {
     )
       throw Error('Check set piece names, colors and unique IDs.');
     seen.add(p.id);
+    if (p.kinetic !== undefined) {
+      if (p.fixtureId !== undefined) throw Error('A fixture-relative piece cannot run kinetic automation.');
+      validateKineticConfig(p.kinetic);
+    }
     if (p.hung !== undefined) {
       if (p.fixtureId !== undefined) throw Error('A fixture-relative piece cannot carry fixtures.');
       if (!Array.isArray(p.hung) || !p.hung.length || p.hung.length + hung.size > 8192)

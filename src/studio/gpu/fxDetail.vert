@@ -48,6 +48,7 @@ void spot(vec3 p,vec2 quad,vec2 radius,float spin) {
 uniform vec4 uScan[LASER_MAX]; // rays, opening, down, spectrum
 uniform vec2 uArt[ART_MAX]; // artwork offsets in venue space
 uniform vec2 uPhrase[LASER_MAX]; // articulation and musical beats, independent of sweep speed
+uniform vec2 uBeamExtra[LASER_MAX]; // BeamBrush divergence (0..1), chopper blank rate (Hz)
 out vec3 scanTint;
 const float tau=6.28318530718;
 
@@ -70,6 +71,30 @@ vec2 traceShape(int shape,float u,float phase,float row,float pose) {
     if(shape==7) {
         float a=7.6*u-2.*phase+.5*row;
         return vec2(x+.105*sin(2.*a),.31*cos(a)+.11*sin(2.*a+phase));
+    }
+    if(shape==9) {
+        // Vertical floor-to-ceiling laser curtain (Eric Prydz HOLO)
+        return vec2(0.06*sin(phase+row), x);
+    }
+    if(shape==10) {
+        // 2D volumetric beam cage / matrix (Excision / Anyma)
+        float idx=floor(u*16.);
+        float col=mod(idx,4.)/1.5-1.;
+        float rw=floor(idx/4.)/1.5-1.;
+        return vec2(col,rw)*.86;
+    }
+    if(shape==11) {
+        // Dual counter-twisted corkscrew vortex helix
+        float theta=tau*u*2.+phase;
+        float arm=u<.5?1.:-1.;
+        float rad=.25+.62*abs(x);
+        return arm*turn(theta)*rad;
+    }
+    if(shape==12) {
+        // Multi-tiered stacked horizontal prism fans
+        float tier=floor(min(u,.9999)*3.)-1.;
+        float lane=fract(min(u,.9999)*3.)*2.-1.;
+        return vec2(lane,tier*(.36+.14*cos(phase))+.05*sin(lane*4.+phase));
     }
     if(shape==0)x+=.11*sin(tau*u*2.)*cos(phase);
     return vec2(x,0.);
@@ -175,8 +200,9 @@ void laser(int id,vec2 quad) {
         width*=.52+.48*trade;
         sweep+=hand*.17*(1.-trade);
     }
-    vec3 axis=normalize(vec3(sweep,y,-1.));
-    vec3 R=normalize(vec3(1.,0.,sweep));
+    float zDir=source.z<0.?1.:-1.;
+    vec3 axis=normalize(vec3(sweep,y,zDir));
+    vec3 R=normalize(vec3(-zDir,0.,sweep));
     vec3 U=cross(R,axis);
     vec3 across=R*cos(roll)+U*sin(roll);
     vec3 vertical=U*cos(roll)-R*sin(roll);
@@ -184,6 +210,12 @@ void laser(int id,vec2 quad) {
     float reach=max(uSize.x,max(1.36*uSize.z,uSize.y*2.2))*(.52+.96*amount);
     vec3 toEye=normalize(uEye-source.xyz);
     power=tint;
+    vec2 extra=uBeamExtra[gl_InstanceID];
+    // Rhythmic laser chopper blanking (1-24 Hz synced shutter dashes)
+    if(extra.y>.05){
+        float chop=fract(motion.x*extra.y+row*.25);
+        power.w*=chop<.45?1.:.04;
+    }
     if(gesture==3)power.w*=.11+.89*trade;
     info=vec3(4.,cycle,0.);
     if(id==48) {
@@ -198,7 +230,7 @@ void laser(int id,vec2 quad) {
     float phase=drift+.35*sin(cycle+offset);
     float steps=scan.x;
     if(id<24) {
-        if(pat==6||pat==4)return;
+        if(pat==6||pat==4||pat==9)return;
         // Two triangular sectors per quad. Match vertices on adjoining
         // sectors and interpolate a signed incidence to find tangent folds.
         int corner=gl_VertexID&3;
@@ -241,7 +273,8 @@ void laser(int id,vec2 quad) {
     power.rgb=spectrum(tint.rgb,scan.w*tintPhase);
     power.w*=dwell*dwell*(.85+.15*pulse)*min(1.,16./steps);
     float size=clamp(uResolution.y/760.,.82,2.35);
-    info.z=9.2*size;
+    // BeamBrush divergence smoothly broadens the volumetric laser ray width
+    info.z=(9.2+16.*extra.x)*size;
     ribbon(source.xyz,source.xyz+reach*dir,quad,info.z);
 }
 

@@ -40,6 +40,7 @@ import nightfallShots from '../../scripts/nightfall-extended.cameras.json';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
 import { isVenueStudy } from './venueStudies';
+import { isHeadlineRig } from './headlineRigs';
 import { housePanel } from './housePanel';
 import { houseFromQuery, houseLabel, seatAt } from './redBowl';
 import { harmony, type Rule } from './harmony';
@@ -310,7 +311,7 @@ const festival =
   exampleType === 'routes' ||
   exampleType === 'festival' ||
   exampleType === 'effects';
-const example = isStudy(exampleType) || isVenueStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
+const example = isStudy(exampleType) || isVenueStudy(exampleType) || isHeadlineRig(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
@@ -404,7 +405,7 @@ function boot(study = false) {
   if (balanceExample) return stackRig === 'strip120' ? createStackDemo('strip120') : balanceDemo().show;
   if (tourExample) return createStackDemo();
   if (stackExample) return createStackDemo(stackRig);
-  if (isStudy(exampleType) || isVenueStudy(exampleType)) return validateShow(createShow(exampleType));
+  if (isStudy(exampleType) || isVenueStudy(exampleType) || isHeadlineRig(exampleType)) return validateShow(createShow(exampleType));
   if (festival || exampleType === 'strip') {
     const rig = createShow(exampleType === 'strip' ? 'strip120' : 'amphitheatre');
     if (originalExample) rig.name = 'Nightfall';

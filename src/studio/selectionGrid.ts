@@ -4,7 +4,7 @@ import { groups, roles } from './stageGroups';
 
 export type GridPoint = { id: string; cell?: number; x: number; y: number; z: number };
 export type Spread = {
-  axis: 'x' | 'y' | 'z' | 'order';
+  axis: 'x' | 'y' | 'z' | 'order' | 'radial';
   every: number;
   offset: number;
   block: number;
@@ -12,6 +12,10 @@ export type Spread = {
   phase: [number, number];
   delay: [number, number];
   fade: [number, number];
+  /** MAtricks distribution shape: linear (default), symmetrical mirror, bounce, or seeded shuffle. */
+  style?: 'linear' | 'mirror' | 'bounce' | 'shuffle';
+  /** Deterministic shuffle seed (0–65535) used when style === 'shuffle'. */
+  seed?: number;
 };
 export const defaultSpread: Spread = {
   axis: 'order',
@@ -30,7 +34,11 @@ const validSize = (n: number) => Number.isInteger(n) && n >= 1 && n <= maxMember
 const axes = ['x', 'y', 'z'] as const;
 
 export function validateSpread(spread: Spread): void {
-  if (!spread || ![...axes, 'order'].includes(spread.axis)) throw Error('Choose X, Y, Z or selection order.');
+  if (!spread || ![...axes, 'order', 'radial'].includes(spread.axis)) throw Error('Choose X, Y, Z, radial or selection order.');
+  if (spread.style !== undefined && !['linear', 'mirror', 'bounce', 'shuffle'].includes(spread.style))
+    throw Error('Choose a valid MAtricks style (linear, mirror, bounce or shuffle).');
+  if (spread.seed !== undefined && (!Number.isInteger(spread.seed) || spread.seed < 0 || spread.seed > 65535))
+    throw Error('Enter a shuffle seed from 0 to 65535.');
   if (![spread.every, spread.block, spread.wings].every(validSize))
     throw Error('Enter whole-number interleave, block and wing counts from 1 to 8,192.');
   if (!Number.isInteger(spread.offset) || spread.offset < 0 || spread.offset >= spread.every)
@@ -162,9 +170,32 @@ export function distribute(
 > {
   validateSpread(spread);
   if (!Array.isArray(points) || points.length > maxMembers) throw Error(sizeError);
-  const { axis, every, offset, block, wings } = spread;
-  const keys = points.map((p, i) => (axis === 'order' ? i : Math.round(p[axis] * 1e8)));
-  const columns = [...new Set(keys)].sort((a, b) => a - b).filter((_, i) => i % every === offset);
+  const { axis, every, offset, block, wings, style, seed = 0 } = spread;
+  let cx = 0.5, cy = 0.5, cz = 0.5;
+  if (axis === 'radial' && points.length) {
+    cx = points.reduce((s, p) => s + p.x, 0) / points.length;
+    cy = points.reduce((s, p) => s + p.y, 0) / points.length;
+    cz = points.reduce((s, p) => s + p.z, 0) / points.length;
+  }
+  const keys = points.map((p, i) =>
+    axis === 'order'
+      ? i
+      : axis === 'radial'
+        ? Math.round(Math.hypot(p.x - cx, p.y - cy, p.z - cz) * 1e8)
+        : Math.round(p[axis] * 1e8),
+  );
+  let columns = [...new Set(keys)].sort((a, b) => a - b).filter((_, i) => i % every === offset);
+  if (style === 'shuffle' && columns.length > 1) {
+    // Deterministic Fisher-Yates MAtricks shuffle (repeatable across seeks/reloads)
+    columns = columns.slice();
+    let s = (seed ^ 0x9e3779b9) >>> 0;
+    for (let i = columns.length - 1; i > 0; i--) {
+      s = Math.imul(s ^ (s >>> 15), 0x85ebca6b) >>> 0;
+      s = Math.imul(s ^ (s >>> 13), 0xc2b2ae35) >>> 0;
+      const j = (s ^ (s >>> 16)) % (i + 1);
+      [columns[i], columns[j]] = [columns[j], columns[i]];
+    }
+  }
   const n = columns.length;
   if (!n) return [];
   const folds = Math.min(n, wings);
@@ -175,7 +206,15 @@ export function distribute(
     // half-column units. An odd center belongs to the nearest complete block.
     const t = ((2 * i + 1) * folds) % (4 * n);
     const distance = Math.min(t, 4 * n - t);
-    const band = Math.max(0, Math.floor((distance - 1) / (2 * folds * block)));
+    let band = Math.max(0, Math.floor((distance - 1) / (2 * folds * block)));
+    if (style === 'mirror' && n > 1) {
+      const half = (n - 1) / 2;
+      band = Math.floor(Math.abs(i - half) / block);
+    } else if (style === 'bounce' && n > 1) {
+      const period = Math.max(1, Math.floor(n / 2));
+      const pos = i % (2 * period);
+      band = Math.floor((pos < period ? pos : 2 * period - 1 - pos) / block);
+    }
     highest = Math.max(highest, band);
     bands.set(key, band);
   }

@@ -18,8 +18,8 @@ export type ProjectionDesign = {
   radius: number;
   beats: number;
 };
-export type Formation = 'line' | 'arc' | 'wings';
-export type Motif = 'diamond' | 'wave' | 'star';
+export type Formation = 'line' | 'arc' | 'wings' | 'ring' | 'foh' | 'towers' | 'floor' | 'canopy';
+export type Motif = 'diamond' | 'wave' | 'star' | 'hexagon' | 'tunnelRing' | 'curtain' | 'grid';
 export const projectionLimits = { sources: 32, zones: 24, points: 24 };
 const valid = (v: number, lo = 0, hi = 1) => Number.isFinite(v) && v >= lo && v <= hi;
 const label = (v: string) => typeof v === 'string' && v.trim() && v.length <= 128 && !/[\x00-\x1f]/.test(v);
@@ -37,7 +37,7 @@ export function validateProjection(d: ProjectionDesign) {
       1,
       projectionLimits.sources,
       (p) =>
-        pt(p) && keys(p, ['x', 'y', 'z', 'phase', 'name']) && valid(p.z) && valid(p.phase) && label(p.name),
+        pt(p) && keys(p, ['x', 'y', 'z', 'phase', 'name']) && valid(p.z, -1, 1) && valid(p.phase) && label(p.name),
     )
   )
     throw Error('Check virtual projector positions, names and phase.');
@@ -81,8 +81,66 @@ export function makeFormation(form: Formation, n: number): Projector[] {
   return Array.from({ length: n }, (_, i) => {
     const u = n === 1 ? 0.5 : i / (n - 1),
       edge = Math.abs(2 * u - 1);
+    const name = 'P' + String(i + 1).padStart(2, '0');
+    if (form === 'ring') {
+      // 360° suspended circular laser ring (Coachella Quasar / Tame Impala Halo)
+      const a = (i * Math.PI * 2) / Math.max(1, n);
+      return {
+        name,
+        x: 0.5 + 0.34 * Math.cos(a),
+        y: 0.16,
+        z: 0.52 + 0.32 * Math.sin(a),
+        phase: i / Math.max(1, n),
+      };
+    }
+    if (form === 'foh') {
+      // Front-of-House / soundboard rear-throw array shooting back toward stage & sandstone
+      return {
+        name: 'FOH-' + String(i + 1).padStart(2, '0'),
+        x: 0.28 + 0.44 * u,
+        y: 0.38,
+        z: -0.68,
+        phase: 0.12 * edge,
+      };
+    }
+    if (form === 'towers') {
+      // Vertical flanking stage-left / stage-right laser towers
+      const right = i % 2 === 1;
+      const tier = Math.floor(i / 2) / Math.max(1, Math.ceil(n / 2) - 1);
+      return {
+        name: (right ? 'TR-' : 'TL-') + String(Math.floor(i / 2) + 1).padStart(2, '0'),
+        x: right ? 0.94 : 0.06,
+        y: 0.16 + 0.66 * tier,
+        z: 0.34,
+        phase: 0.25 * tier,
+      };
+    }
+    if (form === 'floor') {
+      // Downstage deck apron upward curtain array
+      return {
+        name: 'FL-' + String(i + 1).padStart(2, '0'),
+        x: 0.08 + 0.84 * u,
+        y: 0.94,
+        z: 0.14,
+        phase: 0.18 * u,
+      };
+    }
+    if (form === 'canopy') {
+      // Overhead 2D canopy grid spanning upstage and midstage trusses (Excision / Prydz)
+      const cols = Math.max(2, Math.ceil(Math.sqrt(n * 2)));
+      const rows = Math.max(1, Math.ceil(n / cols));
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      return {
+        name: 'CN-' + String(i + 1).padStart(2, '0'),
+        x: cols === 1 ? 0.5 : 0.1 + 0.8 * (col / (cols - 1)),
+        y: 0.12,
+        z: rows === 1 ? 0.55 : 0.22 + 0.62 * (row / (rows - 1)),
+        phase: (col + row) / Math.max(1, cols + rows),
+      };
+    }
     return {
-      name: 'P' + String(i + 1).padStart(2, '0'),
+      name,
       x: 0.1 + 0.8 * u,
       y: form === 'arc' ? 0.12 + 0.29 * edge ** 2 : form === 'wings' ? 0.46 - 0.34 * edge : 0.24,
       z: form === 'wings' ? 0.24 + 0.54 * edge : 0.78,
@@ -99,6 +157,35 @@ export function makeMotif(m: Motif): Pick<ProjectionDesign, 'closed' | 'art'> {
         { x: 1, y: 0.5 },
         { x: 0.5, y: 1 },
         { x: 0, y: 0.5 },
+      ],
+    };
+  if (m === 'hexagon')
+    return {
+      closed: true,
+      art: Array.from({ length: 6 }, (_, i) => {
+        const a = (i * Math.PI) / 3;
+        return { x: 0.5 + 0.48 * Math.cos(a), y: 0.5 + 0.48 * Math.sin(a) };
+      }),
+    };
+  if (m === 'tunnelRing')
+    return {
+      closed: true,
+      art: Array.from({ length: 16 }, (_, i) => {
+        const a = (i * Math.PI * 2) / 16;
+        return { x: 0.5 + 0.46 * Math.cos(a), y: 0.5 + 0.46 * Math.sin(a) };
+      }),
+    };
+  if (m === 'curtain')
+    return {
+      closed: false,
+      art: Array.from({ length: 12 }, (_, i) => ({ x: i / 11, y: i % 2 === 0 ? 0.08 : 0.92 })),
+    };
+  if (m === 'grid')
+    return {
+      closed: false,
+      art: [
+        { x: 0.1, y: 0.1 }, { x: 0.9, y: 0.1 }, { x: 0.9, y: 0.5 }, { x: 0.1, y: 0.5 },
+        { x: 0.1, y: 0.9 }, { x: 0.9, y: 0.9 }, { x: 0.5, y: 0.9 }, { x: 0.5, y: 0.1 },
       ],
     };
   if (m === 'wave')

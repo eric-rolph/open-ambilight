@@ -22,10 +22,10 @@ function channelClass(f: Fixture, slot: number): Attribute {
     return f.profile === 'dimmer' ? 'intensity' : 'color';
   }
   switch (f.personality.channels[slot].role) {
-    case 'shutterOpen': return 'shutter';
+    case 'shutterOpen': case 'strobe': case 'strobeDuration': return 'shutter';
     case 'fixed': case 'off': return 'control';
-    case 'dimmer': case 'dimmerFine': return 'intensity';
-    case 'pan': case 'panFine': case 'tilt': case 'tiltFine': return 'position';
+    case 'dimmer': case 'dimmerFine': case 'beamDimmer': return 'intensity';
+    case 'pan': case 'panFine': case 'tilt': case 'tiltFine': case 'panSpin': case 'tiltSpin': return 'position';
     case 'red': case 'redFine': case 'green': case 'greenFine': case 'blue': case 'blueFine':
     case 'cyan': case 'cyanFine': case 'magenta': case 'magentaFine': case 'yellow': case 'yellowFine':
     case 'white': case 'whiteFine': case 'wheel': return 'color';

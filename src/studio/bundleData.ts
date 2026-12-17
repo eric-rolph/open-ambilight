@@ -53,6 +53,7 @@ export type ProductionBundle = Base &
         lyrics?: Show['lyrics'];
         master: number;
         levels: Show['levels'];
+        wallSurfaces?: Show['wallSurfaces'];
         effects?: EffectClip[];
         library?: LibraryEntry[];
         executors?: Executor[];
@@ -168,6 +169,7 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         cues,
         master,
         levels,
+        ...(show.wallSurfaces === undefined ? {} : { wallSurfaces: show.wallSurfaces }),
         effects,
         executors,
         take,
@@ -286,7 +288,7 @@ function checkRefs(refs: FixtureRef[], power = false) {
 
 const rigFields = 'profiles fixtures venue scenic set';
 function unpackRig(data: Rig): Fixture[] {
-  fields(data.venue, 'width height depth backdrop mvrFloorMm');
+  fields(data.venue, 'width height depth backdrop mvrFloorMm sky twilight');
   if (typeof data.scenic !== 'boolean') throw Error('Missing stage visibility.');
   list(data.fixtures, 8192);
   list(data.profiles, data.fixtures.length);
@@ -301,7 +303,7 @@ function unpackRig(data: Rig): Fixture[] {
   const fixtures = data.fixtures.map((f) => {
     fields(
       f,
-      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost framing focusDistance gobo depth watts circuit cable focus profile pan tilt panRate tiltRate settleSeconds zoomRate matchedPreview profileIndex mvr pixelFeed accessory prismFit bladeFit photometry',
+      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost framing strobe focusDistance gobo depth watts circuit cable focus profile pan tilt panRate tiltRate settleSeconds zoomRate matchedPreview profileIndex mvr pixelFeed accessory prismFit bladeFit photometry',
     );
     if (f.prismFit !== undefined) fields(f.prismFit, 'catalog circular linear travel rpm');
     if (f.accessory !== undefined) fields(f.accessory, 'name transmission angle');
@@ -325,7 +327,7 @@ function unpackRig(data: Rig): Fixture[] {
 function checkSet(set: SetPiece[], venue: Venue, known: Set<string>) {
   validateSet(set, venue);
   for (const p of set) {
-    fields(p, 'id name kind color x y z width height depth yaw pitch roll fixtureId hung mesh');
+    fields(p, 'id name kind color x y z width height depth yaw pitch roll fixtureId hung kinetic mesh');
     if (p.mesh) fields(p.mesh, 'vertices indices doubleSided');
     if (p.fixtureId !== undefined && !known.has(p.fixtureId))
       throw Error('A set piece refers to an unknown fixture.');
@@ -339,19 +341,19 @@ function checkEffects(clips: EffectClip[], duration: number) {
     fields(
       clip,
       'id name kind start duration fadeIn fadeOut intensity volume spread speed color x y depth count enabled pattern seed ' +
-      'rays opening incline spectrum phrasing',
+      'rays opening incline spectrum phrasing divergence chopRate pitch yaw mount',
     );
 }
 
 // Validate the wire fields and explicit target references. Native cue validation
 // checks the look, local step times and ranges independently of the main stack.
 function checkCueFields(cues: Cue[], known: Set<string>) {
-  list(cues, 512);
+  list(cues, 2048);
   if (!cues.length) throw Error('Include at least one cue in each stack.');
   for (const c of cues) {
     fields(
       c,
-      'id name time fade notes layers focus trigger transition marks tracking assert balance phraseFamily scoreOrigin arc live pixels pixelTracks videoCall program callNumber recipes',
+      'id name time fade notes layers focus trigger transition marks tracking assert balance phraseFamily scoreOrigin arc live pixels pixelTracks videoCall program callNumber recipes kinetic',
     );
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))
@@ -365,7 +367,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
     for (const l of c.layers) {
       fields(
         l,
-        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom iris frost focusDistance framing gobo links point choreography focusPath inheritMotion program',
+        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom iris frost focusDistance framing strobe panSpin tiltSpin gobo links point choreography focusPath inheritMotion program',
       );
       if (l.point !== undefined) fields(l.point, 'x y depth');
       if (l.links !== undefined) fields(l.links, 'color move beam level group point');
@@ -427,7 +429,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         common +
           rigFields +
           (b.kind === 'show'
-            ? ' cues duration bpm beatOffset beatSha256 wallScore timecode desk referencePassages lyrics master levels effects executors take library projection equipmentPreview outputAimPreview'
+            ? ' cues duration bpm beatOffset beatSha256 wallScore timecode desk referencePassages lyrics master levels wallSurfaces effects executors take library projection equipmentPreview outputAimPreview'
             : ''),
       );
       const fixtures = unpackRig(b),
@@ -458,7 +460,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
       break;
     case 'set':
       fields(b, common + 'refs venue set');
-      fields(b.venue, 'width height depth backdrop mvrFloorMm');
+      fields(b.venue, 'width height depth backdrop mvrFloorMm sky twilight');
       validateRig([], b.venue);
       checkSet(b.set, b.venue, checkRefs(b.refs));
       break;
@@ -544,6 +546,7 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     fixtures,
     ...(effects === undefined ? {} : { effects }),
     ...(set === undefined ? {} : { set }),
+    ...(b.wallSurfaces === undefined ? {} : { wallSurfaces: b.wallSurfaces }),
     ...(executors === undefined ? {} : { executors }),
     ...(take === undefined ? {} : { take }),
     ...(library === undefined ? {} : { library }),

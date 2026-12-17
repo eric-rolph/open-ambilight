@@ -11,6 +11,7 @@ import { battenSign } from './fixtureAxis';
 import type { PoseTiming } from './transition';
 import type { TrackingKey } from './trackingKeys';
 import { canAimAt, focusPathFrame, panLimit, pathMover, tiltLimit } from './focusPath';
+import type { StrobeSpec } from './strobe';
 
 // Projection readouts may describe physical inserts beyond the generic
 // pattern picker. Keep the extra names out of the show and command schemas.
@@ -45,6 +46,10 @@ export interface Aim {
   prism1?: string;
   prism2?: string;
   rotation?: number;
+  strobe?: StrobeSpec;
+  strobeTube?: number;
+  panSpin?: number;
+  tiltSpin?: number;
 }
 export type HeadLayer = Motion & {
   layer: Layer;
@@ -185,6 +190,15 @@ export function pathFor(layer: Layer, f: Fixture) {
     case 'aurora':
     case 'constellation':
       return 'circle';
+    case 'flyout':
+      return 'flyout';
+    case 'tiltChase':
+      return 'wavefront';
+    case 'strobe':
+    case 'thunder':
+    case 'tungsten':
+    case 'matrixScan':
+      return 'hold';
     default:
       return f.group === 'floor' ? 'circle' : f.group === 'wings' ? 'cross' : 'wave';
   }
@@ -242,7 +256,12 @@ export function targetPose(
     if (l.focusDistance !== undefined) out.focusDistance = l.focusDistance;
     if (l.frost !== undefined) out.frost = l.frost;
     if (l.framing !== undefined) out.framing = l.framing;
+    if (l.strobe !== undefined) out.strobe = l.strobe;
+    if (l.panSpin !== undefined) out.panSpin = l.panSpin;
+    if (l.tiltSpin !== undefined) out.tiltSpin = l.tiltSpin;
   }
+  if (out.strobe === undefined && f.strobe !== undefined) out.strobe = f.strobe;
+  if (out.strobe?.tube !== undefined && out.strobeTube === undefined) out.strobeTube = out.strobe.tube;
   if (out.iris === undefined && f.iris !== undefined) out.iris = f.iris;
   if (out.frost === undefined && f.frost !== undefined) out.frost = f.frost;
   if (!out.framing && f.framing) out.framing = f.framing;
@@ -260,8 +279,29 @@ export function targetPose(
   }
   if (out.gobo === undefined && f.gobo !== undefined) out.gobo = f.gobo;
   if (out.focusDistance === undefined && f.focusDistance !== undefined) out.focusDistance = f.focusDistance;
-  if (!chosen || f.optic === 'hybrid')
-    return f.optic === 'hybrid' ? { pan: f.pan, tilt: f.tilt, zoom: f.zoom ?? 42 } : out;
+  if (!chosen || f.optic === 'hybrid' || f.optic === 'tungsten') {
+    if (f.optic === 'hybrid' || f.optic === 'tungsten') {
+      return {
+        pan: f.pan,
+        tilt: f.tilt,
+        zoom: f.zoom ?? (f.optic === 'tungsten' ? 55 : 42),
+        ...(out.strobe ? { strobe: out.strobe } : {}),
+        ...(out.strobeTube !== undefined ? { strobeTube: out.strobeTube } : {}),
+      };
+    }
+    return out;
+  }
+  // Preview continuous infinite 360° pan/tilt spin (Ayrton Cobra, Rivale, MegaPointe).
+  if (preview && (out.panSpin || out.tiltSpin)) {
+    if (out.panSpin) {
+      const p = (out.pan + out.panSpin * 180 * time) % 360;
+      out.pan = p > 180 ? p - 360 : p < -180 ? p + 360 : p;
+    }
+    if (out.tiltSpin) {
+      const t = (out.tilt + out.tiltSpin * 180 * time) % 360;
+      out.tilt = t > 180 ? t - 360 : t < -180 ? t + 360 : t;
+    }
+  }
   const l = chosen.layer;
   const path = pathFor(l, f);
   if (priority === pathPriority) {
@@ -566,6 +606,14 @@ export function blendPose(
     if (source[key] !== undefined) result[key] = source[key];
   }
   if (pattern.rotation !== undefined) result.rotation = pattern.rotation;
+  const active = mix < 0.5 ? from : to;
+  if (active.strobe) result.strobe = active.strobe;
+  if (from.strobeTube !== undefined || to.strobeTube !== undefined)
+    result.strobeTube = at(from.strobeTube ?? 0, to.strobeTube ?? 0, fraction(beam));
+  if (from.panSpin !== undefined || to.panSpin !== undefined)
+    result.panSpin = at(from.panSpin ?? 0, to.panSpin ?? 0, fraction(mix));
+  if (from.tiltSpin !== undefined || to.tiltSpin !== undefined)
+    result.tiltSpin = at(from.tiltSpin ?? 0, to.tiltSpin ?? 0, fraction(mix));
   return result;
 }
 

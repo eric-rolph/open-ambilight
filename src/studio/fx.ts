@@ -12,7 +12,18 @@ export const fxKinds = {
 } as const;
 export type EffectKind = keyof typeof fxKinds;
 export const fxPatterns = ['fan', 'cone', 'sheet', 'wave', 'burst'] as const;
-export const laserPatterns = [...fxPatterns, 'tunnel', 'braid', 'liquid'] as const;
+export const laserPatterns = [
+  ...fxPatterns,
+  'tunnel',
+  'braid',
+  'liquid',
+  'curtain',
+  'matrix',
+  'vortex',
+  'prismFan',
+] as const;
+export const fxMounts = ['row', 'curvedArc', 'towerLeft', 'towerRight', 'trussDown'] as const;
+export type FxMount = (typeof fxMounts)[number];
 export const patternsFor = (kind: EffectKind): readonly string[] => kind === 'laser' ? laserPatterns : fxPatterns;
 export const laserPhrases = { flow: 'Flow', fold: 'Beat fold', chase: 'Chase', trade: 'Trade banks' };
 export const laserControls = { rays: 13, opening: .76, incline: .5, spectrum: 0 } as const;
@@ -44,12 +55,39 @@ export type EffectClip = {
   opening?: number;
   incline?: number;
   spectrum?: number;
+  /** KVANT BeamBrush variable divergence (0 = razor beam, 1 = wide volumetric cone). */
+  divergence?: number;
+  /** Rhythmic laser chopper blanking frequency in Hz (0 = steady, 1–24 Hz). */
+  chopRate?: number;
+  /** Directional nozzle/emitter pitch in degrees (−90..+90) for angled cryo jets & wave-flamers. */
+  pitch?: number;
+  /** Directional yaw in degrees (−180..+180) for tower-mounted diagonal CO2 / pyro emitters. */
+  yaw?: number;
+  /** Multi-emitter physical rigging geometry (straight row, curved arc, side towers, truss down). */
+  mount?: FxMount;
   seed: number;
 };
 export const fxLimit = 2048;
 export function fxSourceX(f: EffectClip, i: number, count = f.count) {
   const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
   return f.x + Math.min(f.x, 1 - f.x) * f.spread * row;
+}
+/** 3D normalized source position supporting curved arcs, side towers and overhead trusses. */
+export function fxSourcePosition(f: EffectClip, i: number, count = f.count): { x: number; y: number; depth: number } {
+  const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
+  const x = fxSourceX(f, i, count);
+  switch (f.mount) {
+    case 'curvedArc':
+      return { x, y: f.y, depth: Math.max(0, Math.min(1, f.depth + 0.16 * (1 - row * row))) };
+    case 'towerLeft':
+      return { x: Math.min(0.14, f.x), y: Math.max(0.08, Math.min(0.95, 0.5 + 0.38 * f.spread * row)), depth: f.depth };
+    case 'towerRight':
+      return { x: Math.max(0.86, f.x), y: Math.max(0.08, Math.min(0.95, 0.5 + 0.38 * f.spread * row)), depth: f.depth };
+    case 'trussDown':
+      return { x, y: Math.min(0.24, f.y), depth: f.depth };
+    default:
+      return { x, y: f.y, depth: f.depth };
+  }
 }
 
 export function fxLevel(c: EffectClip, t: number) {
@@ -137,7 +175,11 @@ export function validateEffects(clips: EffectClip[], duration: number): void {
       !patternsFor(c.kind).includes(c.pattern) ||
       (c.phrasing !== undefined && (typeof c.phrasing !== 'string' || !Object.hasOwn(laserPhrases, c.phrasing))) ||
       (c.rays !== undefined && (!Number.isInteger(c.rays) || c.rays < 3 || c.rays > 24)) ||
-      [c.opening, c.incline, c.spectrum].some(v => v !== undefined && !range(v)) ||
+      [c.opening, c.incline, c.spectrum, c.divergence].some(v => v !== undefined && !range(v)) ||
+      (c.chopRate !== undefined && !range(c.chopRate, 24)) ||
+      (c.pitch !== undefined && (!Number.isFinite(c.pitch) || c.pitch < -90 || c.pitch > 90)) ||
+      (c.yaw !== undefined && (!Number.isFinite(c.yaw) || c.yaw < -180 || c.yaw > 180)) ||
+      (c.mount !== undefined && (typeof c.mount !== 'string' || !fxMounts.includes(c.mount))) ||
       typeof c.enabled !== 'boolean' ||
       typeof c.color !== 'string' ||
       !/^#[a-f\d]{6}$/i.test(c.color) ||

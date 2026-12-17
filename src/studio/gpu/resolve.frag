@@ -5,7 +5,7 @@ uniform bool uRock,uBlack;
 uniform vec3 uAmbient,uSpillLeft,uSpillRight;
 uniform int uSteps;
 // Independent environmental fill. Preserve emitted light, beams and spill.
-uniform float uRoom,uExposure,uLightScale,uReflection;
+uniform float uRoom,uExposure,uLightScale,uReflection,uTwilight;
 
 vec3 sky(vec3 d){
     vec3 color=mix(vec3(.0017,.002,.006),vec3(.013,.016,.043),sat(.68+d.y*1.7));
@@ -13,11 +13,23 @@ vec3 sky(vec3 d){
         vec2 s=vec2(atan(d.x,d.z),d.y)*850.;
         vec2 p=floor(s);
         float h=fract(52.982*fract(dot(p,vec2(.06711,.00583))));
-        color+=smoothstep(.993,1.,h)*(1.-smoothstep(.03,.49,length(fract(s)-.5)))*.32;
+        color+=smoothstep(.993,1.,h)*(1.-smoothstep(.03,.49,length(fract(s)-.5)))*.32*(1.-smoothstep(.05,.45,uTwilight));
         float high=noise2(s*.011);
         color+=vec3(.025,.008,.019)*sq(high);
     }
-    return uRock ? color*.59 : color*.21;
+    vec3 night=uRock ? color*.59 : color*.21;
+    if(uTwilight<=.001) return night;
+    // Colorado amphitheatre dusk -> sunset -> golden hour horizon progression
+    float horiz=sat(1.-abs(d.y)*2.1);
+    vec3 duskSky=mix(vec3(.028,.045,.13),vec3(.18,.11,.22),horiz*horiz);
+    vec3 sunsetSky=mix(vec3(.06,.11,.26),vec3(.68,.29,.12),pow(horiz,1.6));
+    vec3 goldenSky=mix(vec3(.16,.30,.56),vec3(.88,.60,.30),pow(horiz,1.8));
+    vec3 day=uTwilight<.45
+      ? mix(night,duskSky,uTwilight/.45)
+      : uTwilight<.78
+        ? mix(duskSky,sunsetSky,(uTwilight-.45)/.33)
+        : mix(sunsetSky,goldenSky,(uTwilight-.78)/.22);
+    return day;
 }
 
 // Trace one glossy reflection along the deck's reflected view ray in the
@@ -115,7 +127,8 @@ void main() {
     }else if(m==2){
         float h=sat(pos.y/uSize.y);
         float moon=.046+.14*key+.12*sq(trim);
-        c=uRoom*(diffuse*moon*(1.-.62*h)+vec3(.003,.004,.013)*(.6+key));
+        vec3 sunFill=uTwilight>0. ? diffuse*vec3(1.15,.72,.44)*uTwilight*(.16+.42*key) : vec3(0.);
+        c=uRoom*(diffuse*moon*(1.-.62*h)+vec3(.003,.004,.013)*(.6+key))+sunFill;
         c+=.08*(.43+key)*uAmbient*albedo;
     }else if(m==3||m==6){
         c=uRoom*diffuse*(.055+.20*key+.36*sq(trim))*vec3(.55,.75,1.16);

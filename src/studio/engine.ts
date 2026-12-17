@@ -31,6 +31,7 @@ import type { Recall } from './cueStack';
 import { MarkRuntime } from './markRuntime';
 import { focusPathFrame } from './focusPath';
 import { isIntensityOnly } from './patch';
+import { fixtureSeed, sampleStrobe } from './strobe';
 
 const tau = Math.PI * 2;
 type RenderLayer = Motion & {
@@ -239,6 +240,56 @@ function table(
       case 'sound':
         light = clamp((a.bands5[Math.min(4, Math.floor(u * 5))] - ((u * 5) % 1)) * 8 * l.spread + 0.2);
         break;
+      case 'strobe': {
+        // Sync hardware-style xenon/LED strobe driven by layer speed (4–20 Hz) and spread (duty)
+        const hz = 2 + l.speed * 6;
+        const duty = 0.14 + 0.32 * l.spread;
+        const phase = (turns !== undefined ? turns * 8 : t * hz) % 1;
+        light = phase < duty ? 1 : 0;
+        v = phase < duty * 0.5 ? 0 : 0.5;
+        break;
+      }
+      case 'thunder': {
+        // High-impact double/triple burst thunder strobe (EDM / Bass / Rock drop punch)
+        const cycle = (turns !== undefined ? turns * 4 : t * (1.2 + l.speed * 2.4)) % 1;
+        const hit =
+          cycle < 0.08 ||
+          (cycle >= 0.13 && cycle < 0.21) ||
+          (cycle >= 0.26 && cycle < 0.34);
+        light = hit ? 1 : 0;
+        v = 0;
+        break;
+      }
+      case 'flyout': {
+        // Synchronized concert dim+tilt flyout: lights brightly on upward sweep, cuts dark on reset
+        const phase = (((turns ?? speed * 0.55) - u * l.spread) % 1 + 1) % 1;
+        light = phase < 0.58 ? Math.sin((phase / 0.58) * Math.PI) ** 0.7 : 0;
+        v = clamp(phase / 0.58);
+        break;
+      }
+      case 'tiltChase': {
+        // Stepped moving-batten / beam tilt ripple wave across the rig
+        const wavePos = (u * (2 + 5 * l.spread) - (turns ?? speed * 0.65));
+        light = 0.04 + 0.96 * Math.pow(0.5 + 0.5 * Math.cos(tau * wavePos), 2.6);
+        v = 0.5 + 0.5 * Math.sin(tau * wavePos * 0.5);
+        break;
+      }
+      case 'tungsten': {
+        // Incandescent Molefay / Portman blinder swell with nonlinear warm glow hold
+        const swell = Math.pow(0.5 + 0.5 * Math.cos((angle ?? speed * 1.4) - Math.abs(u - 0.5) * l.spread * 3.2), 1.6);
+        light = 0.08 + 0.92 * swell;
+        v = clamp(1 - swell * 0.75);
+        break;
+      }
+      case 'matrixScan': {
+        // Razor-sharp architectural LED tube / pixel-bar scanner (Dom Dolla / Anyma / Prydz)
+        const pos = ((turns ?? speed * 0.85) % 1 + 1) % 1;
+        const dist = Math.min(Math.abs(u - pos), Math.abs(u - (1 - pos)));
+        const width = 0.03 + 0.14 * l.spread;
+        light = dist < width ? Math.pow(1 - dist / width, 1.5) : 0.02;
+        v = clamp(u);
+        break;
+      }
     }
     const base = v < 0.5 ? 0 : 1;
     const f = v * 2 - base;
@@ -615,6 +666,8 @@ export class ShowEngine {
     return { ...this.frame, aim };
   }
   private readonly intensityOnly = new Set<string>();
+  private readonly intensityCells = new Map<string, number[]>();
+  private readonly hardwareStrobe = new Set<string>();
   private readonly fittings = new Map<string, Equipment>();
   private outputDrives = new Map<string, HeadDrive>();
   private lastMotorTick?: number;
@@ -673,6 +726,8 @@ export class ShowEngine {
     this.frame.aim.clear();
     this.outputAim.clear();
     this.intensityOnly.clear();
+    this.intensityCells.clear();
+    this.hardwareStrobe.clear();
     this.fittings.clear();
     this.ranks = rankHeads(fixtures);
     for (const id of this.drives.keys()) if (!this.ranks.has(id)) this.drives.delete(id);
@@ -681,7 +736,20 @@ export class ShowEngine {
     const single = fixtures.length === 1;
     for (const f of fixtures) {
       if (this.ranks.has(f.id)) this.fittings.set(f.id, equipment(f));
+      if (f.personality?.channels.some((c) => c.role === 'strobe')) this.hardwareStrobe.add(f.id);
       if (isIntensityOnly(f)) this.intensityOnly.add(f.id);
+      else if (f.personality && f.personality.cells > 1) {
+        const colorRoles = new Set(['red', 'green', 'blue', 'cyan', 'magenta', 'yellow', 'wheel']);
+        const colored = new Set<number>();
+        for (const ch of f.personality.channels) {
+          if (ch.cell && colorRoles.has(ch.role)) colored.add(ch.cell);
+        }
+        const mono: number[] = [];
+        for (let c = 1; c <= f.personality.cells; c++) {
+          if (!colored.has(c)) mono.push(c - 1);
+        }
+        if (mono.length && mono.length < f.personality.cells) this.intensityCells.set(f.id, mono);
+      }
       this.frame.rgb.set(f.id, new Uint8Array(f.ledCount * 3));
       this.frame.aim.set(f.id, { pan: f.pan, tilt: f.tilt });
       this.outputAim.set(f.id, motorPose(f, this.frame.aim.get(f.id)!));
@@ -1103,6 +1171,24 @@ export class ShowEngine {
       if (this.intensityOnly.has(f.id)) {
         for (let k = 0; k < rgb.length; k += 3)
           rgb[k] = rgb[k + 1] = rgb[k + 2] = Math.max(rgb[k], rgb[k + 1], rgb[k + 2]);
+      } else {
+        const mono = this.intensityCells.get(f.id);
+        if (mono) {
+          for (const cell of mono) {
+            const k = cell * 3;
+            rgb[k] = rgb[k + 1] = rgb[k + 2] = Math.max(rgb[k], rgb[k + 1], rgb[k + 2]);
+          }
+        }
+      }
+      // Software strobe gating for fixtures without a dedicated DMX strobe channel.
+      // Fixtures with hardware strobe channels carry aim.strobe to DMX and gate in GPU preview.
+      const activeStrobe = preview?.strobe ?? f.strobe;
+      if (activeStrobe && activeStrobe.mode !== 'open' && activeStrobe.rate > 0 && !this.hardwareStrobe.has(f.id)) {
+        const gate = sampleStrobe(activeStrobe, time, fixtureSeed(f.id));
+        if (gate <= 0) rgb.fill(0);
+        else if (gate < 1) {
+          for (let k = 0; k < rgb.length; k++) rgb[k] = Math.round(rgb[k] * gate);
+        }
       }
       if (preview && physical) {
         marks?.apply(ordinal, f, rgb, preview, physical, overridden);

@@ -10,6 +10,10 @@ export const tools = {
   panel: 'RectangleHorizontal',
   house: 'House',
   truss: 'Grid3x3',
+  arcTruss: 'ChartSpline',
+  ringTruss: 'CircleDot',
+  ladder: 'Rows3',
+  polyFrame: 'Frame',
   cylinder: 'Circle',
   stairs: 'Layers',
 } satisfies Record<string, Icon>;

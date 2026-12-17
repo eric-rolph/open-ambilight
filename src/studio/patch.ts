@@ -9,6 +9,7 @@ import { touringChart, zoomRange } from './touring';
 import { goboSlots, goboWheels, type GoboWheel, wheelSelector, driveWidth, splitWheel, wheelMotion, wheelWord } from './goboSlots';
 import { nativeMap, writeNative, type NativeFrame, type NativeMap } from './nativeFrame';
 import { isVl, vlSelector, vlWord } from './vlOptics';
+import { encodeSpinByte, encodeStrobeByte, type StrobeSpec } from './strobe';
 
 export const MAX_UNIVERSE = 32768;
 const MAX_PIXELS = 250000;
@@ -85,6 +86,10 @@ export type Aim = {
   iris?: number;
   frost?: number;
   framing?: Framing;
+  strobe?: StrobeSpec;
+  strobeTube?: number;
+  panSpin?: number;
+  tiltSpin?: number;
 };
 export type Aims = ReadonlyMap<string, Aim>;
 export type Colors = ReadonlyMap<string, Uint8Array>;
@@ -184,7 +189,8 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
         if (f.personality.cells !== count || f.profile !== personalityProfile(f.personality))
           throw Error('Reapply this mode to match its profile and cell count.');
         const stripOptic = touringChart(f.personality)?.stripOptic;
-        if (f.personality.catalog?.startsWith('rogue-r2x-wash-') && count > 1 && f.kind !== 'moving_head')
+        const movingHead = f.personality.channels.some((c) => c.role === 'pan' || c.role === 'tilt');
+        if (movingHead && !stripOptic && count > 1 && f.kind !== 'moving_head')
           throw Error('Reapply the multi-zone wash to restore its pan and tilt geometry.');
         if (stripOptic && (f.kind !== 'strip' || f.optic !== stripOptic))
           throw Error('Reapply this mode to restore its strip optics before output.');
@@ -446,6 +452,25 @@ function writeCustom(
       case 'shutterOpen':
         // Use a single steady-open value only while emitting. Never fade through effects.
         if (master) frame[slot] = ch.value!;
+        continue;
+      case 'strobe':
+        frame[slot] = encodeStrobeByte(aim.strobe, ch.value ?? 255, ch.range, !!(rgb && master));
+        continue;
+      case 'strobeDuration':
+        if (rgb && master && aim.strobe && aim.strobe.mode !== 'open' && aim.strobe.rate > 0)
+          frame[slot] = byte(aim.strobe.duty ?? 0.28);
+        continue;
+      case 'beamDimmer':
+        if (rgb && master) {
+          const tube = aim.strobeTube ?? aim.strobe?.tube ?? 0;
+          if (tube > 0) frame[slot] = byte(tube);
+        }
+        continue;
+      case 'panSpin':
+        if (rgb && master) frame[slot] = encodeSpinByte(aim.panSpin);
+        continue;
+      case 'tiltSpin':
+        if (rgb && master) frame[slot] = encodeSpinByte(aim.tiltSpin);
         continue;
       case 'optic':
       case 'gobo': {

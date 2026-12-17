@@ -30,6 +30,8 @@ import { validateLiveReading, type LiveReading } from './arcLive';
 import { validateLyrics, scaleLyrics, type LyricLine } from './lyrics';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
 import { type SetPiece, validateSet } from './scenic';
+import { validateCueKinetic, type KineticPose } from './kineticRig';
+import { validateWallSurfaces, type WallSurface } from './wallSurfaces';
 import { housePaths } from './aerial';
 import { validateClock, scaleClock, type ClockSettings } from './syncClock';
 import { scaledPickup } from './songTiming';
@@ -37,6 +39,7 @@ import type { StageFixture, StageGroupRole, StageFixtureKind, ConcertPhaserId } 
 import { CONCERT_PHASERS } from '../engine/concertRig';
 
 import { type Personality, validatePersonality, personalityProfile } from './personalities';
+import { type StrobeSpec, validateStrobe } from './strobe';
 
 export const patterns = {
   open: 'Open beam',
@@ -85,11 +88,12 @@ export interface Fixture extends StageFixture {
     basis?: number[];
   };
   personality?: Personality;
-  optic?: 'batten' | 'hybrid';
+  optic?: 'batten' | 'hybrid' | 'tungsten';
   zoom?: number;
   iris?: number;
   frost?: number;
   framing?: Framing;
+  strobe?: StrobeSpec;
   focusDistance?: number;
   gobo?: keyof typeof patterns;
   depth: number;
@@ -111,6 +115,10 @@ export interface Venue {
   /** MVR deck datum in millimetres when a below-zero rig was fitted on import. */
   mvrFloorMm?: number;
   backdrop?: 'stage' | 'rock' | 'black';
+  /** Outdoor sky progression (Red Rocks golden hour → sunset → blue-hour dusk → night). */
+  sky?: 'night' | 'dusk' | 'sunset' | 'golden';
+  /** Continuous twilight fill override (0 = pitch night, 1 = golden hour). */
+  twilight?: number;
   width: number;
   height: number;
   depth: number;
@@ -153,6 +161,12 @@ export const effects = {
   blocks: 'Color blocks',
   blinders: 'Warm crowd swell',
   tracer: 'Twin tracers',
+  strobe: 'Sync strobe',
+  thunder: 'Thunder burst',
+  flyout: 'Fly-out wave',
+  tiltChase: 'Tilt ripple',
+  tungsten: 'Tungsten blinder',
+  matrixScan: 'Matrix scan',
 };
 export const signals = {
   bass: 'Bass',
@@ -190,6 +204,9 @@ export interface Layer {
   frost?: number;
   framing?: Framing;
   gobo?: keyof typeof patterns;
+  strobe?: StrobeSpec;
+  panSpin?: number;
+  tiltSpin?: number;
   id: string;
   name: string;
   enabled: boolean;
@@ -282,6 +299,8 @@ export interface Cue {
   pixelTracks?: PixelLook[];
   /** Measured summary from a kept Director performance, in the original cue interval. */
   live?: LiveReading;
+  /** Optional kinetic hoist/truss target poses keyed by SetPiece ID (rehearsal only). */
+  kinetic?: Record<string, KineticPose>;
   id: string;
   name: string;
   time: number;
@@ -305,6 +324,8 @@ export interface Show {
   take?: TakeEvent[];
   effects?: EffectClip[];
   set?: SetPiece[];
+  /** Multi-surface, curved, shaped, and transparent blow-through LED walls (V8T / HOLO / IMAG). */
+  wallSurfaces?: WallSurface[];
   format: 'open-ambilight/6';
   name: string;
   venue: Venue;
@@ -335,7 +356,7 @@ function optics(x: Fixture | Layer) {
     (x.focusDistance === undefined || numberIn(x.focusDistance, 0, 1)) &&
     (x.iris === undefined || numberIn(x.iris, 0, 1)) &&
     (x.frost === undefined || numberIn(x.frost, 0, 1)) &&
-    (x.zoom === undefined || numberIn(x.zoom, 2, 60)) &&
+    (x.zoom === undefined || numberIn(x.zoom, 0.5, 60)) &&
     (x.gobo === undefined || (typeof x.gobo === 'string' && Object.hasOwn(patterns, x.gobo)))
   );
 }
@@ -403,6 +424,10 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
     throw Error('Invalid MVR deck height.');
   if (venue?.backdrop !== undefined && !['stage', 'rock', 'black'].includes(venue.backdrop))
     throw Error('Choose a known stage background.');
+  if (venue?.sky !== undefined && !['night', 'dusk', 'sunset', 'golden'].includes(venue.sky))
+    throw Error('Choose a valid sky condition (night, dusk, sunset or golden).');
+  if (venue?.twilight !== undefined && !numberIn(venue.twilight, 0, 1))
+    throw Error('Set sky twilight between 0 and 1.');
   if (venue && ![venue.width, venue.height, venue.depth].every((n) => numberIn(n, 1, 1000)))
     throw Error('Venue dimensions must be 1–1,000 m.');
   if (!Array.isArray(fixtures) || fixtures.length > 8192) throw Error('Use up to 8,192 fixtures per show.');
@@ -422,7 +447,7 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
       (f.accessory !== undefined && (!f.accessory || !stringIn(f.accessory.name,96) ||
         !numberIn(f.accessory.transmission,0,1) ||
         (f.accessory.angle !== undefined && !numberIn(f.accessory.angle,1,120)))) ||
-      (f.optic !== undefined && (f.kind !== 'strip' || !['batten', 'hybrid'].includes(f.optic))) ||
+      (f.optic !== undefined && (f.kind !== 'strip' || !['batten', 'hybrid', 'tungsten'].includes(f.optic))) ||
       !stringIn(f.id, 128) ||
       ids.has(f.id) ||
       !stringIn(f.name) ||
@@ -445,6 +470,7 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
       !integer(f.ledCount, 1, ['head', 'dimmer'].includes(f.profile) ? 1 : 250000)
     )
       throw Error(`Check the name, dimensions, profile and address of fixture ${i + 1}.`);
+    if (f.strobe !== undefined) validateStrobe(f.strobe);
     if (f.bladeFit !== undefined) {
       const error = bladeIssue(f.bladeFit);
       if (error) throw Error('Fixture ' + (i + 1) + ' · ' + error);
@@ -491,7 +517,7 @@ export function validateShow(s: Show): Show {
     !numberIn(s.duration, 1, 86400) ||
     !Array.isArray(s.cues) ||
     !s.cues.length ||
-    s.cues.length > 512
+    s.cues.length > 2048
   )
     throw Error('Choose a valid Open Ambilight Studio show.');
   if (s.wallScore !== undefined) validateProjectWall(s.wallScore);
@@ -501,6 +527,7 @@ export function validateShow(s: Show): Show {
   if (s.lyrics !== undefined) validateLyrics(s.lyrics, s.duration);
   if (s.effects !== undefined) validateEffects(s.effects, s.duration);
   if (s.set !== undefined) validateSet(s.set, s.venue);
+  if (s.wallSurfaces !== undefined) validateWallSurfaces(s.wallSurfaces, s.venue);
   validateCueStack(s);
   if (s.referencePassages !== undefined) validatePassages(s.referencePassages);
   if (s.executors !== undefined || s.take !== undefined) validateExecutors(s);
@@ -509,8 +536,9 @@ export function validateShow(s: Show): Show {
   return s;
 }
 
-export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; duration: number }, playback = false) {
+export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; duration: number; set?: SetPiece[] }, playback = false) {
   const fixtureIds = new Set(s.fixtures.map((f) => f.id));
+  const pieceIds = new Set((s.set ?? []).map((p) => p.id));
   validateCallNumbers(s.cues);
   // Cue bundles carry fixture references only. Resolve capabilities against
   // the real patch after the bundle's references have been mapped.
@@ -537,6 +565,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.arc !== undefined) validateArc(c.arc);
     validatePixelTracks(c);
     if (c.live !== undefined) validateLiveReading(c.live);
+    if (c.kinetic !== undefined) validateCueKinetic(c.kinetic, pieceIds);
     if (
       c.phraseFamily !== undefined &&
       (!Number.isSafeInteger(c.phraseFamily) || c.phraseFamily < 0 || c.phraseFamily > 65535)
@@ -563,8 +592,11 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
       validateProgram(l.program, false);
       if (l.choreography !== undefined) validateChoreography(l.choreography);
       if (l.focusPath !== undefined) validateFocusPath(l.focusPath);
+      if (l.strobe !== undefined) validateStrobe(l.strobe);
       if (
         !optics(l) ||
+        (l.panSpin !== undefined && !numberIn(l.panSpin, -1, 1)) ||
+        (l.tiltSpin !== undefined && !numberIn(l.tiltSpin, -1, 1)) ||
         (l.inheritMotion !== undefined && typeof l.inheritMotion !== 'boolean') ||
         (l.keepColor !== undefined && typeof l.keepColor !== 'boolean') ||
         (l.liveOverlay !== undefined && typeof l.liveOverlay !== 'boolean') ||

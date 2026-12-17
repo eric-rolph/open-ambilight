@@ -4,6 +4,7 @@ import { CONCERT_PALETTES, CONCERT_PHASERS } from '../engine/concertRig';
 import { collections, library } from './harmony';
 import { isStudy, rockRoom, studies, touringPlot } from './rockPlots';
 import { isVenueStudy, venuePlot, venueTemplates } from './venueStudies';
+import { createHeadlineShow, headlineTemplates, isHeadlineRig } from './headlineRigs';
 import { autoPatch } from './patch';
 import { kinds, uid, validateShow, type Layer, type Fixture, type Show, type Cue, type Colors } from './model';
 
@@ -25,6 +26,7 @@ export const templates: Record<string, string> = {
   theatre: 'School theatre · 36 fixtures',
   ...venueTemplates,
   ...studies,
+  ...headlineTemplates,
   amphitheatre: 'Outdoor festival · 400 fixtures',
   winter: 'Holiday house · Winter',
   harvest: 'Holiday house · Halloween',
@@ -233,6 +235,7 @@ function production(outdoor: boolean) {
   return autoPatch(list);
 }
 export function rig(template: string): Fixture[] {
+  if (isHeadlineRig(template)) return createHeadlineShow(template).fixtures;
   if (isVenueStudy(template)) return venuePlot(template, fixture, () => production(true)).fixtures;
   if (isStudy(template))
     return autoPatch(
@@ -381,6 +384,7 @@ export function makeLayer(props: Partial<Layer> = {}): Layer {
   };
 }
 export function createShow(template = 'arena'): Show {
+  if (isHeadlineRig(template)) return createHeadlineShow(template);
   const study = isVenueStudy(template) ? venuePlot(template, fixture, () => production(true)) : undefined;
   const fixtures = study?.fixtures ?? rig(template);
   const present = new Set(fixtures.map((f) => f.group));

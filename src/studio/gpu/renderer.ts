@@ -1,10 +1,14 @@
 import { activeFit, prismOptics, emptyBasis, splitSlopes, facetBasis } from '../prismPreview';
 import { BodyStage } from './bodyStage';
 import type { Frame } from '../engine';
-import { clamp, type Show, type Fixture } from '../model';
+import { clamp, cueAt, type Show, type Fixture } from '../model';
+import { evaluateKineticSet, hasKineticRig, type KineticEvaluation } from '../kineticRig';
+import { WallSurfacesRenderer } from './wallSurfacesGpu';
+import { hexToRgb } from '../../engine/math';
 import { isLamp, axes, lens } from '../heads';
 import { beamEnvelope, fixtureGate, writeFramePlanes, extraTransmission } from '../optics';
 import { beamTangent, referenceCd, stagePhotometry } from '../photometry';
+import { fixtureSeed, sampleStrobe } from '../strobe';
 import { isRedRocksSite } from './redRocksTerrain';
 import { buildScenery } from './scenery';
 import { Spectators } from './spectators';
@@ -146,6 +150,7 @@ export class Renderer {
   private bodies: BodyStage;
   private sheets?: Sheets;
   private fx?: FxRenderer;
+  private wallSurfaces?: WallSurfacesRenderer;
   private mesh: WebGLVertexArrayObject;
   private points: WebGLBuffer;
   private triangles: WebGLBuffer;
@@ -237,14 +242,14 @@ export class Renderer {
   get lightScale() {
     return this.surfaces?.scale;
   }
-  private populate(show: Show, frame: Frame, black: boolean, seconds: number, lamps: number) {
+  private populate(show: Show, frame: Frame, black: boolean, seconds: number, lamps: number, activeLamps: Fixture[] = this.lamps) {
     this.expanded = 0;
     for (const batch of this.beams) batch.used = 0;
     if (black) return;
     const { width: W, height: H, depth: D } = show.venue;
     const gain = Math.min(1, Math.pow(27 / Math.max(1, lamps), 0.56));
     const diag = Math.hypot(W, H, D);
-    for (const f of this.lamps) {
+    for (const f of activeLamps) {
       const b = frame.rgb.get(f.id);
       if (!f.enabled || !b) continue;
       const programmed = frame.aim.get(f.id);
@@ -275,6 +280,14 @@ export class Renderer {
       const data = batch.data;
       let j = batch.used;
       if (!lampRGB(b, data, j + 8)) continue;
+      // Visual hardware-strobe gating for heads carrying a DMX strobe channel.
+      const strobeSpec = aim.strobe ?? f.strobe;
+      const hasHwStrobe = !!f.personality?.channels.some((c) => c.role === 'strobe');
+      const strobeGate =
+        hasHwStrobe && strobeSpec && strobeSpec.mode !== 'open' && strobeSpec.rate > 0
+          ? sampleStrobe(strobeSpec, seconds, fixtureSeed(f.id))
+          : 1;
+      if (strobeGate <= 0) continue;
       const base = aperture ?? axes(f, aim);
       const { ray } = base;
       const a = aim.rotation ?? 0,
@@ -300,8 +313,10 @@ export class Renderer {
       // budget and recompute each ray's throw and focus independently.
       // Reconstruct hue from the peak-normalized color and apply the fitted
       // intensity just once. Limit the display exposure in the HDR pass.
-      const power = fit ? Math.min(128,fit.candela / referenceCd) / peak**2 : envelope.gain;
-      const flux = power * (f.accessory?.transmission ?? 1) / count;
+      // Narrow laser-phosphor beams (<2°, e.g. Ayrton Cobra 0.6°) concentrate candela in haze.
+      const pencilBoost = zoom < 2 ? 1 + (2 - zoom) * 0.95 : 1;
+      const power = fit ? Math.min(128,fit.candela / referenceCd) / peak**2 : envelope.gain * pencilBoost;
+      const flux = power * strobeGate * (f.accessory?.transmission ?? 1) / count;
       const red = data[j+8] ** 2 * flux, green = data[j+9] ** 2 * flux, blue = data[j+10] ** 2 * flux;
       for (let k = 0; k < count; k++) {
         const { ray, right, up } = count === 1 ? base : facetBasis(this.facet, base, this.slopes[2*k], this.slopes[2*k+1]);
@@ -419,15 +434,31 @@ export class Renderer {
     const airTime = frame.fxTime !== undefined && frame.fxTime >= 0
       ? frame.fxTime : ((now || performance.now()) / 1000) % 8192;
     const bowl = v.backdrop === 'rock' && !!pose.house;
-    const key = [v.width, v.height, v.depth, v.backdrop, show.scenic, bowl, bowl && isRedRocksSite(show)].join('/');
-    if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set) {
-      this.build(show,bowl);
-      this.sceneryKey = key;
-      this.scenerySet = show.set;
+    const kineticActive = hasKineticRig(show);
+    let liveShow = show;
+    let kinetic: KineticEvaluation | undefined;
+    let activeLamps = this.lamps;
+    if (kineticActive) {
+      const idx = cueAt(show.cues, airTime);
+      const curr = show.cues[idx];
+      const prev = idx > 0 ? show.cues[idx - 1] : undefined;
+      const mix = curr && curr.fade > 0 ? clamp((airTime - curr.time) / curr.fade) : 1;
+      kinetic = evaluateKineticSet(show, airTime, curr, prev, mix);
+      liveShow = { ...show, set: kinetic.set, fixtures: kinetic.fixtures };
+      activeLamps = kinetic.fixtures.filter(isLamp);
+      this.build(liveShow, bowl);
+      this.sceneryKey = '';
+    } else {
+      const key = [v.width, v.height, v.depth, v.backdrop, show.scenic, bowl, bowl && isRedRocksSite(show)].join('/');
+      if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set) {
+        this.build(show,bowl);
+        this.sceneryKey = key;
+        this.scenerySet = show.set;
+      }
     }
     const c = cameraFor(v, pose, w, h);
-    this.bodies.update(show,frame,black);
-    this.populate(show, frame, black, airTime, reference?.lamps ?? this.lamps.length);
+    this.bodies.update(liveShow,frame,black);
+    this.populate(liveShow, frame, black, airTime, reference?.lamps ?? activeLamps.length, activeLamps);
     let r = 0,
       g = 0,
       b = 0;
@@ -498,9 +529,20 @@ export class Renderer {
       this.audience ??= new Spectators(gl);
       this.audience.render(c,v,w,h,this.noise,pose.house.crowd === 'standing');
     }
-    this.bodies.draw(c,show,w,h);
+    this.bodies.draw(c,liveShow,w,h);
     this.fixtures.use().camera(c, v, w, h);
-    this.emitters.draw(show, frame, this.fixtures.program, black);
+    this.emitters.draw(liveShow, frame, this.fixtures.program, black, kineticActive ? activeLamps : undefined);
+    const hasSurfaces = !black && !!liveShow.wallSurfaces?.length;
+    let wallColors: [number[], number[], number[]] = [[0.18, 0.45, 1], [0.65, 0.25, 1], [1, 0.42, 0.72]];
+    let wallEnergy = 0.6;
+    if (hasSurfaces) {
+      const activeCue = liveShow.cues[cueAt(liveShow.cues, airTime)];
+      const layerColors = activeCue?.layers.find((l) => l.enabled)?.colors ?? ['#267aff', '#a55aff', '#ff4fca'];
+      wallColors = layerColors.map((hex) => hexToRgb(hex).map((ch) => (ch / 255) ** 2)) as [number[], number[], number[]];
+      wallEnergy = clamp(((r + g + b) / (3 * denom)) * 2.4 + 0.18, 0.12, 1);
+      (this.wallSurfaces ??= new WallSurfacesRenderer(gl)).prepare(liveShow, kinetic);
+      this.wallSurfaces.drawOpaque(liveShow, c, w, h, airTime, wallColors, wallEnergy);
+    }
     if (!black && surface) surface(gl, c, w, h);
     gl.disable(gl.DEPTH_TEST);
     targets.cones.bind();
@@ -574,11 +616,17 @@ export class Renderer {
     resolve.float('uRoom', settings.room);
     resolve.float('uLightScale', targets.scale);
     resolve.float('uReflection', settings.reflection);
+    const twilight =
+      v.twilight ?? (v.sky === 'golden' ? 1 : v.sky === 'sunset' ? 0.68 : v.sky === 'dusk' ? 0.35 : 0);
+    resolve.float('uTwilight', twilight);
     gl.uniform3f(resolve.u('uAmbient'), ...ambient);
     const spill = 3 / (255 * denom);
     gl.uniform3f(resolve.u('uSpillLeft'), lr * spill, lg * spill, lb * spill);
     gl.uniform3f(resolve.u('uSpillRight'), rr * spill, rg * spill, rb * spill);
     resolve.draw();
+    if (hasSurfaces) {
+      this.wallSurfaces!.drawTransparent(liveShow, c, w, h, airTime, wallColors, wallEnergy, settings.exposure, gb.textures[2]);
+    }
     fx?.draw(true, show, c, gb, this.noise, tier, 0.5 * 2 ** (settings.exposure * 0.5), mist, ambient, this.shadows);
     if (settings.bloom && !black) {
       this.blur(targets.resolved, targets.small, 1, 0, 0.057);
@@ -616,6 +664,7 @@ export class Renderer {
     this.emitters.destroy();
     this.audience?.destroy();
     this.fx?.destroy();
+    this.wallSurfaces?.destroy();
     this.sheets?.destroy();
     this.surfaces?.destroy();
     for (const batch of this.beams) batch.destroy();

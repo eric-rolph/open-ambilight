@@ -13,6 +13,7 @@ import type { ChannelRole, Personality } from './personalities';
 import { beamLevel, beamControls } from './beamControl';
 import { touringChart, zoomRange } from './touring';
 import { signedTravel } from './gdtfTravel';
+import { decodeSpinByte } from './strobe';
 
 const URL = 'http://127.0.0.1:5194/api/console';
 const TTL = 2500;
@@ -185,8 +186,36 @@ function customMode(
     read(global.shutterOpen) !== mode.channels[global.shutterOpen].value
   )
     return 'Unrecognized shutter state';
+  if (global.strobe !== undefined) {
+    const sv = read(global.strobe);
+    const ch = mode.channels[global.strobe];
+    const open = ch.value ?? 255;
+    if (sv !== open && !(chart?.open && chart.open(sv))) {
+      const r = ch.range;
+      if (r && sv >= r[0] && sv <= r[1]) {
+        const u = (sv - r[0]) / Math.max(1, r[1] - r[0]);
+        aim.strobe = {
+          mode: 'strobe',
+          rate: r[2] + u * (r[3] - r[2]),
+          ...(global.strobeDuration !== undefined ? { duty: Math.max(0.04, Math.min(0.95, read(global.strobeDuration) / 255)) } : {}),
+        };
+      } else return 'Unrecognized shutter state';
+    }
+  }
+  if (global.beamDimmer !== undefined) {
+    const bv = read(global.beamDimmer);
+    if (bv > 0) aim.strobeTube = bv / 255;
+  }
+  if (global.panSpin !== undefined) {
+    const sp = decodeSpinByte(read(global.panSpin));
+    if (sp) aim.panSpin = sp;
+  }
+  if (global.tiltSpin !== undefined) {
+    const sp = decodeSpinByte(read(global.tiltSpin));
+    if (sp) aim.tiltSpin = sp;
+  }
   if (mixWheel !== undefined && read(mixWheel) !== 0) return 'Color wheel outside direct mix';
-  if (chart?.open && !chart.open(read(global.fixed))) return 'Unrecognized control state';
+  if (chart?.open && global.strobe === undefined && !chart.open(read(global.fixed))) return 'Unrecognized control state';
   if (mode.catalog?.startsWith('rogue-r2x-wash-')) {
     // Autonomous programs override RGBW, even with a steady-open shutter.
     // Keep the incoming pose but report an unresolved look instead of a false match.

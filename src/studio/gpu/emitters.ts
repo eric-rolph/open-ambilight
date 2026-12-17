@@ -470,6 +470,7 @@ export class Emitters {
   private lamps: Fixture[] = [];
   private instances = new Float32Array(0);
   private leds?: ReturnType<typeof diodePlan>;
+  private ledOffsets = new Map<string, [number, number, number]>();
   private detail?: number;
   private elementsCount = 0;
 
@@ -525,6 +526,7 @@ export class Emitters {
   prepare(fixtures: Fixture[], coords: Map<string, Point[]>, matrixPixels: Map<string, Uint32Array>) {
     const gl = this.gl;
     this.lamps = fixtures.filter(isLamp);
+    this.ledOffsets.clear();
     this.instances = new Float32Array(this.lamps.length * INSTANCE);
     this.leds = diodePlan(fixtures, coords, matrixPixels);
     gl.bindVertexArray(this.lampVAO);
@@ -548,15 +550,16 @@ export class Emitters {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
-  draw(show: Show, frame: Frame, program: WebGLProgram, black: boolean) {
+  draw(show: Show, frame: Frame, program: WebGLProgram, black: boolean, liveLamps?: Fixture[]) {
     const { gl, lamps, instances, leds } = this;
     if (!leds) return;
+    const activeLamps = liveLamps && liveLamps.length === lamps.length ? liveLamps : lamps;
     const dark = black || !show.master;
     gl.useProgram(program);
-    if (lamps.length) {
+    if (activeLamps.length) {
       const { width, height } = show.venue;
       let at = 0;
-      for (const f of lamps) {
+      for (const f of activeLamps) {
         const aim = frame.aim.get(f.id) ?? f;
         const { right, ray } = axes(f, aim);
         const scale = headScale(f, width, height);
@@ -580,11 +583,25 @@ export class Emitters {
       gl.bindVertexArray(this.lampVAO);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.poses);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, instances);
-      gl.drawElementsInstanced(gl.TRIANGLES, this.elementsCount, gl.UNSIGNED_SHORT, 0, lamps.length);
+      gl.drawElementsInstanced(gl.TRIANGLES, this.elementsCount, gl.UNSIGNED_SHORT, 0, activeLamps.length);
     }
     if (leds.pixels.length) {
-      const { pixels, batches, colors } = leds;
+      const { pixels, batches, colors, sites } = leds;
+      let sitesDirty = false;
+      const liveById = liveLamps ? new Map(show.fixtures.map((f) => [f.id, f])) : undefined;
       for (const { f, first, count } of batches) {
+        const live = liveById?.get(f.id);
+        const prev = this.ledOffsets.get(f.id) ?? [f.x, f.y, f.depth];
+        if (live && (live.x !== prev[0] || live.y !== prev[1] || live.depth !== prev[2])) {
+          const dx = live.x - prev[0], dy = live.y - prev[1], dz = live.depth - prev[2];
+          for (let j = first; j < first + count; j++) {
+            sites[j * SITE] += dx;
+            sites[j * SITE + 1] += dy;
+            sites[j * SITE + 2] += dz;
+          }
+          this.ledOffsets.set(f.id, [live.x, live.y, live.depth]);
+          sitesDirty = true;
+        }
         const rgb = dark || !f.enabled ? undefined : frame.rgb.get(f.id);
         const end = first + count;
         if (!rgb) {
@@ -600,6 +617,10 @@ export class Emitters {
         }
       }
       gl.bindVertexArray(this.ledVAO);
+      if (sitesDirty) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.sites);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, sites);
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, this.colors);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, colors);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, pixels.length);

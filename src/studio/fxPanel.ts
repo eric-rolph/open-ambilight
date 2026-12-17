@@ -10,6 +10,7 @@ import {
   type EffectClip,
   type EffectKind,
   fxKinds,
+  fxMounts,
   patternsFor,
   laserControls,
   laserPreviewLimit,
@@ -354,11 +355,29 @@ export function openFxPanel(
       return;
     }
     const patterns = Object.fromEntries(patternsFor(c.kind).map(p => [p, p[0].toUpperCase() + p.slice(1)]));
-    const values = { ...laserControls, ...c, phrasing: c.phrasing ?? 'flow' };
+    const mountLabels = Object.fromEntries(fxMounts.map(m => [m, {
+      row: 'Horizontal row',
+      curvedArc: 'Curved arc',
+      towerLeft: 'Left tower',
+      towerRight: 'Right tower',
+      trussDown: 'Overhead truss',
+    }[m]]));
+    const values = {
+      ...laserControls,
+      divergence: 0,
+      chopRate: 0,
+      pitch: 0,
+      yaw: 0,
+      mount: 'row' as const,
+      ...c,
+      phrasing: c.phrasing ?? 'flow',
+    };
     const number = (key: keyof EffectClip, name: string, min = 0, max = duration, step = 0.01) =>
-      `<label>${name}<input type="number" min="${min}" max="${max}" step="${step}" data-f="${key}" value="${round(+values[key])}"></label>`;
-    const slider = (key: keyof EffectClip, name: string, limit = 1) =>
-      `<label class="fx-slider"><span>${name}</span><input type="range" data-f="${key}" min="0" max="${limit}" step=".01" value="${values[key]}" style="--pct:${position(+values[key] / limit)}"><output>${limit === 1 ? Math.round(+values[key] * 100) + '%' : round(+values[key]) + '×'}</output></label>`;
+      `<label>${name}<input type="number" min="${min}" max="${max}" step="${step}" data-f="${key}" value="${round(+(values[key] ?? 0))}"></label>`;
+    const slider = (key: keyof EffectClip, name: string, limit = 1) => {
+      const val = +(values[key] ?? 0);
+      return `<label class="fx-slider"><span>${name}</span><input type="range" data-f="${key}" min="0" max="${limit}" step=".01" value="${val}" style="--pct:${position(val / limit)}"><output>${limit === 1 ? Math.round(val * 100) + '%' : round(val) + '×'}</output></label>`;
+    };
     fields.innerHTML = `<div class="fx-title"><b>${draft.effects.indexOf(c) + 1} · ${fxKinds[c.kind]}</b>
   ${button('enabled', c.enabled ? 'Mute clip' : 'Unmute clip', c.enabled ? 'Eye' : 'EyeOff')}${button('copy', 'Duplicate clip', 'Copy')}${button('remove', 'Delete clip', 'Trash2')}</div>
   <div class="fx-name"><input type="text" maxlength="128" aria-label="Clip name" data-f="name" value="${esc(c.name)}"><input type="color" aria-label="Effect color" data-f="color" value="${c.color}"></div>
@@ -369,10 +388,12 @@ export function openFxPanel(
   <div class="fx-pairs"><label>Shape<select data-f="pattern">${opts(patterns, c.pattern)}</select></label>${number('count', 'Sources', 1, 32, 1)}</div>
   ${c.kind === 'laser' ? `<h3>Laser image</h3>
   ${button('audience', 'Audience review for this draft', 'Eye', 'Audience review')}
-  ${slider('opening', 'Opening')}${slider('incline', 'Aim down')}${slider('spectrum', 'Spectrum')}
-  <div class="fx-pairs">${number('rays', 'Ray count', 3, 24, 1)}<label>Phrasing<select data-f="phrasing">${opts(laserPhrases, c.phrasing ?? 'flow')}</select></label></div>` : ''}
+  ${slider('opening', 'Opening')}${slider('incline', 'Aim down')}${slider('spectrum', 'Spectrum')}${slider('divergence', 'BeamBrush')}
+  <div class="fx-pairs">${number('rays', 'Ray count', 3, 24, 1)}${number('chopRate', 'Chopper · Hz', 0, 24, 0.5)}</div>
+  <div class="fx-pairs"><label>Phrasing<select data-f="phrasing">${opts(laserPhrases, c.phrasing ?? 'flow')}</select></label></div>` : ''}
   <h3>Row center</h3>${slider('x', 'Across')}${slider('y', 'From top')}${slider('depth', 'Upstage')}
-  <div class="fx-pairs">${number('seed', 'Variation', 0, 65535, 1)}<label>Effect<select data-f="kind">${opts(fxKinds, c.kind)}</select></label></div>`;
+  <div class="fx-pairs"><label>Mount<select data-f="mount">${opts(mountLabels, c.mount ?? 'row')}</select></label>${number('seed', 'Variation', 0, 65535, 1)}</div>
+  <div class="fx-pairs"><label>Effect<select data-f="kind">${opts(fxKinds, c.kind)}</select></label></div>`;
     $('remove').onclick = remove;
     if (c.kind === 'laser')
       $('audience').onclick = () => {

@@ -4,6 +4,7 @@ import type { Fixture, Venue } from '../model';
 import { type Camera } from './camera';
 import { attributes, Pass, type Shadows, type Target } from './gl';
 import { hazeRange } from './haze';
+import { applyTungstenAmberShift, fixtureSeed, sampleStrobe } from '../strobe';
 import vertex from './sheet.vert?raw';
 import fragment from './sheet.frag?raw';
 import visibility from './visibility.glsl?raw';
@@ -41,12 +42,24 @@ export class SheetPlan {
     this.cells = new Uint8Array(this.height * this.width * 4);
   }
 
-  populate(v: Venue, frame: Frame) {
+  populate(v: Venue, frame: Frame, airTime = 0) {
     const { cells, data } = this;
     let count = 0;
+    const temp = new Uint8Array(3);
     for (const { f, first, last } of this.rows) {
       const rgb = frame.rgb.get(f.id);
       if (!f.enabled || !rgb?.length) continue;
+      const aim = frame.aim.get(f.id) ?? f;
+      const hasHardwareStrobe = !!f.personality?.channels.some((c) => c.role === 'strobe');
+      const gate =
+        hasHardwareStrobe && aim.strobe && aim.strobe.mode !== 'open' && aim.strobe.rate > 0
+          ? sampleStrobe(aim.strobe, airTime, fixtureSeed(f.id))
+          : 1;
+      if (gate <= 0) continue;
+      const tungsten = f.optic === 'tungsten';
+      const hybrid = f.optic === 'hybrid' || tungsten;
+      const tubeVal = 'strobeTube' in aim ? aim.strobeTube : undefined;
+      const tubeBoost = f.optic === 'hybrid' ? Math.round((tubeVal ?? aim.strobe?.tube ?? 0) * gate * 255) : 0;
       // Box-filter any strip longer than the 20-cell optical model. Each
       // ordinary batten or hybrid keeps every source color without interpolation.
       const n = rgb.length / 3,
@@ -63,18 +76,21 @@ export class SheetPlan {
           g += rgb[3 * k + 1];
           blue += rgb[3 * k + 2];
         }
+        const inv = gate / (b - a);
+        temp[0] = Math.min(255, Math.round(r * inv) + tubeBoost);
+        temp[1] = Math.min(255, Math.round(g * inv) + tubeBoost);
+        temp[2] = Math.min(255, Math.round(blue * inv) + tubeBoost);
+        if (tungsten) applyTungstenAmberShift(temp);
         const j = 4 * (count * CELLS + i);
-        cells[j] = Math.round(r / (b - a));
-        cells[j + 1] = Math.round(g / (b - a));
-        cells[j + 2] = Math.round(blue / (b - a));
+        cells[j] = temp[0];
+        cells[j + 1] = temp[1];
+        cells[j + 2] = temp[2];
         cells[j + 3] = 255;
-        energy += r + g + blue;
+        energy += temp[0] + temp[1] + temp[2];
       }
       if (!energy) continue;
-      const aim = frame.aim.get(f.id) ?? f;
       const { ray } = axes(f, aim);
-      const hybrid = f.optic === 'hybrid';
-      const angle = ((aim.zoom ?? f.zoom ?? (hybrid ? 42 : 5)) * Math.PI) / 360;
+      const angle = ((aim.zoom ?? f.zoom ?? (tungsten ? 55 : hybrid ? 42 : 5)) * Math.PI) / 360;
       const tangent = Math.tan(angle);
       const dx = (last.x - first.x) * v.width,
         dy = (last.y - first.y) * v.height;
@@ -165,7 +181,7 @@ export class Sheets {
     airTime: number,
   ) {
     const { gl, pass, plan } = this;
-    const n = plan.populate(v, frame);
+    const n = plan.populate(v, frame, airTime);
     if (!n) return;
     pass.use().camera(c, v, gb.w, gb.h);
     pass.texture('uDepth', 0, gb.textures[2]);

@@ -1,6 +1,6 @@
 import type { Show } from '../model';
 import { projectionFor, projectionCenter, projectionLimits } from '../projection';
-import { fxLevel, fxSourceX, laserControls, laserPreviewLimit, type EffectClip } from '../fx';
+import { fxLevel, fxSourcePosition, laserControls, laserPreviewLimit, type EffectClip } from '../fx';
 import type { Camera } from './camera';
 import { attributes, Pass, type Shadows, type Target } from './gl';
 import volumeVertex from './fxVolume.vert?raw';
@@ -26,7 +26,20 @@ const kind = {
   snow: 8,
   bubbles: 9,
 };
-const pattern = { fan: 0, cone: 1, sheet: 2, wave: 3, burst: 4, tunnel: 5, braid: 6, liquid: 7 };
+const pattern = {
+  fan: 0,
+  cone: 1,
+  sheet: 2,
+  wave: 3,
+  burst: 4,
+  tunnel: 5,
+  braid: 6,
+  liquid: 7,
+  curtain: 9,
+  matrix: 10,
+  vortex: 11,
+  prismFan: 12,
+};
 const phrasing = { flow: 0, fold: 1, chase: 2, trade: 3 };
 const maxQuads = 384;
 const limits = [8, 48, laserPreviewLimit, 64];
@@ -39,6 +52,7 @@ export class FxPlan {
   artLength = 0;
   readonly phrases = new Float32Array(limits[2] * 2);
   readonly scans = new Float32Array(limits[2] * 4);
+  readonly extras = new Float32Array(limits[2] * 2); // divergence (BeamBrush), chopRate (Hz)
   readonly data = new Float32Array((offsets[3] + limits[3]) * fxStride);
   readonly counts = new Uint16Array(4);
   private readonly demand = new Uint32Array(4);
@@ -101,6 +115,8 @@ export class FxPlan {
           const base = (this.counts[group] + i) * 4;
           this.phrases[base / 2] = phrasing[f.phrasing ?? 'flow'];
           this.phrases[base / 2 + 1] = f.speed ? (t * show.bpm / 60) % 16 : 0;
+          this.extras[base / 2] = f.divergence ?? 0;
+          this.extras[base / 2 + 1] = f.chopRate ?? 0;
           this.scans[base] = f.rays ?? laserControls.rays;
           this.scans[base + 1] = f.opening ?? laserControls.opening;
           this.scans[base + 2] = f.incline ?? laserControls.incline;
@@ -112,10 +128,11 @@ export class FxPlan {
             this.scans[base + 2] = design.depth * venue.depth;
           }
         }
+        const pos = fxSourcePosition(f, i, count);
         const d = this.data;
-        d[j++] = (projector?.x ?? fxSourceX(f, i, count)) * venue.width;
-        d[j++] = (projector?.y ?? f.y) * venue.height;
-        d[j++] = (projector?.z ?? f.depth) * venue.depth;
+        d[j++] = (projector?.x ?? pos.x) * venue.width;
+        d[j++] = (projector?.y ?? pos.y) * venue.height;
+        d[j++] = (projector?.z ?? pos.depth) * venue.depth;
         d[j++] = k;
         d[j++] = r;
         d[j++] = g;
@@ -216,6 +233,7 @@ export class FxRenderer {
       if (plan.counts[2]) {
         gl.uniform4fv(pass.u('uScan[0]'), plan.scans, 0, plan.counts[2] * 4);
         gl.uniform2fv(pass.u('uPhrase[0]'), plan.phrases, 0, plan.counts[2] * 2);
+        gl.uniform2fv(pass.u('uBeamExtra[0]'), plan.extras, 0, plan.counts[2] * 2);
         if (plan.artLength) gl.uniform2fv(pass.u('uArt[0]'), plan.art, 0, plan.artLength * 2);
       }
       pass.float('uHaze', haze);

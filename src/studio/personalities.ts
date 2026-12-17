@@ -37,6 +37,11 @@ export const channelRoles = [
   'iris',
   'frost',
   'shutterOpen',
+  'strobe',
+  'strobeDuration',
+  'beamDimmer',
+  'panSpin',
+  'tiltSpin',
   ...frameRoles,
   'gobo',
   'goboMotion',
@@ -145,6 +150,19 @@ export function validatePersonality(p: Personality): void {
         v[2] === v[3]
       )
         throw Error(`Check the continuous ${ch.role} range at slot ${i + 1}.`);
+    } else if (ch.role === 'strobe') {
+      if (ch.range !== undefined) {
+        const v = ch.range;
+        if (
+          !Array.isArray(v) ||
+          v.length !== 4 ||
+          !integer(v[0], 0, 254) ||
+          !integer(v[1], v[0] + 1, 255) ||
+          ![v[2], v[3]].every((x) => Number.isFinite(x) && x >= 0 && x <= 50) ||
+          v[2] >= v[3]
+        )
+          throw Error(`Check the strobe frequency range at slot ${i + 1}.`);
+      }
     } else if (ch.range !== undefined && ['pan', 'tilt', 'zoom'].includes(ch.role)) {
       const fine = p.channels.some((c) => c?.role === ch.role + 'Fine');
       if (p.catalog || !validMotorRange(ch, ch.role === 'pan' ? p.panRange : p.tiltRange, fine))
@@ -153,6 +171,9 @@ export function validatePersonality(p: Personality): void {
     if (ch.role === 'shutterOpen') {
       if (ch.value === undefined || !integer(ch.value, 1, 255))
         throw Error(`Choose a verified steady-open value from 1–255 at slot ${i + 1}.`);
+    } else if (ch.role === 'strobe') {
+      if (ch.value !== undefined && !integer(ch.value, 0, 255))
+        throw Error(`Choose a verified steady-open value from 0–255 at slot ${i + 1}.`);
     } else if (ch.value !== undefined && (!rawRoles.has(ch.role) || !integer(ch.value, 0, 255)))
       throw Error(`Use a fixed, wheel or gobo value from 0–255 at slot ${i + 1}.`);
     if (ch.role === 'fixed' && ch.value === undefined)

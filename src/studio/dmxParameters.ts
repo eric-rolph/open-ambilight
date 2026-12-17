@@ -45,13 +45,13 @@ function customParameters(row: PatchRow, visit: Parameter) {
     }
     if (
       role.endsWith('Fine') ||
-      ['off', 'fixed', 'shutterOpen', 'nativeTrim', 'wheel', 'gobo', 'goboMotion', 'optic'].includes(role)
+      ['off', 'fixed', 'shutterOpen', 'strobe', 'strobeDuration', 'nativeTrim', 'wheel', 'gobo', 'goboMotion', 'optic'].includes(role)
     )
       continue;
     visit(
       i,
       c.fineOffsets[i] ? i + c.fineOffsets[i] : undefined,
-      role === 'dimmer' || (role === 'white' && c.intensityOnly),
+      role === 'dimmer' || role === 'beamDimmer' || (role === 'white' && c.intensityOnly),
     );
   }
 }

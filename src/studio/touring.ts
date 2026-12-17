@@ -2,14 +2,15 @@
 import { vl3600, vl3600Chart } from './vl3600';
 import { nativeSlots } from './nativeFrame';
 import type { Channel, ChannelRole, Personality } from './personalities';
+import { commercialTouringCatalog } from './touringCommercial';
 
-interface Chart {
+export interface Chart {
   url: string;
   manual: string;
   note: string;
   /** Approximate beam angles at DMX zero and full, in wire order. */
   beam?: readonly [number, number];
-  stripOptic?: 'hybrid' | 'batten';
+  stripOptic?: 'hybrid' | 'batten' | 'tungsten';
   /** Console preview displays only documented steady-open ranges. */
   open?: (value: number) => boolean;
   /** Stationary optics keyed by name and permitted wire byte. */
@@ -423,6 +424,9 @@ register(vl3600(true), vl3600Chart);
 for (const width of [17, 22, 23, 33, 54, 55, 56] as const) {
   registerWash(width);
   if (width === 33 || width === 54) registerWash(width, true);
+}
+for (const entry of commercialTouringCatalog) {
+  register(entry.template, entry.chart);
 }
 
 export function touringModes(): Personality[] {
