@@ -1,0 +1,140 @@
+dialog.mi-panel #mi-crops {
+  margin: 10px 0;
+  min-width: 0;
+  padding: 12px 14px;
+  background: #141722;
+  border: 1px solid #39405b;
+  border-radius: 9px;
+  scroll-margin-block: 64px 76px;
+  & summary {
+    font-size: 14px;
+    font-weight: 650;
+  }
+  & summary span {
+    color: var(--aqua);
+    font-size: 12px;
+    font-weight: 500;
+    margin-left: 12px;
+  }
+  & :is(.mc-top, .mc-bottom, .mc-pair) {
+    display: grid;
+    align-items: end;
+    grid-template-columns: 1fr 1.1fr auto auto;
+    gap: 10px;
+    margin: 10px 0;
+  }
+  & label {
+    color: var(--hint);
+    font-size: 12px;
+    min-width: 0;
+  }
+  & :is(select, button) {
+    font-size: 13px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    min-height: 34px;
+  }
+  & select {
+    appearance: auto;
+    display: block;
+    width: 100%;
+    background: #0f111a;
+    border: 1px solid #454964;
+    color: #f2f2fc;
+    margin-top: 4px;
+    text-overflow: ellipsis;
+  }
+  & #mc-stage:enabled {
+    background: #bfb1ff;
+    color: #18162c;
+    font-weight: 600;
+  }
+  & :is(select, button):disabled {
+    opacity: 0.5;
+  }
+  & :focus-visible {
+    outline: 2px solid var(--aqua);
+    outline-offset: 2px;
+  }
+  & .mc-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 14px 0 7px;
+  }
+  & .mc-pair strong {
+    font-size: 12px;
+    color: var(--aqua);
+    font-weight: 500;
+    margin-left: 6px;
+  }
+  & .mc-pair span {
+    color: var(--hint);
+    float: right;
+    font-size: 12px;
+  }
+  & canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 2;
+    cursor: crosshair;
+    margin-top: 6px;
+  }
+  & .mc-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 16px;
+    font-size: 12px;
+  }
+  & .mc-key span:not(:last-child)::before {
+    content: '';
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border: 2px solid currentColor;
+    vertical-align: -1px;
+  }
+  & .mc-key :nth-child(2),
+  &.mc-blocked :is(#mc-total, #mc-info) {
+    color: #ffbc78;
+  }
+  & .mc-key :nth-child(3) {
+    color: #65ecd7;
+  }
+  & #mc-source {
+    margin-left: auto;
+    color: var(--hint);
+  }
+  & .mc-bottom {
+    grid-template-columns: 1fr 1fr 1.1fr;
+    margin-top: 13px;
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+  }
+  & output {
+    padding: 7px 0;
+  }
+  & p {
+    font-size: 12px;
+  }
+  &.mc-blocked :is(.mc-bottom, .mc-key, .mc-pair, #mc-hint) {
+    display: none;
+  }
+  @media (max-width: 760px) {
+    padding: 10px;
+    & :is(.mc-top, .mc-bottom, .mc-pair) {
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+    & summary span {
+      display: block;
+      margin: 4px 0 0;
+    }
+    & #mc-source {
+      margin: 0;
+    }
+    & .mc-pair span {
+      float: none;
+      margin-left: 10px;
+    }
+  }
+}

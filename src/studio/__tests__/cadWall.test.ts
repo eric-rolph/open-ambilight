@@ -247,6 +247,17 @@ describe('CAD video wall', () => {
       expect(() => validateWallPlan(value)).toThrow(/video wall/);
   });
 
+  it('warns that adding a spare disconnects the stock wall even with no cabinet moves', () => {
+    const show = nightfallShowcase();
+    const revised = structuredClone(show);
+    revised.fixtures.push({ ...revised.fixtures[0], enabled: false, id: 'spare' });
+    const preview = reviseWall(show, revised);
+    expect(preview.report).toMatchObject({ active: true, moved: 0, changed: 0, before: 128, after: 128 });
+    expect(preview.show.wallScore).toBeUndefined();
+    const result = reviseWall(show, revised, { mode: 'fit' });
+    expect(projectWall(result.show)).toEqual(wallSource(show));
+  });
+
   it('carries the implicit 400-fixture Nightfall wall only by choice, with one crop left to refit', () => {
     const show = nightfallShowcase();
     const edited = {

@@ -86,7 +86,7 @@ export function offlineWall(show: Show, save: Options['save']) {
   dialog.querySelector<HTMLButtonElement>('#wd-backup')!.onclick = () =>
     download(show.name + '.walls.json', saveList(w.score, w.music, w.duration));
   dialog.querySelector<HTMLButtonElement>('#wd-forget')!.onclick = () => {
-    if (!confirm('Remove the offline track and any pinned shots from this show?')) return;
+    if (!confirm(w.mapping?.length ? 'Remove the offline track, pinned shots and cabinet crops?' : 'Remove the offline track and any pinned shots from this show?')) return;
     try {
       save(dropWall(show));
       dialog.close();
@@ -673,7 +673,7 @@ export function openWallDesk(show: Show, config: Options) {
   };
   for (const type of ['json', 'edl', 'otio'] as const) click(type, () => exportEdit(type));
   click('remove', () => {
-    if (!confirm('Remove the saved track including its pins? Undo restores it.')) return;
+    if (!confirm(show.wallScore?.mapping?.length ? 'Remove the track, pinned shots and cabinet crops? Undo restores them.' : 'Remove the saved track including its pins? Undo restores it.')) return;
     config.save(dropWall(show));
     dialog.close();
   });

@@ -36,7 +36,9 @@ const lensFormat = 'open-ambilight/cad-review-8';
 const motionFormat = 'open-ambilight/cad-review-7';
 const widthFormat = 'open-ambilight/cad-review-6';
 
-function productionVersion({ adaptations }: Pick<SavedProduction, 'adaptations'>) {
+const wallFormat = 'open-ambilight/cad-review-10';
+function productionVersion({ adaptations, wall }: Pick<SavedProduction, 'adaptations' | 'wall'>) {
+  if (wall) return wallFormat;
   if (!adaptations) return productionFormat;
   if (adaptations.some(([, plan]) => plan.spare?.zoomRate !== undefined)) return paceFormat;
   if (adaptations.some(([, plan]) => plan.holds?.some(h => h.widths))) return lensFormat;
@@ -278,7 +280,7 @@ function verify(
     if (revision.unresolved)
       throw Error('Resolve the drawing conflicts before restoring equipment or scoring.');
     if (revision.focusConflict) throw Error(revision.focusConflict);
-    return readProductionSettings(production, revision);
+    return readProductionSettings(production, revision, show);
   }
 }
 
@@ -359,7 +361,8 @@ export async function readCadReview(
     throw Error('Cannot read this file. Choose a saved CAD review in JSON format.');
   }
   const adapted = data?.format === adaptationFormat || data?.format === spareFormat || data?.format === aimFormat || data?.format === widthFormat || data?.format === motionFormat || data?.format === lensFormat || data?.format === paceFormat;
-  const full = adapted || data?.format === productionFormat;
+  const mapped = data?.format === wallFormat;
+  const full = mapped || adapted || data?.format === productionFormat;
   fields(data, [
     'format',
     'local',
@@ -388,7 +391,8 @@ export async function readCadReview(
       'originalLooks',
       'analysis',
       'profiles',
-      ...(adapted ? ['adaptations'] : []),
+      ...(mapped ? ['wall'] : []),
+      ...(adapted || (mapped && Object.hasOwn(data.production, 'adaptations')) ? ['adaptations'] : []),
     ]);
     check(data.production.analysis === null || hex(data.production.analysis));
     check(data.production.profiles === null || hex(data.production.profiles));

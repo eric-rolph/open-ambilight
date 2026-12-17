@@ -1,3 +1,5 @@
+import { validateWallPlan, type CadWallPlan } from './cadWall';
+import { reviseWall } from './cadWallSource';
 import { scoreFingerprint } from './assistantVersions';
 import { assertAimHold } from './cadAimHold';
 import { adaptedReplacements, type CadAdaptation } from './cadAdapt';
@@ -15,6 +17,7 @@ import type { SongMap } from './songScan';
 // new review. No controls for playback, approval or AI requests belong here.
 export type CadProductionDraft = {
   choices: Map<string, string>;
+  wall?: CadWallPlan;
   adaptations?: Map<string, CadAdaptation>;
   style: string;
   sections?: Passage[];
@@ -24,10 +27,11 @@ export type CadProductionDraft = {
 export function productionSettings(proposal?: CadProductionDraft) {
   if (!proposal) return;
   const { choices, style, sections, originalLooks, adaptations } = proposal;
-  if (!choices.size && style === '' && sections === undefined && !originalLooks.size && !adaptations?.size)
+  if (!choices.size && style === '' && sections === undefined && !originalLooks.size && !adaptations?.size && !proposal.wall)
     return;
   return {
     choices: [...choices],
+    ...(proposal.wall && { wall: structuredClone(proposal.wall) }),
     ...(adaptations?.size ? { adaptations: structuredClone([...adaptations]) } : {}),
     style,
     sections: sections === undefined ? null : structuredClone(sections),
@@ -129,7 +133,7 @@ function readAdaptations(show: Show, modes: Map<string, string>, entries: Settin
   return result;
 }
 
-export function readProductionSettings(data: Settings, revision: ReturnType<typeof applyCadRevision>) {
+export function readProductionSettings(data: Settings, revision: ReturnType<typeof applyCadRevision>, source?: Show) {
   const { show, requiredModes } = revision;
   const { choices, style, sections, originalLooks } = data;
   check(typeof style === 'string' && (!style || Object.hasOwn(styles, style)));
@@ -154,7 +158,11 @@ export function readProductionSettings(data: Settings, revision: ReturnType<type
   if (sections !== null) {
     check(!style && expandSections(sections, show.cues.length).some((s) => s !== 'keep'));
   }
-  check(modes.size || style || sections || held.size);
+  check(modes.size || style || sections || held.size || data.wall);
+  // Rebuild from the original, authenticated drawing pair. A review contains
+  // only named routing decisions. Never import arbitrary projection matrices.
+  const wall = Object.hasOwn(data, 'wall') ? validateWallPlan(data.wall) : undefined;
+
   // Resolve incoming modes from the drawing every time. Validate the combined
   // footprint, wheel translations and recipe membership on an isolated copy.
   const combined = new Map([...requiredModes, ...modes]);
@@ -162,6 +170,11 @@ export function readProductionSettings(data: Settings, revision: ReturnType<type
   const equipment = combined.size ? adaptedReplacements(show, combined, adaptations) : undefined;
   const result: CadProductionDraft = { choices: modes, style, originalLooks: held };
   if (sections) result.sections = sections;
+  if (wall) {
+    check(source && (wall.mode !== 'existing' || wall.overrides?.length));
+    check(reviseWall(source, equipment ?? show, wall).report);
+    result.wall = wall;
+  }
   const keys = new Set(combined.values());
   if (!adaptations) return { proposal: result, profiles: profiles(keys) };
   result.adaptations = adaptations;

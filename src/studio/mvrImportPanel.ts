@@ -6,6 +6,7 @@ import { maxCadReviewBytes, readCadReview, replacesDrawing, saveCadReview } from
 import { productionControls, productionPanel, scoreChoice, productionRows } from './cadProductionPanel';
 import type { SongMap } from './songScan';
 import type { CadCue } from './mvrCadChoreography';
+import { mountCadWall, wallControls } from './cadWallPanel';
 import { auditionControls } from './cadAuditionControls';
 import { cadAudition } from './cadAudition';
 import { cadImpactPanel } from './cadImpactPanel';
@@ -165,9 +166,9 @@ export function openMvrImport(
          <button type="button" id="mi-save-review" class="box">Save CAD review</button>
          <button type="button" id="mi-resume-review" class="box">Resume review…</button>
          <input type="file" id="mi-review-file" accept=".json" hidden>
-         <label id="mi-scope" hidden><input type="checkbox" id="mi-include-production" checked> Include equipment and score</label>
+         <label id="mi-scope" hidden><input type="checkbox" id="mi-include-production" checked> Include equipment and score (including wall framing)</label>
          <small id="mi-review-state" role="status"></small>
-         <button type="button" id="mi-jump-review" class="box" hidden>Review equipment and score ↓</button>
+         <button type="button" id="mi-jump-review" class="box" hidden>Review production ↓</button>
          <div id="mi-replace" hidden role="group" aria-labelledby="mi-replace-summary">
            <span id="mi-replace-summary"></span>
            <button type="button" id="mi-keep-review" class="box">Keep current draft</button>
@@ -198,6 +199,7 @@ export function openMvrImport(
         <div id="mi-fixtures" hidden></div>
       </div>
     </div>
+    ${wallControls}
     ${productionControls}
     ${auditionControls(scoreChoice)}
     ${
@@ -270,6 +272,7 @@ export function openMvrImport(
     const preview = cadAudition(host, show, music, controller.signal);
     const auditionAdded = el<HTMLInputElement>('virtual-add');
     let simulation: { source: Show; show: Show } | undefined;
+    let framed: { source: Show; show: Show } | undefined;
     auditionAdded.onchange = compareCue;
     const jumpStage = button('jump-stage');
     jumpStage.onclick = () => {
@@ -287,6 +290,23 @@ export function openMvrImport(
       compareCue();
       cue.focus({ preventScroll: true });
       audition.scrollIntoView({ block: 'nearest' });
+    });
+    function canLeaveLens() {
+      const unheld = host.querySelector<HTMLDetailsElement>('#mi-beam[data-lens-draft]');
+      if (mode !== 'cad' || !unheld || unheld.hidden) return true;
+      unheld.open = true;
+      el('beam-status').textContent = 'Hold your lens draft or choose Reset draft before changing this production.';
+      el('beam-reset').scrollIntoView({ block: 'center' });
+      return false;
+    }
+    const wall = mountCadWall(host, show, controller.signal, canLeaveLens, () => refresh(true), (index, at) => {
+      if (audition.hidden) return;
+      cue.value = 'main/' + index;
+      audition.open = true;
+      preview.wallShot(index, at);
+      compareCue();
+      cue.focus({ preventScroll: true });
+      el('stage-pair').scrollIntoView({ block: 'center' });
     });
     const pairs = pairing && pairingPanel(el('pairing'), show, study, pairing, file.name, cad.excluded, (repaired, changedId) => {
       cadPage = 0;
@@ -307,7 +327,14 @@ export function openMvrImport(
       const row = rows[cue.selectedIndex];
       production.selected(row?.slot === undefined ? row?.index : undefined);
       if (!row) return preview.close();
-      const staged = production.rehearsal ?? draft.next;
+      // Keep identity stable when the same worker frame is repainted. A new
+      // object would restart rehearsal and clear pending lens edits on resize.
+      const rehearsal = production.rehearsal;
+      const { wallScore } = draft.next;
+      if (!rehearsal || rehearsal.wallScore === wallScore) framed = undefined;
+      else if (framed?.source !== rehearsal || framed.show.wallScore !== wallScore)
+        framed = { source: rehearsal, show: { ...rehearsal, wallScore } };
+      const staged = framed?.show ?? rehearsal ?? draft.next;
       const additions = new Set(draft.update.added.map(f => f.id));
       const virtual = auditionAdded.checked && additions.size > 0;
       if (!virtual) simulation = undefined;
@@ -503,17 +530,18 @@ export function openMvrImport(
     let readingReview = false;
     let incoming: VerifiedReview | undefined;
     let canApply = false;
+    const hasProposal = () => production.hasManualProposal || !!wall.plan;
     function reviewControls() {
       const busy = readingReview || baseReading || !!baseError || production.busy || !!incoming;
       button('save-review').disabled = button('resume-review').disabled = include.disabled = busy;
-      el('scope').hidden = !production.hasManualProposal || production.busy;
-      if (!production.hasManualProposal) include.checked = true;
+      el('scope').hidden = !hasProposal() || production.busy;
+      if (!hasProposal()) include.checked = true;
       target.disabled = !canApply || readingReview || !!incoming;
     }
     function reviewHelp() {
       if (production.busy) return 'Wait for the revision or suggestion before saving.';
-      if (!production.hasManualProposal) return 'Saves drawing choices. Keep your show and MVR files separately.';
-      if (!include.checked) return 'Drawing only. Equipment and score edits will be omitted.';
+      if (!hasProposal()) return 'Saves drawing choices. Keep your show and MVR files separately.';
+      if (!include.checked) return 'Drawing only. Equipment, wall and score edits will be omitted.';
       return 'Includes fixture and cue IDs. Keep the show and drawings separately. Briefs and approvals stay private.';
     }
     function contents(saved: VerifiedReview['production']) {
@@ -523,7 +551,8 @@ export function openMvrImport(
       const score = parts
         ? count(parts.length, 'section') + ' (' + parts.filter(p => p.pinned).length + ' pinned)'
         : saved.style ? 'one lighting score' : 'current lighting';
-      return [count(saved.choices.size, 'mode change'), score, count(saved.originalLooks.size, 'original look') + ' kept'].join(' · ');
+      return [count(saved.choices.size, 'mode change'), score, count(saved.originalLooks.size, 'original look') + ' kept',
+        ...(saved.wall ? ['wall framing (' + saved.wall.mode + ')'] : [])].join(' · ');
     }
     function dismiss() {
       incoming = undefined;
@@ -552,16 +581,18 @@ export function openMvrImport(
       for (const i of result.excluded) cad.excluded.add(i);
       cadPage = 0;
       include.checked = true;
-      production.restore(result.production);
+      wall.restore(result.production?.wall);
+      const p = result.production;
+      production.restore(p && (p.choices.size || p.style || p.sections || p.originalLooks.size) ? p : undefined);
       pairs?.redraw();
       refresh();
       button('jump-review').hidden = !result.production;
       reviewState.textContent = 'Restored drawing choices. ' + (result.production
-        ? contents(result.production) + '. Prepare the revision again before applying.'
+        ? contents(result.production) + (production.pending ? '. Prepare the revision again before applying.' : '. Review wall framing before applying.')
         : 'Review the patch before applying.');
     }
     button('jump-review').onclick = () => {
-      const panel = el<HTMLDetailsElement>('production');
+      const panel = el<HTMLDetailsElement>(wall.plan && !production.pending ? 'crops' : 'production');
       panel.open = true;
       panel.querySelector('summary')?.focus({ preventScroll: true });
       panel.scrollIntoView({ block: 'start' });
@@ -574,6 +605,7 @@ export function openMvrImport(
       reviewState.textContent = 'Direction changed. Resume again to replace your draft.';
     });
     button('replace-review').onclick = () => {
+      if (!canLeaveLens()) return;
       if (incoming) restore(incoming);
       button('resume-review').focus();
     };
@@ -589,7 +621,7 @@ export function openMvrImport(
       reviewState.textContent = reviewHelp();
     };
     async function transferReview(saved?: File) {
-      if (button('save-review').disabled || mode !== 'cad') return;
+      if (button('save-review').disabled || mode !== 'cad' || (saved && !canLeaveLens())) return;
       const start = revision;
       const current = () => !controller.signal.aborted && host.isConnected && dialog.open && start === revision;
       button('jump-review').hidden = true;
@@ -599,7 +631,10 @@ export function openMvrImport(
       reviewState.classList.remove('mi-alert');
       try {
         if (!saved) {
-          const proposal = include.checked ? production.draft() : undefined;
+          const productionDraft = include.checked ? production.draft() : undefined;
+          const proposal = include.checked && wall.plan
+            ? { ...(productionDraft ?? { choices: new Map(), originalLooks: new Set<string>(), style: '' }), wall: wall.plan }
+            : productionDraft;
           const text = await saveCadReview(show, study, cad, proposal, proposal ? song() : undefined);
           if (!current()) return;
           download((proposal ? 'Production' : 'Drawing') + ' review.cad.json', text, 'application/json');
@@ -610,11 +645,11 @@ export function openMvrImport(
         const result = await readCadReview(await saved.text(), show, study, cad.base, song());
         if (!current()) return;
         if (!!pairing !== !!result.pairing) throw Error('Invalid CAD review for this fixture matching mode.');
-        if (production.hasManualProposal || brief.value.trim() || replacesDrawing(cad, result)) {
+        if (hasProposal() || brief.value.trim() || replacesDrawing(cad, result)) {
           incoming = result;
           reviewState.textContent = 'Verified. Choose a draft to continue.';
           el('replace-summary').textContent = contents(result.production) +
-            '. Replacing clears current drawing choices, equipment edits, score and brief.';
+            '. Replacing clears current drawing choices, equipment edits, wall framing, score and brief.';
           replaceBox.hidden = false;
           button('keep-review').focus();
         } else restore(result);
@@ -644,6 +679,8 @@ export function openMvrImport(
       el('simulate-add').hidden = true;
       el('supports').hidden = true;
       el('inherit').hidden = true;
+      framed = undefined;
+      wall.hide();
       if (!preserve) production.invalidate();
       rows = [];
       el('dependencies').hidden = true;
@@ -737,10 +774,14 @@ export function openMvrImport(
             draft.next = production.proposed;
             target.textContent = 'Apply production';
           }
+          if (resolved) {
+            draft.next = wall.update(draft.next, production.pending);
+            if (wall.plan) target.textContent = 'Apply production';
+          }
           // A parent transfer can be checked without claiming it changes cues.
           // Keep the review hidden for empty or unresolved returns.
           const supportOnly = resolved && hangEdits.length > 0 && !impact.rows.length && !production.review;
-          rows = production.pending ? [] : production.review || supportOnly
+          rows = production.pending || wall.blocked ? [] : production.review || supportOnly || wall.active
             ? productionRows(draft.next, impact.rows)
             : impact.rows;
           const routing = production.review
@@ -749,7 +790,9 @@ export function openMvrImport(
           dependencies.prepare(routing, draft.next, rows);
           if (rows.length) {
             jumpStage.hidden = audition.hidden = false;
-            el('impact').textContent = supportOnly
+            el('impact').textContent = wall.active && !production.review
+              ? 'Compare wall framing and lighting · ' + show.cues.length + ' cues'
+              : supportOnly
               ? 'Check support transfer · No affected cues detected · Compare any cue'
               : 'Preview impact · ' +
               (production.review ? show.cues.length : impact.cues) +
@@ -821,6 +864,11 @@ export function openMvrImport(
           el('fixtures').innerHTML =
             `<strong>Position revision</strong><p>Only XYZ coordinates change. Keep addresses, orientations, modes, cues, scenery and enabled states.</p>
             <div class="mi-scroll">${positionRows(show, next)}</div>`;
+          const warning = update.changed && wall.positionWarning(next);
+          if (warning) {
+            el('targets').hidden = false;
+            el('targets').textContent = warning;
+          }
           el('limit').textContent = update.changed
             ? 'Verify the source and current deck origins agree.'
             : 'No matching position changes to apply.';
@@ -881,8 +929,11 @@ export function openMvrImport(
         }
         if (study.floor < 0) summary.push('Source deck offset ' + -study.floor + ' mm');
         el('summary').textContent = summary.join('  /  ');
+        const wallChanged = mode === 'cad' && wall.plan &&
+          JSON.stringify(draft.next.wallScore) !== JSON.stringify(show.wallScore);
         target.disabled = !!update && (
-          (!update.changed && !production.hasChanges) ||
+          (!update.changed && !production.hasChanges && !wallChanged) ||
+          wall.blocked ||
           !!(update.differences && (update.unresolved || update.focusConflict)) ||
           (mode === 'cad' && (baseReading || production.pending))
         );
@@ -1015,13 +1066,7 @@ export function openMvrImport(
     append.onchange = () => { inherit.checked = false; refresh(); };
     target.onclick = () => {
       if (!draft || target.disabled) return;
-      const unheld=host.querySelector<HTMLDetailsElement>('#mi-beam[data-lens-draft]');
-      if (mode==='cad' && unheld && !unheld.hidden) {
-        unheld.open=true;
-        el('beam-status').textContent='Hold your lens draft or choose Reset draft before applying this production.';
-        el('beam-reset').scrollIntoView({block:'center'});
-        return;
-      }
+      if (!canLeaveLens()) return;
       try {
         apply(
           draft.next,
