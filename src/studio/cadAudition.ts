@@ -92,7 +92,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     transferPair = beams.draw(view, a, b, motor(), pending || playing, loaded, sample?.age, sample?.fromStart);
     find('highlight').hidden = !!effectiveOwners();
     const visible = stage.draw({
-      after: view.after, a, b, at: sample?.at ?? pair!.a.age,
+      after: view.after, a, b, at: sample?.at ?? pair!.a.age, wallMusic: sample?.wallMusic,
       isolated: view.row.slot !== undefined, motorAim: motor(),
       owners: effectiveOwners() ?? (id ? { before: id, after: id } : undefined),
     });
@@ -393,6 +393,16 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   return {
     close,
     pause,
+    // Address the shot on the same continuous clock as the cue worker.
+    // The thousand-step range thumb is only a readout, never the seek source.
+    wallShot(index: number, at: number) {
+      const start = before.cues[index].time;
+      const end = before.cues[index + 1]?.time ?? before.duration;
+      position = (at - start) / (end - start);
+      age.value = String(Math.round(position * 1000));
+      stage.compareArt();
+      if (view?.row.index === index && view.row.slot === undefined) seek();
+    },
     show(next: View) {
       const changed = !view || next.after !== view.after || next.row !== view.row;
       view = next;

@@ -3,6 +3,8 @@ import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { fileProbe } from '../studio/fileProbe';
 import type { Stage } from '../studio/stage';
 import { PairedWalls } from '../studio/cadStageRenderer';
+import { cadTimeline } from '../studio/cadTimeline';
+import { traceSignal } from '../studio/outputTrace';
 import { neutralArc } from '../studio/arcLook';
 import { neutralGrade } from '../studio/balance';
 import type { Frame } from '../studio/engine';
@@ -311,6 +313,45 @@ describe('wall score on the stage', () => {
     b.matrixImage = true;
     expect(source.show(s, s, a, b, 5)?.source).toBe('project + matrix');
     expect(source.show(s, s, a, b, 5)?.rightShow).toBe(s);
+  });
+
+  it('samples a recorded spike at the player tick on both CAD walls with no substitute demo signal', () => {
+    const s = sideScreens();
+    s.fixtures = s.fixtures.slice(0, 1);
+    s.fixtures[0].ledCount = 24;
+    s.duration = s.wallScore!.duration = 10;
+    s.cues = [s.cues[0]];
+    const revised = structuredClone(s);
+    revised.fixtures[0].x += .04;
+    const bins = new Uint8Array(256 * 40 * s.duration);
+    const tick = 241;
+    bins.fill(255, tick * 256 + 1, tick * 256 + 8);
+    const recording = { audio: 'recording' as const, bins, sensitivity: .7 };
+    const walls = new PairedWalls();
+    for (const fromStart of [false, true]) {
+      const timeline = cadTimeline(s, revised, 0, recording, .6, fromStart);
+      const quiet = timeline.current;
+      expect(quiet.at).toBe(6);
+      expect(quiet.wallMusic?.bass).toBe(0);
+      const { before, after, at, wallMusic } = timeline.next();
+      expect(at).toBeCloseTo(tick / 40);
+      const audio = traceSignal(s, recording)(at);
+      expect(audio.bass).toBeGreaterThan(0);
+      expect(wallMusic?.bass).toBe(audio.bass);
+      const expected = [audio.kickOnset, audio.bass, Math.max(audio.mid, audio.treble)];
+      for (const view of [
+        walls.show(s, revised, before, after, at, wallMusic),
+        walls.sample(s, revised, before, before, at, false, wallMusic),
+      ]) {
+        expect(view?.original?.stems).toEqual(expected);
+        expect(view?.proposed?.stems).toEqual(expected);
+      }
+      expect(walls.sample(s, revised, before, before, at, true, wallMusic)).toBeUndefined();
+    }
+    for (const audio of ['clock', 'nightfall', 'measured'] as const)
+      expect(cadTimeline(s, revised, 0, { audio, sensitivity: 1 }, .6).current.wallMusic).toBeUndefined();
+    revised.beatSha256 = 'b'.repeat(64);
+    expect(cadTimeline(s, revised, 0, recording, .6).current.wallMusic).toBeUndefined();
   });
 
   it('puts actual RGB on the comparison when the CAD return changes only one emitter', () => {

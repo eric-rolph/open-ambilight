@@ -1,5 +1,7 @@
 import { demoTrack } from '../walls/demo';
 import { projectWall } from './projectWall';
+import type { AudioAnalysisFrame } from '../types';
+import { recordingHash, recordingLength } from './nightfallRecording';
 import type { Frame } from './engine';
 import type { Show } from './model';
 import type { ChannelOwners } from './cadChannelPanel';
@@ -25,6 +27,7 @@ export const cadStageControls = `
       <label>Compare <select id="mi-compare-mode"><option value="pair">Side by side</option><option value="wipe">Split view</option></select></label>
       <label><input id="mi-haze" type="checkbox" checked>Haze</label>
       <label id="mi-wall-field" hidden title="Preview saved wall cuts or the built-in screen. Programmed pixels and differences in matrix output take priority."><input id="mi-wall" type="checkbox">Video wall</label>
+      <label id="mi-art-field" hidden title="Compare saved graphics even when fixture bytes differ. Explicit pixel cues and blackouts still take precedence."><input id="mi-art" type="checkbox">Prioritize artwork</label>
       <button type="button" class="box" id="mi-save-pair" title="Pause to save both views with the cue, camera and selected DMX address" disabled>${icon('Download', 14)} Save pair</button>
     </div>
     <div id="mi-house" hidden>
@@ -66,6 +69,7 @@ export const cadStageControls = `
 type Snapshot = {
   after: Show; a: Frame; b: Frame; at: number; isolated: boolean;
   owners?: ChannelOwners;
+  wallMusic?: AudioAnalysisFrame;
   motorAim: boolean;
 };
 
@@ -80,7 +84,7 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
   const row = input('row'), seat = input('seat'), wipe = input('wipe');
   const crowd = get<HTMLSelectElement>('crowd');
   const haze = input('haze'), fit = input('fit'), standing = input('standing');
-  const wall = input('wall');
+  const wall = input('wall'), art = input('art');
   const save = get<HTMLButtonElement>('save-pair');
   const mounts = get<HTMLDetailsElement>('mounts');
   const selector = get<HTMLSelectElement>('mount-select');
@@ -211,7 +215,10 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
         const showWall = hasWall || !!projectWall(after);
         get('wall-field').hidden = !showWall || isolated;
         const useWall = showWall && !isolated && wall.checked;
-        const source = renderer.draw(before, after, a, b, pose, at, haze.checked, !isolated, useWall);
+        const allowArt = useWall && !!(projectWall(before) || projectWall(after));
+        get('art-field').hidden = !allowArt;
+        const source = renderer.draw(before, after, a, b, pose, at, haze.checked, !isolated,
+          allowArt && art.checked ? 'art' : useWall, snapshot.wallMusic);
         const description = source === 'demo wall' ? 'Demo wall · preview only' :
           source === 'demo + fixtures' ? 'Demo wall and fixture pixels · preview only' :
           source === 'demo + matrix' ? 'Demo wall and programmed matrix · preview only' :
@@ -222,7 +229,10 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
           source === 'matrix program' ? 'Programmed matrix' :
           useWall ? 'Fixture pixels · no shared wall at this time' : 'Fixture pixels';
         const badge = get('wall-source');
-        if (badge.textContent !== description) badge.textContent = description;
+        const music = !source.startsWith('project') ? '' :
+          before.beatSha256 === recordingHash && before.duration === recordingLength ? ' · Nightfall stems' :
+          snapshot.wallMusic?.active ? ' · Recorded spectrum' : ' · Wall spectrum unavailable';
+        if (badge.textContent !== description + music) badge.textContent = description + music;
         painted = a;
         updateSave();
         left.dataset.seconds = right.dataset.seconds = String(at);
@@ -254,7 +264,7 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
       fallback(e instanceof Error ? e.message : '3D preview unavailable');
     }
   }
-  for (const el of [camera, crowd, haze, fit, standing, wall]) el.onchange = changeCamera;
+  for (const el of [camera, crowd, haze, fit, standing, wall, art]) el.onchange = changeCamera;
   for (const key of ['row', 'seat'] as const) input(key).onchange = () => {
     const field = input(key);
     house = changeSeat(house, key, field.valueAsNumber);
@@ -308,6 +318,10 @@ export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () =>
   stage.onclick = () => { if (!active) switchTo(true); };
   clear();
   return {
+    compareArt() {
+      wall.checked = art.checked = true;
+      switchTo(true);
+    },
     draw(frame: Snapshot) {
       snapshot = frame;
       render();

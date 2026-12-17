@@ -58,7 +58,11 @@ export function traceSignal(show: Show, q: TraceMusicData) {
 }
 
 export function tracePlayer(show: Show, q: TraceMusicData, start: number) {
-  const player = new PlayerCore(show,'timeline',traceSignal(show, q));
+  // The wall must see the exact onset envelope consumed by the player.
+  // Sampling a second probe after a seek would lose long replay history.
+  const signal = traceSignal(show, q);
+  let analysis: ReturnType<typeof signal> | undefined;
+  const player = new PlayerCore(show, 'timeline', time => analysis = signal(time));
   player.command('go',0);
   if (start) player.command('seek',0,Math.min(show.duration,start));
   let packet: Uint8Array<ArrayBuffer> | undefined;
@@ -66,6 +70,7 @@ export function tracePlayer(show: Show, q: TraceMusicData, start: number) {
   return {
     patch: player.patch, player,
     get output() { return output; },
+    get analysis() { return analysis; },
     read(ms: number, probe?: import('./renderProbe').RenderProbe) {
       const frame = output = player.tick(ms, undefined, probe);
       return packet = encodeDmx(player.patch,frame.rgb,player.status().blackout,frame.aim,packet);

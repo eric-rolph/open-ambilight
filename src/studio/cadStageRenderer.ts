@@ -1,6 +1,7 @@
 import { DemoWallSource, demoTrack } from '../walls/demo';
 import { Display, type Frame as WallFrame } from '../walls/display';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
+import type { AudioAnalysisFrame } from '../types';
 import type { Frame } from './engine';
 import type { Viewpoint } from './gpu/camera';
 import { defaults, type Settings } from './gpu/quality';
@@ -86,10 +87,10 @@ export class PairedWalls {
   // A saved score is an explicit decision on each side. Audition it even
   // when the other side is a custom rig with only the ordinary LEDs. An
   // automatic demo overlay still requires matching plots on both sides.
-  show(before: Show, after: Show, a: Frame, b: Frame, at: number): WallPair | undefined {
+  show(before: Show, after: Show, a: Frame, b: Frame, at: number, music?: AudioAnalysisFrame): WallPair | undefined {
     if (projectWall(before) || projectWall(after)) {
-      const left = this.left.sample(before, at, false, undefined, a);
-      const right = this.right.sample(after, at, false, undefined, b);
+      const left = this.left.sample(before, at, false, undefined, a, undefined, false, music);
+      const right = this.right.sample(after, at, false, undefined, b, undefined, false, music);
       if (!left && !right) return;
       return {
         original: left?.frame,
@@ -110,12 +111,13 @@ export class PairedWalls {
     return { original, proposed, source };
   }
 
-  sample(before: Show, after: Show, a: Frame, b: Frame, at: number, forcePixels = false): WallPair | undefined {
+  sample(before: Show, after: Show, a: Frame, b: Frame, at: number, forcePixels = false,
+    music?: AudioAnalysisFrame): WallPair | undefined {
     if (!forcePixels && (projectWall(before) || projectWall(after))) {
       // CAD inspection favors patch fidelity. Don't hide a change in the
       // real matrix bytes behind two similar procedural surfaces.
       if (!a.matrixImage && !b.matrixImage && !matrixDiffers(before, a, b) && !matrixDiffers(after, a, b))
-        return this.show(before, after, a, b, at);
+        return this.show(before, after, a, b, at, music);
       forcePixels = true;
     }
     if (this.before !== before || this.after !== after) {
@@ -189,7 +191,8 @@ export class CadStageRenderer {
   }
 
   draw(before: Show, after: Show, a: Frame, b: Frame, pose: Viewpoint, at: number, haze: boolean,
-    effects = true, demoWall: boolean | 'show' | 'patch' = false): CadStageSource | 'demo + matrix' {
+    effects = true, demoWall: boolean | 'show' | 'patch' | 'art' = false,
+    music?: AudioAnalysisFrame): CadStageSource | 'demo + matrix' {
     const [left, right] = this.sides;
     if (!left || !right || left.renderer.gl.isContextLost() || right.renderer.gl.isContextLost())
       throw Error(contextLost);
@@ -212,9 +215,10 @@ export class CadStageRenderer {
     const fxTime = effects && a.fxTime !== -1 && b.fxTime !== -1 ? at : -1;
     // Frame review compares each authored screen, while CAD inspection can
     // require both views to use the actual fixture raster.
-    const review = typeof demoWall === 'string';
-    const wallPair = !demoWall || fxTime < 0 ? undefined : demoWall === 'show'
-      ? this.walls.show(before, after, a, b, at) : this.walls.sample(before, after, a, b, at, demoWall === 'patch');
+    const review = demoWall === 'show' || demoWall === 'patch';
+    const wallPair = !demoWall || fxTime < 0 ? undefined : demoWall === 'show' || demoWall === 'art'
+      ? this.walls.show(before, after, a, b, at, music)
+      : this.walls.sample(before, after, a, b, at, demoWall === 'patch', music);
     const render = (side: Side, show: Show, frame: Frame, wall?: WallFrame) => {
       const sampled = frame.fxTime === fxTime ? frame : { ...frame, fxTime };
       side.renderer.draw(show, sampled, !show.master, pose, settings, 640, review ? 360 : 400, 1, haze, now,

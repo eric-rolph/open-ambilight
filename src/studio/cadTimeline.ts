@@ -96,6 +96,10 @@ export function cadTimeline(
       motorBefore: a.player.motorPreview(),
       motorAfter: b.player.motorPreview(),
       at: status.time,
+      // Nightfall has its own stems. A beat clock or synthetic demo must
+      // never act as measured input for a custom wall on either drawing.
+      wallMusic: music.audio === 'recording' && before.beatSha256 && before.beatSha256 === after.beatSha256
+        ? a.analysis : undefined,
       age,
       fraction: age / duration,
       mix: status.mix,
