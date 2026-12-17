@@ -1,0 +1,7 @@
+[
+  { "time": 0, "yaw": 0, "elevation": 0, "zoom": 1,
+    "house": { "view": "mix", "row": 36, "seat": 94, "standing": true, "fit": false, "crowd": "seated" } },
+  { "time": 26.455505, "yaw": 0, "elevation": 0, "zoom": 1,
+    "house": { "view": "seat", "row": 36, "seat": 94, "standing": true, "fit": false, "crowd": "seated" } },
+  { "time": 30.205045, "yaw": 0, "elevation": 7, "zoom": 1 }
+]

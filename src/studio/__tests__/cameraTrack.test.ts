@@ -23,3 +23,14 @@ it('eases into movement and rejects missing, overlapping and invalid shots', () 
   expect(() => cameraTrack(4, [start, start])).toThrow();
   expect(() => cameraTrack(4, [{ ...start, endZoom: 0 }])).toThrow();
 });
+
+it('retains audience coordinates only for the selected shot, including on reverse seeks', () => {
+  const base = { time: 0, yaw: 0, elevation: 0, zoom: 1 };
+  const house = { view: 'seat' as const, row: 36, seat: 74, standing: true, fit: false };
+  const at = cameraTrack(10, [base, { ...base, time: 3, house }, { ...base, time: 6 }]);
+  expect(at(4).house).toEqual(house);
+  expect(at(6).house).toBeUndefined();
+  expect(at(3).house).toEqual(house);
+  expect(at(2).house).toBeUndefined();
+  expect(() => cameraTrack(10, [{ ...base, house: { ...house, seat: 1000 } }])).toThrow(/house/);
+});

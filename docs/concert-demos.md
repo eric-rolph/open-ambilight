@@ -82,6 +82,15 @@ Press **V** for [Lyrics](lyrics.md). The second show has 28 editable vocal landm
 
 Use the repository checkout with its npm dependencies installed, Python with Playwright, Chrome, and FFmpeg with ffprobe. These examples use offline WebGL 2 and WebCodecs. Each shot in the camera JSON lists a start time in seconds, yaw and elevation in degrees, zoom, and optional end values.
 
+Render the 400-fixture Nightfall Showcase with its programmed video wall. The camera stays at the front unless you supply a shot list. Both examples use the full 182.720-second arrangement.
+
+```sh
+python scripts/render_concert.py --template nightfall-showcase --audio src/studio/nightfall-extended.mp3 --fps 30 --output Showcase.mp4
+python scripts/render_concert.py --template nightfall-redrocks --audio src/studio/nightfall-extended.mp3 --fps 30 --cameras scripts/nightfall-seats.cameras.json --start 24 --length 12 --output Sightlines.mp4
+```
+
+The second example cuts from the mix position to row 36, seat 94 and back to the front on the drop. Shot times are absolute song seconds even when rendering an excerpt. A shot with a `house` object selects a simulated audience view. Omit `house` to return to the stage camera. Seating and sightlines are estimates for design review.
+
 Render the extended concert with its 32 camera shots. You can substitute a matching full-length 182.720-second WAV for the web mix.
 
 ```sh

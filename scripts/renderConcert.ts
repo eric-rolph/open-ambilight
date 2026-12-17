@@ -1,4 +1,5 @@
 /** Off-screen Studio timeline preview. Called only by render_concert.py. */
+import { nightfallShowcase } from '../src/studio/nightfallShowcase';
 import { Stage } from '../src/studio/stage';
 import { DemoWall } from '../src/walls/demo';
 import { scoreFx } from '../src/studio/fxScore';
@@ -82,13 +83,17 @@ function nightfallShow() {
 
 async function renderConcert(opts: Options) {
   const { width, height, fps, start, bitrate } = opts;
-  const extended = !opts.show && opts.template === 'nightfall-extended';
+  const showcase = opts.template === 'nightfall-showcase' || opts.template === 'nightfall-redrocks';
+  const extended = !opts.show && (showcase || opts.template === 'nightfall-extended');
   if (!opts.show && !extended && opts.template !== 'nightfall' && !Object.hasOwn(templates, opts.template))
     throw Error('Unknown Studio template ' + opts.template);
   const show = validateShow(
-    opts.show ?? (extended ? nightfallRecordingShow()
+    opts.show ?? (showcase ? nightfallShowcase(opts.template === 'nightfall-redrocks' ? 'redrocks' : 'festival')
+      : extended ? nightfallRecordingShow()
       : opts.template === 'nightfall' ? nightfallShow() : createShow(opts.template)),
   );
+  if (show.venue.backdrop !== 'rock' && opts.cameras?.some(s => s.house))
+    throw Error('Audience positions require a Red Rocks stage.');
   const camera = cameraTrack(show.duration, opts.cameras);
   const audio = await soundtrack(show, opts.recording, extended);
   const duration = Math.min(audio.duration - start, show.duration - start, opts.length ?? Infinity);
@@ -145,9 +150,9 @@ async function renderConcert(opts: Options) {
       audio: audio.at(t), blackout: false, executors: take?.read(show, t),
     });
     if (i < 0) continue;
-    Object.assign(stage, camera(t));
-    if (!opts.show) demoWall.attach(show, t, true);
-    stage.render(show, frame, '', false, Math.max(0.001, 1000 * t));
+    Object.assign(stage, { house: undefined }, camera(t));
+    if (!opts.show) demoWall.attach(show, t, true, undefined, frame);
+    stage.render(demoWall.renderShow(show), frame, '', false, Math.max(0.001, 1000 * t));
     demoWall.detach();
     if (!stage.gpu.active || layer.width !== width || layer.height !== height)
       throw Error('Cannot render stage at this size. ' + stage.gpu.details);

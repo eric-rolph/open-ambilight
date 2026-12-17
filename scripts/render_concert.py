@@ -1,6 +1,8 @@
 """Render a 3D Studio timeline to MP4 with local Chrome WebGL 2 and FFmpeg.
 
 Requires Python Playwright, Chrome with WebGL 2, FFmpeg, ffprobe and npm ci.
+python scripts/render_concert.py --template nightfall-showcase --audio "Nightfall full recording.wav" --output Showcase.mp4
+python scripts/render_concert.py --template nightfall-redrocks --audio "Nightfall full recording.wav" --output RedRocks.mp4
 python scripts/render_concert.py --template nightfall-extended --audio "Nightfall full recording.wav" --output Extended.mp4
 python scripts/render_concert.py --output Nightfall.mp4 --wav Nightfall.wav --cameras scripts/nightfall.cameras.json --exposure 1
 python scripts/render_concert.py --show show.json --audio song.wav --output concert.mp4
@@ -9,8 +11,9 @@ Optional --cameras shots.json uses [{ "time": 0, "yaw": 0, "elevation": 7,
 optional endYaw, endElevation and endZoom over the duration of the shot.
 Use --start and --length for a test clip. Playback stops at the end of the
 recording or show, whichever comes first. The default uses the original two-minute
-Nightfall mix. The extended template requires a local 182.720 s recording with
-the same intro and arrangement. It includes a camera edit unless overridden.
+Nightfall mix. The three full-length templates require the matching 182.720 s
+recording. Only nightfall-extended includes camera cuts by default. For a
+seat-to-stage cut, see scripts/nightfall-seats.cameras.json.
 Only the GPU stage view is supported. Single-strip Canvas 2D previews and live
 input do not render. No physical fixture outputs are opened.
 """
@@ -98,10 +101,10 @@ def main():
     parser.add_argument('--start', type=float, default=0)
     parser.add_argument('--length', type=float)
     args = parser.parse_args()
-    if args.template == 'nightfall-extended':
+    if args.template in ('nightfall-extended', 'nightfall-showcase', 'nightfall-redrocks'):
         if not args.audio:
             parser.error('Supply the full 182.720 s Nightfall recording with --audio.')
-        if not args.cameras:
+        if not args.cameras and args.template == 'nightfall-extended':
             args.cameras = ROOT / 'scripts/nightfall-extended.cameras.json'
     for tool in ['node', 'ffmpeg', 'ffprobe']:
         if not shutil.which(tool):
