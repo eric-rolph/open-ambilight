@@ -1,3 +1,4 @@
+import { adaptationCandidate } from './cadReplacements';
 import type { Show } from './model';
 import { changes, problems, type Report, type Row } from './cadModeDescription';
 import { cadModeImpact, type CadModeTrace } from './cadModeImpact';
@@ -5,6 +6,7 @@ import { download, esc } from './ui';
 import './cadModeDialog.css';
 
 type Actions = {
+  adapt?: (key: string, close: () => void) => void;
   select?: (key: string, stage?: boolean) => void;
   incoming?: { uuid: string; mode: string; universe: number; channel: number };
 };
@@ -39,7 +41,7 @@ export function inspectCadMode(
   key: string,
   choices: ReadonlyMap<string, string>,
   report: Report,
-  { select, incoming }: Actions,
+  { select, incoming, adapt }: Actions,
 ) {
   const fixture = show.fixtures.find((f) => f.id === id);
   if (!fixture) return;
@@ -60,6 +62,12 @@ export function inspectCadMode(
     const impact = cadModeImpact(show, id, row.key, choices);
     if (!impact) return;
     const fit = row.fit && impact.blockers === 0;
+    let canAdapt = false;
+    if (adapt && !fit && !row.overflow && !row.overlaps.length && !report.stale)
+      try {
+        adaptationCandidate(fixture, row.key);
+        canAdapt = true;
+      } catch { /* Structural changes must go through Patch. */ }
     const alternative = !fit && select && report.rows.find((r) => r.fit && r.key !== row.key);
     const issues = problems(row, report);
     if (report.stale)
@@ -73,7 +81,7 @@ export function inspectCadMode(
       : !select
         ? 'The drawing specifies the mode. Review the assignment and address in the drawing.'
         : !fit
-          ? 'Keep the current profile or review a different mode.'
+          ? canAdapt ? 'Reassign affected cues or inspect a different mode.' : 'Keep the current profile or review a different mode.'
           : 'Replacements start muted. Prepare the revision to check the entire patch.';
     const context =
       fit && !incoming && (impact.precision || impact.review)
@@ -138,6 +146,7 @@ export function inspectCadMode(
       <button class="box" id="mi-mode-report" type="button">Save report</button>
       <button class="box" id="mi-impact-back" type="button">Previous</button>
       <button class="box" id="mi-impact-next" type="button">Next</button>
+      ${canAdapt ? '<button type="button" class="box" id="mi-adapt">Adapt programming…</button>' : ''}
       ${alternative ? '<button class="primary" type="button" id="mi-mode-alternative">Inspect ' + esc(alternative.summary.label) + '</button>' : ''}
       ${fit && select && row.key !== report.staged ? '<button type="button" class="primary" id="mi-impact-stage">' + (report.staged ? 'Change replacement' : 'Add replacement') + '</button>' : ''}
     </footer>`;
@@ -203,6 +212,7 @@ export function inspectCadMode(
           2,
         ),
       );
+    if (canAdapt && adapt) control('adapt').onclick = () => adapt(row.key, close);
     if (alternative && select)
       control('mode-alternative').onclick = () => {
         select(alternative.key);

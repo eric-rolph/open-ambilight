@@ -21,6 +21,7 @@ export function pairingPanel(
   excluded: ReadonlySet<number>,
   changed: (repaired?: number[], changedId?: string) => void,
   refresh: () => void,
+  adapt?: (id: string, key: string) => void,
 ) {
   const rig = study.rig!;
   const links = rig.cadLinks!;
@@ -120,6 +121,17 @@ export function pairingPanel(
           });
         };
         div.firstElementChild!.append(inspect);
+        if (adapt && key === 'skip' && decisions.retain && !report.blocked &&
+            retained.includes(row.owner!) && !retire.has(row.owner!)) {
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'box';
+          action.dataset.pairAdapt = String(i);
+          action.textContent = 'Adapt on Studio mount…';
+          action.title = 'Use the incoming mode at the retained Studio position and address.';
+          action.onclick = () => adapt(unit.id, stock);
+          div.firstElementChild!.append(action);
+        }
       }
       const label = document.createElement('label');
       label.textContent = modeChange ? 'Review the incoming mode' : 'Incoming fixture action';

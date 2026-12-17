@@ -26,7 +26,8 @@ function slotMap(r: Report, row?: Row) {
     <svg viewBox="0 0 512 10" preserveAspectRatio="none" aria-hidden="true">${drawing}</svg>`;
 }
 
-export function mountModeReview(host: HTMLElement, select: (key: string, stage?: boolean) => void) {
+export function mountModeReview(host: HTMLElement, select: (key: string, stage?: boolean) => void,
+  adapt?: (key: string, close: () => void) => void) {
   host.innerHTML = `
     <div id="mi-mode-status" role="status"></div>
     <button type="button" id="mi-mode-details" class="box" hidden>Inspect programming</button>
@@ -52,6 +53,7 @@ export function mountModeReview(host: HTMLElement, select: (key: string, stage?:
   inspectButton.onclick = () => inspect(selected);
   let report: Report | undefined,
     selected = '',
+    adapted = false,
     fixed = false,
     currentUnit = '';
 
@@ -70,7 +72,7 @@ export function mountModeReview(host: HTMLElement, select: (key: string, stage?:
         .map((r) => {
           const checking = r.key === selected;
           const staged = r.key === draft.staged;
-          const state = !r.fit
+          const state = staged && adapted ? 'Reassigned' : !r.fit
             ? 'Blocked'
             : staged
               ? fixed
@@ -113,7 +115,8 @@ export function mountModeReview(host: HTMLElement, select: (key: string, stage?:
     list.scrollTop = 0;
   };
   return {
-    update(show: Show, id: string, choices: ReadonlyMap<string, string>, preview: string, required: boolean) {
+    update(show: Show, id: string, choices: ReadonlyMap<string, string>, preview: string, required: boolean, reassigned = false) {
+      adapted = reassigned;
       if (id !== currentUnit) {
         currentUnit = id;
         search.value = '';
@@ -133,7 +136,7 @@ export function mountModeReview(host: HTMLElement, select: (key: string, stage?:
       const row = report.rows.find((r) => r.key === selected);
       inspect = (key) => {
         if (!report || currentUnit !== id) return;
-        inspectCadMode(host, show, id, key, choices, report, required ? {} : { select });
+        inspectCadMode(host, show, id, key, choices, report, required ? {} : { select, adapt });
       };
       const fits = report.rows.filter((r) => r.fit);
       const source = report.source;
@@ -165,6 +168,10 @@ export function mountModeReview(host: HTMLElement, select: (key: string, stage?:
           );
         } else if (caution(row)) text.push(caution(row));
         if (report.accessory) text.push('Check accessory fit for ' + report.accessory + '.');
+      }
+      if (adapted && !previewing && !report.stale) {
+        status.dataset.state = 'caution';
+        text.splice(2, text.length, 'Adapted programming · Review assignments before applying.');
       }
       status.textContent = text.join('  ·  ');
       heading.textContent = `Compare modes · ${fits.length} fit${fits.length === 1 ? 's' : ''} here · ${report.rows.length - fits.length} blocked`;

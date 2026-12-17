@@ -1541,7 +1541,7 @@ function load(type: string, accept: string, supplied?: File, revisionOnly = fals
         }
         unchanged();
         if (dialog.open) throw Error('Finish the current edit before importing the MVR.');
-        openMvrImport(f, s, (next, action, bind, replacement, detach) => {
+        openMvrImport(f, s, (next, action, bind, replacement, detach, receivers) => {
           unchanged();
           s = history.show = validateShow(next);
           bind?.();
@@ -1553,7 +1553,8 @@ function load(type: string, accept: string, supplied?: File, revisionOnly = fals
           // and release policy so the next revision can keep the same deck hit.
           commit(true, true, action === 'cad' ? 'saved' : 'operator');
           if (action === 'both' || action === 'rig' || action === 'cad') mvrSource = replacement || detach ? undefined : f;
-          if (history.saved) toast(replacement ? 'Applied revision · replacements muted for review in Patch' :
+          if (history.saved) toast(receivers ? 'Applied revision · replacements and receiving fixtures muted · review in Patch' :
+            replacement ? 'Applied revision · replacements muted for review in Patch' :
             action === 'xyz' ? 'Updated matching fixture positions' :
             action === 'cad' ? 'Applied reviewed revision · undo available' : 'Imported MVR selection');
         }, (bind, count) => {

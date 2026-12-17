@@ -3,7 +3,10 @@ import { mountCadMarkReview } from './cadMarkReview';
 import { openSectionDesk } from './sectionDesk';
 import { assignSuggestions, groupSections, inferMoment, resumeSections, sectionMusic, type Passage } from './sectionScore';
 import type { CadProductionDraft } from './cadProductionDraft';
-import { cadAlternatives, cadReplacements } from './cadReplacements';
+import { adaptedReplacements, adaptationPreview, rehearsalIds, type CadAdaptation } from './cadAdapt';
+import { openAdaptation } from './cadAdaptDialog';
+import { factory } from './patchCommands';
+import { cadAlternatives } from './cadReplacements';
 import {
   chooseProductionCues,
   productionChanges,
@@ -143,7 +146,7 @@ export function productionPanel(
     mode.dispatchEvent(new Event('change'));
     if (stage && !add.disabled) add.click();
     else mode.focus();
-  });
+  }, (key, close) => adapt(unit.value, key, close));
   const sectionButton = button('sections');
   let parts: Passage[] | undefined;
   const keep = find<HTMLInputElement>('keep');
@@ -153,6 +156,10 @@ export function productionPanel(
     const available = !!review?.auditionIds.size && !!proposed;
     find('simulate').hidden = !available;
     if (!available) simulate.checked = false;
+    const hint = find('simulate').lastChild;
+    if (hint?.nodeType === Node.TEXT_NODE) hint.textContent = review?.receivers.size
+      ? ' Rehearse replacements and receiving fixtures virtually. Apply keeps all of them muted.'
+      : ' Rehearse replacement fixtures virtually. Previews and DMX differences reflect the simulation. Apply keeps replacements muted.';
     rehearsal =
       available && simulate.checked
         ? virtualReplacements(activeFixtureIds(original), proposed!, review!.auditionIds)
@@ -167,6 +174,7 @@ export function productionPanel(
     updateRehearsal();
     refresh();
   };
+  const adaptations = new Map<string, CadAdaptation>();
   const choices = new Map<string, string>(),
     held = new Set<number>();
   // Remember operator decisions across fresh drafts by persistent cue ID.
@@ -219,9 +227,45 @@ export function productionPanel(
     clear();
     refresh();
   }
+  function receiving(id: string) {
+    return [...adaptations.values()].some(plan => plan.routes.some(r => r.to === id));
+  }
+  function adapt(id: string, key: string, close?: () => void) {
+    const source = cad;
+    if (!source || request || required.has(id) || receiving(id)) {
+      root.open = true;
+      return error(Error('Resolve drawing choices and release any assigned cues on this mount first.'));
+    }
+    openAdaptation(host, source, id, key, choices, adaptations,
+      () => source === cad && !signal.aborted && !request && !!host.closest('dialog')?.open,
+      (plan) => {
+        close?.();
+        omitted.delete(id);
+        choices.set(id, key);
+        adaptations.set(id, plan);
+        labels.delete(id);
+        initialized = true;
+        root.open = true;
+        listFixtures(id);
+        changed();
+        requestAnimationFrame(() => {
+          const buttons = picks.querySelectorAll<HTMLButtonElement>('[data-edit-adaptation]');
+          Array.from(buttons).find(b => b.dataset.editAdaptation === id)?.focus();
+        });
+      });
+  }
   function refreshModes() {
     find('mode-review').hidden = !cad;
-    const report = cad && initialized && modeReview.update(cad, unit.value, choices, mode.value, required.has(unit.value));
+    const id = unit.value;
+    const reserved = receiving(id);
+    let source = cad, staged: ReadonlyMap<string, string> = choices;
+    if (cad && initialized && adaptations.size) {
+      try {
+        ({ show: source, choices: staged } = adaptationPreview(cad, id, choices, adaptations));
+      } catch { /* Keep the patch conflicts visible until the operator revises the plan. */ }
+    }
+    const report = source && initialized && modeReview.update(source, id, staged, mode.value,
+      required.has(id) || reserved, adaptations.has(id));
     add.disabled = mode.disabled || !mode.value || choices.get(unit.value) === mode.value ||
       !report || !report.rows.some(r => r.key === mode.value && r.fit);
   }
@@ -232,9 +276,9 @@ export function productionPanel(
       new Option(alternatives.length ? 'Choose a mode to preview' : 'No matching factory mode', ''),
       ...alternatives.map((a) => new Option(a.label, a.key)),
     );
-    mode.disabled = !cad || required.has(f?.id) || !alternatives.length;
+    mode.disabled = !cad || receiving(f?.id) || required.has(f?.id) || !alternatives.length;
     add.disabled = true;
-    add.textContent = required.has(f?.id)
+    add.textContent = receiving(f?.id) ? 'Receiving cues' : required.has(f?.id)
       ? 'From drawing'
       : choices.has(f?.id)
         ? 'Change replacement'
@@ -251,7 +295,11 @@ export function productionPanel(
     for (const f of (cad ?? original).fixtures) {
       const key = choices.get(f.id);
       if (!key) continue;
-      if (!labels.has(f.id)) {
+      const transfer = adaptations.get(f.id);
+      if (transfer) {
+        const p = factory.find(p => p.catalog === key);
+        if (p) labels.set(f.id, p.name + ' · ' + p.mode);
+      } else if (!labels.has(f.id)) {
         const candidate = cadAlternatives(f, true).find((option) => option.key === key);
         if (candidate) labels.set(f.id, candidate.label);
       }
@@ -260,11 +308,27 @@ export function productionPanel(
       li.dataset.modeKey = key;
       li.innerHTML =
         '<span><b>' + esc(f.name) + '</b> · ' + esc(unitTitle(f)) + ' → ' + esc(labels.get(f.id) ?? 'Review unavailable mode') + '</span>';
+      if (transfer) {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.dataset.editAdaptation = f.id;
+        edit.textContent = 'Edit transfer';
+        edit.onclick = () => adapt(f.id, key);
+        const ids = new Set(transfer.routes.map(r => r.to));
+        const destinations = (cad ?? original).fixtures.filter(t => ids.has(t.id)).map(t => t.name);
+        const detail = document.createElement('small');
+        detail.textContent = destinations.length
+          ? transfer.routes.length + ' assignments → ' + destinations.join(', ')
+          : 'Shared optics limited on this fixture';
+        li.firstElementChild!.append(document.createElement('br'), detail);
+        li.append(edit);
+      }
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.textContent = 'Remove';
       remove.setAttribute('aria-label', 'Remove replacement for ' + f.name);
       remove.onclick = () => {
+        adaptations.delete(f.id);
         choices.delete(f.id);
         labels.delete(f.id);
         unit.value = f.id;
@@ -281,6 +345,9 @@ export function productionPanel(
     }
     picks.replaceChildren(...items);
     picks.hidden = find('mute').hidden = !choices.size;
+    find('mute').textContent = adaptations.size
+      ? 'Replacements and receiving fixtures stay muted. Use virtual rehearsal to check the new beam and the transferred cues.'
+      : 'Replacements keep their address and start muted. Check channel resolution and optics before enabling output.';
     unitOptions();
   }
   function listFixtures(selected = unit.value) {
@@ -305,6 +372,7 @@ export function productionPanel(
   add.onclick = () => {
     if (add.disabled || !cad || !unit.value || !mode.value || required.has(unit.value)) return;
     omitted.delete(unit.value);
+    adaptations.delete(unit.value);
     choices.set(unit.value, mode.value);
     labels.set(unit.value, mode.selectedOptions[0].text);
     renderPicks();
@@ -348,8 +416,8 @@ export function productionPanel(
     if (!cad || request) return;
     const source = cad;
     try {
-      const equipment = cadReplacements(source, choices);
-      const base = virtualReplacements(activeFixtureIds(original), equipment, new Set(choices.keys()));
+      const equipment = adaptedReplacements(source, choices, adaptations);
+      const base = virtualReplacements(activeFixtureIds(original), equipment, rehearsalIds(choices, adaptations));
       openSectionDesk({
         base,
         parts,
@@ -369,6 +437,7 @@ export function productionPanel(
   };
   button('clear').onclick = () => {
     if (!confirmSectionLoss('Reset manual replacements, lighting score and original cue choices?')) return;
+    adaptations.clear();
     for (const id of choices.keys())
       if (!required.has(id)) {
         choices.delete(id);
@@ -406,6 +475,8 @@ export function productionPanel(
     find('scoreboard').hidden = false;
     find('decision').textContent = review.summary || 'Existing score retained';
     find('proof').textContent =
+      (adaptations.size ? [...adaptations.values()].reduce((n, plan) => n + plan.routes.length, 0) +
+        ' assignments · ' + rehearsalIds(choices, adaptations).size + ' muted fixtures · ' : '') +
       review.tracking.carried +
       ' tracking instructions carried · ' +
       review.retained.length +
@@ -639,6 +710,7 @@ export function productionPanel(
         show: source,
         active: activeFixtureIds(original),
         choices,
+        adaptations,
         style: parts ? '' : score.value,
         sections: parts,
         music: analysis,
@@ -654,6 +726,9 @@ export function productionPanel(
     else run(true);
   };
   function omitMode(id: string) {
+    for (const [source, plan] of adaptations)
+      if (plan.routes.some(r => r.to === id)) omitMode(source);
+    adaptations.delete(id);
     if (!choices.has(id)) return;
     const fixture = (cad ?? original).fixtures.find((f) => f.id === id);
     omitted.set(id, (fixture?.name ?? id) + ' (' + choices.get(id) + ')');
@@ -670,6 +745,7 @@ export function productionPanel(
   }
   let reloadFixtures = false;
   return {
+    adapt,
     invalidate: clear,
     get busy() {
       return !!request;
@@ -680,6 +756,7 @@ export function productionPanel(
       if (!manual.size && !score.value && !originalLooks.size) return;
       return {
         choices: manual,
+        ...(adaptations.size ? { adaptations: structuredClone(adaptations) } : {}),
         style: parts ? '' : score.value,
         ...(parts && { sections: structuredClone(parts) }),
         originalLooks: new Set(originalLooks),
@@ -690,6 +767,7 @@ export function productionPanel(
     // No previous approval, request or virtual playback survives a restore.
     restore(saved?: CadProductionDraft) {
       clear();
+      adaptations.clear();
       choices.clear();
       labels.clear();
       required.clear();
@@ -701,6 +779,7 @@ export function productionPanel(
       ai.open = false;
       find<HTMLDetailsElement>('originals').open = false;
       if (saved) {
+        for (const [id, plan] of saved.adaptations ?? []) adaptations.set(id, structuredClone(plan));
         for (const [id, key] of saved.choices) choices.set(id, key);
         for (const id of saved.originalLooks) originalLooks.add(id);
         if (saved.sections) setSections(structuredClone(saved.sections));

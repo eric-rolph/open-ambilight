@@ -1,0 +1,241 @@
+#mi-adaptation {
+  --line: #383a4c;
+  --dim: #b9bed1;
+  --mint: #72f0df;
+  box-sizing: border-box;
+  width: min(948px, calc(100vw - 16px));
+  max-width: none;
+  max-height: calc(100dvh - 16px);
+  color: #f3f1ff;
+  background: #1b1c27;
+  border: 1px solid #474959;
+  border-radius: 12px;
+  padding: 0;
+  margin: auto;
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  box-shadow: 0 16px 76px #05050cbf;
+  &::backdrop {
+    background: #060710bd;
+  }
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  & header,
+  & footer,
+  & .adapt-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: space-between;
+  }
+  & header,
+  & footer {
+    padding: 13px 20px;
+    flex: none;
+  }
+  & footer {
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--mint);
+  }
+  & h2,
+  & h3,
+  & ol,
+  & p {
+    margin: 0;
+    padding: 0;
+  }
+  & h2 {
+    font-size: 19px;
+    font-weight: 600;
+  }
+  & h3 {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  & b {
+    font-weight: 600;
+  }
+  & button,
+  & select {
+    min-height: 34px;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    font-size: 13px;
+    padding: 6px 11px;
+    border-radius: 6px;
+  }
+  & select {
+    width: 100%;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: inherit;
+    background: #222332;
+    border: 1px solid #52546c;
+  }
+  & button {
+    flex: none;
+    justify-content: center;
+  }
+  & .primary {
+    font-weight: 600;
+    color: #181326;
+    background: #bea6ff;
+  }
+  & .primary:disabled {
+    opacity: 0.46;
+  }
+  & .primary:enabled:hover {
+    background: #d7c5ff;
+  }
+  & :focus-visible {
+    outline: 2px solid #c6abff;
+    outline-offset: 2px;
+  }
+  & .adapt-body {
+    overflow: auto;
+    min-height: 0;
+    overscroll-behavior: contain;
+  }
+  & small,
+  & p {
+    display: block;
+    color: var(--dim);
+    font-size: 12.5px;
+  }
+  & .adapt-mount {
+    padding: 14px 20px;
+    background: #13151f;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 20px;
+    align-items: center;
+  }
+  & .adapt-mount small {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    margin-bottom: 3px;
+  }
+  & .adapt-mount span {
+    color: #b99cff;
+    font-size: 22px;
+  }
+  & section {
+    padding: 14px 20px;
+  }
+  & section + section {
+    border-top: 1px solid var(--line);
+  }
+  & ol {
+    list-style: none;
+    margin-top: 10px;
+  }
+  & li {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr) minmax(200px, 33%);
+    align-items: center;
+    gap: 14px;
+    border-top: 1px solid var(--line);
+    padding: 10px 0;
+  }
+  & .adapt-path {
+    color: var(--mint);
+    min-height: 17px;
+    font-variant-numeric: tabular-nums;
+    margin-top: 3px;
+  }
+  & .adapt-range {
+    color: var(--mint);
+    font-weight: 600;
+  }
+  & .adapt-range small {
+    color: #c5aaff;
+    font-weight: 500;
+  }
+  & .adapt-limit {
+    margin: 10px 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 6px;
+  }
+  & label {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  & input[type='checkbox'] {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin: 2px 0;
+    accent-color: var(--mint);
+  }
+  & details {
+    min-width: 0;
+    max-height: 180px;
+    overflow: auto;
+  }
+  & details[open] {
+    grid-column: 1/-1;
+    margin-left: 25px;
+  }
+  & details p {
+    margin: 6px 0;
+  }
+  & summary {
+    color: #c9adff;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  & .warning {
+    color: #ffca91;
+    max-height: 20vh;
+    overflow: auto;
+  }
+  @media (max-width: 700px) {
+    & header,
+    & footer,
+    & section,
+    & .adapt-mount {
+      padding: 10px 12px;
+    }
+    & li {
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+    & .adapt-range small {
+      display: inline;
+      margin-left: 8px;
+    }
+    & .adapt-limit {
+      grid-template-columns: 1fr;
+    }
+    & details {
+      margin-left: 25px;
+    }
+    & .adapt-mount {
+      gap: 6px;
+    }
+    & .adapt-mount small {
+      font-size: 10px;
+    }
+    & .adapt-line,
+    & footer {
+      flex-wrap: wrap;
+    }
+    & footer button {
+      margin-left: auto;
+    }
+  }
+}

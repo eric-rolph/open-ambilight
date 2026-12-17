@@ -55,7 +55,7 @@ function positionRows(before: Show, next: Show) {
 export function openMvrImport(
   file: File,
   show: Show,
-  apply: (next: Show, mode: MvrMode, bind?: () => void, replacement?: boolean, detach?: boolean) => void,
+  apply: (next: Show, mode: MvrMode, bind?: () => void, replacement?: boolean, detach?: boolean, receivers?: number) => void,
   linkOnly: (bind: () => void, count: number) => void,
   music: TraceMusic,
   song: () => SongMap | undefined,
@@ -301,7 +301,7 @@ export function openMvrImport(
       }
       production.resetPairs(repaired, changedId);
       refresh();
-    }, () => refresh());
+    }, () => refresh(), (id, key) => production.adapt(id, key));
     function compareCue() {
       if (audition.hidden || !audition.open || !draft?.update?.differences) return preview.close();
       const row = rows[cue.selectedIndex];
@@ -330,6 +330,7 @@ export function openMvrImport(
           .map((d) => show.fixtures[d.row].id),
       );
       for (const id of production.review?.modes ?? []) changed.add(id);
+      for (const id of production.review?.receivers ?? []) changed.add(id);
       for (const id of draft.update.membership) changed.add(id);
       el('highlight').textContent = '';
       const highlight = dependencies.highlight() ??
@@ -381,6 +382,7 @@ export function openMvrImport(
             ...draft.update.differences.filter(d => d.selected).map(d => show.fixtures[d.row].id),
             ...draft.update.membership,
             ...(production.review?.modes ?? []),
+            ...(production.review?.receivers ?? []),
           ]) : undefined,
           draft.update?.differences?.find(d => d.row === supportRow && d.support)?.support,
         );
@@ -1025,6 +1027,7 @@ export function openMvrImport(
           mode === 'cad' && !!production.review?.modes.size,
           mode === 'cad' && (!!pairing || (draft.update?.differences && (!!draft.update.supportNotes.length ||
             draft.update.differences.some(d => d.field === 'hang' || (d.selected && d.field === 'plotFocus'))))),
+          mode === 'cad' ? production.review?.receivers.size : undefined,
         );
         dialog.close();
       } catch (error) {

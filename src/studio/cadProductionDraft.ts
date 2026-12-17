@@ -1,5 +1,6 @@
 import { scoreFingerprint } from './assistantVersions';
-import { cadReplacements } from './cadReplacements';
+import { adaptedReplacements, type CadAdaptation } from './cadAdapt';
+import { validAttribute } from './tracking';
 import type { Show } from './model';
 import type { applyCadRevision } from './mvrCad';
 import { factory } from './patchCommands';
@@ -12,6 +13,7 @@ import type { SongMap } from './songScan';
 // new review. No controls for playback, approval or AI requests belong here.
 export type CadProductionDraft = {
   choices: Map<string, string>;
+  adaptations?: Map<string, CadAdaptation>;
   style: string;
   sections?: Passage[];
   originalLooks: Set<string>;
@@ -19,10 +21,12 @@ export type CadProductionDraft = {
 
 export function productionSettings(proposal?: CadProductionDraft) {
   if (!proposal) return;
-  const { choices, style, sections, originalLooks } = proposal;
-  if (!choices.size && style === '' && sections === undefined && !originalLooks.size) return;
+  const { choices, style, sections, originalLooks, adaptations } = proposal;
+  if (!choices.size && style === '' && sections === undefined && !originalLooks.size && !adaptations?.size)
+    return;
   return {
     choices: [...choices],
+    ...(adaptations?.size ? { adaptations: structuredClone([...adaptations]) } : {}),
     style,
     sections: sections === undefined ? null : structuredClone(sections),
     originalLooks: [...originalLooks],
@@ -35,9 +39,8 @@ export type SavedProduction = Settings & { analysis: string | null; profiles: st
 // A catalogue key alone can survive a channel revision. Fingerprint each
 // selected template once, including documented wheel positions, zoom limits
 // and steady-open values. Omit volatile documentation URLs and prose.
-function profiles(combined: Map<string, string>) {
-  if (!combined.size) return;
-  const keys = new Set(combined.values());
+function profiles(keys: Set<string>) {
+  if (!keys.size) return;
   const selected = factory
     .filter((p) => keys.has(p.catalog!))
     .map((mode) => {
@@ -65,6 +68,44 @@ export function productionAnalysis(show: Show, settings: Settings, music?: SongM
 
 function check(valid: unknown): asserts valid {
   if (!valid) throw Error('Invalid equipment or score proposal in the CAD review.');
+}
+
+// A saved handoff may name a tracked control and a receiving mount. Never
+// restore instructions, approval flags or generated targets from the packet.
+// Check the coordinates against the reconciled stacks before recomputing the
+// entire transfer, including release boundaries and playback collisions.
+function readAdaptations(show: Show, modes: Map<string, string>, entries: Settings['adaptations']) {
+  if (entries === undefined) return;
+  check(Array.isArray(entries) && entries.length && entries.length <= modes.size);
+  const ids = new Set(show.fixtures.map((f) => f.id));
+  const steps = new Map(show.executors?.map((x) => [x.slot, x.steps]));
+  const result = new Map<string, CadAdaptation>();
+  for (const entry of entries) {
+    check(Array.isArray(entry) && entry.length === 2);
+    const [id, plan] = entry;
+    check(!result.has(id) && modes.has(id));
+    check(plan && typeof plan === 'object' && !Array.isArray(plan) && Object.keys(plan).length === 3);
+    check(plan.key === modes.get(id) && Array.isArray(plan.routes) && Array.isArray(plan.acknowledged));
+    check(plan.acknowledged.every((v) => typeof v === 'string' && v.length > 0));
+    check(new Set(plan.acknowledged).size === plan.acknowledged.length);
+    const seen = new Set<string>();
+    for (const route of plan.routes) {
+      check(route && typeof route === 'object' && !Array.isArray(route));
+      const { first, playback, attribute, to } = route;
+      check(Object.keys(route).length === (Object.hasOwn(route, 'playback') ? 4 : 3));
+      check(playback === undefined || Number.isInteger(playback));
+      const stack = playback === undefined ? show.cues : steps.get(playback);
+      check(stack && Number.isInteger(first) && first >= 1 && first <= stack.length);
+      check(typeof attribute === 'string' && validAttribute(attribute) && to !== id && ids.has(to));
+      const tracking = stack[first - 1].tracking;
+      check(tracking && Object.hasOwn(tracking, id) && Object.hasOwn(tracking[id], attribute));
+      const source = [playback ?? 0, first, attribute].join('/');
+      check(!seen.has(source));
+      seen.add(source);
+    }
+    result.set(id, plan);
+  }
+  return result;
 }
 
 export function readProductionSettings(data: Settings, revision: ReturnType<typeof applyCadRevision>) {
@@ -96,8 +137,23 @@ export function readProductionSettings(data: Settings, revision: ReturnType<type
   // Resolve incoming modes from the drawing every time. Validate the combined
   // footprint, wheel translations and recipe membership on an isolated copy.
   const combined = new Map([...requiredModes, ...modes]);
-  if (combined.size) cadReplacements(show, combined);
+  const adaptations = readAdaptations(show, modes, data.adaptations);
+  const equipment = combined.size ? adaptedReplacements(show, combined, adaptations) : undefined;
   const result: CadProductionDraft = { choices: modes, style, originalLooks: held };
   if (sections) result.sections = sections;
-  return { proposal: result, profiles: profiles(combined) };
+  const keys = new Set(combined.values());
+  if (!adaptations) return { proposal: result, profiles: profiles(keys) };
+  result.adaptations = adaptations;
+  // A destination may keep its profile and still receive different values
+  // after a chart revision. Bind both ends and the regenerated programming
+  // to the digest. Only the digest, never the show, goes into the file.
+  for (const [id, plan] of adaptations) {
+    const source = fixtures.get(id)!.personality?.catalog;
+    if (source) keys.add(source);
+    for (const { to } of plan.routes) {
+      const target = fixtures.get(to)!.personality?.catalog;
+      if (target) keys.add(target);
+    }
+  }
+  return { proposal: result, profiles: { modes: profiles(keys), adaptations: [...adaptations], equipment } };
 }

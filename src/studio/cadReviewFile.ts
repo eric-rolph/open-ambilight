@@ -22,6 +22,9 @@ import type { MvrStudy } from './mvrScene';
 
 const format = 'open-ambilight/cad-review-1';
 const productionFormat = 'open-ambilight/cad-review-2';
+// An editor predating cue transfers must reject the file rather than restoring
+// a mode swap while silently omitting its routes.
+const adaptationFormat = 'open-ambilight/cad-review-3';
 export const maxCadReviewBytes = 8 * 1024 * 1024;
 const encoder = new TextEncoder();
 
@@ -290,7 +293,10 @@ export async function saveCadReview(
   const draft = {
     ...identity,
     settings,
-    ...(production && { format: productionFormat, production: { ...production, analysis, profiles } }),
+    ...(production && {
+      format: production.adaptations ? adaptationFormat : productionFormat,
+      production: { ...production, analysis, profiles },
+    }),
   };
   return bounded(JSON.stringify({ ...draft, checksum: await digest(draft) }, null, 2));
 }
@@ -315,7 +321,8 @@ export async function readCadReview(
   } catch {
     throw Error('Cannot read this file. Choose a saved CAD review in JSON format.');
   }
-  const full = data?.format === productionFormat;
+  const adapted = data?.format === adaptationFormat;
+  const full = adapted || data?.format === productionFormat;
   fields(data, [
     'format',
     'local',
@@ -337,7 +344,15 @@ export async function readCadReview(
   const legacy = !Object.hasOwn(data.settings, 'hang');
   if (full) {
     check(!legacy && data.production);
-    fields(data.production, ['choices', 'style', 'sections', 'originalLooks', 'analysis', 'profiles']);
+    fields(data.production, [
+      'choices',
+      'style',
+      'sections',
+      'originalLooks',
+      'analysis',
+      'profiles',
+      ...(adapted ? ['adaptations'] : []),
+    ]);
     check(data.production.analysis === null || hex(data.production.analysis));
     check(data.production.profiles === null || hex(data.production.profiles));
   }
@@ -370,7 +385,9 @@ export async function readCadReview(
   const profiles = verified.profiles ? await digest(verified.profiles) : null;
   if (profiles !== data.production!.profiles)
     throw Error(
-      'The proposed factory profiles changed. Review the equipment again on this version of Studio.',
+      data.production!.adaptations
+        ? 'The factory profiles changed or cue transfers differ. Review the equipment again before continuing.'
+        : 'The proposed factory profiles changed. Review the equipment again on this version of Studio.',
     );
   return { ...options, production: verified.proposal };
 }
