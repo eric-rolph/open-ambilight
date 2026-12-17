@@ -1,6 +1,7 @@
 import type { Frame } from './engine';
 import type { Show } from './model';
-import { tracePlayer, type TraceMusicData, type TraceSource } from './outputTrace';
+import { PlayerCore } from './playerCore';
+import { tracePlayer, traceSignal, type TraceMusicData, type TraceSource } from './outputTrace';
 import { PLAYER_RATE } from './playerPackage';
 import { checkReplayInput, EvidenceError } from './replayInput';
 
@@ -15,57 +16,93 @@ export type PlaybackPair = {
 export type PairJob = { left: Show; right: Show; times: number[]; replay: Replay };
 export type PairResponse = { pair: PlaybackPair } | { progress: { done: number; total: number } } | { error: string };
 
+function replayStep(time: number, start: number | undefined, end: number) {
+  if (!Number.isFinite(time) || time < 0 || time >= end)
+    throw new EvidenceError('Choose a time inside both shows.');
+  if (start === undefined) return 0;
+  if (!Number.isFinite(start) || start < 0 || start > time)
+    throw new EvidenceError('Start playback at or before the first sample.');
+  const step = Math.round((time - start) * PLAYER_RATE);
+  const at = (start * 1000 + step * (1000 / PLAYER_RATE)) / 1000;
+  if (Math.abs(at - time) > 1e-7 || at >= end)
+    throw new EvidenceError('Choose samples on the 40 Hz grid relative to the playback start.');
+  return step;
+}
+
+/** A seek alone cannot reset motor inertia. Loop wraps and changed origins
+ * restart the timeline players. Unanchored samples start independent histories.
+ * Copy the borrowed frame buffers before advancing this cursor. */
+export function replayCursor(left: Show, right: Show, music: TraceMusicData) {
+  checkReplayInput(music, left, right);
+  const end = Math.min(left.duration, right.duration);
+  function pairAt(origin: number) {
+    const a = tracePlayer(left, music, origin).player;
+    return { a, b: right === left ? a : tracePlayer(right, music, origin).player, origin, tick: -1 };
+  }
+  let players: ReturnType<typeof pairAt> | undefined;
+  function pointShow(show: Show) {
+    // The recording probe reconstructs its own AGC/onset history on a fresh seek.
+    return PlayerCore.pointPreview(show, time => traceSignal(show, music)(time));
+  }
+  let pointA: ReturnType<typeof pointShow> | undefined, pointB: typeof pointA;
+  return (time: number, start?: number, progress?: (done: number, total: number) => void): PlaybackPair => {
+    const step = replayStep(time, start, end);
+    let before: Frame, after: Frame, beforeCue: number, afterCue: number;
+    if (start === undefined) {
+      const a = (pointA ??= pointShow(left))(time);
+      const b = left === right ? a : (pointB ??= pointShow(right))(time);
+      before = a.preview;
+      after = b.preview;
+      beforeCue = a.cue;
+      afterCue = b.cue;
+      progress?.(1, 1);
+    } else {
+      if (!players || players.origin !== start || players.tick > step) players = pairAt(start);
+      const { a, b } = players;
+      for (let tick = players.tick + 1; tick <= step; tick++) {
+        const ms = tick * (1000 / PLAYER_RATE);
+        // Same tick as tracePlayer.read(), without encoding its unused DMX packet.
+        a.tick(ms);
+        if (b !== a) b.tick(ms);
+        players.tick = tick;
+        progress?.(tick + 1, step + 1);
+      }
+      before = a.preview;
+      after = b.preview;
+      beforeCue = a.status().cue;
+      afterCue = b.status().cue;
+    }
+    return {
+      time, before, after, beforeCue, afterCue,
+      history: {
+        start: start ?? time, frames: step + 1, rate: PLAYER_RATE,
+        audio: music.audio, sensitivity: music.sensitivity,
+        beforeTake: !!left.take?.length, afterTake: !!right.take?.length,
+      },
+    };
+  };
+}
+
 /** Sample the player previews used by output inspection. Timed runs advance every
  * motor and interaction tick once, even when samples are sparse or out of order.
  * Frames are borrowed only for the duration of visit. Copy before retaining. */
 export function replaySamples(left: Show, right: Show, times: number[], { start, music }: Replay,
   visit: (pair: PlaybackPair) => void, progress?: (done: number, total: number) => void) {
-  checkReplayInput(music, left, right);
+  const sample = replayCursor(left, right, music);
   const end = Math.min(left.duration, right.duration);
   const points = [...new Set(times)].sort((a, b) => a - b);
-  if (!points.length || points.some(t => !Number.isFinite(t) || t < 0 || t >= end))
-    throw new EvidenceError('Choose a time inside both shows.');
-  if (start !== undefined && (!Number.isFinite(start) || start < 0 || start > points[0]))
-    throw new EvidenceError('Start playback at or before the first sample.');
-  const steps = points.map(t => {
-    if (start === undefined) return 0;
-    const step = Math.round((t - start) * PLAYER_RATE);
-    const at = (start * 1000 + step * (1000 / PLAYER_RATE)) / 1000;
-    if (Math.abs(at - t) > 1e-7 || at >= end)
-      throw new EvidenceError('Choose samples on the 40 Hz grid relative to the playback start.');
-    return step;
-  });
+  if (!points.length) throw new EvidenceError('Choose a time inside both shows.');
+  // Validate the entire batch before any sample can leave the worker.
+  const steps = points.map(time => replayStep(time, start, end));
   const total = start === undefined ? points.length : steps[steps.length - 1] + 1;
   let last = performance.now(), done = 0;
   progress?.(0, total);
-  function pairAt(t: number) {
-    const a = tracePlayer(left, music, t).player;
-    return { a, b: right === left ? a : tracePlayer(right, music, t).player };
-  }
-  // Independent point seeks get fresh players. A shared origin instead keeps
-  // both players advancing from the preceding sample, never starting over.
-  const continuous = start === undefined ? undefined : pairAt(start);
-  for (const [index, time] of points.entries()) {
-    const { a, b } = continuous ?? pairAt(time);
-    for (let tick = continuous ? done : 0; tick <= steps[index]; tick++) {
-      const ms = tick * (1000 / PLAYER_RATE);
-      // Same tick as tracePlayer.read(), without encoding its unused DMX packet.
-      a.tick(ms);
-      if (b !== a) b.tick(ms);
-      done++;
-      if (progress && (done === total || performance.now() - last >= 120)) {
-        progress(done, total);
-        last = performance.now();
-      }
+  function report() {
+    done++;
+    if (progress && (done === total || performance.now() - last >= 120)) {
+      progress(done, total);
+      last = performance.now();
     }
-    visit({
-      time, before: a.preview, after: b.preview,
-      beforeCue: a.status().cue, afterCue: b.status().cue,
-      history: {
-        start: start ?? time, frames: steps[index] + 1, rate: PLAYER_RATE,
-        audio: music.audio, sensitivity: music.sensitivity,
-        beforeTake: !!left.take?.length, afterTake: !!right.take?.length,
-      },
-    });
   }
+  for (const time of points) visit(sample(time, start, report));
 }

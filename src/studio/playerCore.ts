@@ -93,13 +93,35 @@ export class PlayerCore {
       this.stack = new CueStack(this.show.cues);
       this.stack.tick(0, this.show.bpm); // Prime beat countdowns before the first GO.
     } else if (this.show.take?.length) this.take = new PlaybackRack();
-    this.engine.prepare(this.show.fixtures);
+    this.prepare(this.engine);
+    for (const [id, rgb] of this.output.rgb) this.dark.rgb.set(id, new Uint8Array(rgb.length));
+  }
+
+  private prepare(engine: ShowEngine) {
+    engine.prepare(this.show.fixtures);
     // Loading a detached show starts a fresh output history. The encoder treats
     // any aim on a muted unit as a previously held live pose, including in the
     // first dark frame. Render skips muted drives for this snapshot's lifetime.
     // Keep the stage model's preview poses separate.
-    for (const f of this.show.fixtures) if (!f.enabled) this.output.aim.delete(f.id);
-    for (const [id, rgb] of this.output.rgb) this.dark.rgb.set(id, new Uint8Array(rgb.length));
+    for (const f of this.show.fixtures) if (!f.enabled) engine.outputAim.delete(f.id);
+    return engine;
+  }
+
+  /** Detached, independent point seeks. Only the private validated rig and
+   * patch survive. Start motors, effect histories and recorded actions anew.
+   * The caller supplies an independent music sample at each timestamp. */
+  static pointPreview(show: Show, audioAt: (seconds: number) => AudioAnalysisFrame) {
+    const player = new PlayerCore(show, 'timeline', audioAt);
+    player.command('go', 0);
+    let first = true;
+    return (time: number) => {
+      if (time >= player.show.duration) throw Error('Choose a time inside the show.');
+      player.command('seek', 0, time);
+      player.take?.reset();
+      const engine = first ? player.engine : player.prepare(new ShowEngine());
+      first = false;
+      return { preview: player.renderTick(engine), cue: player.current + 1 };
+    };
   }
 
   private get blackout() {
@@ -328,13 +350,20 @@ export class PlayerCore {
     this.lastMs = nowMs;
     if (this.blackout) return this.dark;
     if (!this.dirty) return this.output;
+    const frame = this.renderTick(this.engine, sample, probe);
+    this.output.fxTime = frame.fxTime;
+    this.dirty = false;
+    return this.output;
+  }
+
+  private renderTick(engine: ShowEngine, sample?: AudioAnalysisFrame, probe?: import('./renderProbe').RenderProbe) {
     const { show, stack, time } = this;
     const i = this.current;
     const cue = show.cues[i];
     const previous = show.cues[stack?.previous ?? i - 1];
     const age = stack?.age ?? time - cue.time;
     const fxTime = stack ? cue.time + age : time;
-    const frame = this.engine.render({
+    return engine.render({
       probe,
       show,
       cue,
@@ -350,8 +379,5 @@ export class PlayerCore {
       executors: this.take?.read(show, time) ?? this.manual?.advance(this.motionMs / 1000, show.bpm),
       fxTime: stack && fxTime >= (show.cues[i + 1]?.time ?? show.duration) ? -1 : fxTime,
     });
-    this.output.fxTime = frame.fxTime;
-    this.dirty = false;
-    return this.output;
   }
 }

@@ -50,12 +50,15 @@ export type TraceReport = {
 export type TraceUpdate = { done: number; total: number };
 
 export type TraceMusicData = Pick<TraceRequest,'audio'|'bins'|'sensitivity'>;
-export function tracePlayer(show: Show, q: TraceMusicData, start: number) {
+export function traceSignal(show: Show, q: TraceMusicData) {
   if (q.audio === 'recording' && !q.bins?.length) throw Error('The audio analysis is missing.');
   const audio = q.audio;
-  const signal = audio === 'measured' ? (t: number) => recordingAnalysis(t,q.sensitivity)
+  return audio === 'measured' ? (t: number) => recordingAnalysis(t,q.sensitivity)
     : playerSignal({show,mode:'timeline',audio,sensitivity:q.sensitivity},q.bins ?? new Uint8Array());
-  const player = new PlayerCore(show,'timeline',signal);
+}
+
+export function tracePlayer(show: Show, q: TraceMusicData, start: number) {
+  const player = new PlayerCore(show,'timeline',traceSignal(show, q));
   player.command('go',0);
   if (start) player.command('seek',0,Math.min(show.duration,start));
   let packet: Uint8Array<ArrayBuffer> | undefined;
