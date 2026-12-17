@@ -143,6 +143,25 @@ describe('fixture-level proof on a mismatched CAD return', () => {
     expect(show).toEqual(before);
   });
 
+  it('offers read-only inspection for an incompatible stock product absent from Studio', async () => {
+    const show = rig('rivale-65', 'lucius-43');
+    const returnRig = rig('rogue-r2x-wash-15', 'lucius-43');
+    const incoming = plot(returnRig);
+    const link = (await inspectMvr(incoming, show.venue, show)).rig!.cadLinks![0];
+    expect(link.stock).toBe('rogue-r2x-wash-15');
+    expect(link.compatible).toEqual([]);
+    expect(link.alternatives).toEqual([]);
+    expect(link.reason).toMatch(/verified/);
+    const files = unzipSync(incoming);
+    const spec = Object.keys(files).find(key => key.endsWith('.gdtf') && /Rogue/i.test(key))!;
+    const doc = unzipSync(files[spec]);
+    doc['description.xml'] = strToU8(strFromU8(doc['description.xml']).replace('Patch reference', 'Modified reference'));
+    files[spec] = zipSync(doc);
+    const changed = await inspectMvr(zipSync(files), show.venue, show);
+    expect(changed.rig!.cadLinks![0].stock).toBeUndefined();
+    expect(changed.rig!.cadLinks![0].compatible).toEqual([]);
+  });
+
   it('accepts a renamed, repacked historic archive but rejects changed profile contents on the same UUID', async () => {
     const show = rig('rivale-65', 'lucius-43');
     const profiles = show.fixtures.map((f) => patchProfile(f, 'v3'));

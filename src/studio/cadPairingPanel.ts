@@ -2,6 +2,8 @@ import type { Show } from './model';
 import type { MvrStudy } from './mvrScene';
 import { stableUuid } from './mvr';
 import { localMountEdits, type originalRows } from './mvrCad';
+import { inspectCadMode } from './cadModeDialog';
+import { reviewCadModes } from './cadModeFit';
 import { cadAlternatives } from './cadReplacements';
 import { reviewPairs, type PairingDecisions, type PairReview } from './cadPairing';
 import { esc, download } from './ui';
@@ -102,6 +104,23 @@ export function pairingPanel(
         <details><summary>Profile and ID</summary><p>${esc(link.spec)}</p><p>${esc(link.uuid)}</p></details>
         ${row.reason ? '<p class="mi-pair-warning">' + esc(row.reason) + '</p>' : ''}
       </div>`;
+      const unit = row.owner === undefined ? undefined : show.fixtures[row.owner];
+      const stock = link.stock;
+      if (unit && stock && stock !== unit.personality?.catalog) {
+        const inspect = document.createElement('button');
+        inspect.type = 'button';
+        inspect.className = 'box';
+        inspect.dataset.pairInspect = String(i);
+        inspect.textContent = 'Inspect programming';
+        inspect.onclick = () => {
+          const choices = new Map<string, string>();
+          const modes = reviewCadModes(show, unit.id, choices);
+          if (modes) inspectCadMode(root, show, unit.id, stock, choices, modes, {
+            incoming: { uuid: link.uuid, mode: link.mode, universe: f.dmxUniverse, channel: f.dmxChannel },
+          });
+        };
+        div.firstElementChild!.append(inspect);
+      }
       const label = document.createElement('label');
       label.textContent = modeChange ? 'Review the incoming mode' : 'Incoming fixture action';
       const select = document.createElement('select');
@@ -338,6 +357,7 @@ function pairingReport(
   excluded: ReadonlySet<number>,
   localChanges: Map<number, string[]>,
 ) {
+  const reasons = new Map(report.exceptions.map(row => [row.incoming, row.reason]));
   const pairs = new Map([...report.paired].map(([local, incoming]) => [incoming, local]));
   const rig = study.rig!;
   return {
@@ -353,7 +373,8 @@ function pairingReport(
         mode: link.mode,
         spec: link.spec,
         path: link.path,
-        reason: link.reason,
+        reason: reasons.get(i) || link.reason,
+        inspectionMode: link.stock,
         decision: f
           ? decisions.picks.has(i)
             ? 'paired'

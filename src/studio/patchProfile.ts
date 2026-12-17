@@ -92,6 +92,8 @@ function attrInfo(ch: Channel, p: Personality) {
 }
 // true selects the original serializer. false always emits the active revision.
 export const pastPlanning = ['v3', 'v2', true] as const;
+export const planningModeName = (p: Personality) => name(p.mode);
+
 export function patchProfile(f: Unit, version: false | (typeof pastPlanning)[number] = false) {
   const legacy = version === true;
   const current = version === false || version === 'v3';
@@ -249,7 +251,7 @@ export function patchProfile(f: Unit, version: false | (typeof pastPlanning)[num
       '</ActivationGroups>'
     : '<ActivationGroups/>';
   const body = `<AttributeDefinitions>${active}<FeatureGroups>${features}</FeatureGroups><Attributes>${[...defs.values()].join('')}</Attributes></AttributeDefinitions>${wheelList}${drawing?.model ?? ''}<Geometries><Geometry Name="Base"${model} Position="${identity}">${moving?.geometry ?? ''}${geometry}</Geometry></Geometries>`;
-  const mode = name(p.mode);
+  const mode = planningModeName(p);
   const label = name(p.name);
   const title = p.manufacturer + ' ' + p.name + ' · ' + p.mode;
   // Some CAD tools key their library by manufacturer and name, discarding

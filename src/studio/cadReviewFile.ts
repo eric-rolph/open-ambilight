@@ -74,6 +74,8 @@ function drawing(study: MvrStudy, legacy = false) {
   }
   const cadLinks = links.map((l) => ({
     ...l,
+    // Inspection metadata can grow with the catalogue. It does not affect decisions.
+    stock: undefined,
     compatible: index(l.compatible),
     alternatives: index(l.alternatives),
   }));

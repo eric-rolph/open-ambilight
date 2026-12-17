@@ -645,6 +645,8 @@ dialog.mi-panel {
   }
   & footer {
     position: sticky;
+    /* Keep the approval controls above the scrolling DMX column headings. */
+    z-index: 2;
     bottom: 0;
     background: #1c1e27;
     padding: 12px 0;

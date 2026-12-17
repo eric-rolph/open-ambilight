@@ -138,10 +138,11 @@ export function productionPanel(
     ribbon = find('ribbon'),
     look = find('look');
   const moves = mountCadMarkReview(find('mark-impact'), inspect);
-  const modeReview = mountModeReview(find('mode-review'), (key) => {
+  const modeReview = mountModeReview(find('mode-review'), (key, stage) => {
     mode.value = key;
     mode.dispatchEvent(new Event('change'));
-    mode.focus();
+    if (stage && !add.disabled) add.click();
+    else mode.focus();
   });
   const sectionButton = button('sections');
   let parts: Passage[] | undefined;
@@ -220,13 +221,15 @@ export function productionPanel(
   }
   function refreshModes() {
     find('mode-review').hidden = !cad;
-    if (cad && initialized) modeReview.update(cad, unit.value, choices, mode.value, required.has(unit.value));
+    const report = cad && initialized && modeReview.update(cad, unit.value, choices, mode.value, required.has(unit.value));
+    add.disabled = mode.disabled || !mode.value || choices.get(unit.value) === mode.value ||
+      !report || !report.rows.some(r => r.key === mode.value && r.fit);
   }
   function unitOptions() {
     const f = (cad ?? original).fixtures[unit.selectedIndex];
     const alternatives = f ? cadAlternatives(f) : [];
     mode.replaceChildren(
-      new Option(alternatives.length ? 'Choose a compatible mode' : 'No matching factory mode', ''),
+      new Option(alternatives.length ? 'Choose a mode to preview' : 'No matching factory mode', ''),
       ...alternatives.map((a) => new Option(a.label, a.key)),
     );
     mode.disabled = !cad || required.has(f?.id) || !alternatives.length;
@@ -297,11 +300,10 @@ export function productionPanel(
   };
   unit.onchange = unitOptions;
   mode.onchange = () => {
-    add.disabled = mode.disabled || !mode.value || choices.get(unit.value) === mode.value;
     refreshModes();
   };
   add.onclick = () => {
-    if (!cad || !unit.value || !mode.value || required.has(unit.value)) return;
+    if (add.disabled || !cad || !unit.value || !mode.value || required.has(unit.value)) return;
     omitted.delete(unit.value);
     choices.set(unit.value, mode.value);
     labels.set(unit.value, mode.selectedOptions[0].text);

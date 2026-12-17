@@ -1,66 +1,11 @@
-import { reviewCadModes, modeAddress } from './cadModeFit';
-import { isNative, nativeLabel } from './nativeFrame';
+import { reviewCadModes } from './cadModeFit';
+import { changes, caution, collisions, problems, type Report, type Row } from './cadModeDescription';
+import { inspectCadMode } from './cadModeDialog';
 import type { Show } from './model';
 import { esc } from './ui';
 import './cadModeReview.css';
 
 export { reviewCadModes };
-
-type Report = NonNullable<ReturnType<typeof reviewCadModes>>;
-type Row = Report['rows'][number];
-const control = (key: string) =>
-  isNative(key)
-    ? nativeLabel(key)
-    : key === 'nativeBlades'
-      ? 'Blade motors'
-      : key.replace(/([a-z])([A-Z\d])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
-const controls = (keys: string[]) => keys.map(control).join(', ');
-
-function collisions(report: Report, overlaps: Row['overlaps']) {
-  return overlaps.map(
-    (peer) =>
-      `Overlap ${modeAddress(report.universe, peer.start, peer.end)} with #${peer.number} ${peer.name}${peer.muted ? ' (muted)' : ''}.`,
-  );
-}
-function problems(row: Row, report: Report) {
-  const issues = [];
-  if (row.reason) issues.push(row.reason);
-  if (row.overflow) issues.push('Exceeds channel 512 by ' + row.overflow + '.');
-  return issues.concat(collisions(report, row.overlaps));
-}
-
-function caution(row: Row) {
-  const warnings = [];
-  if (row.diff.fineLost.length)
-    warnings.push(
-      'Lower precision on ' +
-        row.diff.fineLost.length +
-        (row.diff.fineLost.length === 1 ? ' control' : ' controls'),
-    );
-  if (row.travelLoss.length) warnings.push('Reduced ' + row.travelLoss.join(' and ') + ' travel');
-  return warnings.join(' · ');
-}
-
-function changes(row: Row) {
-  const { summary: next, diff: d } = row;
-  const before = d.source;
-  const changes: string[] = [];
-  if (before.cells !== next.cells) changes.push('Cells ' + before.cells + ' → ' + next.cells);
-  if (before.color !== next.color) changes.push(before.color + ' → ' + next.color);
-  for (const axis of ['pan', 'tilt'] as const) {
-    if (before[axis] !== null && next[axis] !== null && before[axis] !== next[axis])
-      changes.push(control(axis) + ' ' + before[axis] + '° → ' + next[axis] + '°');
-  }
-  if (next.zoom && next.zoom.join() !== before.zoom?.join())
-    changes.push('Zoom ' + (before.zoom ? before.zoom.join('–') + '° → ' : '') + next.zoom.join('–') + '°');
-  if (d.lost.length) changes.push('Loses ' + controls(d.lost));
-  if (d.detentsLost.length) changes.push('Lost wheel slots · ' + d.detentsLost.join(', '));
-  if (d.gained.length) changes.push('Adds ' + controls(d.gained));
-  if (d.detentsGained.length) changes.push('New wheel slots · ' + d.detentsGained.join(', '));
-  if (d.fineLost.length) changes.push('Lower precision · ' + controls(d.fineLost));
-  if (d.fineGained.length) changes.push('Higher precision · ' + controls(d.fineGained));
-  return changes;
-}
 
 function slotMap(r: Report, row?: Row) {
   const { intervals, start, end, capacity } = r.plot;
@@ -81,9 +26,10 @@ function slotMap(r: Report, row?: Row) {
     <svg viewBox="0 0 512 10" preserveAspectRatio="none" aria-hidden="true">${drawing}</svg>`;
 }
 
-export function mountModeReview(host: HTMLElement, select: (key: string) => void) {
+export function mountModeReview(host: HTMLElement, select: (key: string, stage?: boolean) => void) {
   host.innerHTML = `
     <div id="mi-mode-status" role="status"></div>
+    <button type="button" id="mi-mode-details" class="box" hidden>Inspect programming</button>
     <details>
       <summary></summary>
       <div class="mi-mode-map"></div>
@@ -101,6 +47,9 @@ export function mountModeReview(host: HTMLElement, select: (key: string) => void
   const search = details.querySelector<HTMLInputElement>('input')!;
   const count = details.querySelector<HTMLElement>('#mi-mode-count')!;
   const list = details.querySelector('ul')!;
+  const inspectButton = host.querySelector<HTMLButtonElement>('#mi-mode-details')!;
+  let inspect: (key: string) => void;
+  inspectButton.onclick = () => inspect(selected);
   let report: Report | undefined,
     selected = '',
     fixed = false,
@@ -143,12 +92,17 @@ export function mountModeReview(host: HTMLElement, select: (key: string) => void
               <div><strong>${state}</strong> · ${r.summary.channels} slots · ${r.address}${r.overflow ? ' + overflow' : ''}${r.same ? ' · Same model' : ''}</div>
               ${issues.length ? '<div class="mi-mode-alert">' + esc(issues[0]) + '</div>' : ''}
               ${body ? '<details><summary>' + esc(caution(r) || 'What changes') + extra + '</summary>' + body + '</details>' : ''}
-            </div>${action}
+            </div><div class="mi-mode-actions">
+              <button type="button" class="box" data-mode-inspect="${esc(r.key)}" aria-label="Inspect programming for ${esc(r.summary.label)}">Inspect</button>
+              ${action}
+            </div>
           </li>`;
         })
         .join('') || '<li>No modes match this search.</li>';
   }
   list.onclick = (event) => {
+    const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-mode-inspect]');
+    if (target?.dataset.modeInspect) return inspect(target.dataset.modeInspect);
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-mode-choice]');
     const key = button?.dataset.modeChoice;
     if (key && !fixed && report?.rows.some((r) => r.key === key && r.fit)) select(key);
@@ -168,6 +122,7 @@ export function mountModeReview(host: HTMLElement, select: (key: string) => void
       report = reviewCadModes(show, id, choices);
       selected = preview || report?.staged || '';
       fixed = required;
+      inspectButton.hidden = !report?.rows.some((r) => r.key === selected);
       if (!report) {
         status.textContent = 'Select a fixture to compare modes.';
         status.dataset.state = 'blocked';
@@ -176,6 +131,10 @@ export function mountModeReview(host: HTMLElement, select: (key: string) => void
       }
       details.hidden = false;
       const row = report.rows.find((r) => r.key === selected);
+      inspect = (key) => {
+        if (!report || currentUnit !== id) return;
+        inspectCadMode(host, show, id, key, choices, report, required ? {} : { select });
+      };
       const fits = report.rows.filter((r) => r.fit);
       const source = report.source;
       const previewing = preview && preview !== report.staged;
@@ -210,6 +169,7 @@ export function mountModeReview(host: HTMLElement, select: (key: string) => void
       status.textContent = text.join('  ·  ');
       heading.textContent = `Compare modes · ${fits.length} fit${fits.length === 1 ? 's' : ''} here · ${report.rows.length - fits.length} blocked`;
       render();
+      return report;
     },
   };
 }

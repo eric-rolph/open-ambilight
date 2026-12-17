@@ -5,7 +5,8 @@ import { children, stableUuid, type readMvrDocument } from './mvr';
 import type { CadRig } from './mvrCad';
 import { mvrProfileSets } from './mvrProfiles';
 import { factory } from './patchCommands';
-import { pastPlanning, patchProfile } from './patchProfile';
+import { personalityProfile } from './personalities';
+import { pastPlanning, patchProfile, planningModeName } from './patchProfile';
 import { plotProfiles } from './portablePlot';
 
 type Document = ReturnType<typeof readMvrDocument>;
@@ -17,6 +18,8 @@ export type CadLink = {
   uuid: string;
   mode: string;
   spec: string;
+  /** Diagnostic only. Never evidence for a pairing or addition. */
+  stock?: string;
   compatible: number[];
   alternatives: { row: number; key: string }[];
   path: string[];
@@ -147,6 +150,8 @@ export function cadLinks(
   // Share the candidate lists across repeated fixtures. This also avoids a
   // quadratic transfer to the main thread on large, single-product rigs.
   const verified = new Map<string, Candidates>();
+  const stock = new Map<string, string | undefined>();
+  const generated = new Map<string, Profile>();
   for (const link of eligible) {
     const id = JSON.stringify([link.spec, link.mode]);
     let choices = verified.get(id);
@@ -165,6 +170,22 @@ export function cadLinks(
       choices.compatible.sort((a, b) => a - b);
       choices.alternatives.sort((a, b) => a.row - b.row);
       verified.set(id, choices);
+    }
+    // A known UUID may have come back with an entirely different product.
+    // Only the exact embedded planning profile can unlock the read-only
+    // demonstration of lost instructions. Keep the pairing lists unchanged.
+    if (local.has(link.uuid)) {
+      if (!stock.has(id)) {
+        const matches = factory.filter(p => {
+          if (planningModeName(p) !== link.mode) return false;
+          if (!generated.has(p.catalog!)) generated.set(p.catalog!, patchProfile({
+            profile: personalityProfile(p), personality: p, ledCount: p.cells,
+          }));
+          return resolve.matches(link.spec, generated.get(p.catalog!)!.bytes);
+        });
+        stock.set(id, matches.length === 1 ? matches[0].catalog : undefined);
+      }
+      if (stock.get(id)) link.stock = stock.get(id);
     }
     link.compatible = choices.compatible;
     link.alternatives = choices.alternatives;

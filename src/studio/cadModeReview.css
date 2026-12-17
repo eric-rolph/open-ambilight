@@ -78,6 +78,15 @@ dialog.mi-panel #mi-mode-review {
   & li > div {
     min-width: 0;
   }
+  & .mi-mode-actions {
+    display: flex;
+    flex: none;
+    gap: 6px;
+  }
+  & #mi-mode-details[hidden] { display:none; }
+  & #mi-mode-details:not([hidden]) {
+    margin-bottom: 6px;
+  }
   & li b {
     color: #efeff8;
     font-weight: 550;

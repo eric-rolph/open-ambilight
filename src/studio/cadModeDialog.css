@@ -1,0 +1,229 @@
+#mi-mode-impact {
+  --edge: #383a4c;
+  --faded: #b8bccf;
+  --good: #72f0df;
+  --warn: #ffca91;
+  width: min(888px, calc(100vw - 16px));
+  max-width: none;
+  max-height: calc(100dvh - 16px);
+  margin: auto;
+  color: #f2f3ff;
+  background: #1b1c27;
+  border: 1px solid #474959;
+  border-radius: 12px;
+  padding: 0;
+  line-height: 1.45;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  box-shadow: 0 18px 60px #05050c88;
+  &::backdrop {
+    background: #070812ae;
+  }
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  & > * {
+    flex-shrink: 0;
+    min-width: 0;
+  }
+  & header,
+  & footer,
+  & .mi-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 12px 19px;
+    gap: 8px;
+  }
+  & header {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--edge);
+  }
+  & h2 {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 0;
+    flex: 1 1 150px;
+  }
+  & h2 span {
+    font-weight: 450;
+    color: var(--faded);
+  }
+  & button,
+  & input,
+  & select {
+    max-width: 100%;
+    min-width: 0;
+    font-size: 13px;
+    min-height: 34px;
+  }
+  & button {
+    height: auto;
+    white-space: normal;
+    padding: 6px 11px;
+    justify-content: center;
+  }
+  & button[hidden] {
+    display: none;
+  }
+  & .primary {
+    margin-left: auto;
+    background: #baa4fc;
+    color: #191329;
+    border-radius: 6px;
+    font-weight: 600;
+  }
+  & .primary:hover {
+    background: #cebaff;
+  }
+  & :focus-visible {
+    outline: 2px solid #baabff;
+    outline-offset: 2px;
+  }
+  & small {
+    display: block;
+    color: var(--faded);
+    font-size: 12px;
+  }
+  & b,
+  & strong {
+    font-weight: 600;
+  }
+  & .mi-compare {
+    padding: 14px 19px;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: start;
+    gap: 14px;
+    color: var(--faded);
+    background: #151620;
+  }
+  & .mi-compare span {
+    font-size: 23px;
+    color: #b699ff;
+    align-self: center;
+  }
+  & .mi-compare b {
+    display: block;
+    margin: 1px 0;
+    color: #f5f4fb;
+  }
+  & .mi-outcome {
+    padding: 10px 19px 0;
+  }
+  & .mi-outcome strong {
+    color: var(--warn);
+    margin-right: 6px;
+  }
+  & .mi-outcome .ok {
+    color: var(--good);
+  }
+  & details {
+    color: var(--faded);
+    margin-top: 4px;
+    max-height: 20dvh;
+    overflow: auto;
+  }
+  & summary {
+    cursor: pointer;
+    color: #cebaff;
+    width: fit-content;
+    font-size: 13px;
+  }
+  & p {
+    margin: 4px 0;
+  }
+  & .mi-tools input {
+    flex: 1 1 165px;
+  }
+  & .mi-tools span {
+    font-size: 12px;
+    color: var(--faded);
+  }
+  & ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    min-height: min(28dvh, 210px);
+    height: 40dvh;
+    flex-shrink: 1;
+    overflow: auto;
+    background: #12131c;
+    border-block: 1px solid var(--edge);
+    scrollbar-width: thin;
+  }
+  & li {
+    display: grid;
+    grid-template-columns: 118px minmax(148px, 30%) 1fr;
+    gap: 15px;
+    padding: 12px 19px;
+  }
+  & li + li {
+    border-top: 1px solid #303240;
+  }
+  & li:nth-child(even) {
+    background: #161721;
+  }
+  & li strong {
+    color: var(--warn);
+  }
+  & [data-impact-status='preserved'] strong {
+    color: var(--good);
+  }
+  & li em {
+    color: #cebbff;
+    font-style: normal;
+  }
+  & li small {
+    margin-top: 3px;
+  }
+  & .mi-span {
+    height: 4px;
+    margin-top: 7px;
+    background: #36394e;
+  }
+  & .mi-span i {
+    display: block;
+    height: 100%;
+    min-width: 1px;
+    background: #baa0ff;
+  }
+  & footer {
+    gap: 6px;
+  }
+  @media (max-width: 660px) {
+    & header,
+    & footer,
+    & .mi-tools,
+    & .mi-compare,
+    & li {
+      padding: 10px 12px;
+    }
+    & .mi-outcome {
+      padding: 10px 12px 0;
+    }
+    & .mi-compare {
+      gap: 8px;
+      font-size: 13px;
+    }
+    & li {
+      grid-template-columns: 1fr 1.5fr;
+      gap: 8px;
+    }
+    & li > div:last-child {
+      grid-column: 1/-1;
+    }
+    & .primary {
+      flex: 1 0 100%;
+    }
+    & .mi-tools input {
+      order: 3;
+      flex-basis: 100%;
+    }
+    & footer button {
+      padding: 5px 8px;
+    }
+  }
+}
