@@ -8,6 +8,16 @@
 - The end time is exclusive. Choose 20, 25, 40, 50 or 100 ms. Align both boundaries to the frame interval to compare a cut with the same frames from the full show. The final frame can extend slightly beyond the selected end. Check the source label after rendering. Measured timeline, recording analysis, demo synthesis and clock-only playback can produce different results.
 - **Save FSEQ** writes an uncompressed v2 sequence. File channel 1 corresponds to universe 1, slot 1. For a fixture address U/S, the absolute file channel is 512 × (U − 1) + S. Gaps, disabled allocations and final padding to a multiple of four are zero. This file contains lighting bytes only. Studio does not bundle music, rendered video or simulated specialist effects into FSEQ.
 
+## Render the wall to LED channels
+
+[Open the Nightfall wall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase&panel=wallTrack&at=31.025). Under **Import & export**, choose **Review LED channels**. The draft version of the button says **Apply & review LED channels** and saves the draft as a project edit before opening the review. This route starts with five seconds around the playhead. Going directly through File exchange keeps the original lighting-only export as the default.
+
+1. Check **Render wall to LED channels** and the cabinet count. **LED trim** scales the generated RGB values after sampling. It leaves protected lighting unchanged. A hold can cover a whole cue or just a fade. Try 29.8–31.5 s at 25 ms to see the handoff at the first drop.
+2. Choose **Render & review**, then **LED wall** above the stage. The monitor reads the file in physical cabinet order, including alternating rows. Pick a wired cell to reveal the red slot and its file and universe addresses. The other components appear in the channel banks. The monitor does not replay the shader. A fresh render labels each frame with its actual source.
+3. **Save FSEQ** and reopen the same file with the same patch. Studio recognizes a producer label with the trim and start time. Clip exports advance that start time. Review those settings before **Compare with show**. A difference selects the first affected frame and address. Compare is exact, even for a one-level change. Keep one approved file and distribute identical copies. GPU renders can differ even on the same computer.
+
+This option requires WebGL 2 in a worker, a linked procedural wall or the supported Nightfall showcase, and enabled rectangular RGB cabinets. Studio declines unsupported channel layouts, external media, custom projections and conflicting pixel feeds. Existing matrix images, protected programs and blackout frames take precedence. Camera effects, specialist effects and wall flashes are excluded. No output device is opened.
+
 ## Open a file
 
 Use **Open FSEQ** or drop a file onto File exchange. Studio supports the tested PSEQ v1 and v2 forms including sparse ranges, Zstandard and zlib. See the [format checks](fseq-format.md), the [FPP specification](https://github.com/FalconChristmas/fpp/blob/master/docs/FSEQ_Sequence_File_Format.txt) and [FPP Connect documentation](https://manual.falconplayer.com/128-fpp-connect/).

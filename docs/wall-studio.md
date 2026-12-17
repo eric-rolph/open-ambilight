@@ -12,6 +12,8 @@ Use [Signals](signals.md) to rehearse touch, musical, MIDI and local OSC control
 4. **Split here** keeps source time continuous. **Snap to beat** moves a start to the nearest project beat. A pin protects both edges, including its exit into the next shot. Release it before moving that boundary. **Cut** is instant, **Dip** fades out and back in, and **Fade to hit** fades out then enters at full level.
 5. Choose **Apply track**. Select a shot in the new ribbon to edit it again. One project undo rolls back the whole approval. Use **Import & export** for [wall files and editorial timelines](wall-interchange.md).
 
+For patched RGB cabinets, choose **Import & export → Review LED channels** to [render and inspect the actual FSEQ bytes](fseq-rehearsal.md#render-the-wall-to-led-channels). A changed track offers **Apply & review LED channels**. Save an editable project alongside the rendered file.
+
 A matching file drives custom visuals from the kick, low and upper bands. Nightfall uses its aligned stem analysis. Without matching audio, the editor can still show the saved cuts. The wall monitor mutes flashes. The stage respects blackouts and programmed matrix content. Source slots use fallback generators until relinked in Wall Studio.
 
 For editable output to patched LEDs, use [Studio → Assistant → Pixel design](show-assistant.md#pixel-design). [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint) maps a local AI draft to 128 tiles. These cues override demo video for the selected passage. **Use layers** restores the prior rendering. Saved video cuts affect the stage visualization. They do not create physical LED output.
