@@ -23,7 +23,7 @@ export function crewSheet(title: string, report: Request) {
     <h1>${esc(r.profile)}</h1>
     <p>${esc(r.mode)} · ${esc(r.name)}</p>
     <div class="data"><div><small>DMX patch</small>U${slotAddress(r.universe, r.start)}–${r.end}</div><div><small>X from left</small>${x} m</div><div><small>Depth from front</small>${depth} m</div><div><small>Height</small>${height} m</div></div>
-    <h2>Transferred programming</h2>
+    ${r.zoomLimitDegPerSecond===undefined?'':`<p>Operator zoom limit ${r.zoomLimitDegPerSecond}°/s for all cues. Verify travel in both directions and settling on the actual unit.</p>`}<h2>Transferred programming</h2>
     <table><thead><tr><th>Passage</th><th>Attribute</th><th>Instruction</th><th>Selector</th></tr></thead>
     <tbody>${rows}</tbody></table>
     ${deckTargetsM?.length ? `<h2>Beam targets · verify on deck</h2>
@@ -35,7 +35,7 @@ export function crewSheet(title: string, report: Request) {
     <table><thead><tr><th>After GO</th><th>From left</th><th>From front</th></tr></thead>
     <tbody>${t.path!.map(k=>`<tr><td>${k.secondsFromGo.toFixed(3)} s</td><td>${k.x.toFixed(3)} m</td><td>${k.depth.toFixed(3)} m</td></tr>`).join('')}</tbody></table>${t.widths ? `
     <h2>Cue ${esc(t.cue)} · Timed beam diameter</h2>
-    <table><thead><tr><th>After GO</th><th>Beam Ø</th></tr></thead>
+    ${t.zoomDemand ? `<p>Peak request ${t.zoomDemand.peakDegPerSecond.toFixed(2)}°/s between +${t.zoomDemand.fromSeconds.toFixed(3)} and +${t.zoomDemand.toSeconds.toFixed(3)} s.</p>` : ''}<table><thead><tr><th>After GO</th><th>Beam Ø</th></tr></thead>
     <tbody>${t.widths.map(k => `<tr><td>${k.secondsFromGo.toFixed(3)} s</td><td>${k.diameter.toFixed(3)} m</td></tr>`).join('')}</tbody></table>` : ''}`).join('') ?? ''}
     <footer><b>Planning only · Output muted</b><p>${esc(report.review)}</p></footer>
     <small class="ref">Fixture ID · ${esc(r.id)}</small>

@@ -31,12 +31,14 @@ const spareFormat = 'open-ambilight/cad-review-4';
 
 // Older readers must not silently discard cue-level beam positions.
 const aimFormat = 'open-ambilight/cad-review-5';
+const paceFormat = 'open-ambilight/cad-review-9';
 const lensFormat = 'open-ambilight/cad-review-8';
 const motionFormat = 'open-ambilight/cad-review-7';
 const widthFormat = 'open-ambilight/cad-review-6';
 
 function productionVersion({ adaptations }: Pick<SavedProduction, 'adaptations'>) {
   if (!adaptations) return productionFormat;
+  if (adaptations.some(([, plan]) => plan.spare?.zoomRate !== undefined)) return paceFormat;
   if (adaptations.some(([, plan]) => plan.holds?.some(h => h.widths))) return lensFormat;
   if (adaptations.some(([, plan]) => plan.holds?.some(h => h.path))) return motionFormat;
   if (adaptations.some(([, plan]) => plan.holds?.some(h => h.diameter !== undefined))) return widthFormat;
@@ -356,7 +358,7 @@ export async function readCadReview(
   } catch {
     throw Error('Cannot read this file. Choose a saved CAD review in JSON format.');
   }
-  const adapted = data?.format === adaptationFormat || data?.format === spareFormat || data?.format === aimFormat || data?.format === widthFormat || data?.format === motionFormat || data?.format === lensFormat;
+  const adapted = data?.format === adaptationFormat || data?.format === spareFormat || data?.format === aimFormat || data?.format === widthFormat || data?.format === motionFormat || data?.format === lensFormat || data?.format === paceFormat;
   const full = adapted || data?.format === productionFormat;
   fields(data, [
     'format',

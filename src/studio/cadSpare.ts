@@ -1,3 +1,4 @@
+import { canLimitZoom,validateRates } from './fixtureRates';
 import { fixturePoint } from './hanging';
 import type { Fixture, Show } from './model';
 import { stableUuid } from './mvr';
@@ -8,7 +9,7 @@ import { checkPlotIds } from './portablePlot';
 import { fixture } from './presets';
 
 /** Operator intent only. A draft never supplies the receiver's identity, profile or output settings. */
-export type CadSpare = { universe: number; start: number; x: number; height: number; depth: number };
+export type CadSpare = { universe: number; start: number; x: number; height: number; depth: number; zoomRate?: number };
 type Choices = ReadonlyMap<string, string>;
 const fields = ['universe', 'start', 'x', 'height', 'depth'] as const;
 const modes = new Map(factory.map((p) => [p.catalog!, p]));
@@ -23,7 +24,7 @@ export function assertSpare(value: unknown): asserts value is CadSpare {
     !s ||
     typeof s !== 'object' ||
     (Object.getPrototypeOf(s) !== Object.prototype && Object.getPrototypeOf(s) !== null) ||
-    Reflect.ownKeys(s).length !== fields.length ||
+    Reflect.ownKeys(s).length !== fields.length + Number(Object.hasOwn(s,'zoomRate')) ||
     !fields.every((k) => {
       const field = Object.getOwnPropertyDescriptor(s, k);
       return field?.enumerable && Number.isFinite(field.value);
@@ -37,6 +38,11 @@ export function assertSpare(value: unknown): asserts value is CadSpare {
     ![s.x, s.height, s.depth].every((n) => n >= 0 && n <= 1000)
   )
     throw Error('Check the spare position in metres, universe (1–32768) and start channel (1–512).');
+  if (Object.hasOwn(s,'zoomRate')) {
+    const field=Object.getOwnPropertyDescriptor(s,'zoomRate');
+    if(!field?.enumerable || !Number.isFinite(field.value)) throw Error('Check the spare zoom rate.');
+    validateRates({zoomRate:field.value},'Spare');
+  }
 }
 
 // Use the patch compiler's actual spans to include muted heads, custom modes
@@ -69,7 +75,7 @@ function reservations(show: Show, choices: Choices) {
     if (f.personality) reserve(f.dmxUniverse, f.dmxChannel, f.personality.channels.length);
     else generic.push(f);
     return applyPersonality(
-      { ...f, panRate: undefined, tiltRate: undefined, settleSeconds: undefined },
+      { ...f, panRate: undefined, tiltRate: undefined, zoomRate: undefined, settleSeconds: undefined },
       mode,
     );
   });
@@ -214,6 +220,10 @@ export function withSpares(show: Show, spares: ReadonlyMap<string, CadSpare>, ch
     const spare = applyPersonality(base, p, true);
     if (spare.kind !== f.kind || spare.profile !== f.profile)
       throw Error('Reapply the source factory mode before planning a spare.');
+    if(s.zoomRate!==undefined){
+      if(!canLimitZoom(spare))throw Error('Choose a mode with a mapped zoom range before setting the spare lens rate.');
+      spare.zoomRate=s.zoomRate;
+    }
     fixtures.push(spare);
   }
   checkPlotIds(fixtures.slice(show.fixtures.length), show.set ?? []);

@@ -1,3 +1,4 @@
+import { zoomDemand } from './cadBeamPace';
 import type { CadAdaptation } from './cadAdapt';
 import { beamRig, deckAim, deckZoom } from './cadBeam';
 import { solveBeamKeys, type BeamKey } from './cadBeamFollow';
@@ -286,6 +287,11 @@ function solveHold(show: Show, rig: ReturnType<typeof beamRig>, hold: AimHold, e
   if (diameter !== undefined) {
     const pose = entry(index, to);
     const keys = widths && solveWidthKeys(rig, to, path!, widths, pose);
+    const rate = rig.heads.get(to)!.f.zoomRate;
+    if(keys && rate!==undefined) {
+      const demand=zoomDemand(keys,rate);
+      if(demand.over)throw Error('Cue '+(index+1)+' needs '+demand.peak.toFixed(2)+'°/s at +'+keys[demand.index].time.toFixed(3)+' s. Fit the width marks to the '+rate+'°/s zoom limit.');
+    }
     const zoom = keys ? keys[0].value : deckZoom(rig, to, { x, depth }, diameter, pose).zoom;
     const values = { zoom, iris: pose.iris ?? 1, frost: pose.frost ?? 0 };
     for (const attr of supportedWidth(rig.heads.get(to)!.f))

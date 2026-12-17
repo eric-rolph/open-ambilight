@@ -2,10 +2,13 @@ import { expect, it } from 'vitest';
 import { adaptationPlan, adaptedReplacements, routedReplacements, type CadAdaptation } from '../cadAdapt';
 import { applyAimHolds, assertAimHold, assertWidthsKept, holdOptics, type AimHold } from '../cadAimHold';
 import { beamRig, deckDiameter } from '../cadBeam';
+import { lensWindow } from '../cadBeamLimits';
+import { paceWidth, zoomDemand } from '../cadBeamPace';
+import { solveWidthKeys } from '../cadBeamWidthFollow';
 import { crewSheet } from '../cadCrewSheet';
 import { prepareProduction, virtualReplacements } from '../cadProduction';
 import { readCadReview, saveCadReview } from '../cadReviewFile';
-import { spareId, withSpare } from '../cadSpare';
+import { assertSpare, spareId, withSpare } from '../cadSpare';
 import { equipmentRequest } from '../cadSpareRequest';
 import { makeExecutor } from '../executorDesign';
 import { validateShow } from '../model';
@@ -158,4 +161,62 @@ it('saves physical intent in review 8, lists both clocks for the crew and retain
       expect(sheet).toContain('Width targets apply at cue entry.');
     }
   }
+});
+
+it('refits a constrained spare without moving the focus clock and validates the rate at each handoff', async () => {
+  const { show, choices, plans, plan, hold, to } = rig();
+  const original = structuredClone(show);
+  plan.spare!.zoomRate = 1;
+  expect(() => adaptedReplacements(show, choices, plans)).toThrow(/zoom limit/i);
+  const staged = routedReplacements(show, choices, plans);
+  const scene = beamRig(staged);
+  const optics = holdOptics(staged, 0, to);
+  const { path, widths } = hold;
+  const lane = solveWidthKeys(scene, to, path, widths, optics);
+  expect(zoomDemand(lane, 1).over).toBeGreaterThan(0);
+  expect(() => lensWindow(scene, to, path, widths, optics, 1, 1)).toThrow(/zoom limit/i);
+  const fit = paceWidth(scene, to, path, widths, optics, 1);
+  expect(fit.changed).toBeGreaterThan(0);
+  expect(fit.keys.map(k => k.time)).toEqual(widths.map(k => k.time));
+  expect(fit.keys[0]).toEqual(widths[0]);
+  const band = lensWindow(scene, to, path, fit.keys, optics, 1, 1);
+  expect(band.secondsFromGo).toBe(1.375);
+  expect(band.minDiameter).toBeLessThanOrEqual(fit.keys[1].diameter);
+  expect(band.maxDiameter).toBeGreaterThanOrEqual(fit.keys[1].diameter);
+  expect(band.minDiameter).toBeGreaterThan(widths[1].diameter);
+  for (const diameter of [band.minDiameter, band.maxDiameter]) {
+    const trial = fit.keys.map((k, i) => i === 1 ? { ...k, diameter } : k);
+    expect(zoomDemand(solveWidthKeys(scene, to, path, trial, optics), 1).over).toBe(0);
+  }
+  plan.holds = [{ ...hold, widths: fit.keys }];
+  const study = await inspectMvr(exportPortablePlot(show.fixtures, show.venue, show.set), show.venue, show);
+  const proposal = { choices, adaptations: plans, style: '', originalLooks: new Set<string>() };
+  const file = await saveCadReview(show, study, defaultCad, proposal);
+  expect(JSON.parse(file).format).toBe('open-ambilight/cad-review-9');
+  expect((await readCadReview(file, show, study)).production).toEqual(proposal);
+  const older = await resign(file, data => { data.format = 'open-ambilight/cad-review-8'; });
+  await expect(readCadReview(older, show, study)).rejects.toThrow();
+  const altered = await resign(file, data => { data.production.adaptations[0][1].spare.zoomRate = 0.01; });
+  await expect(readCadReview(altered, show, study)).rejects.toThrow();
+  const ready = adaptedReplacements(show, choices, plans);
+  const report = equipmentRequest(show, ready, choices, plans);
+  expect(report.format).toBe('open-ambilight/equipment-request-4');
+  expect(report.requests[0].receiver.zoomLimitDegPerSecond).toBe(1);
+  expect(report.requests[0].deckTargetsM![0].zoomDemand!.peakDegPerSecond).toBeLessThanOrEqual(1 + 1e-9);
+  expect(crewSheet('Stage', report)).toContain('Operator zoom limit 1');
+  delete ready.fixtures.find(f => f.id === to)!.zoomRate;
+  expect(() => equipmentRequest(show, ready, choices, plans)).toThrow(/prepare/i);
+  expect(show).toEqual(original);
+});
+
+it('never assumes the matching spare has the original lens rate', () => {
+  const { show, choices, plans, plan, to } = rig();
+  show.fixtures[0].zoomRate = 25;
+  expect(() => routedReplacements(show, choices, plans)).toThrow(/clear timing/i);
+  const staged = withSpare(show, 'a', plan.spare!, choices);
+  expect(staged.fixtures.find(f => f.id === to)!.zoomRate).toBeUndefined();
+  for (const zoomRate of [undefined, null, 0, -1, 3601, NaN, '8', true, Infinity]) {
+    expect(() => assertSpare({ ...plan.spare, zoomRate })).toThrow();
+  }
+  expect(() => assertSpare({ ...plan.spare, zoomRate: 1, unexpected: true })).toThrow();
 });

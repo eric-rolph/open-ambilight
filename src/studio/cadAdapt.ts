@@ -107,6 +107,7 @@ export function adaptationPlan(show: Show, id: string, key: string, choices: Cho
     if (
       !receiver?.enabled ||
       receiver.personality?.catalog !== from.personality?.catalog ||
+      receiver.zoomRate !== spare.zoomRate ||
       receiver.dmxUniverse !== spare.universe ||
       receiver.dmxChannel !== spare.start ||
       fixturePoint(receiver, show.venue).some(

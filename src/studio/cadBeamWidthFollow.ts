@@ -11,7 +11,7 @@ type Rig = ReturnType<typeof beamRig>;
 type Pose = { pan: number; tilt: number };
 const tolerance = 0.02;
 
-function trajectory(rig: Rig, id: string, path: readonly BeamKey[]) {
+export function trajectory(rig: Rig, id: string, path: readonly BeamKey[]) {
   const angles = solveBeamKeys(rig, id, path);
   const lane = (axis: keyof Pose) => path.map(({ time }, i) => ({ time, value: angles[i][axis] }));
   const pan = lane('pan'),

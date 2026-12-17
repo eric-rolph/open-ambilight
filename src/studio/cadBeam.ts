@@ -374,7 +374,7 @@ function aimSolution(rig: Rig, id: string, point: Mark) {
 /** Compile the receiving row using the real encoder's channel validation,
  * coarse/fine pairing and wire order. The generic preview zoom limits are
  * never evidence that a physical lens supports those angles. */
-function zoomMotor(f: Fixture) {
+export function zoomMotor(f: Fixture) {
   const patch = buildPatch([f]);
   if (!patch.valid) throw Error('Review the receiver patch. ' + patch.errors[0]);
   const mode = patch.rows[0].custom;

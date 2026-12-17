@@ -1,3 +1,5 @@
+import { zoomDemand } from './cadBeamPace';
+import { instruction } from './tracking';
 import { adaptationPlan, adaptationPreview, type CadAdaptation } from './cadAdapt';
 import { assertWidthsKept } from './cadAimHold';
 import { spareId, withSpare } from './cadSpare';
@@ -27,6 +29,7 @@ export function equipmentRequest(
       !source ||
       !p ||
       receiver.enabled ||
+      receiver.zoomRate !== spare.zoomRate ||
       receiver.dmxChannel !== spare.start ||
       receiver.dmxUniverse !== spare.universe
     )
@@ -57,11 +60,18 @@ export function equipmentRequest(
         };
       });
     const { universe, start, x, height, depth } = spare;
+    function timing(index:number){
+      const move = instruction(equipment.cues[index],receiver!.id,'zoom');
+      if(!move?.keys) throw Error('Review the held lens targets before the crew handoff.');
+      const {peak, index:at} = zoomDemand(move.keys,spare!.zoomRate);
+      return {peakDegPerSecond:peak,fromSeconds:move.keys[at-1].time,toSeconds:move.keys[at].time};
+    }
     const targets = decision.holds?.filter(h => h.to === receiver.id).map(h => ({
       cue: String(callNumber(cad.cues[h.index], h.index)),
       x: h.x, depth: h.depth,
       ...(h.path ? {path:h.path.map(({time,x,depth})=>({secondsFromGo:time,x,depth}))} : {}),
       ...(h.diameter === undefined ? {} : { diameter: h.diameter }),
+      ...(h.widths && spare.zoomRate!==undefined ? { zoomDemand:timing(h.index) } : {}),
       ...(h.widths ? { widths: h.widths.map(({ time, diameter }) => ({ secondsFromGo: time, diameter })) } : {}),
     }));
     requests.push({
@@ -76,13 +86,16 @@ export function equipmentRequest(
         start,
         end: start + p.channels.length - 1,
         positionM: { x, height, depth },
+        ...(spare.zoomRate!==undefined ? { zoomLimitDegPerSecond:spare.zoomRate } : {}),
       },
       passages,
       ...(targets?.length ? { deckTargetsM: targets } : {}),
     });
   }
   return {
-    format: requests.some(r => r.deckTargetsM?.some(t => t.widths))
+    format: requests.some(r=>r.receiver.zoomLimitDegPerSecond!==undefined)
+      ? 'open-ambilight/equipment-request-4'
+      : requests.some(r => r.deckTargetsM?.some(t => t.widths))
       ? 'open-ambilight/equipment-request-3'
       : requests.some(r => r.deckTargetsM?.some(t => t.path))
         ? 'open-ambilight/equipment-request-2' : 'open-ambilight/equipment-request-1',
