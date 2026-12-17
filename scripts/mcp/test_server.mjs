@@ -39,9 +39,18 @@ test('real stdio client rehearses Nightfall, compares channel results and reopen
   const { client, call } = await connect(t, '--out', path);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), [
-    'command_guide', 'compare_output', 'discard_draft', 'explain_output', 'export_review', 'inspect_cue', 'inspect_fixtures',
-    'inspect_modes', 'inspect_optics', 'inspect_production', 'inspect_show', 'propose_edit', 'propose_optics', 'propose_substitution', 'rehearse_output', 'review_changes',
+    'capture_artist', 'command_guide', 'compare_output', 'discard_draft', 'explain_output', 'export_review', 'inspect_cue', 'inspect_fixtures',
+    'inspect_modes', 'inspect_optics', 'inspect_production', 'inspect_show', 'propose_artist', 'propose_edit', 'propose_optics', 'propose_substitution', 'rehearse_output', 'review_changes',
   ]);
+  const directory = await client.readResource({ uri: 'ambilight://studio/capabilities' });
+  const caps = JSON.parse(directory.contents[0].text);
+  assert.deepEqual([...caps.tools].sort(), tools.map(t=>t.name).sort());
+  assert.equal(caps.review, 'export_review');
+  assert.equal(caps.render, false);
+  const topics = (await call('command_guide')).topics;
+  for (const { topics: group } of caps.workflows)
+    for (const topic of group) assert.ok(topics.includes(topic), topic);
+  assert.match((await call('command_guide', {topic:'comparison'})).reference,/operatorBrief/);
   const guide = await client.readResource({ uri: 'ambilight://studio/commands' });
   assert.match(guide.contents[0].text, /rescore STYLE/);
   assert.match((await call('command_guide', { topic: 'motion' })).reference, /phrase key/);
@@ -116,6 +125,88 @@ test('plain language, follow-ups, protected targets and whole-song composition u
   assert.equal((await call('inspect_show')).drafts.length, 3);
   await call('compare_output', { id: a.id, times: [190] }, /inside/);
   await call('inspect_fixtures', { count: 26 }, /invalid/i);
+});
+
+test('artist capture requires approval, isolates the chosen comparison and returns anonymous corrections', async t => {
+  const { call } = await connect(t);
+  const { revision, artist } = await call('inspect_show');
+  assert.deepEqual(artist, { shared: false, examples: 0 });
+  const first = await call('propose_edit', { revision, name: 'Private working version',
+    lines: ['cue 7 arc palette orchid', 'cue 7 layer 1 rename Personal notes'] });
+  const edit = await call('propose_edit', { revision, parent: first.id, name: 'Second rehearsal',
+    lines: ['cue 7 arc level 85%', 'cue 8 arc lock'] });
+  const request = { revision, id: edit.id, approved: true, cues: [7, 8] };
+  const stale = '0'.repeat(64);
+  for (const [bad, error] of [
+    [{ approved: false }, /invalid|approv/i], [{ approved: undefined }, /invalid|approv/i],
+    [{ revision: stale }, /revision/i], [{ cues: [7, 7] }, /distinct|once|duplicate/i],
+    [{ cues: [0] }, /invalid|cue/i], [{ cues: [33] }, /cue/i],
+    [{ cues: Array.from({ length: 49 }, (_, i) => i + 1) }, /invalid|cue/i],
+    [{ filename: 'raw' }, /invalid|unrecognized/i],
+  ]) await call('capture_artist', { ...request, ...bad }, error);
+  const measured = await call('capture_artist', request);
+  assert.deepEqual(measured.sources, [7]);
+  assert.equal(measured.skipped[0].cue, 8);
+  assert.match(measured.skipped[0].reason, /locked/);
+  const { profile } = measured;
+  assert.deepEqual(Object.keys(profile).sort(), ['format', 'samples']);
+  assert.equal(profile.format, 'open-ambilight/artist/1');
+  assert.equal(profile.samples.length, 1);
+  const [sample] = profile.samples;
+  assert.deepEqual(Object.keys(sample).sort(), [
+    'air', 'attacks', 'bass', 'contrast', 'edits', 'energy', 'live', 'rise', 'role', 'target', 'tone',
+  ]);
+  assert.equal(sample.role, 'impact');
+  assert.deepEqual(sample.edits, { level: -13, palette: 'orchid' });
+  assert.doesNotMatch(JSON.stringify(profile), /Personal notes|Private|Nightfall|fixture|artistName|reason/);
+  const isolated = await call('capture_artist', { ...request, against: first.id });
+  assert.deepEqual(isolated.profile.samples[0].edits, { level: -13 });
+  const empty = await call('capture_artist', { ...request, cues: [8] });
+  assert.equal(empty.profile, null);
+  assert.deepEqual(empty.sources, []);
+  // A capture does not implicitly share an artist, allocate a proposal or write a file.
+  assert.deepEqual((await call('inspect_show')).artist, artist);
+  assert.equal((await call('inspect_show')).drafts.length, 2);
+
+  const ask = { revision, name: 'Apply to reprises', cues: [12, 23], profile };
+  for (const bad of [
+    { profile: undefined }, { useShared: true }, { profile: undefined, useShared: true },
+    { profile: { ...profile, artistName: 'No names' } }, { profile: { ...profile, samples: [] } },
+    { profile: { ...profile, samples: [sample, sample] } },
+    ...[{ level: 21 }, { level: 0 }, { palette: 'cue 1 arc unlock' }, { effect: 'laser' }, { peak: 1 }]
+      .map(edits => ({ profile: { ...profile, samples: [{ ...sample, edits }] } })),
+  ]) await call('propose_artist', { ...ask, ...bad }, /profile|artist|invalid|shared|adjustment|example|unsupported|choose|provide|supply/i);
+  await call('propose_artist', { ...ask, revision: stale }, /revision/i);
+  const locked = await call('propose_edit', { revision, name: 'Preserve entrance', lines: ['cue 12 arc lock'] });
+  const result = await call('propose_artist', { ...ask, parent: locked.id });
+  assert.equal(result.skipped[0].cue, 12);
+  assert.match(result.skipped[0].reason, /locked/);
+  assert.deepEqual(result.changes.map(c => c.field).sort(), ['level', 'palette']);
+  for (const change of result.changes) {
+    assert.equal(change.cue, 23);
+    assert.deepEqual(change.examples, [1]);
+    assert.ok(change.strength > 0 && change.strength < 100);
+  }
+  assert.deepEqual(result.unsupported, []);
+  const id = result.proposal.id;
+  const before = await call('inspect_cue', { cue: 23 });
+  const after = await call('inspect_cue', { cue: 23, id });
+  assert.equal(after.arc.palette, 'orchid');
+  assert.ok(after.arc.level < before.arc.level);
+  assert.deepEqual(after.simulatedEffects, before.simulatedEffects);
+  assert.deepEqual((await call('inspect_cue', { cue: 12, id })).arc,
+    (await call('inspect_cue', { cue: 12, id: locked.id })).arc);
+  const repeated = await call('propose_artist', { ...ask, name: 'No stacking', parent: id });
+  assert.equal(repeated.proposal, null);
+  assert.deepEqual(repeated.changes, []);
+  assert.match(repeated.skipped.find(c => c.cue === 23).reason, /personalized|artist/i);
+  assert.equal((await call('capture_artist', { ...request, id, cues: [23] })).profile, null);
+  const pixels = { ...profile, samples: [{ ...sample, surface: 'strip', edits: { pattern: 'silk', optic: 'fan' } }] };
+  const other = await call('propose_artist', { ...ask, name: 'Review other channels', profile: pixels });
+  assert.equal(other.proposal, null);
+  assert.deepEqual(other.unsupported.sort(), ['optic', 'pattern']);
+  assert.deepEqual((await call('inspect_cue', { cue: 23 })).arc, before.arc);
+  assert.equal((await call('inspect_show')).drafts.length, 4);
 });
 
 test('wheel rehearsal separates preview patterns from encoded slots and follows the restored source', async t => {

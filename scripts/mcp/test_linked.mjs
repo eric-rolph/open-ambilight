@@ -84,8 +84,14 @@ test('tab mode cannot read or write files, inspect a fallback show or apply comm
   }
   const { client, call, pair, post } = await connect(t, '--render');
   const names = (await client.listTools()).tools.map(x => x.name);
-  assert.equal(names.length, 21);
-  for (const name of ['studio_link', 'send_to_studio', 'disconnect_studio', 'inspect_modes', 'propose_substitution', 'propose_look', 'propose_color', 'render_comparison', 'explain_output', 'rehearse_output'])
+  assert.equal(names.length, 23);
+  const resource = await client.readResource({uri:'ambilight://studio/capabilities'});
+  const caps = JSON.parse(resource.contents[0].text);
+  assert.deepEqual([...caps.tools].sort(), [...names].sort());
+  assert.equal(caps.source,'paired snapshot');
+  assert.equal(caps.render,true);
+  assert.equal(caps.review,'send_to_studio');
+  for (const name of ['studio_link', 'send_to_studio', 'disconnect_studio', 'inspect_modes', 'propose_substitution', 'propose_look', 'propose_color', 'render_comparison', 'explain_output', 'rehearse_output', 'capture_artist', 'propose_artist'])
     assert.ok(names.includes(name));
   assert.ok(!names.includes('export_review'));
   const point = { fixture: 1, time: 1, attr: 'color', cell: 120 };
@@ -301,6 +307,57 @@ test('linked Director map governs source identity, musical evidence, shared and 
   assert.deepEqual(programmed(actual.layers), programmed(expected.layers));
   assert.deepEqual(actual.simulatedEffects, expected.simulatedEffects);
   assert.deepEqual(actual.arc, expected.arc);
+});
+
+test('a linked artist is opt-in per share, reviewed as ordinary commands and cleared on refresh', async t => {
+  const { call, pair } = await connect(t);
+  const tab = await pair();
+  const base = createShow('strip120');
+  base.name = 'Private artist name';
+  const snapshot = await capture(base);
+  const first = await tab('share', { snapshot });
+  const none = { shared: false, examples: 0 };
+  assert.deepEqual((await call('inspect_show')).artist, none);
+  const request = { revision: first.revision, name: 'Opening', useShared: true, cues: [1] };
+  await call('propose_artist', request, /artist|profile|shared/i);
+  const edit = await call('propose_edit', { revision: first.revision, name: 'Correction',
+    lines: ['cue 1 arc jade level 88'] });
+  const { profile } = await call('capture_artist', {
+    revision: first.revision, id: edit.id, approved: true, cues: [1],
+  });
+  assert.deepEqual(profile.samples[0].edits, { palette: 'jade', level: -12 });
+  assert.doesNotMatch(JSON.stringify(profile), /Private artist name/);
+  await call('propose_artist', request, /artist|profile|shared/i);
+  for (const bad of [
+    { ...profile, name: base.name }, { ...profile, samples: [] },
+    { ...profile, samples: [{ ...profile.samples[0], edits: { effect: 'fog' } }] },
+  ]) await tab('share', { snapshot: { ...snapshot, artist: bad } }, 400);
+  assert.equal((await call('inspect_show')).revision, first.revision);
+  const { revision } = await tab('share', { snapshot: { ...snapshot, artist: profile } });
+  const info = await call('inspect_show');
+  assert.deepEqual(info.artist, { shared: true, examples: 1 });
+  assert.deepEqual(info.drafts, []);
+  await call('propose_artist', request, /revision/i);
+  await call('propose_artist', { ...request, revision, profile }, /profile|artist|shared|one/i);
+  const chosen = await call('propose_artist', { ...request, revision });
+  assert.deepEqual(chosen.changes.map(c => [c.cue, c.field, c.strength]), [[1, 'level', 100], [1, 'palette', 100]]);
+  const { id } = chosen.proposal;
+  assert.deepEqual(await tab('poll'), {});
+  await call('send_to_studio', { revision, ids: [id] });
+  const { delivery } = await tab('poll');
+  assert.doesNotMatch(JSON.stringify(delivery.packet), /open-ambilight\/artist|Private artist name/);
+  const [{ draft }] = importVersions(delivery.packet, await transferSource(base));
+  const played = buildPlan(base, draft.pos, draft.text, undefined, snapshot.portable).show;
+  assert.equal(played.cues[0].arc.palette, 'jade');
+  assert.equal(played.cues[0].arc.level, 88);
+  assert.match(played.cues[0].arc.reason, /^Artist direction/);
+  assert.equal(base.cues[0].arc, undefined);
+  const fresh = await tab('share', { snapshot });
+  assert.notEqual(fresh.revision, revision);
+  assert.deepEqual((await call('inspect_show')).artist, none);
+  await call('propose_artist', { ...request, revision: fresh.revision }, /artist|profile|shared/i);
+  await call('inspect_show', { id }, /unknown/i);
+  assert.deepEqual(await tab('poll'), {});
 });
 
 test('every successful share rotates revision and discards old offers, including identical snapshots', async t => {

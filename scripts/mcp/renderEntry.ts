@@ -1,4 +1,5 @@
 // Built in memory. Only Studio's offline rehearsal modules run in the page.
+import { compareLooks } from '../../src/studio/compareLooks';
 import { auditionColor, type ColorGoal } from '../../src/studio/colorAudition';
 import { alterArc } from '../../src/studio/arcPlan';
 import { solveLook, type LookGoal, type LookSolution } from '../../src/studio/lookSolver';
@@ -107,7 +108,7 @@ function comparison(request: Request) {
       };
     });
     return { images, data: {
-      width, height, camera, samples, pictureGuide,
+      width, height, camera, samples, pictureGuide, choiceGuide: compareLooks(samples),
       audio: replay ? `${sources[replay.music.audio]} at sensitivity ${replay.music.sensitivity}` : audioFor(original, draft),
       order: 'Images are paired by sample, left then right for each time.',
       scope: !replay ? scope : (replay.start === undefined

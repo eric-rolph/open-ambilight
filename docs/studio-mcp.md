@@ -6,6 +6,20 @@ Start with [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/?sho
 
 For a [linked tab](#link-an-open-studio-tab), ask the assistant to send the versions directly. For a review file, press **Ctrl+K** or **Cmd+K**, choose the **Open** folder in Show assistant, and select the returned `.versions.json`. Click the first name. Pause the preview, then use the selector under the stage to hear or see the other look at the same position. Check **Original**, **Proposed**, **Output check** and the warnings. Edit any step or adjust the motion key. **Apply changes** makes one undoable edit. **Cancel** leaves the show alone.
 
+## Reuse artist preferences
+
+In Production score, adjust a cue to pin your edit. Open **Artist profiles**, enter a name, choose **New**, select the pinned examples and use **Add selected edits**. Check the examples before **Save profile**. The library stays in this browser. Export a JSON copy to transfer selected musical measurements and preferences without the profile name, recording, project labels or fixture IDs.
+
+Select a saved profile in the Studio link panel immediately before sharing. This choice applies to one snapshot. Check `inspect_show.artist` for the count. Share again without a profile or disconnect to stop further use in this session. A client may retain results it has already received.
+
+> Use the shared preferences on the next two impacts. Explain which examples fit, leave the opening alone and send a version for review.
+
+Call `propose_artist` with the revision, a name and `useShared: true`. Optionally specify a parent and up to 48 one-based cue numbers. Omit cues for the whole song. Check `changes`, `skipped`, `unsupported` and the two omission counts. Match strength measures similarity and agreement. It is not a probability. Review the full proposal with `review_changes`. A null proposal leaves all drafts alone. To compare different treatments, branch from the same unpersonalized draft.
+
+Only with explicit operator approval, call `capture_artist` with the revision, draft ID, chosen cues and `approved: true`. Use `against` to isolate corrections relative to an earlier draft. Pass the returned `profile` to `propose_artist` instead of `useShared`. The confirmation is a client assertion. The server does not write a library or infer consent from an accepted proposal.
+
+The two tools handle palette, envelope, level, motion and width. Use Studio's **Artist profiles** for compatible screen patterns, pixel levels, backing colors and optics. No preference includes effect triggers or hardware commands.
+
 ## Link an open Studio tab
 
 Use this when the next cue depends on the current selection, unpublished work or the Director's analysis. You choose which snapshot to share and which proposals to keep. Playback and device output stay under operator control.
@@ -191,6 +205,14 @@ Add `"--render"` to the server arguments to enable **render_comparison** and **p
 
 Pass `times` in seconds, up to three per call. The left image is the source or `against`. The right is the source or `id`. Omit both to check the source against itself. Images are lossless 640 × 360 PNG pairs in request order. The JSON reports the cue on each side, camera, actual wall source, analysis input, palette, coverage, mean and peak screen luma, clipping and changes. Choose `front`, `wide`, `side`, `audience`, `rear` (approximate Red Rocks row 69), or `pixels`. The last uses aligned fixture rows and samples large rigs to fit. Use `compare_output` for channel detail. The default `wall` is `show`. Use `patch` to inspect the matrix behind the graphics. Read the [operator guide](show-assistant.md#compare-frames) for limits.
 
+### Choose between two versions
+
+Ask the model for intent before supplying images. For a warmer return, pass `intent: "warmer"` with the two IDs to `render_comparison`. Optional `maxLumaShift: 5` limits the difference between versions to five percentage points at every sampled time. The tool also accepts `cooler`, `richer`, `softer` or `keepOriginal`. The latter declines both versions. A request to leave the show unchanged needs no draft or handoff.
+
+Pass the exact short English request as `operatorBrief` alongside `intent` for a second check. This optional vocabulary check withholds suggestions on recognized refusals, ambiguous choices and unsupported directions. It cannot interpret every phrasing or establish consent. The operator still controls the handoff and final edit.
+
+Read `choice.version` and `choice.reason`. A null version means withhold the suggestion. The value `source` means the existing show fits the comparison. Only a returned draft ID identifies an alternative. `choiceGuide` summarizes the rendered color difference across all supplied times. Conflicting, weak or near-identical samples yield no pick on that measure. A comparison describes the supplied pictures, including any video wall. Inspect the whole cue before adopting a version.
+
 ## Balance a passage by its appearance
 
 > Leave room for the second drop. Try a cooler first drop and a quieter breakdown. Keep my motion keys and the show wall. Measure the changes from the front and stage left. Show me any missed targets, then check the return from the back row.
@@ -272,6 +294,8 @@ Use a separate folder per production. The server cannot browse for projects, fol
 
 ## What the client can do
 
+Read `ambilight://studio/capabilities` before pairing for a JSON directory of the tools enabled at launch, supported workflows, command topics, review method, limits and operator-only actions. It contains no project data. Use `command_guide` with a listed topic when your client lacks resource browsing.
+
 | Tool | Use |
 | --- | --- |
 | `inspect_show` | Get the source revision, capability totals, patch, draft IDs and up to 64 representative cues. |
@@ -281,6 +305,8 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `inspect_optics` | Inspect one fixture at one time. Compare [wheel slots, sources, simulated DMX and readback](#inspect-a-wheel-through-a-cue-change) by fixture identity. |
 | `inspect_production` | Page through musical evidence, preflight checks, scenery, simulated effects, palettes and playbacks. Estimates are labeled. |
 | `command_guide` | Look up the [Studio command language](show-assistant.md#command-reference) by topic. Use the returned topic list for patching, tracking, pixel design, choreography, simulated effects and other edits. |
+| `capture_artist` | Compare approved cue edits and return an anonymous [preference profile](#reuse-artist-preferences). |
+| `propose_artist` | Propose a reviewable draft from the chosen examples. Inspect matching cues, skipped changes and unsupported preferences. |
 | `propose_edit` | Give the returned revision and a unique name. Choose one lighting direction, a whole-song style or an array of exact steps. Use an optional starting cue, layer and fixture or continue a parent. |
 | `propose_substitution` | Rehearse an in-place mode change and return an editable muted draft if the patch and programming pass. |
 | `propose_optics` | [Rehearse one or more wheel positions](#propose-a-wheel-edit) on a fixture range with tracking and simulated readback. |
@@ -313,6 +339,8 @@ For example, use `propose_edit` with the current revision from `inspect_show` an
 The same planner enforces protected fields, tracking and patch validation. Create new projects and release locks in Studio. Use `direction` for a request like “Make the first drop glacier blue with 70% motion” or `style` for a whole-song draft. Long arrangements may require smaller edits. The client can select commands and reason about results. The server runs no autonomous background edits.
 
 ## What the tests establish
+
+Run `python scripts/smoke_artist.py URL` for the browser library, anonymous interchange, cue selection, stage comparison and 400-fixture to 120-pixel transfer. Set `OA_ARTIST=1` for `python scripts/smoke_studio_link.py URL` to check a single opt-in share, a protected cue, linked proposal and refresh with preferences off.
 
 Run `python scripts/smoke_substitution.py URL` against a Nightfall Showcase build for the manual workflow. Set `OA_SUBSTITUTION=1` for `python scripts/smoke_studio_link.py URL` to send a rotating-gobo draft through the local MCP server. The linked test compares the Studio and MCP samples, opens both stage views, checks the approval gate, applies four muted changes and verifies Undo and Redo.
 

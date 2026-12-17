@@ -5,6 +5,7 @@ Run python scripts/smoke_studio_link.py http://127.0.0.1:5264/ against a preview
 Pass the deployed GitHub Pages URL instead to test the public tab.
 Set OA_AUDITION=1 for a measured palette round trip instead of wheel edits.
 Set OA_SUBSTITUTION=1 for a muted factory-mode proposal and isolated stage review.
+Set OA_ARTIST=1 for a single-share artist preference and anonymous MCP replay.
 Set OA_SHOTS to save screenshots. The pairing code is never recorded.
 """
 import argparse
@@ -84,6 +85,35 @@ async def exercise(page, base, client):
         await page.route(LAUNCHER + "**", mirror)
 
     app = PAGES if base == PAGES else LAUNCHER
+    artist = os.environ.get("OA_ARTIST") == "1"
+    if artist:
+        # Capture through the real editor in a separate project. No fixture IDs,
+        # artist names, credentials or source copies are written to the test log.
+        await page.goto(app + "?show=equipment&tab=score", wait_until="domcontentloaded")
+        await expect(q("#eq-graph button")).to_have_count(32, timeout=60000)
+        await q("#eq-graph button").nth(6).click()
+        await q("#eq-palette").select_option("jade")
+        await expect(q("#eq-pin")).to_be_checked()
+        await q("#eq-artists").click()
+        private_name = "Example profile 4526"
+        await q("#ar-name").fill(private_name)
+        await q("#ar-create").click()
+        await q("#ar-add").click()
+        await q("#ar-save").click()
+        async with page.expect_download() as downloaded:
+            await q("#ar-export").click()
+        expected = json.loads((await (await downloaded.value).path()).read_bytes())
+        assert set(expected) == {"format", "samples"} and expected["format"] == "open-ambilight/artist/1"
+        assert len(expected["samples"]) == 1 and expected["samples"][0]["edits"] == {"palette": "jade"}
+        await q("#ar-close").click()
+        shares = []
+
+        def observe(request):
+            if request.method == "POST" and urlsplit(request.url).path == "/studio/share":
+                snapshot = request.post_data_json["snapshot"]
+                shares.append((snapshot.get("artist", "absent"), private_name in json.dumps(snapshot)))
+
+        page.on("request", observe)
     await page.goto(app, wait_until="domcontentloaded")
     await expect(q("#status")).to_contain_text("400 fixtures", timeout=25000)
     original = await export()
@@ -108,6 +138,19 @@ async def exercise(page, base, client):
     await show_panel()
     await tool("inspect_show", reject=True)
     await screenshot("setup")
+    if artist:
+        choice = q("#sl-artist")
+        await expect(choice).to_have_value("")
+        await choice.select_option(label=private_name)
+        await q("#sl-collapse").click()
+        await show_panel()
+        await expect(choice).to_have_value("")
+        # A failed attempt also consumes the opt-in.
+        await choice.select_option(label=private_name)
+        await q("#sl-share").click()
+        await expect(choice).to_have_value("")
+        assert not shares
+        await choice.select_option(label=private_name)
     invitation = await await_link("waiting")
     await q("#sl-code").fill(invitation["code"])
     # Typing the code alone must never send a show.
@@ -123,6 +166,45 @@ async def exercise(page, base, client):
     assert (await tool("inspect_cue", id=parent, cue=8))["arc"]["locked"]
     assert (await tool("inspect_cue", id=parent, cue=7, layer=2))["selectedLayer"]["choreography"]["keys"][2]["level"] == .68
     print("Linked the edited source, selected cue and working draft.", flush=True)
+
+    if artist:
+        await expect(choice).to_have_value("")
+        await expect(q("#sl-artist-state")).to_contain_text("1 artist example")
+        assert shares == [(expected, False)]
+        assert source["artist"] == {"shared": True, "examples": 1}
+        args = dict(name="Later impact", cues=[8, 12], useShared=True)
+        offer = await tool("propose_artist", revision=source["revision"], parent=parent, **args)
+        assert [(c["cue"], c["field"], c["after"]) for c in offer["changes"]] == [(12, "palette", "jade")]
+        assert offer["skipped"][0]["cue"] == 8
+        proposed = offer["proposal"]["id"]
+        assert (await tool("inspect_cue", id=proposed, cue=12))["arc"]["palette"] == "jade"
+        assert (await tool("inspect_cue", id=proposed, cue=8))["arc"]["locked"]
+        await choice.select_option(label=private_name)
+        await submit(source, proposed)
+        await expect(q("#sl-inbox [data-preview]")).to_be_visible()
+        await expect(choice).to_be_hidden()
+        await expect(choice).to_have_value("")
+        await q("#sl-dismiss").click()
+        await await_link(delivery="dismissed")
+        await expect(q("#sa-lines")).to_have_value(working)
+        await q("#sl-refresh").click()
+        await await_link(previous=source["revision"])
+        refreshed = await tool("inspect_show")
+        assert shares == [(expected, False), ("absent", False)]
+        assert refreshed["artist"] == {"shared": False, "examples": 0}
+        await expect(q("#sl-artist-state")).to_contain_text("preferences off")
+        await tool("propose_artist", revision=refreshed["revision"], reject=True, **args)
+        await choice.select_option(label=private_name)
+        await q("#sl-disconnect").click()
+        await expect(choice).to_have_value("")
+        await await_link("waiting")
+        await tool("inspect_show", reject=True)
+        await q("#sa-cancel").click()
+        await expect(q("#dialog")).to_be_hidden()
+        assert await export() == before
+        assert not errors, errors
+        print("Anonymous artist share, cue 12 proposal, lock, inbox, refresh off and exact source preservation passed.")
+        return
 
     if substitution:
         # The shared parent has an operator-authored wheel move. The proposal

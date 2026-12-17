@@ -71,7 +71,11 @@ test('MCP renders synchronized Studio pairs, without adopting the edit', async t
   const { id } = await call('propose_edit', {
     revision, name: 'Moon', lines: ['cue 7 arc moon steady level 80 motion 70'],
   });
-  const stage = await call(render, { id, times: [drop, 29, drop] });
+  await call(render, { id, times: [drop], operatorBrief:'Keep it' }, /intent/);
+  const stage = await call(render, { id, times: [drop, 29, drop], intent:'cooler', operatorBrief:'Keep it unchanged.' });
+  assert.match(stage.choice.reason,/brief/);
+  assert.doesNotMatch(JSON.stringify(stage),/Keep it unchanged/);
+  assert.equal(stage.choice.version, null);
   assert.equal(stage.revision, revision);
   assert.equal(stage.left, 'source');
   assert.equal(stage.right, id);
@@ -87,6 +91,10 @@ test('MCP renders synchronized Studio pairs, without adopting the edit', async t
   assert.equal(before.delta.changedPixels, 0);
   assert.equal(stage.hashes[2], stage.hashes[3]);
   assert.deepEqual(sample, repeated);
+  assert.equal(stage.choiceGuide.distinctTimes, 2);
+  assert.equal(stage.choiceGuide.warmer, null);
+  assert.equal(stage.choiceGuide.cooler, null);
+  assert.equal(stage.choiceGuide.keepOriginal, 'neither');
   assert.deepEqual(stage.pictureGuide.map(p => [p.left,p.right]), [[1,2],[3,4],[5,6]]);
   assert.ok(['similar','uncertain'].includes(stage.pictureGuide[1].warmth));
   assert.ok(['similar','uncertain'].includes(stage.pictureGuide[1].colorfulness));
@@ -99,7 +107,8 @@ test('MCP renders synchronized Studio pairs, without adopting the edit', async t
   }
   assert.deepEqual(stage.hashes.slice(0, 2), stage.hashes.slice(4));
 
-  const patch = await call(render, { against: id, times: [drop], wall: 'patch' });
+  const patch = await call(render, { against: id, times: [drop], wall: 'patch', intent:'keepOriginal' });
+  assert.equal(patch.choice.version, null);
   assert.equal(patch.left, id);
   assert.equal(patch.right, 'source');
   assert.equal(patch.samples[0].source, 'matrix program');
@@ -107,6 +116,8 @@ test('MCP renders synchronized Studio pairs, without adopting the edit', async t
   const pixels = await call(render, { times: [drop], camera: 'pixels' });
   assert.equal(pixels.samples[0].source, 'RGB rows');
   assert.equal(pixels.samples[0].delta.changedPixels, 0);
+  assert.equal(pixels.choiceGuide.warmer, null);
+  assert.equal(pixels.choiceGuide.richer, null);
   assert.equal(pixels.hashes[0], pixels.hashes[1]);
   assert.notEqual(pixels.hashes[0], stage.hashes[0]);
   assert.equal((await call('inspect_show')).revision, revision);

@@ -12,6 +12,8 @@ const { agentLabel, agentOverview, agentCue, agentFixtures } = studio('agentInsp
 const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('agentDraft');
 const { agentImpact } = studio('agentImpact');
 const { explainOutput } = studio('explainOutput');
+const { artistFormat, readArtist } = studio('artistBook');
+const { captureDirection, personalizeDirection } = studio('artistAssistant');
 const { readLinkMusic } = studio('linkMusic');
 const { rehearsalSignal } = studio('replayMusic');
 const { PLAYER_RATE } = studio('playerPackage');
@@ -90,6 +92,7 @@ function catalog(show, plan, { section, start, count }, map) {
 }
 
 export const diagnostic = message => agentLabel(message, 900);
+export const { selectLook } = studio('compareLooks');
 export const palettes = Object.keys(arcPalettes);
 export const outputAttributes = studio('outputLanes').lanes;
 
@@ -159,6 +162,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
   const original = text && digest(text);
   const base = snapshot ? validateShow(snapshot.show) : show ? validateShow(JSON.parse(text)) : nightfallShowcase();
   if (!show && !snapshot) templateSources(base);
+  const sharedArtist = snapshot && Object.hasOwn(snapshot, 'artist') ? readArtist(snapshot.artist) : undefined;
   const sharedMusic = readLinkMusic(snapshot?.music, base);
   if (snapshot?.music) snapshot = { ...snapshot, music: undefined };
   const map = readLinkAnalysis(snapshot?.analysis, base);
@@ -218,7 +222,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     if (expected !== revision) throw Error('Different show revision. Inspect the source again.');
     requireCurrent();
   }
-  function propose({ revision: expected, name, parent, ...edit }, verify) {
+  function propose({ revision: expected, name, parent, ...edit }, verify, reply) {
     checkRevision(expected);
     const prior = parent ? find(parent) : undefined;
     // A tab's selection may refer to objects introduced by its draft.
@@ -229,6 +233,8 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     }
     const data = agentDraft(base, edit, seed, prior, map);
     verify?.(data.plan.show);
+    if (reply && Buffer.byteLength(JSON.stringify({ ...reply, proposal: draftSummary(data) })) > 127 * 1024)
+      throw Error('Artist review too large. Select fewer cues or a shorter parent.');
     requireCurrent();
     return remember(name, data, Date.now(), prior?.sharedSteps);
   }
@@ -306,6 +312,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       }
       const { audio, sensitivity } = signalFor(show, show);
       return { ...info, revision, view: id ?? 'source',
+        artist: { shared: !!sharedArtist, examples: sharedArtist?.samples.length ?? 0 },
         rehearsal: { audio, sensitivity, shared: !!sharedMusic, takeEvents: show.take?.length ?? 0, rate: PLAYER_RATE },
         canExport: !!folder, ...(snapshot && { ...context, canSend: true }), drafts: [...items].map(([id, { name }]) => ({ id, name })) };
     },
@@ -343,6 +350,29 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       return catalog(plan?.show ?? base, plan, args, map);
     },
     propose: args => propose(args),
+    captureArtist({ revision: expected, approved, id, against, cues }) {
+      checkRevision(expected);
+      if (approved !== true || !id) throw Error('Only capture a draft that the operator explicitly approved.');
+      const { samples, sources, skipped } = captureDirection(view(against), view(id), cues, map);
+      const profile = samples.length ? readArtist({ format: artistFormat, samples }) : null;
+      return { profile, sources, skipped, scope: 'Song arc only' };
+    },
+    proposeArtist({ revision: expected, name, parent, profile, useShared, cues }) {
+      checkRevision(expected);
+      if ((profile !== undefined) === (useShared === true))
+        throw Error('Supply one artist profile or request the one shared by Studio.');
+      const selected = useShared ? sharedArtist : readArtist(profile);
+      if (!selected) throw Error('No artist profile was shared with this snapshot.');
+      const prior = parent ? find(parent).draft.text : '';
+      const result = personalizeDirection(view(parent), selected.samples, cues, prior, map, base);
+      const { changes, skipped, unsupported, summary, lines } = result;
+      const review = {
+        summary, unsupported, changes: changes.slice(0,96), skipped: skipped.slice(0,32),
+        omittedChanges: Math.max(0,changes.length-96), omittedSkips: Math.max(0,skipped.length-32),
+      };
+      const proposal = lines.length ? propose({ revision: expected, name, parent, lines }, result.verify, review) : null;
+      return { proposal, ...review };
+    },
     proposeOptics({ revision: expected, name, parent, cue, fixture, through = fixture, scope, wheels }) {
       checkRevision(expected);
       available(name);
