@@ -1,0 +1,31 @@
+dialog.mi-panel #mi-mark-impact {
+  margin-top: 10px;
+  border-left: 3px solid var(--aqua);
+  border-radius: 4px;
+  padding: 10px;
+  background: #141721;
+  & [data-mark-status] { font-weight: 600; }
+  &.mi-mark-warnings { border-color: #ffcc98; }
+  &.mi-mark-warnings [data-mark-status],
+  & .mi-mark-warning strong { color: #ffcc98; }
+  & .mi-mark-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-block: 8px;
+  }
+  & .mi-mark-nav select { flex: 1 1 255px; margin: 0; }
+  & .mi-mark-nav button { flex: 1 0 auto; }
+  & .mi-mark-list {
+    max-height: min(26vh, 200px);
+    overflow-y: auto;
+    font-size: 12px;
+  }
+  & .mi-mark-list > div {
+    display: grid;
+    gap: 2px;
+    padding-block: 5px;
+    border-top: 1px solid var(--border);
+  }
+  & .mi-mark-list small { font-size: inherit; }
+}
