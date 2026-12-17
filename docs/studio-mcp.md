@@ -70,6 +70,19 @@ For a strip, try `{"fixture":1,"cell":2,"attr":"color","time":2.5}`. The optiona
 
 By default the player seeks directly to one instant, including recorded playback actions. A verified Nightfall show uses its measured analysis. Other projects use their beat clock unless you share the active signal. Include `replayFrom` to reconstruct earlier frames. The [Studio inspector](show-assistant.md#explain-output) can open the same kind of comparison from an Output check peak.
 
+## Rehearse a fixture substitution
+
+Start with `inspect_fixtures`. For Nightfall Showcase, send `inspect_modes` with `{"selection":"1-4"}`. Use the working draft's `id` when present. The catalog identifies candidates by checking the first unit that would change. Supply `key` for the full patch and programming check. Include a time in seconds for a rehearsal.
+
+```json
+{"selection":"1-4","key":"rivale-42","time":31}
+```
+
+- Review lost controls, fine resolution, wheel positions, changed addresses and recipe or calibration warnings. An unchanged start address can still have different channel functions. A blocked or unchanged request produces no draft.
+- For more controls, pass `sample.nextStart` as `start`. Filter with `fixture` to see one changing fixture. Time snaps to the nearest 40 Hz player tick inside this cue. The sample uses the preceding enabled states in an isolated player. The actual proposal mutes changed fixtures.
+- To request an editable proposal use `propose_substitution` with the same selection, key and time, plus `revision` from `inspect_show`, a new `name` and optional `parent` instead of `id`. Inspect the draft and hand it back for review. Do not bypass a rejection with a general swap.
+- With `--render`, use `render_comparison` with the returned draft ID, its exact parent under `against` if present, `times` containing `sample.time`, `replayFrom` equal to `sample.history.start` and `modePreview:true`. This shows the proposed mode at the prior on/off states. Omit `modePreview` for the actual muted draft.
+
 ## Audition a color direction
 
 With `--render`, use `propose_color` to try several palettes on one cue and check what changes on screen. Pass the revision from `inspect_show` and a `parent` draft ID when continuing a draft. For example, to warm the first Nightfall drop while keeping its existing movement and level, try the following request.

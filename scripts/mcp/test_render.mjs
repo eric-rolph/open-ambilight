@@ -156,3 +156,22 @@ test('a recorded action produces the same evidence in the take, channel trace an
   await call(render, { ...args, playback: 'score', replayFrom: 0 }, /take/i);
   await call(render, { ...args, replayFrom: .01 }, /frame|40 Hz|grid/i);
 });
+
+test('fixture mode comparison keeps simulation isolated from the actual muted proposal', async t => {
+  const { call } = await connect(t,'--render');
+  const { revision } = await call('inspect_show');
+  const original = await call('propose_edit',{revision,name:'Spin',lines:['cue 7 fixture 1-8 indexedgobo 2@reverse25 only']});
+  const {draft,sample} = await call('propose_substitution',{revision,name:'Compact',selection:'1-8',
+    key:'rivale-42',time:31,parent:original.id});
+  const args = {id:draft.id,against:original.id,times:[sample.time],replayFrom:sample.history.start,camera:'pixels'};
+  await call(render,{...args,modePreview:true,against:undefined},/exact parent/);
+  const on=await call(render,{...args,modePreview:true});
+  assert.match(on.modePreview,/muted/);
+  assert.equal(on.samples[0].history.frames,sample.history.frames);
+  assert.equal(on.hashes[0],on.hashes[1]);
+  const off=await call(render,args);
+  assert.equal(off.modePreview,undefined);
+  assert.equal(off.hashes[0],on.hashes[0]);
+  assert.notEqual(off.hashes[0],off.hashes[1]);
+  assert.equal((await call('inspect_fixtures',{id:draft.id,count:1})).fixtures[0].enabled,false);
+});

@@ -22,6 +22,7 @@ const { arcEnd } = studio('arcPlan');
 const { cueDuration } = studio('transition');
 const { arcPalettes, neutralArc } = studio('arcLook');
 const { colorChoices, verifiedColorStep, confirmColor } = studio('colorProposal');
+const { modeChoices, modeStep, verifyModeDraft } = studio('modeSelection');
 const { confirmBalance } = studio('balanceTargets');
 const { transferSource, exportVersions, importVersions, packetLimit } = studio('assistantVersions');
 const { serializeTourShow } = studio('tourShow');
@@ -381,6 +382,36 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       return { draft, selection, inserts, firstEndCue: Math.min(...ends), lastEndCue: Math.max(...ends), samples,
         note: 'Last affected cues are inclusive. Samples compare these wheels with the parent or source at cue midpoints. Use inspect_optics at other instants. Dark fixtures may still move. No physical readback.' };
     },
+    modes({ id, selection }) { return { revision, view: id ?? 'source', ...modeChoices(view(id),selection) }; },
+    startMode({ id, selection, key, time, fixture, start, count, revision: expected, name }) {
+      if (name !== undefined) {
+        checkRevision(expected);
+        available(name);
+      }
+      const before = view(id);
+      const choice = { selection, key };
+      const { line } = modeStep(before,choice);
+      if (time === undefined && (fixture !== undefined || start !== undefined || count !== undefined))
+        throw Error('Choose a rehearsal time in seconds for control rows.');
+      const job = { kind:'mode', before, selection, key, time, fixture, start, count,
+        music:time === undefined ? undefined : signalFor(before,before) };
+      function finish(data) {
+        requireCurrent();
+        if (view(id) !== before) throw Error('Inspect the current fixture selection again.');
+        const { review, sample } = data;
+        if (review.target?.key !== key || (review.status === 'ready' ? data.line !== line : data.line !== undefined))
+          throw Error('The rehearsal no longer matches the selected mode.');
+        const response = { revision, view:id ?? 'source', review, sample, scope:data.scope };
+        if (name !== undefined && review.status === 'ready') {
+          if (!sample || sample.requestedTime !== time || sample.fixtures !== review.changed)
+            throw Error('The rehearsal no longer matches the selection or timing.');
+          response.draft = propose({ revision:expected, name, parent:id, lines:[line] },
+            next => verifyModeDraft(before,next,choice));
+        }
+        return response;
+      }
+      return { job, finish };
+    },
     startColor({ revision: expected, name, parent, cue, intent, palettes, cameras, wall, maxLumaShift }) {
       checkRevision(expected);
       available(name);
@@ -462,10 +493,20 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       requireCurrent();
       const { times, camera, wall } = args;
       const { left, right, replay } = pair(args);
+      let screen = right;
+      if (args.modePreview) {
+        const prior = args.against ? find(args.against).draft.text.trimEnd() + '\n' : '';
+        const text = args.id && find(args.id).draft.text;
+        const single = text?.startsWith(prior) &&
+          /^fixtures ([\d,-]+) substitute ([a-z0-9-]+)$/.exec(text.slice(prior.length));
+        if (!single) throw Error('Use the substitution draft and its exact parent for modePreview.');
+        const indices = verifyModeDraft(left,right,{selection:single[1],key:single[2]});
+        screen = studio('modeRehearsal').previewMode(left,right,indices);
+      }
       if (times.some(t => !Number.isFinite(t) || t < 0 || t >= Math.min(left.duration, right.duration)))
         throw Error('Choose a time inside both scores.');
       const serialized = serializeTourShow(left);
-      return { left: serialized, right: right === left ? serialized : serializeTourShow(right), times, camera, wall, ...(replay && { replay }) };
+      return { left: serialized, right: screen === left ? serialized : serializeTourShow(screen), times, camera, wall, ...(replay && { replay }) };
     },
     discard({ id }) {
       if (id === sharedDraft) throw Error('Only the operator can replace the shared Studio draft.');

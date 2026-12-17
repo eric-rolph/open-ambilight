@@ -40,7 +40,7 @@ test('real stdio client rehearses Nightfall, compares channel results and reopen
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), [
     'command_guide', 'compare_output', 'discard_draft', 'explain_output', 'export_review', 'inspect_cue', 'inspect_fixtures',
-    'inspect_optics', 'inspect_production', 'inspect_show', 'propose_edit', 'propose_optics', 'rehearse_output', 'review_changes',
+    'inspect_modes', 'inspect_optics', 'inspect_production', 'inspect_show', 'propose_edit', 'propose_optics', 'propose_substitution', 'rehearse_output', 'review_changes',
   ]);
   const guide = await client.readResource({ uri: 'ambilight://studio/commands' });
   assert.match(guide.contents[0].text, /rescore STYLE/);
@@ -231,7 +231,9 @@ test('wheel rehearsal separates preview patterns from encoded slots and follows 
   assert.deepEqual(stacked.after.projectedMasks.map(x => x.wheel).sort(), ['fixedGobo', 'indexedGobo']);
   assert.equal(stacked.changes.find(x => x.key === 'fixedGobo').changedBytes, 1);
   assert.equal(wheel(stacked).readback, reading.readback);
-  const swap = await call('propose_edit', { revision, name: 'Change mode', lines: ['fixtures 2 swap rivale-42'] });
+  await call('propose_edit', { revision, name:'Factory reset', lines:['fixtures 2 swap rivale-42'] }, /propose_substitution/);
+  const swap = await call('propose_edit', { revision, name: 'Change mode', lines: ['fixtures 2 substitute rivale-42'] });
+  assert.equal(swap.confirmation,true);
   const replacement = await inspect({ id: swap.id, fixture: 2 });
   assert.equal(replacement.menus.length, 2);
   assert.notEqual(replacement.before.menu, replacement.after.menu);
@@ -513,4 +515,57 @@ test('studio source, custom rig, locked fields, stale file rejection and writabl
   await call('export_review', { ids: [d.id] }, /Source file changed/);
   await call('propose_edit', { revision, name: 'Later', lines: ['master 3%'] }, /Source file changed/);
   assert.deepEqual(readdirSync(dir), ['home.show.json']);
+});
+
+test('mode comparison only offers a muted draft after testing the entire selection and a playback frame', async t => {
+  const out = temp(t);
+  const { call } = await connect(t,'--out',out);
+  const { revision } = await call('inspect_show');
+  const guide = await call('command_guide',{topic:'modes'});
+  const args = JSON.parse(guide.reference.split('```json')[1].split('```')[0]);
+  const list = await call('inspect_modes',{selection:'1,2-4'});
+  assert.equal(list.selection,'1-4');
+  assert.equal(list.options[0].key,args.key);
+  assert.ok(list.options[0].sameProduct);
+  await call('inspect_modes',{selection:'1-3; master 0%'},/invalid/i);
+  await call('inspect_modes',{...args,key:'made-up'},/factory/);
+  await call('inspect_modes',{...args,selection:'400-401'},/ascending/);
+  await call('propose_substitution',{...args,name:'Mismatch',revision:'0'.repeat(64)},/revision/);
+  const orig = await call('propose_edit',{revision,name:'Protected direction',
+    lines:['cue 7 fixture 1-4 indexedgobo 2@reverse25 only','cue 8 arc lock']});
+  const parent = orig.id;
+  const request = {...args,revision,name:'Standard mode',parent};
+  const bad = await call('propose_substitution',{...request,key:'jdc1-easy-11'});
+  assert.equal(bad.review.status,'blocked');
+  assert.ok(!bad.sample && !bad.draft);
+  assert.equal((await call('inspect_show')).drafts.length,1);
+  const {review,sample,draft} = await call('propose_substitution',request);
+  assert.equal(review.status,'ready');
+  assert.deepEqual([review.selected,review.changed,review.beforeChannels,review.afterChannels],[4,4,260,168]);
+  assert.ok(review.groups[0].fineLost.includes('prism1'));
+  assert.deepEqual([sample.cue,sample.history.frames,sample.active],[7,33,4]);
+  assert.ok(sample.reduced>0);
+  const wheel = sample.rows.find(r=>r.control==='indexedGobo');
+  assert.equal(wheel.before.detent.token,'rivale-65:2@reverse25');
+  assert.equal(wheel.after.detent.token,'rivale-42:2@reverse25');
+  assert.equal(wheel.before.detent.identity,wheel.after.detent.identity);
+  assert.equal(draft.confirmation,true);
+  assert.deepEqual(draft.lines,[...orig.lines,'fixtures 1-4 substitute rivale-42']);
+  const next = await call('inspect_modes',{...args,id:parent,start:sample.nextStart,count:5});
+  assert.equal(next.sample.start,sample.nextStart);
+  assert.ok(!next.draft);
+  const rows = async id => (await call('inspect_fixtures',{id,count:5})).fixtures;
+  const a = await rows(parent), b = await rows(draft.id);
+  for (let i=0;i<4;i++) {
+    assert.equal(a[i].id,b[i].id);
+    assert.equal(a[i].patch.channel,b[i].patch.channel);
+    assert.ok(a[i].enabled && !b[i].enabled);
+  }
+  assert.deepEqual(a[4],b[4]);
+  assert.equal((await call('inspect_cue',{id:draft.id,cue:8})).arc.locked,true);
+  const packet=await call('export_review',{ids:[draft.id]});
+  const reopened=await connect(t,'--versions',join(out,packet.file));
+  const [stored]=(await reopened.call('inspect_show')).drafts;
+  assert.deepEqual((await reopened.call('inspect_fixtures',{id:stored.id,count:5})).fixtures,b);
+  assert.equal((await call('inspect_show')).revision,revision);
 });

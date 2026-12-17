@@ -84,8 +84,8 @@ test('tab mode cannot read or write files, inspect a fallback show or apply comm
   }
   const { client, call, pair, post } = await connect(t, '--render');
   const names = (await client.listTools()).tools.map(x => x.name);
-  assert.equal(names.length, 19);
-  for (const name of ['studio_link', 'send_to_studio', 'disconnect_studio', 'propose_look', 'propose_color', 'render_comparison', 'explain_output', 'rehearse_output'])
+  assert.equal(names.length, 21);
+  for (const name of ['studio_link', 'send_to_studio', 'disconnect_studio', 'inspect_modes', 'propose_substitution', 'propose_look', 'propose_color', 'render_comparison', 'explain_output', 'rehearse_output'])
     assert.ok(names.includes(name));
   assert.ok(!names.includes('export_review'));
   const point = { fixture: 1, time: 1, attr: 'color', cell: 120 };

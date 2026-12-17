@@ -9,7 +9,11 @@ const { EvidenceError } = studio('../../src/studio/replayInput.ts');
 const { request, cached, save } = workerData;
 const progress = ({ done, total }) => parentPort.postMessage({ type: 'progress', done, total });
 try {
-  if (request.kind === 'compare') {
+  if (request.kind === 'mode') {
+    const { runMode } = studio('../../src/studio/modeJob.ts');
+    const result = runMode(request, (done,total) => progress({done,total}));
+    parentPort.postMessage({ type: 'result', result });
+  } else if (request.kind === 'compare') {
     const { result, trace } = compareEvidence(request, progress, cached);
     // The private trace holds only a bounded summary, never rendered packets.
     parentPort.postMessage({ type: 'result', result, trace: save && !cached ? trace : undefined });
