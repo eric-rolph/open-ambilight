@@ -1,18 +1,22 @@
 import { type Cue, type Layer, type Show, validateShow } from './model';
 import { makeLayer } from './presets';
 import { equipment, inventory, layerUnits } from './equipment';
+import type { KineticPose } from './kineticRig';
 import { banks, bankFixtures, productionNightfall } from './nightfallRig';
 import { setPixelTrack, type PixelLook } from './pixelLook';
+import { makeFormation, makeMotif } from './projection';
+import type { SetPiece } from './scenic';
+import type { WallSurface } from './wallSurfaces';
 
 // Look up real cue identities, since an edit can move, retime or remove a cue.
 // The touring and other Nightfall mixes share cue IDs but do not have these layers.
 const featured = [
-  [1, 'Mirrored paths', '#f9b881', '#899bff'],
-  [7, 'Canopy from the center', '#7effdc', '#229bff'],
-  [12, 'Crossing banks', '#fd65bc', '#a264ff'],
-  [17, 'Piano and narrow beams', '#ffeacc', '#91b6ff'],
-  [23, 'Outside in', '#ff4e60', '#ffbf4d'],
-  [28, 'Spectrum wave', '#53ffce', '#ff58d9'],
+  [1, 'Golden hour · Mirrored strings', '#f9b881', '#899bff'],
+  [7, 'Halo drop · V8T blow-through & lasers', '#7effdc', '#229bff'],
+  [12, 'Kinetic wave · Crossing banks & strobes', '#fd65bc', '#a264ff'],
+  [17, 'Intimate canopy · Piano & narrow beams', '#ffeacc', '#91b6ff'],
+  [23, 'Split cathedral · Ember thunder & pyro', '#ff4e60', '#ffbf4d'],
+  [28, 'Orbital finale · 360° spin & spectrum', '#53ffce', '#ff58d9'],
 ] as const;
 
 export function showcaseMoments(show: Show) {
@@ -36,7 +40,8 @@ type Note = [beat: number, level: number, zoom?: number];
 export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): Show {
   const show = productionNightfall(false, venue);
   const rig = inventory(show.fixtures);
-  const [overhead, towers, , deck] = banks.map(bank => bankFixtures(show, bank));
+  const [overhead, towers, , deck, rails] = banks.map(bank => bankFixtures(show, bank));
+  const railIds = rails.map(f => f.id);
   const lenses = [...overhead, ...towers, ...deck].map(f => f.id);
   const cue = (number: number) => show.cues[number - 1];
   const add = (c: Cue, name: string, mask: string[], ink: string, props: Partial<Layer>) => {
@@ -278,6 +283,396 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
     pair(n, 'Offbeat folds', close ? spires : edges, n % 2 ? echo : ink, route,
       [[0,.48,4],[.5,1,6],[1.3,.56,4],[2.3,.4,4],[2.5,1,7],[3.5,.72,5],[4,.48,4]]);
   }
+
+  // Commercial strobe, thunder-burst, tilt-chase and 360° orbital spin accents
+  // layered onto the pixel rails and outer release banks without disturbing any
+  // blackout pocket, 24-layer budget, or installed-optic warning boundary.
+  add(cue(5), 'Build pulse · pixel rails', railIds, '#ffc278', {
+    effect: 'strobe', level: .88, speed: 1.5, signal: 'buildTension', amount: .45,
+    strobe: { mode: 'pulse', rate: 10, duty: .36, tube: .9 },
+  });
+  add(cue(7), 'V8T strobe shimmer · rails', railIds, '#7effef', {
+    effect: 'tiltChase', level: .92, speed: 1.6, signal: 'kickOnset', amount: .42,
+    strobe: { mode: 'pulse', rate: 10, duty: .42, tube: .95 },
+  });
+  const drop1Outer = cue(7).layers.find((l) => l.name === 'Release · outer');
+  if (drop1Outer) drop1Outer.panSpin = .22;
+  add(cue(12), 'Crossing strobe · pixel rails', railIds, '#ff5ae0', {
+    effect: 'strobe', level: .94, speed: 1.8, signal: 'snareOnset', amount: .48,
+    strobe: { mode: 'strobe', rate: 12, duty: .30, tube: 1.0 },
+  });
+  add(cue(21), 'Crescendo pulse · pixel rails', railIds, '#ff9848', {
+    effect: 'strobe', level: .92, speed: 1.9, signal: 'buildTension', amount: .5,
+    strobe: { mode: 'pulse', rate: 14, duty: .34, tube: .95 },
+  });
+  add(cue(23), 'Ember thunder · pixel rails', railIds, '#ff5424', {
+    effect: 'thunder', level: .98, speed: 2.0, signal: 'kickOnset', amount: .55,
+    strobe: { mode: 'thunder', rate: 16, duty: .28, tube: 1.0 },
+  });
+  const finaleOuter = cue(28).layers.find((l) => l.name === 'Release · outer');
+  if (finaleOuter) {
+    finaleOuter.panSpin = .34;
+    finaleOuter.tiltSpin = .14;
+  }
+  add(cue(28), 'Spectrum pulse · pixel rails', railIds, '#ffffff', {
+    effect: 'tiltChase', level: .96, speed: 1.8, signal: 'kickOnset', amount: .45,
+    strobe: { mode: 'pulse', rate: 12, duty: .42, tube: 1.0 },
+  });
+
+  // Per-cue Red Rocks outdoor sky arc: open in Golden Hour, sink smoothly through
+  // Sunset and Blue-Hour Dusk into pitch starry canyon night for the main drops,
+  // then return to a faint silver horizon on the closing piano pluck.
+  show.venue = { ...show.venue, sky: 'golden', twilight: 0.78 };
+  const skyArc = [
+    0.78, 0.64,                         // 1–2: Opening strings · Golden hour
+    0.50, 0.36, 0.22, 0.10,             // 3–6: First build · Canyon sunset -> dusk
+    0.06, 0.02, 0, 0, 0,                // 7–11: Drop 1 · Blue-hour into starry night
+    0, 0, 0, 0, 0,                      // 12–16: Drop 2 · Full canyon night
+    0, 0,                               // 17–18: Piano break · Deep night sky
+    0, 0, 0, 0,                         // 19–22: Second build
+    0, 0, 0, 0, 0,                      // 23–27: Drop 3 · Ember cathedral
+    0, 0,                               // 28–29: Spectrum finale
+    0.08, 0.16, 0.12,                   // 30–32: Closing return · Silver horizon
+  ];
+  show.cues.forEach((c, i) => {
+    c.twilight = skyArc[i] ?? 0;
+  });
+
+  // Commercial headline scenic & kinetic rigging: motorized Orbital Halo Ring,
+  // sweeping curved proscenium arc truss, 4 articulated robotic truss pods,
+  // flanking vertical torm ladders, and upstage polygonal portal frame.
+  const { width: w, height: h, depth: d } = show.venue;
+  const haloId = 'showcase-halo';
+  const arcId = 'showcase-arc';
+  const podIds = ['showcase-pod-1', 'showcase-pod-2', 'showcase-pod-3', 'showcase-pod-4'] as const;
+  const podXs = [0.22, 0.37, 0.63, 0.78];
+  const podZs = [0.30, 0.50, 0.50, 0.30];
+  const headlineSet: SetPiece[] = [
+    {
+      id: haloId,
+      name: 'Orbital Motorized Halo Ring',
+      kind: 'ringTruss',
+      color: '#cfdcf5',
+      x: +(w * 0.5).toFixed(3),
+      y: +(h * 0.80).toFixed(3),
+      z: +(d * 0.44).toFixed(3),
+      width: +(w * 0.31).toFixed(3),
+      height: 0.48,
+      depth: +(w * 0.31).toFixed(3),
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      kinetic: {
+        motion: 'orbit',
+        liftRange: 1.25,
+        tiltRange: 16,
+        speed: 0.48,
+        phase: 0,
+        maxHoistSpeed: 1.25,
+        simulatedOnly: true,
+      },
+    },
+    {
+      id: arcId,
+      name: 'Curved Proscenium Arc Truss',
+      kind: 'arcTruss',
+      color: '#9eacc9',
+      x: +(w * 0.5).toFixed(3),
+      y: +(h * 0.88).toFixed(3),
+      z: +(d * 0.30).toFixed(3),
+      width: +(w * 0.64).toFixed(3),
+      height: 0.44,
+      depth: +(d * 0.18).toFixed(3),
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      kinetic: {
+        motion: 'breathe',
+        liftRange: 0.75,
+        tiltRange: 8,
+        speed: 0.38,
+        phase: 0.25,
+        maxHoistSpeed: 1.0,
+        simulatedOnly: true,
+      },
+    },
+    ...podIds.map((pid, idx): SetPiece => ({
+      id: pid,
+      name: `Kinetic Truss Pod ${idx + 1}`,
+      kind: 'truss',
+      color: '#bac8e2',
+      x: +(w * podXs[idx]).toFixed(3),
+      y: +(h * 0.78).toFixed(3),
+      z: +(d * podZs[idx]).toFixed(3),
+      width: +(w * 0.115).toFixed(3),
+      height: 0.4,
+      depth: 0.8,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      kinetic: {
+        motion: 'wave',
+        liftRange: 1.0,
+        tiltRange: 14,
+        speed: 0.45,
+        phase: idx / 4,
+        maxHoistSpeed: 1.25,
+        simulatedOnly: true,
+      },
+    })),
+    {
+      id: 'showcase-ladder-l',
+      name: 'Stage-Left Vertical Torm Ladder',
+      kind: 'ladder',
+      color: '#9aa8c4',
+      x: +(w * 0.08).toFixed(3),
+      y: +(h * 0.50).toFixed(3),
+      z: +(d * 0.38).toFixed(3),
+      width: 0.78,
+      height: +(h * 0.62).toFixed(3),
+      depth: 0.36,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+    },
+    {
+      id: 'showcase-ladder-r',
+      name: 'Stage-Right Vertical Torm Ladder',
+      kind: 'ladder',
+      color: '#9aa8c4',
+      x: +(w * 0.92).toFixed(3),
+      y: +(h * 0.50).toFixed(3),
+      z: +(d * 0.38).toFixed(3),
+      width: 0.78,
+      height: +(h * 0.62).toFixed(3),
+      depth: 0.36,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+    },
+    {
+      id: 'showcase-portal',
+      name: 'Upstage Polygonal Portal Frame',
+      kind: 'polyFrame',
+      color: '#c8d6f0',
+      x: +(w * 0.5).toFixed(3),
+      y: +(h * 0.49).toFixed(3),
+      z: +(d * 0.84).toFixed(3),
+      width: +(w * 0.36).toFixed(3),
+      height: +(h * 0.62).toFixed(3),
+      depth: 0.34,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+    },
+  ];
+  show.set = [...(show.set ?? []), ...headlineSet];
+
+  // Choreograph per-cue 3D Kinetic Hoist poses across every act of Nightfall
+  const kineticScene = (
+    halo: KineticPose,
+    podFn: (idx: number) => KineticPose,
+  ): Record<string, KineticPose> => ({
+    [haloId]: halo,
+    [podIds[0]]: podFn(0),
+    [podIds[1]]: podFn(1),
+    [podIds[2]]: podFn(2),
+    [podIds[3]]: podFn(3),
+  });
+  show.cues.forEach((c, idx) => {
+    const n = idx + 1;
+    if (n <= 2 || n >= 30) {
+      c.kinetic = kineticScene({ liftY: 0.4, pitch: 4, roll: 0 }, () => ({ liftY: 0.3, pitch: 0, roll: 0 }));
+    } else if (n <= 6) {
+      // Build 1: V-chevron closing in
+      const step = (n - 2) / 4;
+      c.kinetic = kineticScene(
+        { liftY: +(-1.8 * step).toFixed(2), pitch: Math.round(16 * step), roll: 0 },
+        (i) => ({ liftY: +((-0.5 - (i === 1 || i === 2 ? 1.1 : 0.3)) * step).toFixed(2), pitch: Math.round(14 * step), roll: (i < 2 ? 1 : -1) * Math.round(16 * step) }),
+      );
+    } else if (n <= 11) {
+      // Drop 1: Split-open Halo Cathedral
+      c.kinetic = kineticScene(
+        { liftY: -2.4, pitch: 26, roll: n % 2 ? 12 : -12 },
+        (i) => ({ liftY: i === 1 || i === 2 ? -2.2 : 0.6, slideX: i < 2 ? -1.4 : 1.4, pitch: 24, roll: (i < 2 ? -22 : 22) }),
+      );
+    } else if (n <= 16) {
+      // Drop 2: Asymmetric robotic wave
+      const flip = n % 2 === 0 ? 1 : -1;
+      c.kinetic = kineticScene(
+        { liftY: -1.6, pitch: -18 * flip, roll: 20 * flip },
+        (i) => ({ liftY: (i % 2 === 0 ? 0.9 : -2.5) * flip, pitch: (i % 2 === 0 ? -22 : 24) * flip, roll: (i < 2 ? 16 : -16) * flip }),
+      );
+    } else if (n <= 18) {
+      // Piano Break: Intimate low hovering canopy
+      c.kinetic = kineticScene(
+        { liftY: -3.2, pitch: 6, roll: 0 },
+        () => ({ liftY: -3.0, pitch: 6, roll: 0 }),
+      );
+    } else if (n <= 22) {
+      // Build 2: Inverted arch rise
+      const step = (n - 18) / 4;
+      c.kinetic = kineticScene(
+        { liftY: +(-2.8 + 2.2 * step).toFixed(2), pitch: Math.round(-20 * step), roll: 0 },
+        (i) => ({ liftY: +((i === 1 || i === 2 ? 0.6 : -1.8) * step).toFixed(2), pitch: Math.round(-18 * step), roll: (i < 2 ? -14 : 14) }),
+      );
+    } else if (n <= 27) {
+      // Drop 3: Brutalist Ember Chevron
+      c.kinetic = kineticScene(
+        { liftY: -2.8, pitch: 30, roll: n % 2 ? -16 : 16 },
+        (i) => ({ liftY: i === 1 || i === 2 ? -2.9 : 0.8, slideX: i < 2 ? -1.6 : 1.6, pitch: 28, roll: (i < 2 ? -26 : 26) }),
+      );
+    } else {
+      // Finale (28–29): Full Orbital Diamond Symphony
+      c.kinetic = kineticScene(
+        { liftY: -1.8, pitch: 24, roll: 18 },
+        (i) => ({ liftY: i === 1 || i === 2 ? -1.4 : -0.4, pitch: 20, roll: (i < 2 ? 22 : -22) }),
+      );
+    }
+  });
+
+  // Multi-surface & transparent blow-through LED wall architecture:
+  // 50% ROE Vanish V8T front scrim, 80% HOLO portal attached to the orbiting Halo,
+  // 4 kinetic monolith LED pod faces, 6 flanking chevron diamond pods, 2 portrait IMAGs & curved DJ fascia.
+  const wallSurfaces: WallSurface[] = [
+    {
+      id: 'showcase-wall-v8t',
+      name: 'ROE Vanish V8T Scrim (68% Transparent)',
+      shape: 'flat',
+      role: 'program',
+      x: +(w * 0.5).toFixed(3),
+      y: +(h * 0.44).toFixed(3),
+      z: +(d * 0.80).toFixed(3),
+      width: +(w * 0.48).toFixed(3),
+      height: +(h * 0.52).toFixed(3),
+      depth: 0.12,
+      transparency: 0.68,
+      brightness: 0.95,
+      pattern: 'grid',
+    },
+    {
+      id: 'showcase-wall-holo',
+      name: 'Orbital HOLO Gauze Portal (78% Transparent)',
+      shape: 'portal',
+      role: 'accent',
+      x: +(w * 0.5).toFixed(3),
+      y: +(h * 0.62).toFixed(3),
+      z: +(d * 0.44).toFixed(3),
+      width: +(w * 0.28).toFixed(3),
+      height: +(h * 0.36).toFixed(3),
+      depth: 0.08,
+      transparency: 0.78,
+      brightness: 1.1,
+      parentPieceId: haloId,
+      pattern: 'radial',
+    },
+    ...podIds.map((pid, idx): WallSurface => ({
+      id: `showcase-wall-pod-${idx + 1}`,
+      name: `Kinetic Pod ${idx + 1} LED Face`,
+      shape: 'flat',
+      role: 'accent',
+      x: +(w * podXs[idx]).toFixed(3),
+      y: +(h * 0.78).toFixed(3),
+      z: +(d * podZs[idx] - 0.45).toFixed(3),
+      width: +(w * 0.112).toFixed(3),
+      height: 0.95,
+      depth: 0.1,
+      transparency: 0,
+      brightness: 1.1,
+      parentPieceId: pid,
+      pattern: 'monolith',
+    })),
+    ...([-1, 1] as const).flatMap((side) =>
+      [0, 1, 2].map((k): WallSurface => ({
+        id: `showcase-wall-diamond-${side < 0 ? 'l' : 'r'}${k + 1}`,
+        name: `Diamond Pod ${side < 0 ? 'L' : 'R'}${k + 1}`,
+        shape: 'diamond',
+        role: 'accent',
+        x: +(w * (0.5 + side * (0.225 + k * 0.052))).toFixed(3),
+        y: +(h * (0.64 - k * 0.125)).toFixed(3),
+        z: +(d * (0.72 - k * 0.04)).toFixed(3),
+        width: +(w * 0.046).toFixed(3),
+        height: +(w * 0.046).toFixed(3),
+        depth: 0.14,
+        yaw: -side * 16,
+        transparency: 0,
+        brightness: 1.05,
+        pattern: 'strobeBars',
+      })),
+    ),
+    {
+      id: 'showcase-wall-imag-l',
+      name: 'IMAG Tower Left',
+      shape: 'flat',
+      role: 'imag',
+      x: +(w * 0.085).toFixed(3),
+      y: +(h * 0.44).toFixed(3),
+      z: +(d * 0.58).toFixed(3),
+      width: +(w * 0.095).toFixed(3),
+      height: +(h * 0.44).toFixed(3),
+      depth: 0.16,
+      yaw: 20,
+      transparency: 0,
+      brightness: 1.1,
+      pattern: 'imag',
+    },
+    {
+      id: 'showcase-wall-imag-r',
+      name: 'IMAG Tower Right',
+      shape: 'flat',
+      role: 'imag',
+      x: +(w * 0.915).toFixed(3),
+      y: +(h * 0.44).toFixed(3),
+      z: +(d * 0.58).toFixed(3),
+      width: +(w * 0.095).toFixed(3),
+      height: +(h * 0.44).toFixed(3),
+      depth: 0.16,
+      yaw: -20,
+      transparency: 0,
+      brightness: 1.1,
+      pattern: 'imag',
+    },
+    {
+      id: 'showcase-wall-fascia',
+      name: 'Curved Artist Booth Fascia',
+      shape: 'curved',
+      role: 'fascia',
+      x: +(w * 0.5).toFixed(3),
+      y: 0.82,
+      z: +(d * 0.32).toFixed(3),
+      width: +(w * 0.14).toFixed(3),
+      height: 1.45,
+      depth: 0.14,
+      curveDegrees: -68,
+      transparency: 0,
+      brightness: 1.1,
+      pattern: 'prism',
+    },
+  ];
+  show.wallSurfaces = wallSurfaces;
+
+  // 360° Orbital Ring Laser Projection Array synced to Nightfall's 4 peak arrival laser clips
+  const hex = makeMotif('hexagon');
+  show.projection = {
+    projectors: makeFormation('ring', 12),
+    zones: [
+      { name: 'Audience bowl', kind: 'audience', x: 0.08, y: 0.62, z: -0.5, w: 0.84, h: 0.36, d: 0.48 },
+    ],
+    clipIds: ['night-fx-3', 'night-fx-5', 'night-fx-9', 'night-fx-11'].filter((id) =>
+      show.effects?.some((e) => e.id === id),
+    ),
+    art: hex.art,
+    closed: hex.closed,
+    path: [
+      { x: 0.5, y: 0.34 },
+      { x: 0.64, y: 0.42 },
+      { x: 0.36, y: 0.42 },
+    ],
+    depth: 0.12,
+    radius: 0.25,
+    beats: 16,
+  };
+
   // Keep the three numbered release banks first. Operators and stored
   // assistant instructions can still address e.g. cue 7 layer 2 directly.
   for (const [n] of arrivals) {

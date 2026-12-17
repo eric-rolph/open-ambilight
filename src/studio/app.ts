@@ -357,6 +357,23 @@ function boot(study = false) {
       if (concertExample && !loaded.lyrics && loaded.duration === 207.16 &&
           loaded.name === 'Who Else Did You Tell' && loaded.cues[0].id === 'tell-q1')
         loaded.lyrics = whoElseShow().lyrics;
+      // Upgrade an unedited prior homepage Nightfall Showcase to the new
+      // commercial edition (kinetic Halo/pods, V8T/HOLO LED walls, sky arc, 360° lasers).
+      const hasOperatorEdit = (p?: { origin?: string; fields?: Record<string, string> }) =>
+        p?.origin === 'operator' || Object.values(p?.fields ?? {}).includes('operator');
+      const uneditedLegacyShowcase =
+        (home || (nightfallExample && (!mix || mix === 'showcase'))) &&
+        loaded.beatSha256 === recordingHash &&
+        loaded.fixtures.length === 400 &&
+        loaded.cues.length === 32 &&
+        loaded.name === 'Nightfall' &&
+        showcaseMoments(loaded).length === 6 &&
+        !loaded.wallSurfaces?.length &&
+        !loaded.set?.some((p) => p.id === 'showcase-halo') &&
+        !loaded.cues.some((c) => hasOperatorEdit(c.program) || c.layers.some((l) => hasOperatorEdit(l.program)));
+      if (uneditedLegacyShowcase) {
+        return mixes.showcase.create();
+      }
       if (pathExample) restoredPathExample = true;
       loadedProject = true;
       return loaded;

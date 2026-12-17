@@ -538,9 +538,29 @@ export class Renderer {
     let wallEnergy = 0.6;
     if (hasSurfaces) {
       const activeCue = liveShow.cues[cueAt(liveShow.cues, airTime)];
-      const layerColors = activeCue?.layers.find((l) => l.enabled)?.colors ?? ['#267aff', '#a55aff', '#ff4fca'];
-      wallColors = layerColors.map((hex) => hexToRgb(hex).map((ch) => (ch / 255) ** 2)) as [number[], number[], number[]];
-      wallEnergy = clamp(((r + g + b) / (3 * denom)) * 2.4 + 0.18, 0.12, 1);
+      const picked: string[] = [];
+      if (activeCue) {
+        for (const layer of activeCue.layers) {
+          if (!layer.enabled || layer.level <= 0) continue;
+          for (const hex of layer.colors) {
+            const [cr, cg, cb] = hexToRgb(hex);
+            if (cr + cg + cb < 0.08) continue;
+            const norm = hex.toLowerCase();
+            if (!picked.includes(norm)) picked.push(norm);
+            if (picked.length === 3) break;
+          }
+          if (picked.length === 3) break;
+        }
+      }
+      const fallback = ['#267aff', '#a55aff', '#ff4fca'];
+      const layerColors: [string, string, string] = [
+        picked[0] ?? fallback[0],
+        picked[1] ?? picked[0] ?? fallback[1],
+        picked[2] ?? picked[1] ?? picked[0] ?? fallback[2],
+      ];
+      wallColors = layerColors.map((hex) => hexToRgb(hex).map((ch) => ch * ch)) as [number[], number[], number[]];
+      const avgFixture = (r + g + b) / (3 * denom);
+      wallEnergy = avgFixture < 0.002 ? 0.04 : clamp(avgFixture * 2.6 + 0.34, 0.34, 1);
       (this.wallSurfaces ??= new WallSurfacesRenderer(gl)).prepare(liveShow, kinetic);
       this.wallSurfaces.uploadMedia(wallMedia);
       this.wallSurfaces.drawOpaque(liveShow, c, w, h, airTime, wallColors, wallEnergy);

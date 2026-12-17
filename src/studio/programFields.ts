@@ -13,12 +13,13 @@ export interface Program {
 export const layerKeys = [
   'name', 'enabled', 'target', 'mask', 'effect', 'colors', 'level', 'speed', 'spread', 'signal', 'amount',
   'blend', 'phaser', 'movement', 'travel', 'phase', 'zoom', 'focusDistance', 'iris', 'frost', 'framing',
-  'gobo', 'point', 'focusPath', 'choreography', 'links', 'inheritMotion', 'keepColor', 'liveOverlay',
+  'strobe', 'panSpin', 'tiltSpin', 'gobo', 'point', 'focusPath', 'choreography', 'links', 'inheritMotion',
+  'keepColor', 'liveOverlay',
 ] as const satisfies readonly (keyof Layer)[];
 export const arcKeys = ['arc.level','arc.motion','arc.width','arc.palette','arc.shape','arc.locked'] as const;
 export const cueKeys = [
   'name', 'notes', 'time', 'fade', 'focus', 'transition', 'trigger', 'marks', 'balance', 'pixels',
-  'pixelTracks', 'videoCall', 'callNumber', 'recipes', 'assert', 'layers', ...arcKeys,
+  'pixelTracks', 'videoCall', 'callNumber', 'recipes', 'assert', 'kinetic', 'twilight', 'layers', ...arcKeys,
 ] as const;
 
 type Item = Pick<Cue, 'program'>;

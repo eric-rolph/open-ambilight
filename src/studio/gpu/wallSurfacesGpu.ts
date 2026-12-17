@@ -66,10 +66,10 @@ vec3 wallPattern(int pat, vec2 uv, float t, vec3 c0, vec3 c1, vec3 c2, float ene
   if (pat == 3) {
     // V8T architectural grid / transparent echo frame (Martin Garrix / Anyma / Dom Dolla)
     vec2 g = abs(fract(uv * vec2(16., 8.)) - 0.5);
-    float line = smoothstep(0.42, 0.49, max(g.x, g.y));
-    float frame = smoothstep(0.45, 0.5, max(abs(p.x), abs(p.y)));
+    float line = smoothstep(0.455, 0.495, max(g.x, g.y));
+    float frame = smoothstep(0.93, 0.99, max(abs(p.x), abs(p.y)));
     float pulse = 0.5 + 0.5 * sin(t * 2.4 - r * 4.5);
-    return mix(c0 * 0.18, c1, line * 0.7 + pulse * 0.3) + c2 * frame * 1.4;
+    return mix(c0 * 0.03, c1 * 0.72, line * (0.45 + 0.55 * pulse)) + c2 * frame * 1.15;
   }
   if (pat == 4) {
     // Canyon horizon / sunset sky gradient (Lane 8 / GRiZ / Of The Trees)
@@ -136,8 +136,8 @@ layout(location=1) out vec4 geometry;
 ${COMMON_PATTERN}
 void main() {
   vec3 raw = uHasMedia == 1
-    ? pow(texture(uMedia, vUV).rgb, vec3(2.0)) * uBrightness * 1.45
-    : wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 1.35;
+    ? pow(texture(uMedia, vUV).rgb, vec3(2.0)) * uBrightness * 1.15
+    : wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 0.88;
   // Subtle LED cabinet seam micro-grid
   vec2 tile = abs(fract(vUV * vec2(16., 8.)) - 0.5);
   float seam = 1. - 0.08 * smoothstep(0.47, 0.5, max(tile.x, tile.y));
@@ -163,8 +163,8 @@ void main() {
   float fragZ = dot(vWorld - uEye, uForward);
   if (fragZ > sceneZ + 0.02) discard;
   vec3 col = uHasMedia == 1
-    ? pow(texture(uMedia, vUV).rgb, vec3(2.0)) * uBrightness * 1.55
-    : wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 1.35;
+    ? pow(texture(uMedia, vUV).rgb, vec3(2.0)) * uBrightness * 1.25
+    : wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 0.95;
   // Physical V8T / HOLO blow-through LED pitch louvers (horizontal scan bars + open gaps)
   float louver = 0.72 + 0.28 * smoothstep(0.15, 0.45, abs(fract(vUV.y * 96.) - 0.5));
   float opacity = (1. - uTransparency) * louver;

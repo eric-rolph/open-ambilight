@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { exportBundle, validateBundle } from '../bundleData';
 import { createHeadlineShow } from '../headlineRigs';
 import { validateShow } from '../model';
+import { nightfallShowcase, showcaseMoments } from '../nightfallShowcase';
 import { makeLayer } from '../presets';
 import { createPiece } from '../scenic';
 import { createSetItem, emptySet, parseSet, serializeSet } from '../setlist';
@@ -106,5 +107,39 @@ describe('Set Designer Kinetic Hoist & 3D LED Wall Studio helpers', () => {
     expect(wallSurfacesMarkup(v8t)).toContain('4 surfaces');
     const jam = createHeadlineShow('rr_sandstone_jam');
     expect(wallSurfacesMarkup(jam)).toContain('None');
+  });
+
+  it('remakes Nightfall · Showcase to demonstrate all commercial headline lighting capabilities', () => {
+    const show = nightfallShowcase();
+    expect(() => validateShow(show)).not.toThrow();
+
+    // Per-cue Red Rocks Golden Hour -> Starry Night twilight arc
+    expect(show.cues[0].twilight).toBeGreaterThan(0.7);
+    expect(show.cues[6].twilight).toBeLessThan(0.1);
+    expect(show.cues.every((c) => typeof c.twilight === 'number')).toBe(true);
+
+    // Commercial scenic & motorized kinetic rig + 32-cue hoist choreography
+    expect(show.set?.some((p) => p.kind === 'ringTruss' && p.kinetic?.motion === 'orbit')).toBe(true);
+    expect(show.set?.some((p) => p.kind === 'arcTruss' && p.kinetic?.motion === 'breathe')).toBe(true);
+    expect(show.set?.filter((p) => p.id.startsWith('showcase-pod-') && p.kinetic?.motion === 'wave')).toHaveLength(4);
+    expect(show.set?.filter((p) => p.kind === 'ladder')).toHaveLength(2);
+    expect(show.set?.some((p) => p.kind === 'polyFrame')).toBe(true);
+    expect(show.cues.every((c) => !!c.kinetic?.['showcase-halo'])).toBe(true);
+
+    // Multi-surface & transparent blow-through LED walls (V8T scrim, HOLO portal, kinetic pods, diamonds, IMAGs, curved fascia)
+    expect(show.wallSurfaces).toHaveLength(15);
+    expect(show.wallSurfaces?.some((w) => w.id === 'showcase-wall-v8t' && w.transparency >= 0.5)).toBe(true);
+    expect(show.wallSurfaces?.some((w) => w.id === 'showcase-wall-holo' && w.parentPieceId === 'showcase-halo' && w.transparency >= 0.7)).toBe(true);
+    expect(show.wallSurfaces?.filter((w) => w.shape === 'diamond')).toHaveLength(6);
+    expect(show.wallSurfaces?.filter((w) => w.role === 'imag')).toHaveLength(2);
+    expect(show.wallSurfaces?.some((w) => w.shape === 'curved' && w.role === 'fascia')).toBe(true);
+    expect(wallSurfacesMarkup(show)).toContain('15 surfaces');
+
+    // 360° orbital ring laser projection + commercial strobe / continuous 360° spin layers
+    expect(show.projection?.projectors).toHaveLength(12);
+    expect(show.projection?.clipIds?.length).toBeGreaterThanOrEqual(4);
+    expect(show.cues.some((c) => c.layers.some((l) => !!l.strobe && l.strobe.mode !== 'open'))).toBe(true);
+    expect(show.cues.some((c) => c.layers.some((l) => (l.panSpin ?? 0) !== 0))).toBe(true);
+    expect(showcaseMoments(show)).toHaveLength(6);
   });
 });
