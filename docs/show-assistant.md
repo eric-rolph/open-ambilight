@@ -33,8 +33,17 @@ Try this on [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightf
 
 - The strip represents time. Select a passage in the list or on the strip. **Through cue** shifts the boundary with its neighbor. **Join next** keeps the first style. **Split** divides a passage at the indicated cue. Join first if all 16 slots are occupied.
 - **Suggest styles** works locally without a model. The editor shows measured peaks when analysis matches and labels estimates when it only has cue names and levels. Swatches represent the starting palette. Fixture capabilities, music, protected edits and other layers affect the rendered result.
-- With the local launcher, **Draft with AI** sends the brief, section labels, timing, available musical features, lock counts and rig capability summaries to the displayed connection. It accepts one style or Keep per section. Try “Warm opening, cinematic builds, metallic techno drops. Keep the breakdown and give the finale a rainbow.” Review those choices before applying. The model does not choose equipment or control output.
+- With the local launcher, **Draft with AI** sends the brief, section labels, timing, available musical features, pinned styles, lock counts and rig capability summaries to the displayed connection. It accepts one style or Keep per section. Try “Warm opening, cinematic builds, metallic techno drops. Keep the breakdown and give the finale a rainbow.” Review those choices before applying. The model does not choose equipment or control output.
+- **Pin for suggestions** holds a passage through local and AI drafts. Choosing by hand pins the passage automatically. Unpin the following passage before moving its start or joining it. **Keep all** clears draft styles and pins. **Reset** restores the choices from when you opened the editor.
+- **Match LEDs** adds editable tracks to eligible cues in the selected passage. Select a style first. Inspect the count below the checkbox. A locked cue, existing pixel tracks, reserved video or protected paint can prevent a new track. Review the pixel results on stage and in the output preview. During playback these tracks can drive mapped LEDs.
+- Reopening starts at **Keep** with the last applied direction visible. **Reuse style** copies that style into a new handpicked draft. New lighting uses the current music and rig. Applying a style saves its pin for the next round. A pin on Keep belongs to the draft and its saved versions. Use [Programming sources](programming-sources.md) for lasting protection of specific fields.
 - **Keep** leaves the cue's layers intact. Earlier changes can still affect tracked values or the time available for a dark move. Rehearse the transitions as well as the cue itself.
+
+### Transfer a score
+
+Use a versions file to return to the same score. Studio checks the analyzed recording and section timing, including the musical hits and stem levels used by the score. If the analysis changes, review the steps against the new music before approving another version. [Studio link](studio-mcp.md) can send custom analysis to a local MCP session with your permission. Plain steps files replay on the current show and contain no analysis check.
+
+For a quick manual instruction, try `rescore sections 2 velvet 5 keep 8 prism` on an eight-cue show. Each number is the last cue position of a passage. Saved commands can end in `@` and one hexadecimal digit per passage. The low two bits record a handpicked (0), local (1) or model (2) choice. Add 4 for a pin and 8 for LED accompaniment. Keep accepts only 0 or 4. Long commands may omit the space between the position and style. Use **Edit sections** to change these options visually.
 
 ## Edit a motion phrase or focus path
 

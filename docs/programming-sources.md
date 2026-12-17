@@ -4,6 +4,8 @@ Use **Design → Sources** beside Shared palettes for the current layer, or **Cu
 
 To see how a programmed instruction reaches a fixture, open [Explain output](show-assistant.md#explain-output). It traces the selected attribute through the cue fade, recorded playback mix and simulated channel values. Use the source editor here for keep and release decisions.
 
+**Last section direction** shows the style, selection method, musical scene, analysis source and time range at the last [section score](show-assistant.md#score-by-section). This history travels with the cue when copied or retimed. Later edits and a new recording can change what you see. Check the author and Keep setting for each current field. The recorded suggestion pin only affects new drafts in the section editor.
+
 ## Try a protected rescore
 
 1. Open the [Live desk example](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41) and switch to Design. Set one layer's intensity to 37%.
