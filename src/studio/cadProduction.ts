@@ -1,5 +1,5 @@
 import { alignedMusic, followPickups, sectionCommand, type Passage } from './sectionScore';
-import { applyAimHolds } from './cadAimHold';
+import { applyAimHolds, assertWidthsKept } from './cadAimHold';
 import { routedReplacements, rehearsalIds, spareIds, type CadAdaptation } from './cadAdapt';
 import { validateShow, type Show } from './model';
 import { buildPatch } from './patch';
@@ -103,6 +103,7 @@ export function prepareProduction(
     ? buildPlan(design, { cue: 0, layer: 0, fixture: -1 }, line, sections ? map : music, 'cad-score-v1')
     : undefined;
   const show = plan ? { ...equipment, cues: plan.show.cues } : equipment;
+  if (plan) assertWidthsKept(show, adaptations);
   const proof = assertProgramKept(equipment.cues, show.cues, equipment.duration, show.duration);
   const changed = new Set<number>();
   for (const [i, cue] of show.cues.entries()) {

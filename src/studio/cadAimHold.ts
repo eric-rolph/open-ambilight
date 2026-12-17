@@ -1,9 +1,12 @@
 import type { CadAdaptation } from './cadAdapt';
-import { beamRig, deckAim } from './cadBeam';
+import { beamRig, deckAim, deckZoom } from './cadBeam';
+import { equipment as capability } from './equipment';
 import { resolveSequence } from './executors';
 import { goboWheels } from './goboSlots';
+import type { Aim } from './heads';
 import { planMarks } from './marks';
 import type { Cue, Fixture, Layer, Show } from './model';
+import { sampleCadCue } from './mvrCadPreview';
 import { nativeLanes } from './nativeFrame';
 import { asserted } from './playbackRules';
 import { fieldKept } from './programFields';
@@ -14,11 +17,13 @@ import type { TransferStep } from './transferHistory';
 
 /** A single main cue, in metres from deck front left. Never persist the
  * derived motor values as replay instructions against a different mount. */
-export type AimHold = { index: number; to: string; x: number; depth: number };
+export type AimHold = { index: number; to: string; x: number; depth: number; diameter?: number };
 type Plans = ReadonlyMap<string, CadAdaptation>;
 type Passage = { source: string; to: string; attributes: string[] };
 const axes = ['pan', 'tilt'] as const;
-const optics = ['zoom', 'gobo', ...goboWheels, ...nativeLanes] as const;
+const widthLanes = ['zoom', 'iris', 'frost'] as const;
+type HoldLane = typeof axes[number] | typeof widthLanes[number];
+const optics = [...widthLanes, 'gobo', ...goboWheels, ...nativeLanes] as const;
 
 export function firstBeamCue(equipment: Show, plans: Plans): number | undefined {
   const starts = new Set<number>();
@@ -32,16 +37,19 @@ export function firstBeamCue(equipment: Show, plans: Plans): number | undefined 
 
 export function assertAimHold(value: unknown): asserts value is AimHold {
   const p = value as AimHold;
+  const fields = ['index', 'to', 'x', 'depth'];
+  if (p && Object.hasOwn(p, 'diameter')) fields.push('diameter');
   if (
     !p || typeof p !== 'object' ||
     (Object.getPrototypeOf(p) !== Object.prototype && Object.getPrototypeOf(p) !== null) ||
-    Reflect.ownKeys(p).length !== 4 ||
-    !['index', 'to', 'x', 'depth'].every(k => {
+    Reflect.ownKeys(p).length !== fields.length ||
+    !fields.every(k => {
       const d = Object.getOwnPropertyDescriptor(p, k);
       return d?.enumerable && 'value' in d;
     }) ||
     !Number.isSafeInteger(p.index) || p.index < 0 || p.index >= 512 ||
     typeof p.to !== 'string' || !p.to.trim() || p.to.length > 128 ||
+    (Object.hasOwn(p, 'diameter') && !(p.diameter !== undefined && Number.isFinite(p.diameter) && p.diameter > 0)) ||
     ![p.x, p.depth].every(n => Number.isFinite(n) && n >= 0 && n <= 1000)
   ) throw Error('Check the cue, receiving fixture and deck point in metres.');
 }
@@ -96,13 +104,22 @@ function covers(l: Layer, f: Fixture) {
   return l.enabled && l.level && (l.mask ? l.mask.includes(f.id) : l.target === 'all' || l.target === f.group);
 }
 
-function timing(q: Cue, id: string) {
-  return axes.some(a => partFor(q.transition, id, a) || individualWindow(q.transition, id, a));
+function supportedWidth(f: Fixture) {
+  const { controls } = capability(f);
+  return widthLanes.filter(lane => controls[lane]);
 }
 
 /** Check the uncorrected, muted revision. Deliberately leave ordinary
  * procedural motion under the new cue-only instruction. */
 export function aimHoldIssue(equipment: Show, source: string, index: number, to: string): string | undefined {
+  return holdIssue(equipment, source, index, to, false);
+}
+
+export function widthHoldIssue(equipment: Show, source: string, index: number, to: string): string | undefined {
+  return holdIssue(equipment, source, index, to, true);
+}
+
+function holdIssue(equipment: Show, source: string, index: number, to: string, width: boolean): string | undefined {
   const { cues, fixtures, executors = [] } = equipment;
   const cue = cues[index], next = cues[index + 1];
   const patch = new Map(fixtures.map(f => [f.id, f]));
@@ -115,16 +132,21 @@ export function aimHoldIssue(equipment: Show, source: string, index: number, to:
     return 'No active optical transfer to this fixture in this cue.';
   if (transfers.some(t => t.from.id !== source))
     return 'This head also carries optics from another source. Choose separate receivers.';
-  if (cue.arc?.locked || (next?.arc?.locked && axes.some(a => !instruction(next, to, a))))
+  const lenses = width ? supportedWidth(f) : [];
+  if (width && (!lenses.includes('zoom') || f.accessory?.angle !== undefined))
+    return 'Choose a head with adjustable zoom and no fixed-angle accessory.';
+  const lanes: HoldLane[] = [...axes, ...lenses];
+  if (cue.arc?.locked || (next?.arc?.locked && lanes.some(a => !instruction(next, to, a))))
     return 'A locked cue would change. Review the hold and its release in Cues.';
   if (Object.hasOwn(cue.focus, to)) return 'This fixture already has a saved focus in this cue.';
-  for (const axis of axes) {
+  if (width && fieldKept(cue, 'arc.width')) return 'Review the protected cue width in Song arc.';
+  for (const axis of lanes) {
     const prior = trackedSource(cues, index, to, axis);
     if (prior && (prior.index === index || prior.value !== null || prior.protected || prior.kind === 'block'))
       return 'Review existing ' + axis + ' tracking on this fixture first.';
+    if ([cue, next].some(q => q && (partFor(q.transition, to, axis) || individualWindow(q.transition, to, axis))))
+      return 'Review the individual ' + axis + ' timing or cue part first.';
   }
-  if (timing(cue, to) || (next && timing(next, to)))
-    return 'Review the individual position timing or cue part before changing aim.';
   for (const l of cue.layers) {
     if (!covers(l, f)) continue;
     if (l.point || l.focusPath?.active || l.links?.move || l.links?.point ||
@@ -132,15 +154,20 @@ export function aimHoldIssue(equipment: Show, source: string, index: number, to:
         (fieldKept(l, 'choreography') && l.choreography?.keys.some(k =>
           k.travel !== undefined || k.phase !== undefined || k.spread !== undefined)))
       return 'Review the focus point, path or protected movement on “' + l.name + '” first.';
+    if (width && (l.links?.beam || lenses.some(k => fieldKept(l, k) ||
+        (fieldKept(l, 'choreography') && l.choreography?.keys.some(key => key[k] !== undefined)))))
+      return 'Review the linked or protected zoom, iris or frost on “' + l.name + '” first.';
   }
   for (const r of cue.recipes ?? []) {
-    const { p, members } = cook(equipment.desk!, r, patch);
-    if ((p.attr === 'pan' || p.attr === 'tilt') && members.some(m => m.id === to))
-      return 'A recipe controls this fixture’s position.';
+    const { p, members, steps } = cook(equipment.desk!, r, patch);
+    if (!members.some(m => m.id === to)) continue;
+    if (lanes.some(a => a === p.attr)) return 'A recipe controls this fixture’s ' + p.attr + '.';
+    if (width && optics.some(a => a === p.attr) && steps.some(step => step.value !== steps[0].value))
+      return 'A changing optical recipe can obscure or split the beam. Review the preset first.';
   }
   // A future mark can own the whole dark interval and sample the pose of
   // the last lit cue. Plan with this receiver enabled in a virtual copy.
-  const marked = (q: Cue) => axes.some(a => q.marks?.[to]?.lanes?.includes(a));
+  const marked = (q: Cue) => lanes.some(a => q.marks?.[to]?.lanes?.includes(a));
   if (cues.some(marked)) {
     const virtual = { ...equipment, fixtures: fixtures.map(unit => unit === f ? { ...unit, enabled: true } : unit) };
     if (marked(cue) || planMarks(virtual).some(m => m.id === to && marked(cues[m.target]) &&
@@ -149,13 +176,79 @@ export function aimHoldIssue(equipment: Show, source: string, index: number, to:
   }
   for (const x of executors) {
     const { steps } = resolveSequence(x, executors);
-    if (steps.some(q => axes.some(a => instruction(q, to, a) || (q.assert !== 'all' && asserted(q, to, a))) ||
+    if (steps.some(q => lanes.some(a => instruction(q, to, a) || (q.assert !== 'all' && asserted(q, to, a))) ||
         (x.motion && x.trackingPriority === undefined && q.layers.some(l => covers(l, f)))))
-      return 'Playback ' + x.slot + ' can claim this fixture’s position.';
+      return 'Playback ' + x.slot + ' can claim this fixture’s ' + (width ? 'position or optics.' : 'position.');
   }
   if (equipment.take?.some(({ target: t }) => t?.fixture === to &&
-      (t.attr === 'all' || t.attr === 'pan' || t.attr === 'tilt')))
-    return 'Review the recorded position claim on this fixture first.';
+      (t.attr === 'all' || lanes.some(a => a === t.attr))))
+    return 'Review the recorded playback claim on this fixture first.';
+}
+
+// Recall at GO with the engine's real aperture stops, masks, recipes and
+// fixture defaults. Ignore fades, audio and independent playback. Never
+// read the parked pose left in the frame when a master is at zero.
+function entryFrame(show: Show, index: number, receivers: ReadonlySet<string>) {
+  if (!Number.isSafeInteger(index) || !show.cues[index]) throw Error('Choose a main cue for beam width.');
+  const fixtures = show.fixtures.map(f => {
+    if (!receivers.has(f.id)) return f;
+    if (!show.master || !show.levels[f.group]) throw Error('Raise the virtual master to review beam width.');
+    return { ...f, enabled: true };
+  });
+  return sampleCadCue({ ...show, fixtures }, { index }, 0).motor.aim;
+}
+
+function opening(frame: ReadonlyMap<string, Aim>, to: string) {
+  const aim = frame.get(to);
+  if (!aim) throw Error('Review this head’s opening optics in rehearsal.');
+  return aim;
+}
+
+/** The width hold freezes only mapped iris and frost at their fitted cue
+ * entry values. The moving layer and its keys remain untouched for others. */
+export function holdOptics(equipment: Show, index: number, to: string): Aim {
+  return opening(entryFrame(equipment, index, new Set([to])), to);
+}
+
+// Prepare one virtual entry per cue, even for many heads. Keep only the
+// current frame. These local snapshots never follow subsequent edits.
+function openings(show: Show, holds: AimHold[]) {
+  const targets = new Map<number, Set<string>>();
+  for (const { index, to, diameter } of holds) {
+    if (diameter === undefined) continue;
+    const receivers = targets.get(index) ?? new Set<string>();
+    receivers.add(to);
+    targets.set(index, receivers);
+  }
+  let previous = -1, frame: ReadonlyMap<string, Aim>;
+  return (index: number, to: string) => {
+    if (previous !== index) frame = entryFrame(show, index, targets.get(index)!);
+    previous = index;
+    return opening(frame, to);
+  };
+}
+
+/** After a rescore, a change of masks or optical recipes can invalidate
+ * the diameter even if the original tracking is still present. */
+export function assertWidthsKept(show: Show, adaptations?: Plans) {
+  const holds = [...(adaptations?.values() ?? [])].flatMap(plan => plan.holds ?? [])
+    .filter(p => p.diameter !== undefined).sort((a, b) => a.index - b.index);
+  if (!holds.length) return;
+  const rig = beamRig(show);
+  const entry = openings(show, holds);
+  for (const { index, to, x, depth, diameter } of holds) {
+    const pose = entry(index, to);
+    const aim = deckAim(rig, to, { x, depth });
+    const { zoom } = deckZoom(rig, to, { x, depth }, diameter!, pose);
+    const lenses = supportedWidth(rig.heads.get(to)!.f);
+    for (const attr of [...axes, ...lenses]) {
+      const move = instruction(show.cues[index], to, attr);
+      const expected = attr === 'zoom' ? zoom : attr === 'pan' || attr === 'tilt' ? aim[attr] : pose[attr];
+      if (!move?.protected || move.owner !== 'operator' || move.kind !== 'move' ||
+          move.value !== expected || pose[attr] !== expected)
+        throw Error('The revised optics would change a held beam. Review cue ' + (index + 1) + '.');
+    }
+  }
 }
 
 export function applyAimHolds(equipment: Show, adaptations?: Plans): Show {
@@ -174,28 +267,36 @@ export function applyAimHolds(equipment: Show, adaptations?: Plans): Show {
       const key = index + '/' + to;
       if (seen.has(key)) throw Error('Choose only one deck point per receiver and cue.');
       seen.add(key);
-      holds.push({ source, index, to, x, depth });
+      holds.push({ source, ...point });
     }
   }
   if (!holds.length) return equipment;
   const rig = beamRig(equipment);
+  const entry = openings(equipment, holds);
   const edits: Edit[] = [];
   // Validate every hold against the same original. Adjacent holds share a
   // boundary, so write in cue order regardless of the saved decision order.
   let previous = -1, routes: Passage[] = [];
-  for (const { source, index, to, x, depth } of holds.sort((a, b) => a.index - b.index)) {
+  for (const { source, index, to, x, depth, diameter } of holds.sort((a, b) => a.index - b.index)) {
     if (previous !== index) routes = activeBeamTransfers(equipment, adaptations!, index);
     previous = index;
     if (!routes.some(r => r.source === source && r.to === to))
       throw Error('No active optical transfer for this deck correction. Review the receiver and cue.');
-    const issue = aimHoldIssue(equipment, source, index, to);
+    const issue = holdIssue(equipment, source, index, to, diameter !== undefined);
     if (issue) throw Error(issue);
     const aim = deckAim(rig, to, { x, depth });
-    for (const attr of axes) {
-      const value = aim[attr];
-      const problem = trackingIssue(rig.heads.get(to)!.f, attr, value);
+    const f = rig.heads.get(to)!.f;
+    const write = (attr: HoldLane, value: number) => {
+      const problem = trackingIssue(f, attr, value);
       if (problem) throw Error(problem);
       edits.push({ index, id: to, attr, value, operation: 'only', owner: 'operator', protect: true });
+    };
+    for (const axis of axes) write(axis, aim[axis]);
+    if (diameter !== undefined) {
+      const pose = entry(index, to);
+      const { zoom } = deckZoom(rig, to, { x, depth }, diameter, pose);
+      const values = { zoom, iris: pose.iris ?? 1, frost: pose.frost ?? 0 };
+      for (const lane of supportedWidth(f)) write(lane, values[lane]);
     }
   }
   return { ...equipment, cues: editTrackingBatch(equipment.cues, edits) };

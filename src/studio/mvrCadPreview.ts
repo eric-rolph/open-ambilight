@@ -6,7 +6,7 @@ import type { CadCue } from './mvrCadChoreography';
 
 /** Deterministic direct recall over silence. Independent playback steps are
  * auditioned in isolation, using the same audition mode as the desk. */
-export function sampleCadCue(show: Show, row: CadCue, fraction: number) {
+export function sampleCadCue(show: Show, row: Pick<CadCue, 'index' | 'slot'>, fraction: number) {
   const engine = new ShowEngine();
   engine.prepare(show.fixtures);
   for (const f of show.fixtures) if (!f.enabled) engine.outputAim.delete(f.id);
