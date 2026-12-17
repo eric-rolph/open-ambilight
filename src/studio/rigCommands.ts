@@ -17,6 +17,8 @@ import { fixture } from './presets';
 import { editFrame, readFrameClause, type Revision } from './revision';
 import { touringChart, touringModes } from './touring';
 import { trimFixtureTiming } from './fixtureTimingRefs';
+import { parseModeLine, enforceLimits, type ModeLimits } from './modeLimits';
+import { reviewMode } from './modeReview';
 import { cadReplacements } from './cadReplacements';
 import { goboWheels } from './goboSlots';
 
@@ -317,12 +319,19 @@ function translatedStack(stack: Cue[], reviewed: Cue[], choices: ReadonlyMap<str
   return result;
 }
 
-function substitute(show: Show, indices: number[], mode: Personality, substitutions?: Map<string, string>): Change {
+function substitute(show: Show, indices: number[], mode: Personality, limits: ModeLimits, substitutions?: Map<string, string>): Change {
   const key = mode.catalog!;
   const changed = indices.filter((i) => show.fixtures[i].personality?.catalog !== key);
   if (!changed.length) throw Error('The selected fixtures already use this mode.');
   const choices = new Map(changed.map((i) => [show.fixtures[i].id, key]));
-  const reviewed = cadReplacements(show, choices);
+  let reviewed: Show;
+  if (limits.keepFine || limits.maxSlots!==undefined) {
+    let accepted:Show|undefined;
+    const report=reviewMode(show,indices,key,draft=>{accepted=draft;});
+    enforceLimits(report,limits);
+    if (!accepted || report.status!=='ready') throw Error(report.reason);
+    reviewed=accepted;
+  } else reviewed=cadReplacements(show,choices);
   const fixtures = overlay(show.fixtures, changed, changed.map((i) => reviewed.fixtures[i]));
   const cues = translatedStack(show.cues, reviewed.cues, choices);
   let executors = show.executors;
@@ -341,7 +350,8 @@ function substitute(show: Show, indices: number[], mode: Personality, substituti
   const kept = indices.length - changed.length;
   return {
     title: 'Substitute ' + changed.length + ' × ' + mode.name,
-    detail: mode.mode + ' · replacements muted · keep existing addresses' + (kept ? ' · ' + kept + ' unchanged' : ''),
+    detail: mode.mode + ' · replacements muted · keep existing addresses' +
+      (limits.maxSlots?' · limit '+limits.maxSlots+' slots':'') + (limits.keepFine?' · keep fine controls':'') + (kept ? ' · ' + kept + ' unchanged' : ''),
     fixtureIndex: changed[0],
     destructive: true,
   };
@@ -539,10 +549,11 @@ export function applyRigCommand(show: Show, line: string, substitutions?: Map<st
     return remove(show, indices);
   }
   if (action === 'substitute') {
-    args(params, 1, 'substitute KEY');
-    const mode = modes.get(lower(text));
+    const choice=parseModeLine(input);
+    if (!choice) throw Error('Use substitute KEY [slots N] [fine].');
+    const mode = modes.get(choice.key);
     if (!mode) throw Error('Choose a factory profile ID for the substitution.');
-    return substitute(show, indices, mode, substitutions);
+    return substitute(show, indices, mode, choice, substitutions);
   }
   if (action === 'swap') {
     const mode = modes.get(lower(text));

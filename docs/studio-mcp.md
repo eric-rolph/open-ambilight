@@ -74,6 +74,12 @@ By default the player seeks directly to one instant, including recorded playback
 
 Start with `inspect_fixtures`. For Nightfall Showcase, send `inspect_modes` with `{"selection":"1-4"}`. Use the working draft's `id` when present. The catalog identifies candidates by checking the first unit that would change. Supply `key` for the full patch and programming check. Include a time in seconds for a rehearsal.
 
+If the operator gives a slot budget or precision requirement, include the limits on **both** inspection and proposal. Omit the key at first to search all factory modes. For example, `{"selection":"1-4","maxSlots":168,"keepFine":false}` asks for a single mode that uses at most 168 slots across all four fixtures. `keepFine:true` excludes any loss of mapped fine controls. Use `keepFine:false` alone to look for the smallest eligible mode without a hard budget.
+
+Follow `decision`. Only `substitute` calls for a proposal. A `keep` result favors the current mode. A `decline` result means no single factory mode meets all requirements for this selection. Discuss the constraints with the operator before trying different limits. The ranking favors fewer slots, then fewer changes, then fewer fine-control losses. The engine checks supplied limits again when drafting. It cannot infer missing requirements from your conversation.
+
+To inspect one candidate, use a request like the following.
+
 ```json
 {"selection":"1-4","key":"rivale-42","time":31}
 ```

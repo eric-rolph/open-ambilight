@@ -3,7 +3,8 @@ import { fixtureNumbers, resolveMask, type Show } from './model';
 import { factory } from './patchCommands';
 import { EvidenceError } from './replayInput';
 
-export type ModeChoice = { selection: string; key: string };
+import { modeLine, type ModeChoice } from './modeLimits';
+export type { ModeChoice };
 
 export function modeSelection(show: Show, selection: string) {
   if (!selection || selection.length > 192 || !/^[\d, -]+$/.test(selection))
@@ -18,10 +19,10 @@ export function modeSelection(show: Show, selection: string) {
   return { indices, mask };
 }
 
-export function modeStep(show: Show, { selection, key }: ModeChoice) {
+export function modeStep(show: Show, { selection, key, maxSlots, keepFine }: ModeChoice) {
   const { indices, mask } = modeSelection(show, selection);
   if (!factory.some(p => p.catalog === key)) throw new EvidenceError('Choose a listed factory mode.');
-  const line = 'fixtures ' + mask + ' substitute ' + key;
+  const line = modeLine({selection:mask,key,maxSlots,keepFine});
   return { indices, line, key };
 }
 

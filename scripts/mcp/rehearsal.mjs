@@ -20,7 +20,7 @@ export async function runRehearsal(job, signal, onProgress) {
   const cancelled = () => new DOMException('Output rehearsal cancelled.', 'AbortError');
   if (signal?.aborted) throw cancelled();
   if (busy) throw Error('An output rehearsal is already running. Cancel it or wait for it to finish.');
-  if (job?.kind !== 'mode' && job?.kind !== 'compare' && job?.kind !== 'explain') throw Error('Choose an output comparison or explanation.');
+  if (job?.kind !== 'modeSearch' && job?.kind !== 'mode' && job?.kind !== 'compare' && job?.kind !== 'explain') throw Error('Choose an output comparison or explanation.');
   const { cacheKey, ...request } = job;
   const save = request.kind === 'compare' && cacheKey !== null && typeof cacheKey === 'object';
   const previous = save && traces.get(cacheKey);

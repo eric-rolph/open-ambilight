@@ -22,6 +22,7 @@ const { arcEnd } = studio('arcPlan');
 const { cueDuration } = studio('transition');
 const { arcPalettes, neutralArc } = studio('arcLook');
 const { colorChoices, verifiedColorStep, confirmColor } = studio('colorProposal');
+const { parseModeLine } = studio('modeLimits');
 const { modeChoices, modeStep, verifyModeDraft } = studio('modeSelection');
 const { confirmBalance } = studio('balanceTargets');
 const { transferSource, exportVersions, importVersions, packetLimit } = studio('assistantVersions');
@@ -383,17 +384,25 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
         note: 'Last affected cues are inclusive. Samples compare these wheels with the parent or source at cue midpoints. Use inspect_optics at other instants. Dark fixtures may still move. No physical readback.' };
     },
     modes({ id, selection }) { return { revision, view: id ?? 'source', ...modeChoices(view(id),selection) }; },
-    startMode({ id, selection, key, time, fixture, start, count, revision: expected, name }) {
+    startMode({ id, selection, key, time, fixture, start, count, maxSlots, keepFine, revision: expected, name }) {
       if (name !== undefined) {
         checkRevision(expected);
         available(name);
       }
       const before = view(id);
-      const choice = { selection, key };
+      if (key===undefined && name===undefined) return {
+        job:{kind:'modeSearch',before,selection,maxSlots,keepFine},
+        finish(data) {
+          requireCurrent();
+          if (view(id)!==before) throw Error('The source changed. Inspect the selection again.');
+          return {revision,view:id??'source',...data};
+        },
+      };
+      const choice = { selection, key, maxSlots, keepFine };
       const { line } = modeStep(before,choice);
       if (time === undefined && (fixture !== undefined || start !== undefined || count !== undefined))
         throw Error('Choose a rehearsal time in seconds for control rows.');
-      const job = { kind:'mode', before, selection, key, time, fixture, start, count,
+      const job = { kind:'mode', before, selection, key, time, fixture, start, count, maxSlots, keepFine,
         music:time === undefined ? undefined : signalFor(before,before) };
       function finish(data) {
         requireCurrent();
@@ -401,7 +410,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
         const { review, sample } = data;
         if (review.target?.key !== key || (review.status === 'ready' ? data.line !== line : data.line !== undefined))
           throw Error('The rehearsal no longer matches the selected mode.');
-        const response = { revision, view:id ?? 'source', review, sample, scope:data.scope };
+        const response = { revision, view:id ?? 'source', review, sample, scope:data.scope, limits:{maxSlots,keepFine:!!keepFine} };
         if (name !== undefined && review.status === 'ready') {
           if (!sample || sample.requestedTime !== time || sample.fixtures !== review.changed)
             throw Error('The rehearsal no longer matches the selection or timing.');
@@ -498,9 +507,9 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
         const prior = args.against ? find(args.against).draft.text.trimEnd() + '\n' : '';
         const text = args.id && find(args.id).draft.text;
         const single = text?.startsWith(prior) &&
-          /^fixtures ([\d,-]+) substitute ([a-z0-9-]+)$/.exec(text.slice(prior.length));
+          parseModeLine(text.slice(prior.length));
         if (!single) throw Error('Use the substitution draft and its exact parent for modePreview.');
-        const indices = verifyModeDraft(left,right,{selection:single[1],key:single[2]});
+        const indices = verifyModeDraft(left,right,single);
         screen = studio('modeRehearsal').previewMode(left,right,indices);
       }
       if (times.some(t => !Number.isFinite(t) || t < 0 || t >= Math.min(left.duration, right.duration)))

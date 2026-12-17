@@ -14,14 +14,14 @@ import './modeDesk.css';
 
 type Draft = { show:Show; stage(time:number):void };
 type Host = {
-  original:Show; base:Show; selection:string; key?:string;
+  original:Show; base:Show; selection:string; key?:string; maxSlots?:number; keepFine?:boolean;
   at:number; camera:string; music:TraceMusic;
   check(choice:ModeChoice,line:string):Draft;
 };
 const pageSize=12;
 type Panel = 'features'|'program'|'channels';
 
-export function openModeDesk({original,base,selection,key,at,camera,music,check}:Host) {
+export function openModeDesk({original,base,selection,key,maxSlots,keepFine,at,camera,music,check}:Host) {
   const view=document.createElement('dialog');
   view.className='mode-desk';
   view.setAttribute('aria-labelledby','md-title');
@@ -34,6 +34,8 @@ export function openModeDesk({original,base,selection,key,at,camera,music,check}
       <button type="submit" id="md-check">Check</button>
       <select id="md-bank" aria-label="Select a fixture bank"><option value="">Bank…</option></select>
       <span id="md-count"></span>
+      <label class="md-budget">Slot limit <input id="md-budget" type="number" min="1" step="1" placeholder="Any" title="Maximum occupied slots across all selected fixtures"></label>
+      <label class="md-precision"><input type="checkbox" id="md-precision">Keep fine controls</label>
     </form>
     <div class="md-body">
       <div class="md-picker">
@@ -66,6 +68,7 @@ export function openModeDesk({original,base,selection,key,at,camera,music,check}
   const el=<T extends HTMLElement=HTMLElement>(id:string)=>view.querySelector<T>('#md-'+id)!;
   const button=(id:string)=>el<HTMLButtonElement>(id);
   const scope=el<HTMLInputElement>('selection'), bank=el<HTMLSelectElement>('bank');
+  const budget=el<HTMLInputElement>('budget'), precision=el<HTMLInputElement>('precision');
   const filter=el<HTMLInputElement>('filter'), list=el('list'), sheet=el('sheet');
   const cue=el<HTMLSelectElement>('cue'), time=el<HTMLInputElement>('time'), unit=el<HTMLSelectElement>('fixture');
   const frames=button('frames'), stage=button('stage'), patch=buildPatch(base.fixtures);
@@ -158,11 +161,12 @@ export function openModeDesk({original,base,selection,key,at,camera,music,check}
   async function run(start=1) {
     clear();
     if (!key || !indices.length || modes.selection!==scope.value) return status('Check the fixture selection to continue.');
+    if (!budget.validity.valid) return status('Enter a positive whole slot limit, or clear it.','blocked');
     const seconds=time.valueAsNumber;
     if (!Number.isFinite(seconds)||seconds<0||seconds>=base.duration)
       return status('Enter a time from 0 up to '+base.duration.toFixed(2)+' seconds.','blocked');
     cue.value=String(cueAt(base.cues,seconds)+1);
-    const choice={selection:modes.selection,key};
+    const choice={selection:modes.selection,key,maxSlots:budget.value?budget.valueAsNumber:undefined,keepFine:precision.checked};
     const controller=task=new AbortController(), signal=controller.signal;
     status('Checking addresses and programming…');
     try {
@@ -190,6 +194,8 @@ export function openModeDesk({original,base,selection,key,at,camera,music,check}
     } catch(e) { if (!signal.aborted) fail(e); }
   }
   scope.value=selection;
+  budget.value=maxSlots===undefined?'':String(maxSlots);
+  precision.checked=!!keepFine;
   time.value=String(Math.max(0,Math.min(Number(at.toFixed(6)),base.duration-.001)));
   scope.oninput=()=>{
     clear(); indices=[]; list.replaceChildren(); bank.value=''; el('count').textContent='';
@@ -199,6 +205,9 @@ export function openModeDesk({original,base,selection,key,at,camera,music,check}
   bank.onchange=()=>{if (bank.value) {scope.value=bank.value; select();}};
   filter.oninput=()=>{if (indices.length && modes.selection===scope.value) catalog();};
   unit.onchange=()=>run();
+  budget.oninput=()=>{clear();status('Press Enter or leave the field to check this slot limit.');};
+  budget.onchange=()=>run();
+  precision.onchange=()=>run();
   time.oninput=()=>{clear(); status('Press Enter or leave the field to rehearse.');};
   time.onchange=()=>run();
   time.onkeydown=e=>{if (e.key==='Enter') time.blur();};

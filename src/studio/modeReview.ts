@@ -72,6 +72,7 @@ export type ModeReview = {
   universesBefore: number;
   universesAfter: number | null;
   conflicts: number;
+  fineLost: string[];
   program: ReturnType<typeof programImpact>;
   groups: ModeGroup[];
   omittedGroups: number;
@@ -520,6 +521,7 @@ export function reviewMode(
     beforeChannels, afterChannels: after ? afterChannels : null,
     universesBefore: before.universes.length,
     universesAfter: after && after.rows.every((r) => r.spans.length) ? after.universes.length : null,
+    fineLost: [...new Set(sorted.flatMap(g=>g.fineLost))],
     conflicts, program, groups: sorted.slice(0, 8), omittedGroups: Math.max(0, sorted.length - 8),
     rows: visible, omittedRows: rows.length - visible.length, warnings: [...warnings].slice(-12),
   });

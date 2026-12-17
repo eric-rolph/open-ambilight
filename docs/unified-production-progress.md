@@ -14,6 +14,14 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 22 · Fixture changes after a rescore
+
+- [Compare modes](show-assistant.md#compare-fixture-modes) and the [MCP server](studio-mcp.md#rehearse-a-fixture-substitution) share a check of the full patch, home positions, programming, wheel positions, fine controls and occupied slots. The stage rehearsal uses the original enable states. A proposal keeps addresses and mutes changed fixtures. The older factory reset command requires operator confirmation in Studio.
+- On Nightfall, changing 96 Rivale fixtures to Standard saved 2,208 slots. Returning them to Extended restored the footprint and cue programming. Both substitutions kept all 400 start addresses. Tests compared encoded rows on 50 compatible factory-mode pairs. Inserted cues, marks and new fixture IDs survived parent and child draft replay.
+- Two 400-fixture rehearsals used Showcase and a saved MVR practice revision. Four editable versions per project covered two musical directions around a twelve-head substitution. Fresh MCP sessions reloaded the versions and independent final drafts. The practice revision rejected five changes to operator protections. Simulated front and pixel views sampled one moment. The muted result correctly blocked output startup.
+- A local Qwen3-VL 2B client chose correctly twice in six attempts with raw reports. Given engine recommendations from explicit limits, it matched all six decisions on the same three briefs in two orders. Two accepted proposals required operator review. This measures a constrained client. General interpretation of free text and autonomous artistic judgment are still open.
+- Manual and linked Chrome checks included a rotating gobo, a locked cue, simulated DMX, before-and-after renders, approval, exact Undo and Redo. No physical changeover, independent host, native CAD editor return or optical measurement was tested here.
+
 ## Cycle 21 - Color direction across cameras
 
 - [Audition colors](show-assistant.md#audition-colors) and [MCP](studio-mcp.md#audition-a-color-direction) test a palette against the active cue with a per-sample screen brightness limit. The measurement uses [Oklab](https://bottosson.github.io/posts/oklab/) and an artistic warm-to-cool axis. The operator can compare, edit or decline the proposal.

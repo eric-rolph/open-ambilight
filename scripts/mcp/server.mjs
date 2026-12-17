@@ -174,6 +174,10 @@ tool('rehearse_output', 'Compare simulated output and patch over one frame, a pr
   });
 const modeSelection = z.string().trim().min(1).max(192).regex(/^[\d, -]+$/)
   .describe('One-based fixture numbers and ranges, such as 1,4-8. Inspect fixtures first.');
+const modeLimits = {
+  maxSlots:index.max(16777216).optional().describe('Maximum occupied DMX slots across the entire selection.'),
+  keepFine:z.boolean().optional().describe('Reject any reduction in fine control resolution.'),
+};
 async function modeReport(args, signal, session, progress) {
   const { job, finish } = session.startMode(args);
   const { runRehearsal } = await import('./rehearsal.mjs');
@@ -182,19 +186,20 @@ async function modeReport(args, signal, session, progress) {
   return finish(data);
 }
 tool('inspect_modes',
-  'List factory modes for a selection. Include key for full compatibility, lost precision and programming checks. Add time to compare encoded controls in isolation at a cue-relative tick. See command_guide topic modes.',
-  { ...view, selection:modeSelection, key:z.string().min(1).max(64).optional(), time:z.number().nonnegative().optional(),
+  'List factory modes. For the smallest eligible mode or a decline, omit key and set maxSlots or keepFine. Pass the same limits when proposing. Include key for full compatibility, lost precision and programming checks. Add time to compare encoded controls in isolation at a cue-relative tick. See command_guide topic modes.',
+  { ...view, ...modeLimits, selection:modeSelection, key:z.string().min(1).max(64).optional(), time:z.number().nonnegative().optional(),
     fixture:index.optional().describe('Limit controls to one changing fixture in this selection.'),
     start:index.optional(), count:index.max(25).optional() },
   (args,signal,session,progress) => {
     if (args.key !== undefined) return modeReport(args,signal,session,progress);
     if (args.time !== undefined || args.fixture !== undefined || args.start !== undefined || args.count !== undefined)
       throw Error('Include a factory key to check the selection.');
+    if (args.maxSlots!==undefined || args.keepFine!==undefined) return modeReport(args,signal,session,progress);
     return session.modes(args);
   });
 tool('propose_substitution',
   'Check the full patch, programmed wheel positions, recipes and a sample time. Propose one editable mode substitution only on success. Keep addresses and mute changed fixtures. No automatic repatching or output.',
-  { ...draft, selection:modeSelection, key:z.string().min(1).max(64), time:z.number().nonnegative() },
+  { ...draft, ...modeLimits, selection:modeSelection, key:z.string().min(1).max(64), time:z.number().nonnegative() },
   ({parent,...args},signal,session,progress) => modeReport({...args,id:parent},signal,session,progress), false);
 tool('inspect_optics', 'Trace one fixture through the offline score. Returns gobo and prism menus, tracking sources, encoded selector and drive bytes and software readback. Compare by stable ID. Omit both IDs for the source. No hardware or live playbacks.',
   { ...view, against: id.optional().describe('Omit to compare with source. Otherwise use another existing draft ID.'),

@@ -1,9 +1,11 @@
+import { fixtureNumbers } from './model';
 import { serializeTourShow } from './tourShow';
 import { resolveSequence } from './executors';
 import { connectionLabel } from './modelConnection';
 import './assistant.css';
 import { linkPanel } from './linkPanel';
 import { isLauncher } from './audio';
+import { parseModeLine, type ModeChoice } from './modeLimits';
 import { openModeDesk } from './modeDesk';
 import { verifyModeDraft } from './modeSelection';
 import { openColorDesk } from './colorDesk';
@@ -628,7 +630,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
         changed('set') ? stepCount(changed('set'), 'piece') : '',
         changed('show') ? 'Show settings' : '',
       ].filter(Boolean);
-      const revision = /^fixtures\s+([\d, -]+)\s+substitute\s+([\w-]+)$/i.exec(result.steps.at(-1)?.line ?? '');
+      const revision = parseModeLine(result.steps.at(-1)?.line);
       area.innerHTML = `<div class="sa-field"><h3>Review changes</h3>${revision ? button('mode-review','Review mode','Cable') : ''}${button('revise', 'Edit steps', 'SquarePen')}</div>
        ${
          changed('executor') || result.steps.some((s) => s.executor) || result.changes.some((c) => c.executor)
@@ -742,7 +744,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
           }
         }
       };
-      if (revision) action('mode-review').onclick = () => compareModes(revision[1],revision[2]);
+      if (revision) action('mode-review').onclick = () => compareModes(revision);
       action('revise').onclick = () => edit();
       area
         .querySelectorAll<HTMLButtonElement>('[data-edit-step]')
@@ -1276,7 +1278,8 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       },
     });
   };
-  function compareModes(selection?:string,key?:string) {
+  function compareModes(choice?:ModeChoice) {
+    const {key,selection,maxSlots,keepFine}=choice??{};
     if (controller || (!plan && lines.value.trim())) return lightStatus('Finish or preview the current draft first.', true);
     const initial=plan, previous=lines.value, generation=editGeneration;
     const latest=initial?.steps.findLast(step=>step.fixtureIndex!==undefined);
@@ -1293,7 +1296,9 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       stamp=0;
       transport();
       openModeDesk({
-        original:show,base,selection:selection??String(base.fixtures[fixture-1]?fixture:1),key,
+        original:show,base,selection:selection && !/^\d/.test(selection)
+          ? fixtureNumbers(base.fixtures.filter(f=>selection==='all'||f.group===selection).map(f=>f.id),base.fixtures).replaceAll(' ','')
+          : selection??String(base.fixtures[fixture-1]?fixture:1),key,maxSlots,keepFine,
         at,camera:camera.value,music,
         check(choice,line) {
           current();

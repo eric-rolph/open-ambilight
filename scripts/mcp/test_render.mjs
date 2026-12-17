@@ -162,7 +162,7 @@ test('fixture mode comparison keeps simulation isolated from the actual muted pr
   const { revision } = await call('inspect_show');
   const original = await call('propose_edit',{revision,name:'Spin',lines:['cue 7 fixture 1-8 indexedgobo 2@reverse25 only']});
   const {draft,sample} = await call('propose_substitution',{revision,name:'Compact',selection:'1-8',
-    key:'rivale-42',time:31,parent:original.id});
+    key:'rivale-42',time:31,maxSlots:336,parent:original.id});
   const args = {id:draft.id,against:original.id,times:[sample.time],replayFrom:sample.history.start,camera:'pixels'};
   await call(render,{...args,modePreview:true,against:undefined},/exact parent/);
   const on=await call(render,{...args,modePreview:true});

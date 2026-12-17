@@ -165,6 +165,23 @@ describe('profile substitution through the editable planner', () => {
     expect(show.fixtures[0]).toMatchObject({ enabled: false, personality: { catalog: 'rogue-r2x-wash-54-ms' } });
   });
 
+  it('enforces resolution and total slot limits when editing or replaying an approved draft', () => {
+    const s=rig(['rivale-65','rivale-42']);
+    const line='fixtures 1-2 substitute rivale-42 slots ';
+    const parent=agentDraft(s,{lines:[line+'84']},'test');
+    const restored=replayEdit(s,parent.draft,'test');
+    expect(restored.plan.show).toEqual(parent.plan.show);
+    expect(restored.plan.show.fixtures[1]).toEqual(s.fixtures[1]);
+    expect(restored.plan.steps[0].detail).toContain('limit 84 slots');
+    expect(()=>buildPlan(s,position,line+'83')).toThrow(/84 slots/);
+    expect(()=>buildPlan(s,position,line+'84 fine')).toThrow(/Fine control required/);
+    expect(()=>buildPlan(s,position,line+'0')).toThrow(/substitute KEY/);
+    expect(()=>buildPlan(s,position,line+'1.5')).toThrow(/substitute KEY/);
+    expect(()=>buildPlan(s,position,line+'99999999')).toThrow(/whole slot limit/);
+    expect(buildPlan(rig(['rivale-42']),position,'fixtures all substitute rivale-65 fine').steps[0].detail)
+      .toContain('keep fine controls');
+  });
+
   it('rejects invalid or incompatible multi-edits atomically and keeps automatic repacking exclusive to swap', () => {
     const s = rig(['rivale-42', 'rivale-42']);
     s.fixtures[1].dmxChannel = 43;
