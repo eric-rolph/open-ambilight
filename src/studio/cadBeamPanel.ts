@@ -1,3 +1,4 @@
+import { fitBeams, deckPoint, outsideDeck, type Area } from './cadBeamView';
 import { paceMarkup } from './cadBeamPacePanel';
 import { zoomDemand } from './cadBeamPace';
 import { spareId } from './cadSpare';
@@ -86,30 +87,10 @@ function describe(spot: BeamSpot) {
         : '')
   );
 }
-type Area = { left: number; front: number; width: number; depth: number };
-function fitBeams(width: number, depth: number, a: BeamSpot, b: BeamSpot): Area {
-  if (!a.hit || !b.hit) return { left: 0, front: 0, width, depth };
-  const margin = 1.4 * Math.max(0.25, a.ellipse?.length ?? 0, b.ellipse?.length ?? 0);
-  const zoom = Math.max(
-    1,
-    Math.min(
-      10,
-      width / (Math.abs(a.hit.x - b.hit.x) + margin),
-      depth / (Math.abs(a.hit.depth - b.hit.depth) + margin),
-    ),
-  );
-  const center = (x: number, y: number, size: number) =>
-    Math.max(0, Math.min((x + y - size / zoom) / 2, size - size / zoom));
-  return {
-    left: center(a.hit.x, b.hit.x, width),
-    front: center(a.hit.depth, b.hit.depth, depth),
-    width: width / zoom,
-    depth: depth / zoom,
-  };
-}
 function drawPlan(
   canvas: HTMLCanvasElement,
-  { width, depth, left, front }: Area,
+  area: Area,
+  deck: Pick<Area, 'width' | 'depth'>,
   a: BeamSpot,
   b: BeamSpot,
   mark?: Point,
@@ -118,6 +99,7 @@ function drawPlan(
   path?: BeamKey[],
   selected = 0,
 ) {
+  const { width, depth, left, front } = area;
   const g = canvas.getContext('2d')!;
   const w = canvas.width,
     h = canvas.height;
@@ -141,6 +123,15 @@ function drawPlan(
   for (let i = Math.ceil(front / pitch) * pitch; i < front + depth; i += pitch) {
     const y = h - (i - front) * sy;
     line(0, y, w, y);
+  }
+  // Show the extrapolated outline, but darken the space beyond the deck.
+  const edge = outsideDeck(deck, area);
+  if (edge) {
+    g.fillStyle = '#3c273d';
+    g.beginPath();
+    g.rect(0, 0, w, h);
+    g.rect(-left * sx, h - (deck.depth - front) * sy, deck.width * sx, deck.depth * sy);
+    g.fill('evenodd');
   }
   function envelope({ ellipse: e, strike, shadow }: BeamSpot, color: string) {
     if (!e) return;
@@ -168,6 +159,11 @@ function drawPlan(
     g.setLineDash([12, 9]);
     envelope(draft, gold);
     g.restore();
+  }
+  if (edge) {
+    g.strokeStyle = '#ffb7ca';
+    g.lineWidth = 2;
+    g.strokeRect(-left * sx, h - (deck.depth - front) * sy, deck.width * sx, deck.depth * sy);
   }
   if (a.hit && b.hit) {
     g.setLineDash([8, 6]);
@@ -638,12 +634,14 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     review.draft(!!eligible && !same && (!!x.value || !!depth.value || !!size.value));
     button('nearby').hidden = button('nearby').disabled = !obstruction;
     canvas.classList.toggle('aimable', eligible);
-    const fit = fitBeams(width, d, a, b);
+    const deck = view.after.venue;
+    const fit = fitBeams(deck, a, b, draft);
     const framePath = !!(crop && path.keys?.every((k) => Number.isFinite(k.x) && Number.isFinite(k.depth)));
     button('crop').hidden = !path.keys;
     button('crop').setAttribute('aria-pressed', String(framePath));
     button('crop').textContent = framePath ? 'Show beams' : 'Frame path';
-    const close = zoom && fit.width < width;
+    const detail = fit.width !== width || fit.left !== 0 || fit.front !== 0;
+    const close = zoom && detail;
     area = close ? fit : { left: 0, front: 0, width, depth: d };
     if (framePath && path.keys) {
       const xs = path.keys.map((k) => k.x),
@@ -664,7 +662,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     }
     if (dragArea) area = dragArea;
     button('fit').hidden = framePath;
-    button('fit').disabled = !zoom && fit.width === width;
+    button('fit').disabled = !zoom && !detail;
     button('fit').setAttribute('aria-pressed', String(zoom));
     button('fit').textContent = zoom ? 'Full deck' : 'Zoom to beams';
     el('corner').textContent =
@@ -676,6 +674,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     // Keep the clean beam view until framing or editing that path again.
     const visiblePath = framePath || !same ? path.keys : undefined;
     el('note').textContent =
+      (outsideDeck(deck, area) ? 'Pink line marks the deck edge. The shaded area is off stage. ' : '') +
       (visiblePath
         ? 'Gold line connects the marks. Select a dot to edit or drag it. '
         : path.keys
@@ -697,6 +696,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     drawPlan(
       canvas,
       area,
+      deck,
       a,
       b,
       same && !visiblePath ? undefined : mark,
@@ -739,12 +739,10 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
   function drag(e: PointerEvent) {
     if (!eligible || !view || !canvas.hasPointerCapture(e.pointerId)) return;
     const r = canvas.getBoundingClientRect();
-    const clip = (n: number) => Math.max(0, Math.min(1, n));
     director.reset();
-    setMark({
-      x: area.left + clip((e.clientX - r.left) / r.width) * area.width,
-      depth: area.front + clip((r.bottom - e.clientY) / r.height) * area.depth,
-    });
+    setMark(
+      deckPoint(view.after.venue, area, (e.clientX - r.left) / r.width, (r.bottom - e.clientY) / r.height),
+    );
     paint();
   }
   canvas.onpointerdown = (e) => {
