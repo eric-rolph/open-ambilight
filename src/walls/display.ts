@@ -31,9 +31,10 @@ export class Display {
   private last?: Frame['source'];
   private lastTime = -1;
   private panels?: { buffer: WebGLBuffer; vao: WebGLVertexArrayObject };
-  constructor(private gl: GL, stage = false) {
-    this.pass = new Pass(gl, 'Wall surface', stage ? vertex : feed,
-      (stage ? '#define STAGE\n' : '') + fragment);
+  constructor(private gl: GL, stage: boolean | { emitterVertex: string } = false) {
+    const cells = typeof stage === 'object';
+    this.pass = new Pass(gl, 'Wall surface', cells ? stage.emitterVertex : stage ? vertex : feed,
+      (cells ? '#define EMITTERS\n' : stage ? '#define STAGE\n' : '') + fragment);
     this.texture = gl.createTexture()!;
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
@@ -43,7 +44,8 @@ export class Display {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   }
-  draw(f: Frame, camera?: Camera, w = 0, h = 0, venue?: Venue, arena = false) {
+  /** Stage, clean feed and offline LED projection share the exact same uniforms. */
+  prepare(f: Frame) {
     const gl = this.gl, p = this.pass.use();
     const color = (name: string, value: string) => {
       const rgb = parseInt(value.slice(1), 16);
@@ -71,14 +73,15 @@ export class Display {
     p.int('mesh', +f.mesh);
     p.texture('media', 7, this.texture);
     const src = f.source;
-    const video = src instanceof HTMLVideoElement ? src : undefined;
+    const video = typeof HTMLVideoElement !== 'undefined' && src instanceof HTMLVideoElement ? src : undefined;
     if (f.rgb) {
       const { width, height, data } = f.rgb;
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
       this.last = undefined;
     } else if (src && (!video || video.readyState >= 2)) {
       const time = video?.currentTime ?? 0;
-      if (src !== this.last || time !== this.lastTime || video?.paused || src instanceof HTMLCanvasElement) {
+      if (src !== this.last || time !== this.lastTime || video?.paused ||
+          (typeof HTMLCanvasElement !== 'undefined' && src instanceof HTMLCanvasElement)) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
         this.last = src;
         this.lastTime = time;
@@ -89,6 +92,10 @@ export class Display {
       this.last = undefined;
     }
     p.float('sourceMix', src && this.last === src ? f.mix / 100 : 0);
+    return p;
+  }
+  draw(f: Frame, camera?: Camera, w = 0, h = 0, venue?: Venue, arena = false) {
+    const gl = this.gl, p = this.prepare(f);
     if (camera) {
       p.camera(camera, venue ?? study, w, h);
       p.int('usePlot', f.plot ? 1 : 0);

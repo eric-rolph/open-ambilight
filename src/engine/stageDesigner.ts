@@ -7,6 +7,7 @@ import {
   StageGroupRole,
 } from '../types';
 import { clamp01, hexToRgb } from './math';
+import { matrixColumn, matrixGrid } from './matrixWiring';
 import { CONCERT_PALETTES } from './concertRig';
 
 export interface LedCoord2D {
@@ -196,13 +197,11 @@ export function computeFixtureLedCoords(fixture: import('../types').ProjectedFix
   }
 
   if (fixture.kind === 'matrix') {
-    const cols = Math.max(2, Math.round(Math.sqrt(n * (fixture.width / Math.max(0.05, fixture.height)))));
-    const rows = Math.max(1, Math.ceil(n / cols));
+    const { columns: cols, rows } = matrixGrid(fixture, n);
     const coords: LedCoord2D[] = [];
     for (let i = 0; i < n; i++) {
       const r = Math.floor(i / cols);
-      const cRaw = i % cols;
-      const c = r % 2 === 1 ? cols - 1 - cRaw : cRaw; // Serpentine LED matrix wiring
+      const c = matrixColumn(i, cols);
       const dx = cols > 1 ? (c / (cols - 1) - 0.5) * fixture.width : 0;
       const dy = rows > 1 ? (r / (rows - 1) - 0.5) * fixture.height : 0;
       coords.push(rotatePt(dx, dy));

@@ -614,6 +614,10 @@ void main(){
     if(maskMode==1 && (abs(p.x)<.13 || (abs(p.x)>.62 && abs(p.x)<.75))) color=vec3(0.);
     if(maskMode==2) color*=smoothstep(.16,.4,length(p*vec2(1.,.83)+vec2(0.,.24)));
     base=vec4(clamp(color*gain*(1.+.15*m.x*(1.-sourceMix)),0.,1.),1.);
+#ifdef EMITTERS
+    // Black beyond the authored image. Keep derivatives continuous at its edge.
+    if(any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) base=vec4(0.,0.,0.,1.);
+#endif
 #ifdef STAGE
     base.rgb*=tileLevel*(1.-seam);
 #endif
