@@ -132,6 +132,8 @@ function describe(f: Fixture): ModeSummary {
   };
 }
 
+export { describe as describeFixtureMode, compare as compareFixtureModes };
+
 export function summaryOfMode(p: Personality): ModeSummary {
   return describe(specimen(p));
 }
@@ -147,8 +149,7 @@ function missingSlots(from: Fixture, to: Fixture) {
   });
 }
 
-function compare(f: Fixture, sample: Fixture | null, target: ModeSummary | null): ModeGroup {
-  const source = describe(f);
+function compare(f: Fixture, sample: Fixture | null, target: ModeSummary | null, source = describe(f)): ModeGroup {
   // A chart key can outlive revisions of its optics. Substitution skips
   // an identical key and therefore cannot upgrade such a saved map.
   if (source.key && target?.key === source.key) { sample = null; target = null; }
