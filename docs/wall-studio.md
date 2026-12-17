@@ -2,9 +2,19 @@
 
 Use [Signals](signals.md) to rehearse touch, musical, MIDI and local OSC control over the wall.
 
-**Design and validation plan · 13 December 2026**
+## Edit video against the lighting cues
 
-For editable output to patched LEDs, use [Studio → Assistant → Pixel design](show-assistant.md#pixel-design). [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint) maps a local AI draft to 128 tiles. These cues override demo video for the selected passage. **Use layers** restores the prior rendering. Wall Studio edits remain a separate video rehearsal.
+[Open the first drop](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase&panel=wallTrack&at=31.15) or choose **Wall** beside **FX** in Design. The upper lane shows lighting cues. The lower lane shows shots. The waveform scrubs both. Choose **Loop this shot** and turn on monitoring to hear the music. Start with the master muted if you need a silent rehearsal.
+
+1. Choose **Wall only** and try `Crown, teal and amber` under **Direct the wall**. The arrow runs a local command. The launcher also offers an AI draft. It asks before sending multiple batches.
+2. At the same playhead position, switch between **Original** and **Draft**. Check the result from the front and an audience angle. A generator can look very different behind the beams.
+3. Set **Brightness** to 75%. Hand adjustments pin the shot. Choose **Cinematic**, then **Redraft all**. The first-drop shot stays put. The status counts this pass separately from all changes since opening the editor.
+4. **Split here** keeps source time continuous. **Snap to beat** moves a start to the nearest project beat. A pin protects both edges, including its exit into the next shot. Release it before moving that boundary. **Cut** is instant, **Dip** fades out and back in, and **Fade to hit** fades out then enters at full level.
+5. Choose **Apply track**. Select a shot in the new ribbon to edit it again. One project undo rolls back the whole approval. Use **Import & export** for [wall files and editorial timelines](wall-interchange.md).
+
+A matching file drives custom visuals from the kick, low and upper bands. Nightfall uses its aligned stem analysis. Without matching audio, the editor can still show the saved cuts. The wall monitor mutes flashes. The stage respects blackouts and programmed matrix content. Source slots use fallback generators until relinked in Wall Studio.
+
+For editable output to patched LEDs, use [Studio → Assistant → Pixel design](show-assistant.md#pixel-design). [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint) maps a local AI draft to 128 tiles. These cues override demo video for the selected passage. **Use layers** restores the prior rendering. Saved video cuts affect the stage visualization. They do not create physical LED output.
 
 [Open the Nightfall experiment](https://eric-rolph.github.io/open-ambilight/walls.html) · [Existing Red Rocks studies](red-rocks.md) · [Edit the rig](stage-geometry.md) · [Release limits](production-readiness.md)
 
@@ -36,7 +46,7 @@ Pattern motion uses elapsed source beats, including the source in point, playbac
 2. Pick **Concert**, **Cinematic** or **Club**. **Keep cuts** preserves the existing timing. **Follow phrases** and **Fast cuts** can replace earlier automatic subdivisions with new boundaries on musical changes and strong attacks. Select **Redraft** for the whole arrangement or **Retry** to change one unpinned cue. These choices apply in Script mode.
 3. Select a decision or a colored strip. The musical readout describes the section and relative signal levels. Zoom from Fit to 32× to inspect short cuts. Use **Split here**, edit the start or source in point in seconds, rename the cue, choose a cut or dip, and check laser patterns in **3D stage**. Delete extends the preceding shot. The first shot starts at zero. Manual changes to a look pin it. Select **Pinned** to release it. The list holds 512 cues and the history holds 50 edits.
 4. For media, load sources first. **Use deck clips** lets the Director use images and looping video. It samples a small frame locally, ranks brightness, color and motion type against the music, and avoids repeating the same slot when possible. Live feeds require a manual choice. Use **Wall source** to assign the current shot yourself. Each clip loops from its source in point relative to the cut. The generator stays available beneath the media.
-5. [Rehearse in Studio](https://eric-rolph.github.io/open-ambilight/?show=nightfall&cut=club&at=31). Open the GPU rendering panel and select **Club cut**, **Open edit**, **Scenery** or **Patterns**. This Nightfall preview uses generators, masks, flash decisions and simulated lasers. Media slots fall back to their generator. The preview is temporary and leaves the project, device frame and original show effects intact. Keep the native score for further editing.
+5. [Rehearse in Studio](https://eric-rolph.github.io/open-ambilight/?show=nightfall&cut=club&at=31). Open the GPU rendering panel and select **Club cut**, **Open edit**, **Scenery** or **Patterns**. This Nightfall preview uses generators, masks, flash decisions and simulated lasers. Media slots fall back to their generator. Choose **Review & save this preview** to take the temporary cut into the editor. Only **Apply track** stores it with the project. Keep the native score for further editing.
 
 ### Script, live operation and recording
 

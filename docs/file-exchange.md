@@ -45,7 +45,7 @@ The file readers work locally. Treat copies as private. They can contain unrelat
 | [Ableton Live](ableton-exchange.md) | ALS arrangement locators | Update or add locators in a set copy | Constant tempo, aligned song start, unique names or numbered cues. |
 | [xLights and Falcon Player](fseq-rehearsal.md) | FSEQ v1/v2 rendered channels, including supported sparse or compressed data | Full timeline, excerpt or file range as dense v2 | Check absolute slots, step through the rig or capture levels and colors into one cue. No original effect layers. |
 | [xLights](xlights-exchange.md) | XSQ timing track | Append one timing track to a sequence copy | Cue starts must fit the sequence grid. Effects remain in xLights. |
-| [Wall Studio](wall-interchange.md) | Wall score, OTIO or CMX 3600 EDL in [Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html?panel=direct) | Wall score, OTIO and CMX 3600 at six rates | One continuous track of cuts. Relink sources. Keep the native score for procedural looks. |
+| [Wall Studio](wall-interchange.md) | Wall score, OTIO or CMX 3600 EDL in [Studio → Wall](wall-studio.md#edit-video-against-the-lighting-cues) or [Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html?panel=direct) | Wall score, OTIO and CMX 3600 at six rates | One continuous track of cuts. Relink sources. Keep the native score for procedural looks. |
 | [Simulated effects](production-exchange.md) | Studio FX OTIO via Production exchange | FX OTIO, marker MIDI, CSV, WebVTT | Keep Studio metadata for returning edits. This OTIO timeline is separate from the video wall. |
 
 ## Prepare a touring plot

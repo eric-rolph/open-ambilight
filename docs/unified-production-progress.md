@@ -20,6 +20,14 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 42 · Video wall on the show clock
+
+- In [Video wall](wall-studio.md#edit-video-against-the-lighting-cues), compare the generator and stage at one playhead, pin a hand edit, apply a complete draft and undo it. A Nightfall recording exercise changed Vault to a teal and amber Crown, set brightness to 75% and kept it through a cinematic redraft of the other eight shots. Saving the production changed only the wall score.
+- [Chrome rehearsal](../scripts/smoke_wall_track.py) checked an Assistant draft, A/B pixels, undo, redo, native reopen, JSON, CMX, OTIO, approval and rejection of a conflicting edit. [GPU palette tests](../scripts/smoke_wall_palette.py) checked 16 looks on the feed and on stage. All 32 reference renders kept their original hashes. The stage still gives programmed matrix data priority.
+- [AI direction](../scripts/check_wall_direction.py) used Qwen2.5 3B Instruct in LM Studio. It processed 61 unlocked shots in three batches in 12.54 seconds. It tended to repeat silver. Explicitly requested looks and colors at musical entrances and the ending are enforced by the application. The launcher holds the complete draft for review.
+- [Production exchange](../scripts/check_project_wall.py) exercised the 400-fixture rig, 101 universes, 62 video cuts and six source slots. Independent OTIO and CMX readers recovered the cuts. The simulated lighting output matched across all 7,309 frames after an external shot rename. The production build and isolated local browser checks passed.
+- This exercise covers visual rehearsal and files. Media relinking, commercial editor reloads, hosted models, multi-host failover and physical delivery remain separate qualifications. No projector, laser, pyrotechnic or other physical output was enabled.
+
 ## Cycle 41 · Rehearse the next hit
 
 - [Zoom arrivals](mvr-comparison.md#check-a-lens-at-the-hit) now compare the real-time player's requested and driven angles across earlier cues, recorded takes and interrupted fades. The stage can display the sampled motor frame. Zoom-only marks count as edits and can be applied alone. Timing uses the measured Nightfall analysis on a matched show. Explicit check and fit phrases run locally.
