@@ -286,7 +286,16 @@ def run(page, base, evidence, small):
     for field, length in (('x', 'width'), ('depth', 'depth')):
         value = float(q('#mi-beam-' + field).input_value())
         assert abs(value - venue[length] / 2) < .2, (field, value)
-    expect(q('#mi-beam-hold')).to_be_enabled()
+    if small:
+        expect(q('#mi-beam-hold')).to_be_enabled()
+    else:
+        # The tour has an actual 80 cm riser over the center deck mark.
+        expect(q('#mi-beam-hold')).to_be_disabled()
+        expect(q('#mi-beam-angles')).to_contain_text('Tour · Artist riser at 0.80 m')
+        expect(q('#mi-beam-nearby')).to_be_enabled()
+        deck.click(position={'x': deck.bounding_box()['width'] * .27,
+                             'y': deck.bounding_box()['height'] * .70})
+        expect(q('#mi-beam-hold')).to_be_enabled()
     q('#mi-beam-x').fill(str(venue['width'] + 1))
     expect(q('#mi-beam-hold')).to_be_disabled()
     q('#mi-beam-match').click()

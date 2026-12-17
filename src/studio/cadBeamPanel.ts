@@ -1,6 +1,8 @@
 import { beamDirection, directionMarkup } from './beamDirection';
 import { activeBeamTransfers, aimHoldIssue, holdOptics, widthHoldIssue } from './cadAimHold';
-import { beamRig, beamSpot, deckAim, deckZoom, type BeamSpot } from './cadBeam';
+import { cueScan, scanMarkup } from './cadBeamScanPanel';
+import type { TraceMusicData } from './outputTrace';
+import { BeamObstruction, nearbyMark, beamRig, beamSpot, deckAim, deckZoom, type BeamSpot } from './cadBeam';
 import type { CadAdaptation } from './cadAdapt';
 import type { CadCue } from './mvrCadChoreography';
 import type { Frame } from './engine';
@@ -38,7 +40,7 @@ const template = `<summary>Beam positions <span id="mi-beam-summary"></span></su
 <label>X from left (m)<input id="mi-beam-x" type="number" step="any" min="0" inputmode="decimal"></label>
 <label>Depth (m)<input id="mi-beam-depth" type="number" step="any" min="0" inputmode="decimal"></label>
 <button id="mi-beam-match" type="button" class="box">Match original</button></div>
-<small id="mi-beam-angles"></small>
+<div class="bm-actions"><small id="mi-beam-angles" role="status"></small><button type="button" id="mi-beam-nearby" hidden class="box">Find nearby mark</button></div>
 <div class="bm-fields">
 <label>Beam Ø (m)<input id="mi-beam-diameter" type="number" step="any" min="0" inputmode="decimal" placeholder="Follow cue" aria-describedby="mi-beam-size-note"></label>
 <button id="mi-beam-match-size" type="button" class="box">Match width</button>
@@ -51,14 +53,27 @@ ${directionMarkup}
 </div>
 </div>
 </div>
-<small id="mi-beam-note">Estimated beam axes and envelopes before channel rounding. Check fades, obstructions and actual focus on site.</small>`;
+<small id="mi-beam-note">Estimated beam axes and envelopes before channel rounding. Check fades, obstructions and actual focus on site.</small>${scanMarkup}`;
 
 function describe(spot: BeamSpot) {
   if (!spot.hit) return spot.state + (spot.note ? ' · ' + spot.note : '');
+  const shadowNames = [...(new Set(spot.shadow?.hits.map((h) => h.name)) ?? [])];
   return (
     `${spot.hit.x.toFixed(2)}, ${spot.hit.depth.toFixed(2)} m` +
     (spot.diameter !== undefined ? ` · Ø ${spot.diameter.toFixed(2)} m` : '') +
-    (spot.clipped ? ' · clipped' : '')
+    (spot.clipped ? ' · clipped' : '') +
+    (spot.strike
+      ? ' · Blocked by ' + spot.strike.name + ' at ' + spot.strike.point[1].toFixed(2) + ' m'
+      : spot.shadow?.hits.length
+        ? ' · Shadow from ' +
+          shadowNames[0] +
+          (shadowNames.length > 1 ? ' + ' + (shadowNames.length - 1) : '') +
+          ' (' +
+          spot.shadow.hits.length +
+          '/' +
+          spot.shadow.tested +
+          ')'
+        : '')
   );
 }
 type Area = { left: number; front: number; width: number; depth: number };
@@ -89,6 +104,7 @@ function drawPlan(
   b: BeamSpot,
   mark?: Point,
   draft?: BeamSpot,
+  obstruction?: Point,
 ) {
   const g = canvas.getContext('2d')!;
   const w = canvas.width,
@@ -114,16 +130,24 @@ function drawPlan(
     const y = h - (i - front) * sy;
     line(0, y, w, y);
   }
-  function envelope({ ellipse: e }: BeamSpot, color: string) {
+  function envelope({ ellipse: e, strike, shadow }: BeamSpot, color: string) {
     if (!e) return;
     const [x, y] = xy(e);
     g.strokeStyle = color;
     g.lineWidth = 3;
-    g.fillStyle = color + '23';
+    g.save();
+    g.fillStyle = color + (strike ? '0b' : '23');
+    if (strike) g.setLineDash([9, 9]);
     g.beginPath();
     g.ellipse(x, y, (e.length * sx) / 2, (e.width * sy) / 2, -e.angle, 0, Math.PI * 2);
     g.fill();
     g.stroke();
+    g.restore();
+    g.fillStyle = '#ffc979';
+    for (const p of shadow?.hits ?? []) {
+      const [u, v] = xy(p);
+      g.fillRect(u - 3, v - 3, 6, 6);
+    }
   }
   envelope(a, violet);
   envelope(b, mint);
@@ -155,6 +179,19 @@ function drawPlan(
     g.fillRect(-7, -7, 14, 14);
     g.restore();
   }
+  for (const p of [a.strike && a.hit, b.strike && b.hit, obstruction]) {
+    if (!p) continue;
+    const [x, y] = xy(p);
+    for (const [color, size] of [
+      ['#16101c', 12],
+      ['#ff827a', 6],
+    ] as const) {
+      g.lineWidth = size;
+      g.strokeStyle = color;
+      line(x - 16, y - 16, x + 16, y + 16);
+      line(x - 16, y + 16, x + 16, y - 16);
+    }
+  }
   if (mark) {
     const [x, y] = xy(mark);
     g.strokeStyle = gold;
@@ -166,10 +203,13 @@ function drawPlan(
   }
 }
 
-export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
+export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, jump: (tick: number) => void) {
   const get = <T extends HTMLElement = HTMLElement>(id: string) => host.querySelector<T>('#mi-' + id)!;
   const root = get<HTMLDetailsElement>('beam');
   root.innerHTML = template;
+  const review = cueScan(root, jump);
+  let music: TraceMusicData | undefined,
+    age = 0;
   const el = <T extends HTMLElement = HTMLElement>(id: string) => get<T>('beam-' + id);
   const button = (id: string) => el<HTMLButtonElement>(id);
   const pick = el<HTMLSelectElement>('pair'),
@@ -211,6 +251,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       : undefined;
   }
   function choose() {
+    review.clear();
     director.reset();
     chosen = pairs[pick.selectedIndex];
     if (!chosen || !view?.transfer) return;
@@ -302,6 +343,22 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     const target = saved(),
       rehearse = motor && virtual.checked;
     const step = view.row.slot !== undefined;
+    review.update(
+      !step && rehearse && music
+        ? {
+            before,
+            after: view.after,
+            music,
+            index: view.row.index,
+            source: chosen.source,
+            to: chosen.to,
+            sourceMount: previous?.heads.get(chosen.source)?.mount,
+            toMount: next.heads.get(chosen.to)?.mount,
+          }
+        : undefined,
+      locked,
+      age,
+    );
     const number = step ? '' : String(callNumber(before.cues[view.row.index], view.row.index));
     const both = a.hit && b.hit;
     el('from').textContent = '○ Original   ' + describe(a);
@@ -345,7 +402,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     button('remove').hidden = !target;
     button('remove').disabled = locked;
     button('hold').textContent = target ? 'Update target' : 'Hold for this cue';
-    let draft: BeamSpot | undefined;
+    let draft: BeamSpot | undefined, obstruction: Point | undefined;
     let mark: Point | undefined,
       hint = '';
     const p = point();
@@ -355,6 +412,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
         mark = p;
         hint = `Pan ${angles.pan.toFixed(2)}°  ·  Tilt ${angles.tilt.toFixed(2)}°`;
       } catch (e) {
+        if (e instanceof BeamObstruction) obstruction = p;
         hint = e instanceof Error ? e.message : 'Check this position.';
       }
     }
@@ -382,10 +440,14 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
         }
       }
     }
-    size.setAttribute('aria-invalid', String(!validSize && eligible));
+    for (const field of [x, depth]) field.setAttribute('aria-invalid', String(!!obstruction));
+    size.setAttribute('aria-invalid', String(!validSize && eligible && !!mark));
     el('size-note').textContent = sizeNote;
     button('hold').disabled = !mark || !!same || !validSize;
     el('angles').textContent = hint;
+    el('angles').classList.toggle('bm-blocked', !!obstruction);
+    review.draft(!!eligible && !same && (!!x.value || !!depth.value || !!size.value));
+    button('nearby').hidden = button('nearby').disabled = !obstruction;
     canvas.classList.toggle('aimable', eligible);
     const fit = fitBeams(width, d, a, b);
     const close = zoom && fit.width < width;
@@ -398,9 +460,16 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       : 'Front left · 0, 0';
     el('size').textContent = `${+area.width.toFixed(2)} × ${+area.depth.toFixed(2)} m`;
     el('note').textContent =
-      (draft?.ellipse ? 'Gold dashes preview the new width. ' : '') +
-      'Estimated beams on a flat deck. Check fades, obstructions and actual focus on site.';
-    drawPlan(canvas, area, a, b, same ? undefined : mark, draft);
+      (draft?.ellipse ? 'Gold dashes show your draft. ' : '') +
+      (a.strike || b.strike || obstruction ? 'Red × marks a blocked center. ' : '') +
+      (a.shadow?.hits.length || b.shadow?.hits.length || draft?.shadow?.hits.length
+        ? 'Amber dots show blocked samples within the full cone. '
+        : '') +
+      'Estimated on a flat deck with authored scenery only. Check focus on site.' +
+      ([...new Set([...(previous?.scenery.missing ?? []), ...next.scenery.missing])].length
+        ? ' Some scenery has no usable geometry.'
+        : '');
+    drawPlan(canvas, area, a, b, same ? undefined : mark, draft, obstruction);
   }
   function commit(remove: boolean) {
     if (
@@ -452,6 +521,22 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       paint();
     }
   };
+  button('nearby').onclick = () => {
+    if (!eligible || !next || !chosen || button('nearby').disabled) return;
+    director.reset();
+    const p = point();
+    const m = nearbyMark(next, chosen.to, p, (at) => {
+      if (p.diameter !== undefined) projected({ ...at, diameter: p.diameter });
+    });
+    if (!m) {
+      el('angles').textContent = 'No suitable sampled center within 2 m. Try a different width or position.';
+      return;
+    }
+    setMark(m);
+    paint();
+    el('angles').textContent +=
+      ' · Moved ' + Math.hypot(m.x - p.x, m.depth - p.depth).toFixed(2) + ' m. Review before holding.';
+  };
   button('match-size').onclick = () => {
     if (!eligible || issueSize || !data?.a.diameter) return;
     director.reset();
@@ -462,8 +547,8 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     const target = point();
     try {
       projected({ ...target, diameter: rounded });
-    } catch {
-      size.value = String(data.a.diameter);
+    } catch (error) {
+      if (!(error instanceof BeamObstruction)) size.value = String(data.a.diameter);
     }
     paint();
   };
@@ -491,12 +576,14 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       };
   root.ontoggle = (e) => {
     if (e.target === root) {
+      if (!root.open) review.clear();
       director.reset();
       redraw();
     }
   };
   return {
     clear() {
+      review.clear();
       director.reset();
       data = undefined;
       eligible = false;
@@ -513,8 +600,11 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
         paint();
       }
     },
-    draw(v: Comparison, a: Frame, b: Frame, motor: boolean, busy: boolean) {
+    draw(v: Comparison, a: Frame, b: Frame, motor: boolean, busy: boolean, sound?: TraceMusicData, time = 0) {
+      music = sound;
+      age = time;
       if (!v.transfer) {
+        review.clear();
         director.reset();
         view = undefined;
         eligible = false;

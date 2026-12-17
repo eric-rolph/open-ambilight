@@ -173,6 +173,34 @@ dialog.mi-panel #mi-beam {
     display: block;
     margin-top: 10px;
   }
+  & #mi-beam-review {
+    border-top: 1px solid #393e51;
+    padding-top: 10px;
+    margin-top: 10px;
+    line-height: 1.55;
+    & #mi-beam-scan-status {color:#d5dbee;}
+    & #mi-beam-scan-jump {color:#ffda97;}
+    & .bm-traces {
+      display: grid;
+      grid-template-columns: auto minmax(0,1fr);
+      align-items:center; gap: 12px;
+      font-size:12px;
+      margin: 10px 0 3px;
+    }
+    & canvas {
+      width:100%;height:40px;cursor:pointer;
+      outline:0;
+    }
+    & canvas:focus-visible {outline: 2px solid #d7c7ff;}
+    & #mi-beam-findings {
+      white-space: pre-line; overflow-wrap:anywhere;
+      margin-top: 6px;
+    }
+  }
+  & #mi-beam-nearby { color: #ffda97; }
+  & #mi-beam-unheld:not([hidden]) {display:block;color:#ffda97;padding-top:5px;}
+  & #mi-beam-angles.bm-blocked {color: #ffa494;}
+  & #mi-beam-angles { flex:1; }
   @container (max-width:680px) {
     & .bm-body {
       grid-template-columns: minmax(0, 1fr);

@@ -55,7 +55,17 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
       ? [sample?.motorBefore ?? pair?.a.motor, sample?.motorAfter ?? pair?.b.motor]
       : [sample?.before ?? pair?.a.frame, sample?.after ?? pair?.b.frame];
   }
-  const beams = beamPanel(host, before, () => draw(selection));
+  const beams = beamPanel(host, before, () => draw(selection), (tick) => {
+    if (!worker || pending || playing || !sample) return;
+    serial++;
+    pending = true;
+    step.disabled = true;
+    stage.busy(true);
+    beams.busy(true);
+    channels.clear('Replaying from cue start…');
+    message('Replaying from cue start…');
+    worker.postMessage({ kind: 'replay', tick } satisfies CadRequest);
+  });
   let transferPair: ChannelOwners | undefined;
   const effectiveOwners = () => selection ?? transferPair;
   function plot() {
@@ -76,7 +86,7 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
     const [a, b] = frames();
     if (!a || !b) return;
     const id = view.highlight;
-    transferPair = beams.draw(view, a, b, motor(), pending || playing);
+    transferPair = beams.draw(view, a, b, motor(), pending || playing, loaded, sample?.age);
     find('highlight').hidden = !!effectiveOwners();
     const visible = stage.draw({
       after: view.after, a, b, at: sample?.at ?? pair!.a.age,

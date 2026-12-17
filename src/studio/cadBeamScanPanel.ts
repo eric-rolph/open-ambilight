@@ -1,0 +1,242 @@
+import type { BeamScanInput, BeamScan, BeamScanMessage, BeamScanSide, BeamMoment } from './cadBeamScan';
+export const scanMarkup = `<section id="mi-beam-review" hidden aria-label="Whole cue rehearsal">
+<div class="bm-actions"><button id="mi-beam-scan" type="button" class="box">Scan whole cue</button>
+<span id="mi-beam-scan-status" role="status"></span>
+<button id="mi-beam-scan-jump" type="button" class="box" hidden></button>
+<button id="mi-beam-scan-save" type="button" class="box" hidden>Save report</button></div>
+<small id="mi-beam-unheld" hidden>Draft excluded. Hold the target to include it in the scan.</small>
+<div id="mi-beam-scan-result" hidden>
+<div class="bm-traces"><div>Original<br>Receiver</div><canvas width="1280" height="64" tabindex="0" role="slider" aria-label="Cue scan. Use arrow keys to review intervals" aria-valuemin="1"></canvas></div>
+<small class="bm-key">Red · blocked center　 Amber · shadow samples　 Purple · lit mismatch　 Mint · both centers reach deck　 Gray · no pair</small>
+<div id="mi-beam-findings"></div><small id="mi-beam-stats"></small></div>
+</section>`;
+function side(label: string, s: BeamScanSide) {
+  const obstacles = s.objects.filter((o) => o.strikes).map((o) => o.name);
+  const names = obstacles.slice(0, 3).join(', ') + (obstacles.length > 3 ? '…' : '');
+  const clipped = s.shaded ? ' · shadow samples in ' + s.shaded + ' frames' : '';
+  return (
+    label +
+    ' · ' +
+    s.strikes +
+    ' blocked' +
+    (names ? ' by ' + names : '') +
+    clipped +
+    ' · ' +
+    s.clear +
+    ' unblocked centers / ' +
+    s.onDeck +
+    ' on deck' +
+    (s.missing.length ? ' · ' + s.missing.length + ' pieces excluded' : '')
+  );
+}
+function problem(r: BeamScan) {
+  const first = (a?: BeamMoment, b?: BeamMoment) => (!a ? b : !b ? a : a.tick < b.tick ? a : b);
+  const strike = first(r.before.firstStrike, r.after.firstStrike);
+  const shade = first(r.before.firstShade, r.after.firstShade);
+  if (strike) return { label: 'First block', tick: strike.tick };
+  if (r.firstMismatch) return { label: 'Light mismatch', tick: r.firstMismatch.tick };
+  if (shade) return { label: 'First shadow', tick: shade.tick };
+  if (r.peakGap && r.peakGap.value > 0.001) return { label: 'Largest gap', tick: r.peakGap.tick };
+  if (r.peakDiameter && r.peakDiameter.value > 0.001)
+    return { label: 'Width difference', tick: r.peakDiameter.tick };
+  if (r.peakDrive && r.peakDrive.value > 0) return { label: 'RGB difference', tick: r.peakDrive.tick };
+}
+export function cueScan(root: HTMLElement, jump: (tick: number) => void) {
+  const el = (id: string) => root.querySelector<HTMLElement>('#mi-beam-' + id)!;
+  const review = el('review'),
+    status = el('scan-status'),
+    result = el('scan-result');
+  const scan = el('scan') as HTMLButtonElement,
+    go = el('scan-jump') as HTMLButtonElement,
+    save = el('scan-save');
+  const graph = review.querySelector('canvas')!;
+  let input: BeamScanInput | undefined, worker: Worker | undefined, report: BeamScan | undefined;
+  let age = 0,
+    locked = false;
+  function stop() {
+    worker?.terminate();
+    worker = undefined;
+    scan.textContent = 'Scan whole cue';
+  }
+  function clear() {
+    stop();
+    input = report = undefined;
+    review.hidden = result.hidden = go.hidden = save.hidden = true;
+    el('findings').textContent = el('stats').textContent = '';
+    status.textContent = 'Compare both rigs from cue start.';
+  }
+  function draw(r: BeamScan) {
+    const g = graph.getContext('2d')!,
+      w = graph.width;
+    g.clearRect(0, 0, w, 64);
+    const scale = w / r.bins.length;
+    const color = (strike: boolean, shade: boolean, both: number, mismatch: boolean) =>
+      strike ? '#ff837b' : shade ? '#ffca79' : mismatch ? '#bea6ff' : both ? '#51cdb9' : '#3e475e';
+    for (const [i, b] of r.bins.entries()) {
+      const left = Math.floor(i * scale),
+        width = Math.ceil((i + 1) * scale) - left;
+      g.fillStyle = color(b.beforeStrike, b.beforeShade, b.clearPairs, b.mismatch);
+      g.fillRect(left, 3, width, 25);
+      g.fillStyle = color(b.afterStrike, b.afterShade, b.clearPairs, b.mismatch);
+      g.fillRect(left, 36, width, 25);
+    }
+    // Use the same bin edges as the scan. With a non-integral cue
+    // length, wall time divided by duration can select the previous bin.
+    const bin = Math.max(
+      0,
+      Math.min(r.bins.length - 1, Math.floor(((age * r.rate + 1e-7) * r.bins.length) / r.frames)),
+    );
+    const x = Math.max(2, Math.min(w - 3, scale * (bin + 0.5)));
+    g.fillStyle = '#131722';
+    g.fillRect(x - 4, 0, 8, 64);
+    g.fillStyle = '#fff';
+    g.fillRect(x - 2, 0, 4, 64);
+    graph.setAttribute('aria-valuemax', String(r.bins.length));
+    graph.setAttribute('aria-valuenow', String(1 + bin));
+    graph.setAttribute('aria-valuetext', '+' + age.toFixed(3) + ' seconds');
+  }
+  function show(r: BeamScan) {
+    report = r;
+    result.hidden = save.hidden = false;
+    status.textContent = r.frames + ' frames · ' + r.rate + ' Hz · ' + r.duration.toFixed(3) + ' s';
+    const event = problem(r);
+    if (event) {
+      go.hidden = false;
+      go.disabled = locked;
+      go.textContent = event.label + ' · +' + (event.tick / r.rate).toFixed(3) + ' s';
+    }
+    el('findings').textContent = side('Original', r.before) + '\n' + side('Receiver', r.after);
+    el('stats').textContent = [
+      r.peakGap && r.meanGap !== undefined
+        ? `${r.clearPairs} comparable frames · max / mean gap ${r.peakGap.value.toFixed(3)} / ${r.meanGap.toFixed(3)} m`
+        : 'No unblocked pair on deck',
+      r.peakDiameter ? 'max Ø change ' + r.peakDiameter.value.toFixed(3) + ' m' : '',
+      r.peakDrive ? 'max RGB change ' + r.peakDrive.value.toFixed(0) + '/255' : '',
+      r.litMismatch + ' lit mismatches',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    draw(r);
+  }
+  function visit(i: number) {
+    if (!report || locked) return;
+    jump(report.bins[Math.min(report.bins.length - 1, Math.max(0, i))].tick);
+  }
+  graph.onclick = (e) => {
+    if (report) visit(Math.floor((e.offsetX / graph.clientWidth) * report.bins.length));
+  };
+  graph.onkeydown = (e) => {
+    if (!report || locked) return;
+    const i = Number(graph.getAttribute('aria-valuenow')) - 1;
+    const next = (
+      { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: report.bins.length - 1 } as Record<string, number>
+    )[e.key];
+    if (typeof next === 'number') {
+      e.preventDefault();
+      visit(next);
+    }
+  };
+  graph.onmousemove = (e) => {
+    if (!report) return;
+    const b = report.bins[Math.floor((e.offsetX / graph.clientWidth) * report.bins.length)];
+    if (b) graph.title = 'Review +' + (b.tick / report.rate).toFixed(3) + ' s · ' + b.frames + ' frame(s)';
+  };
+  go.onclick = () => {
+    const target = report && problem(report);
+    if (target && !locked) jump(target.tick);
+  };
+  save.onclick = () => {
+    if (!report || !input) return;
+    const { index, source, to } = input;
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            format: 'open-ambilight/beam-scan-1',
+            cueIndex: index,
+            source,
+            to,
+            basis:
+              'Virtual motor targets from cue entry, before channel rounding. Authored scenery, unmasked samples. RGB drive is not illuminance.',
+            ...report,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    );
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'beam-scan-' + (index + 1) + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  };
+  scan.onclick = () => {
+    if (worker) {
+      stop();
+      status.textContent = 'Scan stopped.';
+      return;
+    }
+    if (!input || locked) return;
+    result.hidden = go.hidden = save.hidden = true;
+    report = undefined;
+    scan.textContent = 'Stop scan';
+    status.textContent = 'Rehearsing both rigs…';
+    const fail = (s: string) => {
+      stop();
+      status.textContent = s;
+    };
+    try {
+      const w = (worker = new Worker(new URL('./cadBeamScan.worker.ts', import.meta.url), {
+        type: 'module',
+      }));
+      w.onmessage = ({ data }: MessageEvent<BeamScanMessage>) => {
+        if (w !== worker) return;
+        if ('progress' in data) {
+          status.textContent = 'Scanning · ' + Math.round(data.progress * 100) + '%';
+          return;
+        }
+        stop();
+        if ('error' in data) fail(data.error);
+        else show(data.result);
+      };
+      w.onerror = (e) => {
+        if (w === worker) fail(e.message || 'Scan failed.');
+      };
+      w.postMessage(input);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Could not start scan.');
+    }
+  };
+  clear();
+  return {
+    clear,
+    draft(dirty: boolean) {
+      el('unheld').hidden = !dirty;
+    },
+    update(next: BeamScanInput | undefined, busy: boolean, time: number) {
+      if (!next) {
+        clear();
+        return;
+      }
+      if (
+        !input ||
+        input.after !== next.after ||
+        input.index !== next.index ||
+        input.source !== next.source ||
+        input.to !== next.to ||
+        input.music !== next.music
+      )
+        clear();
+      input = next;
+      age = time;
+      locked = busy;
+      review.hidden = false;
+      scan.disabled = busy && !worker;
+      go.disabled = busy;
+      graph.setAttribute('aria-disabled', String(busy));
+      if (report) draw(report);
+    },
+  };
+}
