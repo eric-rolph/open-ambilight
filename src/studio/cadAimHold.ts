@@ -1,6 +1,7 @@
 import type { CadAdaptation } from './cadAdapt';
 import { beamRig, deckAim, deckZoom } from './cadBeam';
 import { solveBeamKeys, type BeamKey } from './cadBeamFollow';
+import { solveWidthKeys, type WidthKey } from './cadBeamWidthFollow';
 import { equipment as capability } from './equipment';
 import { resolveSequence } from './executors';
 import { goboWheels } from './goboSlots';
@@ -13,12 +14,13 @@ import { asserted } from './playbackRules';
 import { fieldKept } from './programFields';
 import { cook } from './recipeDesk';
 import { editTrackingBatch, instruction, trackedSource, trackingIssue, type Edit } from './tracking';
+import type { TrackingKey } from './trackingKeys';
 import { individualWindow, partFor } from './transition';
 import type { TransferStep } from './transferHistory';
 
 /** A single main cue, in metres from deck front left. Never persist the
  * derived motor values as replay instructions against a different mount. */
-export type AimHold = { index: number; to: string; x: number; depth: number; diameter?: number; path?: BeamKey[] };
+export type AimHold = { index: number; to: string; x: number; depth: number; diameter?: number; path?: BeamKey[]; widths?: WidthKey[] };
 type Plans = ReadonlyMap<string, CadAdaptation>;
 type Passage = { source: string; to: string; attributes: string[] };
 const axes = ['pan', 'tilt'] as const;
@@ -36,11 +38,34 @@ export function firstBeamCue(equipment: Show, plans: Plans): number | undefined 
   return [...starts].sort((a,b) => a-b).find(i => activeBeamTransfers(equipment, plans, i).length);
 }
 
+// Reject sparse arrays, getters and extra fields before replaying a review.
+// Each lane has its own clock, with both opening marks at GO.
+function checkLane<T extends { time: number }>(
+  keys: T[] | undefined, fields: string[], valid: (k: T, index: number) => boolean, problem: string,
+) {
+  if (!Array.isArray(keys) || Object.getPrototypeOf(keys) !== Array.prototype || keys.length < 2 || keys.length > 128 ||
+      Reflect.ownKeys(keys).length !== keys.length + 1) throw Error(problem);
+  let previous = -1;
+  for (let i = 0; i < keys.length; i++) {
+    const item = Object.getOwnPropertyDescriptor(keys, i);
+    const k = item?.value as T | undefined;
+    if (!item?.enumerable || !k || typeof k !== 'object' ||
+        ![null, Object.prototype].includes(Object.getPrototypeOf(k)) ||
+        Reflect.ownKeys(k).length !== fields.length || !fields.every(name => {
+          const d = Object.getOwnPropertyDescriptor(k, name);
+          return d?.enumerable && 'value' in d && Number.isFinite(d.value);
+        }) || k.time > 3600 || (i ? k.time - previous < 0.01 - 1e-12 : k.time !== 0) ||
+        !valid(k, i)) throw Error(problem);
+    previous = k.time;
+  }
+}
+
 export function assertAimHold(value: unknown): asserts value is AimHold {
   const p = value as AimHold;
   const fields = ['index', 'to', 'x', 'depth'];
   if (p && Object.hasOwn(p, 'diameter')) fields.push('diameter');
   if (p && Object.hasOwn(p, 'path')) fields.push('path');
+  if (p && Object.hasOwn(p, 'widths')) fields.push('widths');
   if (
     !p || typeof p !== 'object' ||
     (Object.getPrototypeOf(p) !== Object.prototype && Object.getPrototypeOf(p) !== null) ||
@@ -54,23 +79,18 @@ export function assertAimHold(value: unknown): asserts value is AimHold {
     (Object.hasOwn(p, 'diameter') && !(p.diameter !== undefined && Number.isFinite(p.diameter) && p.diameter > 0)) ||
     ![p.x, p.depth].every(n => Number.isFinite(n) && n >= 0 && n <= 1000)
   ) throw Error('Check the cue, receiving fixture and deck point in metres.');
-  if (Object.hasOwn(p,'path')) {
-    const keys = p.path;
-    if (!Array.isArray(keys) || keys.length < 2 || keys.length > 128 ||
-      Reflect.ownKeys(keys).length !== keys.length + 1) throw Error('Use 2 to 128 deck marks.');
-    let time = -1;
-    for (let i = 0; i < keys.length; i++) {
-      const k = Object.getOwnPropertyDescriptor(keys, i)?.value as BeamKey | undefined;
-      if (!k || typeof k !== 'object' || ![null, Object.prototype].includes(Object.getPrototypeOf(k)) ||
-        Reflect.ownKeys(k).length !== 3 || !['time','x','depth'].every(name => {
-          const d = Object.getOwnPropertyDescriptor(k, name);
-          return d?.enumerable && 'value' in d && Number.isFinite(d.value);
-        }) ||
-        k.time <= time || (i === 0 && (k.time !== 0 || k.x !== p.x || k.depth !== p.depth)) ||
-        k.x < 0 || k.x > 1000 || k.depth < 0 || k.depth > 1000)
-        throw Error('Start at the opening mark at zero seconds, then place each mark later in the cue.');
-      time = k.time;
-    }
+  if (Object.hasOwn(p, 'path')) {
+    checkLane(p.path, ['time', 'x', 'depth'], (k, i) =>
+      (i > 0 || (k.x === p.x && k.depth === p.depth)) &&
+      k.x >= 0 && k.x <= 1000 && k.depth >= 0 && k.depth <= 1000,
+    'Use 2 to 128 deck marks starting at the opening mark at zero seconds, at least 0.01 s apart.');
+  }
+  if (Object.hasOwn(p, 'widths')) {
+    if (!Object.hasOwn(p, 'path') || !Object.hasOwn(p, 'diameter'))
+      throw Error('Timed diameters need a deck path and an opening beam diameter.');
+    checkLane(p.widths, ['time', 'diameter'], (k, i) =>
+      k.diameter > 0 && (i > 0 || k.diameter === p.diameter),
+    'Use 2 to 128 positive diameters starting at the opening diameter at zero seconds, at least 0.01 s apart.');
   }
 }
 
@@ -248,24 +268,54 @@ function openings(show: Show, holds: AimHold[]) {
   };
 }
 
+type Lane = { attr: HoldLane; value: number; keys?: TrackingKey[] };
+
+// Re-solve both the opening and the entire trajectory against this patch.
+// Only pan and tilt share a clock. Never quantize a lens event to a deck mark.
+function solveHold(show: Show, rig: ReturnType<typeof beamRig>, hold: AimHold, entry: ReturnType<typeof openings>) {
+  const { index, to, x, depth, path, diameter, widths } = hold;
+  const length = (show.cues[index + 1]?.time ?? show.duration) - show.cues[index].time;
+  if (path && path.at(-1)!.time > length) throw Error('Keep every mark within this cue.');
+  if (widths && widths.at(-1)!.time > length) throw Error('Keep every timed diameter within this cue.');
+  const solved = path && solveBeamKeys(rig, to, path);
+  const aim = solved?.[0] ?? deckAim(rig, to, { x, depth });
+  const lanes: Lane[] = axes.map(attr => ({
+    attr, value: aim[attr],
+    keys: path && solved ? path.map(({ time }, i) => ({ time, value: solved[i][attr] })) : undefined,
+  }));
+  if (diameter !== undefined) {
+    const pose = entry(index, to);
+    const keys = widths && solveWidthKeys(rig, to, path!, widths, pose);
+    const zoom = keys ? keys[0].value : deckZoom(rig, to, { x, depth }, diameter, pose).zoom;
+    const values = { zoom, iris: pose.iris ?? 1, frost: pose.frost ?? 0 };
+    for (const attr of supportedWidth(rig.heads.get(to)!.f))
+      lanes.push({ attr, value: values[attr], keys: attr === 'zoom' ? keys : undefined });
+  }
+  return lanes;
+}
+
 /** After a rescore, a change of masks or optical recipes can invalidate
  * the diameter even if the original tracking is still present. */
 export function assertWidthsKept(show: Show, adaptations?: Plans) {
-  const holds = [...(adaptations?.values() ?? [])].flatMap(plan => plan.holds ?? [])
-    .filter(p => p.diameter !== undefined).sort((a, b) => a.index - b.index);
+  const holds: AimHold[] = [];
+  for (const plan of adaptations?.values() ?? []) {
+    for (const hold of plan.holds ?? []) {
+      assertAimHold(hold);
+      if (hold.diameter !== undefined) holds.push(hold);
+    }
+  }
+  holds.sort((a, b) => a.index - b.index);
   if (!holds.length) return;
   const rig = beamRig(show);
   const entry = openings(show, holds);
-  for (const { index, to, x, depth, diameter, path } of holds) {
+  for (const hold of holds) {
+    const { index, to } = hold;
     const pose = entry(index, to);
-    const aim = path ? solveBeamKeys(rig,to,path)[0] : deckAim(rig, to, { x, depth });
-    const { zoom } = deckZoom(rig, to, { x, depth }, diameter!, pose);
-    const lenses = supportedWidth(rig.heads.get(to)!.f);
-    for (const attr of [...axes, ...lenses]) {
+    for (const { attr, value, keys } of solveHold(show, rig, hold, entry)) {
       const move = instruction(show.cues[index], to, attr);
-      const expected = attr === 'zoom' ? zoom : attr === 'pan' || attr === 'tilt' ? aim[attr] : pose[attr];
       if (!move?.protected || move.owner !== 'operator' || move.kind !== 'move' ||
-          move.value !== expected || pose[attr] !== expected)
+          move.value !== value || pose[attr] !== value || move.keys?.length !== keys?.length ||
+          keys?.some((k, i) => k.time !== move.keys?.[i]?.time || k.value !== move.keys?.[i]?.value))
         throw Error('The revised optics would change a held beam. Review cue ' + (index + 1) + '.');
     }
   }
@@ -297,31 +347,21 @@ export function applyAimHolds(equipment: Show, adaptations?: Plans): Show {
   // Validate every hold against the same original. Adjacent holds share a
   // boundary, so write in cue order regardless of the saved decision order.
   let previous = -1, routes: Passage[] = [];
-  for (const { source, index, to, x, depth, diameter, path } of holds.sort((a, b) => a.index - b.index)) {
+  for (const hold of holds.sort((a, b) => a.index - b.index)) {
+    const { source, index, to, diameter } = hold;
     if (previous !== index) routes = activeBeamTransfers(equipment, adaptations!, index);
     previous = index;
     if (!routes.some(r => r.source === source && r.to === to))
       throw Error('No active optical transfer for this deck correction. Review the receiver and cue.');
     const issue = holdIssue(equipment, source, index, to, diameter !== undefined);
     if (issue) throw Error(issue);
-    const length = (equipment.cues[index + 1]?.time ?? equipment.duration) - equipment.cues[index].time;
-    if (path && path.at(-1)!.time > length) throw Error('Keep every mark within this cue.');
-    const solved = path && solveBeamKeys(rig,to,path);
-    const aim = solved?.[0] ?? deckAim(rig, to, { x, depth });
     const f = rig.heads.get(to)!.f;
-    const write = (attr: HoldLane, value: number) => {
-      const problem = trackingIssue(f, attr, value);
-      if (problem) throw Error(problem);
-      const keys = path && solved && (attr === 'pan' || attr === 'tilt')
-        ? path.map(({time},i) => ({time, value: solved[i][attr]})) : undefined;
+    for (const { attr, value, keys } of solveHold(equipment, rig, hold, entry)) {
+      for (const key of keys ?? [{ value }]) {
+        const problem = trackingIssue(f, attr, key.value);
+        if (problem) throw Error(problem);
+      }
       edits.push({ index, id: to, attr, value, ...(keys ? {keys} : {}), operation: 'only', owner: 'operator', protect: true });
-    };
-    for (const axis of axes) write(axis, aim[axis]);
-    if (diameter !== undefined) {
-      const pose = entry(index, to);
-      const { zoom } = deckZoom(rig, to, { x, depth }, diameter, pose);
-      const values = { zoom, iris: pose.iris ?? 1, frost: pose.frost ?? 0 };
-      for (const lane of supportedWidth(f)) write(lane, values[lane]);
     }
   }
   return { ...equipment, cues: editTrackingBatch(equipment.cues, edits) };

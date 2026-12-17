@@ -31,9 +31,12 @@ export function crewSheet(title: string, report: Request) {
     <table><thead><tr><th>Cue</th><th>X from left</th><th>Depth from front</th>${widths ? '<th>Beam Ø</th>' : ''}</tr></thead>
     <tbody>${deckTargetsM.map(t => `<tr><td>${esc(t.cue)}</td><td>${t.x.toFixed(3)} m</td><td>${t.depth.toFixed(3)} m</td>${widths ? '<td>' + (t.diameter === undefined ? 'Follow cue' : t.diameter.toFixed(3) + ' m') + '</td>' : ''}</tr>`).join('')}</tbody></table>` : ''}${deckTargetsM?.filter(t=>t.path).map(t=>`
     <h2>Cue ${esc(t.cue)} · Moving focus</h2>
-    <p>Check the sweep between marks. Width targets apply at cue entry.</p>
+    <p>Check the sweep between marks. ${t.widths ? 'Check beam diameters at the separate times below.' : 'Width targets apply at cue entry.'}</p>
     <table><thead><tr><th>After GO</th><th>From left</th><th>From front</th></tr></thead>
-    <tbody>${t.path!.map(k=>`<tr><td>${k.secondsFromGo.toFixed(3)} s</td><td>${k.x.toFixed(3)} m</td><td>${k.depth.toFixed(3)} m</td></tr>`).join('')}</tbody></table>`).join('') ?? ''}
+    <tbody>${t.path!.map(k=>`<tr><td>${k.secondsFromGo.toFixed(3)} s</td><td>${k.x.toFixed(3)} m</td><td>${k.depth.toFixed(3)} m</td></tr>`).join('')}</tbody></table>${t.widths ? `
+    <h2>Cue ${esc(t.cue)} · Timed beam diameter</h2>
+    <table><thead><tr><th>After GO</th><th>Beam Ø</th></tr></thead>
+    <tbody>${t.widths.map(k => `<tr><td>${k.secondsFromGo.toFixed(3)} s</td><td>${k.diameter.toFixed(3)} m</td></tr>`).join('')}</tbody></table>` : ''}`).join('') ?? ''}
     <footer><b>Planning only · Output muted</b><p>${esc(report.review)}</p></footer>
     <small class="ref">Fixture ID · ${esc(r.id)}</small>
    </article>`;

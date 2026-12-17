@@ -292,6 +292,23 @@ export function deckAxis(rig: Rig, id: string, aim: Aim) {
   return { hit, strike: rig.scenery.cast(emission(v, aperture), [hit.x, 0, hit.depth]) };
 }
 
+/** Diameter normal to the lens axis for the moving-width solver. This
+ * shares the visible and calibrated cone model without sampling scenery
+ * or requiring the offline receiver to be enabled. */
+export function deckDiameter(rig: Rig, id: string, aim: Aim & { zoom: number }): number {
+  const head = rig.heads.get(id);
+  if (!head) throw Error('Choose a patched moving light.');
+  const { f } = head;
+  const v = rig.show.venue;
+  const aperture = pupil(head, v, aim);
+  const cross = crossing(v, aperture);
+  if (!cross || !inside(v, cross.hit)) throw Error('The beam axis leaves the deck.');
+  const zoom = f.accessory?.angle ?? aim.zoom;
+  const { r, issue } = section(f, v, aperture, cross.t, aim, zoom, f.photometry ? 1 : 0, !!fixtureGate(f, aim));
+  if (issue || !(r>0) || !Number.isFinite(r)) throw Error(issue ?? 'Check the projected beam diameter.');
+  return 2*r;
+}
+
 /** Search several directions at each distance, staying on the deck and
  * re-solving the complete mark including the lens for each candidate. */
 export function nearbyMark(rig: Rig, id: string, point: Mark, accept: (mark: Mark) => void) {

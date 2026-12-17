@@ -879,7 +879,8 @@ export function productionPanel(
       const targets = holds.filter(h => h.index !== index || h.to !== to);
       if (point) targets.push({index, to, x: point.x, depth: point.depth,
         ...(point.diameter === undefined ? {} : { diameter: point.diameter }),
-        ...(point.path ? {path:point.path.map(k=>({...k}))} : {})});
+        ...(point.path ? {path:point.path.map(k=>({...k}))} : {}),
+        ...(point.widths ? {widths:point.widths.map(k=>({...k}))} : {})});
       const next = new Map(adaptations);
       next.set(source, targets.length ? {...base, holds: targets} : base);
       run(false, next);

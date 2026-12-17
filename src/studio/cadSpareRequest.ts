@@ -1,4 +1,5 @@
 import { adaptationPlan, adaptationPreview, type CadAdaptation } from './cadAdapt';
+import { assertWidthsKept } from './cadAimHold';
 import { spareId, withSpare } from './cadSpare';
 import { callNumber } from './callNumbers';
 import type { Show } from './model';
@@ -12,6 +13,8 @@ export function equipmentRequest(
   choices: ReadonlyMap<string, string>,
   adaptations: ReadonlyMap<string, CadAdaptation>,
 ) {
+  // Do not hand the crew a stale physical target after programming changes.
+  assertWidthsKept(equipment, adaptations);
   const requests = [];
   for (const [id, decision] of adaptations) {
     const { spare, key } = decision;
@@ -59,6 +62,7 @@ export function equipmentRequest(
       x: h.x, depth: h.depth,
       ...(h.path ? {path:h.path.map(({time,x,depth})=>({secondsFromGo:time,x,depth}))} : {}),
       ...(h.diameter === undefined ? {} : { diameter: h.diameter }),
+      ...(h.widths ? { widths: h.widths.map(({ time, diameter }) => ({ secondsFromGo: time, diameter })) } : {}),
     }));
     requests.push({
       source: { id, name: source.name },
@@ -78,8 +82,10 @@ export function equipmentRequest(
     });
   }
   return {
-    format: requests.some(r=>r.deckTargetsM?.some(t=>t.path))
-      ? 'open-ambilight/equipment-request-2' : 'open-ambilight/equipment-request-1',
+    format: requests.some(r => r.deckTargetsM?.some(t => t.widths))
+      ? 'open-ambilight/equipment-request-3'
+      : requests.some(r => r.deckTargetsM?.some(t => t.path))
+        ? 'open-ambilight/equipment-request-2' : 'open-ambilight/equipment-request-1',
     status: 'planning',
     review:
       'Muted planning fixtures. Verify fixture mode, DMX address, mounting, power, cable, focus, movement and optics on site. Load and cable length are unassigned.',
