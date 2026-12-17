@@ -872,12 +872,13 @@ export function productionPanel(
       return review;
     },
     get transfers(): ReadonlyMap<string, CadAdaptation> { return adaptations; },
-    editAim(source: string, index: number, to: string, point?: {x: number; depth: number}) {
+    editAim(source: string, index: number, to: string, point?: {x: number; depth: number; diameter?: number}) {
       const plan = adaptations.get(source);
       if (!plan || !cad || !review || !proposed || request) throw Error('Prepare the revision first.');
       const { holds = [], ...base } = plan;
       const targets = holds.filter(h => h.index !== index || h.to !== to);
-      if (point) targets.push({index, to, x: point.x, depth: point.depth});
+      if (point) targets.push({index, to, x: point.x, depth: point.depth,
+        ...(point.diameter === undefined ? {} : { diameter: point.diameter })});
       const next = new Map(adaptations);
       next.set(source, targets.length ? {...base, holds: targets} : base);
       run(false, next);

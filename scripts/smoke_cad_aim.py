@@ -1,4 +1,4 @@
-"""Rehearse a transferred beam on a two-unit stage and a 400-unit tour.
+"""Rehearse transferred aim and beam width on a two-unit stage and a 400-unit tour.
 
 Use a loopback Studio preview. --evidence DIR saves the paused channel reads,
 the drawings, editable review, screenshots and muted shows for both rigs.
@@ -33,7 +33,41 @@ def hit(data, x, height, depth):
     return x + math.sin(pan) * throw, depth - math.cos(pan) * throw
 
 
-def check_commit(before, after, target, universe, point, corrected):
+def zoom_word(data):
+    return int.from_bytes(data[10:12], 'big')
+
+
+def zoom_degrees(code):
+    return 4 + 48 * code / 65535
+
+
+def aperture(data):
+    # Rivale extended slots 37–38 are reverse iris through 0xbfff.
+    # Stop 128 on the primary frost wheel means 50%, not 128/255.
+    iris = 1 - int.from_bytes(data[36:38], 'big') / 0xbfff
+    assert 0 < iris <= 1 and data[45] == 0
+    return iris, (0, 64, 128, 191, 255).index(data[44]) / 4
+
+
+def projected_diameter(data, height):
+    """Circular envelope normal to the optical axis, before blade or deck clipping."""
+    iris, frost = aperture(data)
+    # The Studio touring profile has a 210 mm lens, 266 mm ahead of the tilt pivot.
+    tilt = math.radians((words(data)[1] / 65535 - .5) * 270)
+    throw = height / math.cos(tilt) - .266
+    angle = zoom_degrees(zoom_word(data))
+    return .210 * iris + 2 * throw * (iris * math.tan(math.radians(angle / 2)) + frost * .065)
+
+
+def required_zoom(data, point, diameter):
+    """Inverse geometric solution from the mark, independently of the inspector or motor frame."""
+    iris, frost = aperture(data)
+    throw = math.hypot(point[0] - POSITION['x'], point[1] - POSITION['depth'], POSITION['height']) - .266
+    tangent = ((diameter - .210 * iris) / (2 * throw) - frost * .065) / iris
+    return 2 * math.degrees(math.atan(tangent))
+
+
+def check_commit(before, after, target, universe, point, corrected, zoom=None):
     """Strip exactly one protected aim and its cue-only boundary, then check all other fields."""
     base = deepcopy(after)
     first, second = base['cues'][:2]
@@ -48,8 +82,22 @@ def check_commit(before, after, target, universe, point, corrected):
         assert entry == dict(kind='move', value=value, owner='operator', protected=True)
         assert math.isclose(value, angle, abs_tol=1e-6), (attr, value, angle)
         assert round((value / span + .5) * 65535) == word, (attr, value, word)
+    lanes = ['pan', 'tilt']
+    if zoom is not None:
+        entry = lane.pop('zoom')
+        value = entry['value']
+        assert entry == dict(kind='move', value=value, owner='operator', protected=True)
+        expected_zoom = zoom_degrees(round((zoom - 4) * 65535 / 48))
+        assert math.isclose(value, expected_zoom, abs_tol=1e-8), (value, expected_zoom)
+        assert round((value - 4) * 65535 / 48) == zoom_word(corrected)
+        lanes.append('zoom')
+        for attr, expected in zip(('iris', 'frost'), aperture(corrected)):
+            entry = lane.pop(attr)
+            assert entry == dict(kind='move', value=entry['value'], owner='operator', protected=True)
+            assert math.isclose(entry['value'], expected, abs_tol=1e-8), (attr, entry, expected)
+            lanes.append(attr)
     assert second['tracking'].pop(target) == {
-        attr: dict(kind='restore', value=None, owner='operator') for attr in ('pan', 'tilt')
+        attr: dict(kind='restore', value=None, owner='operator') for attr in lanes
     }
     if not second['tracking']:
         del second['tracking']
@@ -170,11 +218,13 @@ def run(page, base, evidence, small):
         expand('#mi-channels')
         q('#mi-channel-filter').select_option('all')
 
-    def read(label, source=False):
+    def read(label, source=False, cue=1, later=False):
         """Read the two independent patch locations, never Studio's internal frame objects."""
         u, count, start, side, unit = (1, 80 if small else 455, 1, 'Before', head['id']) if source else (
             universe, 65, START, 'After', target)
-        expect(q('#mi-channel-status')).to_contain_text(before['cues'][0]['name'] + ' · +0.000 s')
+        name = before['cues'][cue - 1]['name']
+        clock = q('#mi-seconds').inner_text()
+        expect(q('#mi-channel-status')).to_contain_text(name + ' · ' + clock)
         expect(q('#mi-channel-status')).to_contain_text('virtual replacements on')
         q('#mi-channel-search').fill(f'U{u}')
         expect(q('#mi-channel-count')).to_contain_text(f'of {count} ')
@@ -183,12 +233,31 @@ def run(page, base, evidence, small):
         assert len(rows) == count
         for i, row in enumerate(rows[:65]):
             assert int(row['Universe']) == u and int(row['Channel']) == start + i
-            assert int(row['Cue or step']) == 1 and float(row['Elapsed seconds']) == 0
+            assert int(row['Cue or step']) == cue
+            elapsed = float(row['Elapsed seconds'])
+            assert (elapsed > .9 if later else elapsed == 0)
             assert row[side + ' ID'] == unit and row[side + ' enabled'] == 'Yes'
         assert [r[side + ' function'] for r in rows[:4]] == ['Pan', 'Pan fine', 'Tilt', 'Tilt fine']
+        assert [r[side + ' function'] for r in rows[10:12]] == ['Zoom', 'Zoom fine']
+        assert [r[side + ' function'] for r in rows[36:38]] == ['Iris', 'Iris fine']
+        assert [r[side + ' function'] for r in rows[44:46]] == ['Frost 1', 'Frost 2']
         result = bytes(int(row[side + ' byte']) for row in rows[:65])
         assert result[34] == GOBO[1] and int.from_bytes(result[46:48], 'big') == round(.37 * 65535)
         return result
+
+    def later_frames(prefix):
+        # Exercise the moving Sidelight keys and then sample well past the
+        # incoming fade at cue 2. The width hold must not leak into that cue.
+        q('#mi-age').fill('750' if small else '500')
+        expect(q('#mi-seconds')).not_to_have_text('+0.000 s')
+        middle = read(prefix + 'later', later=True)
+        q('#mi-cue').select_option('main/1')
+        expect(q('#mi-channel-status')).to_contain_text(before['cues'][1]['name'] + ' · +')
+        following = read(prefix + 'cue2', cue=2, later=True)
+        q('#mi-cue').select_option('main/0')
+        q('#mi-start').click()
+        expect(q('#mi-channel-status')).to_contain_text(before['cues'][0]['name'] + ' · +0.000 s')
+        return middle, following
 
     def capture(name):
         if evidence:
@@ -251,22 +320,119 @@ def run(page, base, evidence, small):
     assert review['format'] == 'open-ambilight/cad-review-5'
     ((unit, plan),) = review['production']['adaptations']
     assert unit == head['id'] and plan['holds'] == [dict(index=0, to=target, x=point[0], depth=point[1])]
-    request = json.loads(download('#mi-spare-report', 'request.json'))
-    (spare,) = request['requests']
-    assert spare['receiver']['id'] == target and request['status'] == 'planning'
-    assert spare['deckTargetsM'] == [dict(cue='1', x=point[0], depth=point[1])]
-    q('#mi-spare-sheet').click()
-    table = page.frame_locator('#mi-crew iframe').locator('article table').last
-    expect(table.locator('tbody tr td')).to_have_text(['1', f'{point[0]:.3f} m', f'{point[1]:.3f} m'])
-    sheet = download('#mi-sheet-save', 'equipment.html').decode('utf-8')
-    assert 'Output muted' in sheet and all(f'{n:.3f} m' in sheet for n in point)
-    if evidence:
-        printed = page.context.new_page()
-        printed.set_content(sheet)
-        printed.locator('article').screenshot(path=evidence / 'crew-sheet.png')
-        printed.screenshot(path=evidence / 'crew-sheet-1080.png', scale='css')
-        printed.close()
-    q('#mi-sheet-close').click()
+
+    def crew(prefix='', diameter=None):
+        request = json.loads(download('#mi-spare-report', prefix + 'request.json'))
+        (spare,) = request['requests']
+        assert spare['receiver']['id'] == target and request['status'] == 'planning'
+        mark = dict(cue='1', x=point[0], depth=point[1])
+        if diameter is not None:
+            mark['diameter'] = diameter
+        assert spare['deckTargetsM'] == [mark]
+        q('#mi-spare-sheet').click()
+        table = page.frame_locator('#mi-crew iframe').locator('article table').last
+        values = [f'{n:.3f} m' for n in list(mark.values())[1:]]
+        expect(table.locator('tbody tr td')).to_have_text(['1', *values])
+        sheet = download('#mi-sheet-save', prefix + 'equipment.html').decode('utf-8')
+        assert 'Output muted' in sheet and all(v in sheet for v in values)
+        if evidence:
+            printed = page.context.new_page()
+            printed.set_content(sheet)
+            printed.locator('article').screenshot(path=evidence / (prefix + 'crew-sheet.png'))
+            printed.screenshot(path=evidence / (prefix + 'crew-sheet-1080.png'), scale='css')
+            printed.close()
+        q('#mi-sheet-close').click()
+
+    crew()
+    width = q('#mi-beam-diameter')
+    delta = q('#mi-beam-width-delta')
+    match = q('#mi-beam-match-size')
+    hold = q('#mi-beam-hold')
+    note = q('#mi-beam-size-note')
+
+    def check_width(frame, diameter, zoom):
+        # The first frame already uses the cue-entry iris and frost values.
+        # Changing diameter must modify only the coarse and fine zoom slots.
+        assert frame[:10] == corrected[:10] and frame[12:] == corrected[12:]
+        assert zoom_word(frame) != zoom_word(corrected)
+        assert zoom_word(frame) == round((zoom - 4) * 65535 / 48)
+        measured = projected_diameter(frame, POSITION['height'])
+        assert abs(measured - diameter) < .001, (diameter, measured)
+        return measured
+
+    def same_optics(actual, expected):
+        for offset, attr in ((0, 'Pan'), (2, 'Tilt'), (10, 'Zoom'), (36, 'Iris'), (44, 'Frost')):
+            assert actual[offset:offset + 2] == expected[offset:offset + 2], (attr, actual, expected)
+
+    def match_width():
+        moving, baseline_next = later_frames('aim-')
+        assert zoom_word(moving) != zoom_word(corrected)
+        assert aperture(moving) != aperture(corrected)
+        original_width = projected_diameter(source, mount[1])
+        aimed_width = projected_diameter(corrected, POSITION['height'])
+        assert original_width - aimed_width > .2
+        gap = f'Ø {original_width - aimed_width:.2f} m narrower'
+        expect(delta).to_have_text(gap)
+        expect(width).to_have_value('')
+        fit.click()
+        width.fill('0.1')
+        expect(hold).to_be_disabled()
+        expect(note).not_to_have_text('')
+        capture('unattainable')
+        # A manually entered larger diameter should give the operator a
+        # different attainable zoom, then allow a return to the source.
+        custom = round(original_width + .25, 3)
+        width.fill(str(custom))
+        expect(hold).to_be_enabled()
+        if small:
+            hold.click()
+            expect(delta).to_contain_text('0.25 m wider')
+            check_width(read('manual-width'), custom, required_zoom(corrected, point, custom))
+        match.click()
+        diameter = float(width.input_value())
+        assert abs(diameter - original_width) < .001
+        zoom = required_zoom(corrected, point, diameter)
+        assert 4 < zoom < 52
+        expected_zoom = zoom_degrees(round((zoom - 4) * 65535 / 48))
+        expect(note).to_contain_text(f'{expected_zoom:.2f}°')
+        capture('width-match')
+        hold.click()
+        expect(delta).to_have_text('Ø within 1 mm')
+        expect(distance).to_contain_text('0.00 m apart')
+        expect(apply).to_be_enabled()
+        expect(hold).to_be_disabled()
+        capture('width-aligned')
+        sized = read('width')
+        assert read('width', source=True) == source
+        measured = check_width(sized, diameter, zoom)
+        assert abs(measured - original_width) < .001, (original_width, measured)
+        v6 = download('#mi-save-review', 'width-review.cad.json')
+        sized_review = json.loads(v6)
+        assert sized_review['format'] == 'open-ambilight/cad-review-6'
+        ((unit, sized_plan),) = sized_review['production']['adaptations']
+        assert unit == head['id'] and sized_plan == dict(
+            plan, holds=[dict(plan['holds'][0], diameter=diameter)])
+        crew('width-', diameter)
+        locked, following = later_frames('width-')
+        same_optics(locked, sized)
+        assert following == baseline_next
+        assert zoom_word(following) != zoom_word(sized)
+        expect(delta).to_have_text('Ø within 1 mm')
+        q('#mi-beam-clear-size').click()
+        expect(width).to_have_value('')
+        expect(hold).to_be_enabled()
+        hold.click()
+        expect(delta).to_have_text(gap)
+        expect(distance).to_contain_text('0.00 m apart')
+        assert read('cleared-width') == corrected
+        cleared = json.loads(download('#mi-save-review', 'cleared-width.cad.json'))
+        assert cleared == review
+        assert 'diameter' not in json.loads(download('#mi-spare-report'))['requests'][0]['deckTargetsM'][0]
+        print(f'PASS width {aimed_width:.5f} to {measured:.5f} m, reference {original_width:.5f} m. '
+              f'Zoom {expected_zoom:.5f} degrees, word {zoom_word(sized)}. All 63 other slots unchanged.')
+        return sized, v6, diameter, zoom
+
+    sized, v6, diameter, zoom = match_width()
     q('#mi-beam-remove').click()
     expect(distance).to_contain_text(expected)
     assert read('removed') == uncorrected
@@ -288,29 +454,45 @@ def run(page, base, evidence, small):
     print(f'PASS {len(before["fixtures"])} fixtures, {drift:.3f} m to {miss * 1000:.2f} mm. '
           f'Pan/tilt {words(uncorrected)} to {words(corrected)}, removal restored all 65 slots.')
 
-    def resume(rescore=False):
+    def resume(with_width, rescore=False):
+        prefix = 'width-' if with_width else ''
+        expected_frame = sized if with_width else corrected
+        data = v6 if with_width else saved
         drawings()
         if not rescore:
-            damaged = deepcopy(review)
-            damaged['production']['adaptations'][0][1]['holds'][0]['x'] += .5
+            damaged = json.loads(data)
+            damaged['production']['adaptations'][0][1]['holds'][0]['diameter' if with_width else 'x'] += .5
             upload('#mi-resume-review', 'altered.cad.json', json.dumps(damaged).encode())
             expect(q('#mi-review-state')).to_contain_text('damaged')
             expect(q('#mi-picks li')).to_have_count(0)
-        upload('#mi-resume-review', 'review.cad.json', saved)
+        upload('#mi-resume-review', 'review.cad.json', data)
         expect(q('#mi-review-state')).to_contain_text('Restored drawing choices')
         expect(q('#mi-virtual')).not_to_be_checked()
         prepare(rescore)
         audition()
         expect(q('#mi-beam-remove')).to_be_enabled()
-        current = read('rescored' if rescore else 'restored')
-        assert current[:4] == corrected[:4]
+        current = read(prefix + ('rescored' if rescore else 'restored'))
+        assert current[:4] == expected_frame[:4]
+        if with_width:
+            same_optics(current, sized)
+            assert float(width.input_value()) == diameter
+            # A fresh score can change the reference look independently.
+            # The protected receiving fixture still has to hit its held size.
+            assert abs(projected_diameter(current, POSITION['height']) - diameter) < .001
+            if not rescore:
+                expect(delta).to_have_text('Ø within 1 mm')
+            capture(prefix + ('rescored' if rescore else 'restored'))
+            if rescore:
+                middle, following = later_frames('width-rescored-')
+                same_optics(middle, sized)
+                assert zoom_word(following) != zoom_word(sized)
         if not rescore:
-            assert current == corrected
+            assert current == expected_frame
             expect(distance).to_contain_text('0.00 m apart')
         apply.click()
         expect(q('#dialog')).to_be_hidden()
         expect(q('button.output')).to_have_text('Preview')
-        after = save('rescored.show.json' if rescore else 'muted.show.json')
+        after = save(prefix + ('rescored.show.json' if rescore else 'muted.show.json'))
         assert not after['fixtures'][0]['enabled'] and not after['fixtures'][-1]['enabled']
         q('#undo').click()
         assert save() == before
@@ -318,14 +500,19 @@ def run(page, base, evidence, small):
         assert save() == after
         return after
 
-    accepted = resume()
-    check_commit(before, accepted, target, universe, point, corrected)
-    print('PASS CAD v5, protected hold, cue 2 restore, muted apply and exact undo/redo.')
-    if not small:
-        q('#undo').click()
-        assert save() == before
-        verify_rescore(accepted, resume(True))
-        print('PASS 32-cue rescore preserved the receiver hold and operator edits.')
+    for with_width in (True, False):
+        accepted = resume(with_width)
+        check_commit(before, accepted, target, universe, point, sized if with_width else corrected,
+                     zoom if with_width else None)
+        print(f'PASS CAD v{6 if with_width else 5}, protected hold, cue 2 restore, muted apply and exact undo/redo.')
+        if not small:
+            q('#undo').click()
+            assert save() == before
+            verify_rescore(accepted, resume(with_width, True))
+            print('PASS 32-cue rescore preserved the receiver hold and operator edits.')
+        if with_width:
+            q('#undo').click()
+            assert save() == before
     assert not errors, errors
 
 

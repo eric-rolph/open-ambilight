@@ -1,5 +1,5 @@
-import { activeBeamTransfers, aimHoldIssue } from './cadAimHold';
-import { beamRig, beamSpot, deckAim, type BeamSpot } from './cadBeam';
+import { activeBeamTransfers, aimHoldIssue, holdOptics, widthHoldIssue } from './cadAimHold';
+import { beamRig, beamSpot, deckAim, deckZoom, type BeamSpot } from './cadBeam';
 import type { CadAdaptation } from './cadAdapt';
 import type { CadCue } from './mvrCadChoreography';
 import type { Frame } from './engine';
@@ -8,7 +8,7 @@ import { attributeLabel, type Attribute } from './tracking';
 import { callNumber } from './callNumbers';
 import './cadBeam.css';
 
-type Point = { x: number; depth: number };
+type Point = { x: number; depth: number; diameter?: number };
 export type BeamTransfer = {
   plans: ReadonlyMap<string, CadAdaptation>;
   routed: Show;
@@ -22,7 +22,7 @@ const violet = '#c4acff',
 const template = `<summary>Beam positions <span id="mi-beam-summary"></span></summary>
 <div class="bm-head"><select id="mi-beam-pair" aria-label="Transferred fixture pair"></select>
 <button type="button" id="mi-beam-fit" class="box" aria-pressed="false">Zoom to beams</button>
-<output id="mi-beam-distance"></output></div>
+<output id="mi-beam-distance"></output><span id="mi-beam-width-delta"></span></div>
 <div class="bm-body">
 <div>
 <div class="bm-stage"><canvas width="1050" height="620" id="mi-beam-deck" aria-label="Top view of the deck. Use X and depth to place a mark."></canvas></div>
@@ -38,6 +38,11 @@ const template = `<summary>Beam positions <span id="mi-beam-summary"></span></su
 <label>Depth (m)<input id="mi-beam-depth" type="number" step="any" min="0" inputmode="decimal"></label>
 <button id="mi-beam-match" type="button" class="box">Match original</button></div>
 <small id="mi-beam-angles"></small>
+<div class="bm-fields">
+<label>Beam Ø (m)<input id="mi-beam-diameter" type="number" step="any" min="0" inputmode="decimal" placeholder="Follow cue" aria-describedby="mi-beam-size-note"></label>
+<button id="mi-beam-match-size" type="button" class="box">Match width</button>
+<button id="mi-beam-clear-size" type="button" class="box">Follow cue</button></div>
+<small id="mi-beam-size-note" role="status"></small>
 <div class="bm-actions">
 <button type="button" id="mi-beam-hold">Hold for this cue</button>
 <button type="button" id="mi-beam-remove" class="box">Release target</button></div>
@@ -162,6 +167,8 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     canvas = el<HTMLCanvasElement>('deck');
   const x = el<HTMLInputElement>('x'),
     depth = el<HTMLInputElement>('depth');
+  const size = el<HTMLInputElement>('diameter');
+  let issueSize: string | undefined, optics: ReturnType<typeof holdOptics> | undefined;
   const virtual = get<HTMLInputElement>('virtual'),
     aim = get<HTMLSelectElement>('aim');
   let zoom = false,
@@ -177,7 +184,11 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     issue: string | undefined;
   const key = (p: Pair) => JSON.stringify([p.source, p.to]);
   function point() {
-    return { x: x.valueAsNumber, depth: depth.valueAsNumber };
+    return {
+      x: x.valueAsNumber,
+      depth: depth.valueAsNumber,
+      ...(!size.value && !size.validity.badInput ? {} : { diameter: size.valueAsNumber }),
+    };
   }
   function setMark(p?: Point) {
     x.value = p ? String(+p.x.toFixed(5)) : '';
@@ -199,6 +210,9 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
         ? aimHoldIssue(view.transfer.routed, chosen.source, view.row.index, chosen.to)
         : 'Playback steps are available for comparison only.';
     setMark(saved());
+    size.value = String(saved()?.diameter ?? '');
+    optics = undefined;
+    issueSize = issue ?? widthHoldIssue(view.transfer.routed, chosen.source, view.row.index, chosen.to);
     el('summary').textContent =
       chosen.attributes.map((attr) => attributeLabel(attr as Attribute)).join(' · ') +
       (saved() ? ' · Target held' : '');
@@ -247,6 +261,14 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
           : motor
             ? 'Check aim'
             : 'Design aim';
+    const delta =
+      b.diameter !== undefined && a.diameter !== undefined && both ? b.diameter - a.diameter : undefined;
+    el('width-delta').textContent =
+      delta === undefined
+        ? ''
+        : Math.abs(delta) < 0.001
+          ? 'Ø within 1 mm'
+          : `Ø ${Math.abs(delta).toFixed(Math.abs(delta) < 0.01 ? 3 : 2)} m ${delta < 0 ? 'narrower' : 'wider'}`;
     button('setup').hidden = rehearse;
     button('setup').disabled = locked;
     const message = !rehearse
@@ -263,6 +285,9 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     eligible = !locked && rehearse && !issue && !!both;
     el('editor').hidden = !rehearse || (!target && (!both || !!issue));
     x.disabled = depth.disabled = button('match').disabled = !eligible;
+    size.disabled = !eligible || !!issueSize;
+    button('match-size').disabled = size.disabled || !a.diameter;
+    button('clear-size').disabled = !eligible || (!size.value && !size.validity.badInput);
     button('remove').hidden = !target;
     button('remove').disabled = locked;
     button('hold').textContent = target ? 'Update target' : 'Hold for this cue';
@@ -278,8 +303,30 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
         hint = e instanceof Error ? e.message : 'Check this position.';
       }
     }
-    const same = target && Math.hypot(target.x - p.x, target.depth - p.depth) < 0.00001;
-    button('hold').disabled = !mark || !!same;
+    const same =
+      target &&
+      Math.hypot(target.x - p.x, target.depth - p.depth) < 0.00001 &&
+      target.diameter === p.diameter;
+    let sizeNote = issueSize ?? 'Leave blank to follow the cue’s zoom, iris and frost.';
+    let validSize = p.diameter === undefined;
+    if (!validSize && eligible && !issueSize && view.transfer) {
+      sizeNote = 'Set a valid position first.';
+      if (mark && p.diameter !== undefined) {
+        try {
+          if (!Number.isFinite(p.diameter) || p.diameter <= 0)
+            throw Error('Enter a positive diameter in metres.');
+          optics ??= holdOptics(view.transfer.routed, view.row.index, chosen.to);
+          const result = deckZoom(next, chosen.to, p, p.diameter, optics);
+          sizeNote = `Zoom ${result.zoom.toFixed(2)}° · ${result.bits}-bit · Ø ${result.diameter.toFixed(3)} m. Holds iris and frost at cue start settings until the next cue.`;
+          validSize = true;
+        } catch (e) {
+          sizeNote = e instanceof Error ? e.message : 'Check the beam diameter.';
+        }
+      }
+    }
+    size.setAttribute('aria-invalid', String(!validSize && eligible));
+    el('size-note').textContent = sizeNote;
+    button('hold').disabled = !mark || !!same || !validSize;
     el('angles').textContent = hint;
     canvas.classList.toggle('aimable', eligible);
     const fit = fitBeams(width, d, a, b);
@@ -341,6 +388,16 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       paint();
     }
   };
+  button('match-size').onclick = () => {
+    if (!eligible || issueSize || !data?.a.diameter) return;
+    if (!x.value && !depth.value) setMark(data.a.hit);
+    size.value = String(+data.a.diameter.toFixed(5));
+    paint();
+  };
+  button('clear-size').onclick = () => {
+    size.value = '';
+    paint();
+  };
   button('hold').onclick = () => commit(false);
   button('remove').onclick = () => commit(true);
   button('setup').onclick = () => {
@@ -351,7 +408,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       virtual.dispatchEvent(new Event('change'));
     }
   };
-  x.oninput = depth.oninput = paint;
+  x.oninput = depth.oninput = size.oninput = paint;
   root.ontoggle = redraw;
   return {
     clear() {

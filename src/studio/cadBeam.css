@@ -140,6 +140,20 @@ dialog.mi-panel #mi-beam {
     color: #ffd080;
     margin: 6px 0;
   }
+  & #mi-beam-size-note {
+    display: block;
+    margin-block: 6px 10px;
+    line-height: 1.4;
+  }
+  & #mi-beam-width-delta {
+    color: #e7eafa;
+  }
+  & input[aria-invalid="true"] {
+    border-color: #ff9388;
+  }
+  & .bm-fields:has([aria-invalid="true"]) + small {
+    color: #ffb9ab;
+  }
   & #mi-beam-note {
     display: block;
     margin-top: 10px;

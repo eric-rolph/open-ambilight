@@ -57,6 +57,7 @@ export function equipmentRequest(
     const targets = decision.holds?.filter(h => h.to === receiver.id).map(h => ({
       cue: String(callNumber(cad.cues[h.index], h.index)),
       x: h.x, depth: h.depth,
+      ...(h.diameter === undefined ? {} : { diameter: h.diameter }),
     }));
     requests.push({
       source: { id, name: source.name },

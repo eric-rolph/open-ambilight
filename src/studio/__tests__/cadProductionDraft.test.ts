@@ -279,6 +279,27 @@ function spareRig(playback?: number) {
 }
 
 describe('planned receivers in CAD review files', () => {
+  it('requires a width-aware reader and rejects impossible optics even with a fresh checksum', async () => {
+    const { show, request, adaptation } = spareRig();
+    const to = adaptation.routes[0].to;
+    adaptation.holds = [{ index: 0, to, x: 5.34, depth: 2.18, diameter: 2.08 }];
+    const study = await inspect(show);
+    const file = await saveCadReview(show, study, defaultCad, request);
+    const data = JSON.parse(file);
+    expect(data.format).toBe('open-ambilight/cad-review-6');
+    const { production } = await readCadReview(file, show, study);
+    expect(production).toEqual(request);
+    const ready = adaptedReplacements(show, production!.choices, production!.adaptations);
+    expect(ready.cues[0].tracking?.[to].zoom).toMatchObject({ protected: true, owner: 'operator' });
+    expect(ready.cues[1].tracking?.[to].zoom?.value).toBeNull();
+    delete data.checksum;
+    const downgrade = { ...data, format: 'open-ambilight/cad-review-5' };
+    await expect(readCadReview(JSON.stringify(await recalculate(downgrade)), show, study)).rejects.toThrow();
+    for (const diameter of [undefined, 0, -1, '2.08', null, 0.0001, 500]) {
+      data.production.adaptations[0][1].holds[0].diameter = diameter;
+      await expect(readCadReview(JSON.stringify(await recalculate(data)), show, study)).rejects.toThrow();
+    }
+  });
   it.each([false, true])('binds a cue target to its receiver, route and original drawing (new unit %s)', async (extra) => {
     const { show, request, adaptation } = extra ? spareRig() : adaptedRig();
     const to = adaptation.routes[0].to;
