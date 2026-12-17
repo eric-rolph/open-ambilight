@@ -185,3 +185,30 @@ dialog.file-exchange .np .np-history {
   & ul { margin: 0; padding-left: 20px; max-height: 11rem; overflow-y: auto; }
   & li { padding: 4px 2px; }
 }
+
+dialog.file-exchange .np .np-records {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  & .np-pager {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 8px 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  & input[type=search] {
+    min-width: 0;
+    width: 100%;
+    flex: 1 1 155px;
+    font-size: 13px;
+  }
+  & .np-pager span { margin-inline-end: auto; }
+  & .np-pager button { font-size: 12px; padding: 5px 8px; }
+  & .np-issues:empty, & ul:empty { display: none; }
+  @media(max-width: 580px) {
+    & input[type=search] { flex-basis: 100%; }
+  }
+}

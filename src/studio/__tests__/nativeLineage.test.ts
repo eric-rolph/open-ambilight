@@ -15,7 +15,7 @@ import { createShow, fixture } from '../presets';
 import { newQlc } from '../qlcExchange';
 import { productionNightfall } from '../nightfallRig';
 import { exportPortablePlot } from '../portablePlot';
-import { checkReturn } from '../nativeReturn';
+import { checkReturn, previewFields } from '../nativeReturn';
 
 const file = (name: string, body: string | Uint8Array) =>
   new File([typeof body === 'string' ? body : body.slice()], name);
@@ -126,6 +126,10 @@ describe('Three-way native revision history', () => {
     const p = await inspectProject(file('School.qxw', source));
     const input = await handoff(s, p);
     const copy = revised(p.file, input.actions[0].prepare().data);
+    const patch = await compareFiles(s, p.file, copy, p);
+    expect(patch[previewFields]?.get(0)).toEqual([
+      { label: 'Fixture 0 patch · Address', before: '3/6', after: '3/42' },
+    ]);
     const local = file('Saved.qxw', (await copy.text()).replace('0,201', '0,179'));
     const proof = await reviewReturn(s, copy, [local], p);
     expect(proof.report.lineage?.counts).toMatchObject({ retained: 1, external: 1 });

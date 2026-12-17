@@ -1,4 +1,5 @@
 import './nativePanel.css';
+import { recordList, bindRecords, type List } from './nativeRecords';
 import { practiceReturn } from './nativePractice';
 import { outcomes, type Outcome } from './nativeLineage';
 import { handoffGuide, platforms, type ProjectKind } from './nativeFormats';
@@ -44,18 +45,22 @@ function comparisonLabel(report: Comparison) {
   const n = report.issues.length;
   return report[previewFields] ? n + (n === 1 ? ' changed record' : ' changed records') : differenceCount(n);
 }
-function differences(report: Comparison, returned = false) {
+function differences(report: Comparison, returned = false): List {
   const columns = returned ? ['Sent', 'Returned'] : ['Original', 'Revision'];
   const value = (s: string) => s ? esc(s) : '<em>Empty</em>';
-  return report.issues.slice(0, returned ? 50 : 100).map((issue, i) => {
-    const fields = report[previewFields]?.get(i);
-    if (!fields) return `<p>${esc(issue)}</p>`;
-    return fields.map(f => `<div class="np-change"><strong>${esc(f.label)}</strong>
-      <span><small>${columns[0]} </small>${value(f.before)}</span>
-      <span><small>${columns[1]} </small>${value(f.after)}</span></div>`).join('');
-  }).join('');
+  return {
+    label: returned ? 'return differences' : 'revision differences',
+    rows: report.issues,
+    render(issue, i) {
+      const fields = report[previewFields]?.get(i);
+      if (!fields) return `<p>${esc(issue)}</p>`;
+      return fields.map(f => `<div class="np-change"><strong>${esc(f.label)}</strong>
+        <span><small>${columns[0]} </small>${value(f.before)}</span>
+        <span><small>${columns[1]} </small>${value(f.after)}</span></div>`).join('');
+    },
+  };
 }
-function historyView(report: ReturnSet['report']) {
+function historyView(report: ReturnSet['report'], list: (data: List) => string) {
   const review = report.lineage;
   if (!review) return report.traceWarning
     ? `<p>Three-way check unavailable · ${esc(report.traceWarning)} The sent and returned files are compared below.</p>`
@@ -66,8 +71,7 @@ function historyView(report: ReturnSet['report']) {
     const items = edits.filter(e => e.outcome === kind);
     if (!items.length) return '';
     return `<details data-result="${kind}"><summary>${outcomes[kind]} <b>${items.length}</b></summary>
-      <ul>${items.slice(0,50).map(e => `<li>${esc(e.id)}</li>`).join('')}</ul>
-      ${items.length > 50 ? '<small>First 50 shown. Save the report for the full list.</small>' : ''}</details>`;
+      ${list({label: outcomes[kind], rows: items.map(e => e.id)})}</details>`;
   }).join('');
   return `<section class="np-history" aria-label="Three-way check">
     <strong>${total ? counts.retained + ' of ' + total + ' revised records kept as sent' : 'No revision changes in the tracked records'}</strong>
@@ -360,6 +364,11 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     });
   }
   function draw() {
+    const lists: List[] = [];
+    const list = (data: List) => {
+      lists.push(data);
+      return recordList(data);
+    };
     const p = project;
     const report = proof?.report;
     const backup = p && sent && extension(sent.name) !== p.kind ? p.kind : undefined;
@@ -422,7 +431,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
            ? `<div class="np-ready" id="np-revision" tabindex="-1" role="group" aria-label="Revision"><div class="np-file">${row(sent)}</div><small>${esc(summary)}</small>
          ${notes(transferNotes)}
          ${plan ? labelPanel(plan, slot) : ''}
-         ${changes.issues.length ? `<details><summary>Review ${comparisonLabel(changes)}</summary><div class="np-issues">${differences(changes)}</div>${changes.issues.length > 100 ? button('diff', 'Download all differences') : ''}</details>` : ''}
+         ${changes.issues.length ? `<details><summary>Review ${comparisonLabel(changes)}</summary>${list(differences(changes))}${changes.issues.length > 100 ? button('diff', 'Download all differences') : ''}</details>` : ''}
          <div class="fe-actions">${button('save', 'Save revision')}${button('zip', 'Save handoff ZIP', true)}${patch ? '' : button('inspect', 'Inspect revision')}</div>
          <p>The ZIP contains your original project${baseline ? ', the paired export' : ''} and the revision. Keep the ZIP private. Review scripts and console commands offline.</p>
          ${
@@ -442,9 +451,9 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         ${reviewPlot ? `<small>Scene objects · ${reviewPlot.expected} sent / ${reviewPlot.returned} returned${reviewPlot.requiresReview ? ' · Check metadata, commands and model changes below.' : ''}</small>` : ''}
         <small>${esc(report.returnedFile.name)} · ${esc(report.scope)}</small>
         ${report.returnedFile.name === 'Practice - Simulated return.rpp' ? '<p>Practice · simulated return. Compare the cue markers and tempo below. No external editor ran.</p>' : ''}
-        ${historyView(report)}
+        ${historyView(report, list)}
         ${notes(comparisonNotes(report.notes).slice(0, 20))}${report.notes.length > 20 ? '<small>See the full report for additional notes.</small>' : ''}${report.identical ? '<p>Identical bytes. This could be the same file. A reload cannot be inferred.</p>' : ''}
-        ${report.issues.length ? `<div class="np-issues">${differences(report, true)}</div>${report.issues.length > 50 ? '<small>Showing the first 50 differences. Save the full report to review every changed record.</small>' : ''}` : ''}
+        ${report.issues.length ? list(differences(report, true)) : ''}
         ${report.savedProject ? `<details open><summary>Saved project · ${esc(report.savedProject.name)}</summary><code>${esc(report.savedProject.sha256)}</code><p>${report.sameProjectBytes ? 'Identical to the original project.' : 'Project bytes changed.'} Check that the export came from this copy. The comparison covers the export only.</p></details>` : ''}
         <div class="fe-actions">${p && !patch && !['mvr', 'zip'].includes(extension(proof!.returned.name)) ? button('review-return', 'Inspect returned copy') : ''}${button('report', 'Save full report')}${p ? button('archive', 'Save review ZIP') : ''}</div>
         ${p ? '<small>Keep this ZIP private. It contains the original, revision, returned file and any paired project. Reopen it here to repeat the comparison.</small>' : ''}</div>`
@@ -482,6 +491,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         node.disabled = true;
       return;
     }
+    body.querySelectorAll<HTMLElement>('.np-records').forEach((box, i) => bindRecords(box, lists[i]));
     const allTypes = nativeTypes + ',.mvr,.csv,.xml,.tsv,.table,.zip';
     if (p) pick('open', allTypes, start, true);
     else {

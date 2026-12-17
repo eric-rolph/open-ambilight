@@ -165,6 +165,15 @@ function changedFields(scope: string, sequence: boolean, id: string, a: unknown,
     add('Name', a[0], b[0]);
     add('Time', a[1] + ' s', b[1] + ' s');
     add('Flags', String(a[2]), String(b[2]));
+  } else if (scope === returnTypes.qxw && id.endsWith(' patch')) {
+    add('Address', a[0] + '/' + a[1], b[0] + '/' + b[1]);
+    add('Channels', String(a[2]), String(b[2]));
+  } else if (scope === returnTypes.als && id.startsWith('Locator ')) {
+    add('Beat', String(a[0]), String(b[0]));
+    add('Time', a[1] + ' s', b[1] + ' s');
+  } else if (scope === returnTypes.xsq && id.startsWith('Track ')) {
+    add('Start', a[0] + ' ms', b[0] + ' ms');
+    add('End', a[1] + ' ms', b[1] + ' ms');
   } else if (sequence && /^Cue \d+(\.\d+)?$/.test(id)) {
     const left = a[1], right = b[1];
     // Reordered or differently numbered parts need the original structural diff.

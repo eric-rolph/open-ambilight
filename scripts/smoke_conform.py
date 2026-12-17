@@ -63,6 +63,7 @@ def run(page, url):
     edited, _ = project()
     assert edited['cues'][1]['time'] == 8
     edited['cues'][1]['time'] = original['cues'][1]['time']
+    assert edited['cues'][1]['program'].pop('fields') == {'time': 'operator'}
     edited['effects'] = original['effects']
     assert edited == original
     undo()
@@ -96,6 +97,11 @@ def run(page, url):
         for key in ('start', 'duration', 'fadeIn', 'fadeOut'):
             assert abs(a[key] - b[key]) < 1e-9
             a[key] = b[key]
+    # Both approval routes must produce identical show values. The time
+    # owner distinguishes an Assistant edit from a direct operator decision.
+    for a, b in zip(assisted['cues'][1:], direct['cues'][1:]):
+        assert a['program'].pop('fields') == {'time': 'assistant'}
+        assert b['program'].pop('fields') == {'time': 'operator'}
     assert assisted == direct
     undo()
 
@@ -143,6 +149,7 @@ def run(page, url):
     edited, _ = project()
     for i, c in enumerate(edited['cues']):
         assert c['name'] == f'Act {i+1}' and c['notes'] == f'Note {i+1}'
+        assert c['program'].pop('fields') == {'name': 'operator', 'notes': 'operator'}
         for prop in ('name', 'notes'):
             c[prop] = original['cues'][i][prop]
     assert edited == original

@@ -102,6 +102,15 @@ with sync_playwright() as pw:
     assert lights.count(b'<Effect label=') == 32
     choose('np-returned','Saved.xsq',lights.replace(b'palette="50"', b'palette="77"'))
     expect(q('.np-history [data-result="external"]')).to_contain_text('Effects / element 1')
+    q('.np-history [data-result="retained"] summary').click()
+    history = q('.np-history [data-result="retained"]')
+    expect(history.locator('li')).to_have_count(50)
+    history.get_by_role('button', name='Next page of Kept as sent').click()
+    expect(history.locator('li')).to_have_count(18)
+    history.locator('input').fill('mark 32')
+    expect(history.locator('li')).to_have_count(2)
+    history.locator('input').press('Escape')
+    expect(history.locator('li')).to_have_count(50)
     for width in (320, 390, 768, 1440):
         p.set_viewport_size({'width':width,'height':860})
         for selector in ('#dialog', '#fe', '#fe-body', '.np', '.np-history'):
@@ -116,6 +125,27 @@ with sync_playwright() as pw:
     assert practice['lineage']['counts'] == dict(external=1, retained=1, reverted=1, diverged=0)
     expect(q('#np-comparison')).to_contain_text('Simulated return')
     screenshot('practice')
+
+    # Same target on page two and filtered to a single result. The preview
+    # must use the original record index and keep the full report intact.
+    def markers(delta):
+        lines = [f'  MARKER {i} {i+delta} "Mark {i}" 0' for i in range(1, 77)]
+        return ('<REAPER_PROJECT 0.1 "7" 0\n  TEMPO 128 4 4\n'+'\n'.join(lines)+'\n>\n').encode()
+    choose('np-open','Original.rpp',markers(0))
+    choose('np-sent','Sent.rpp',markers(.125))
+    choose('np-returned','Later.rpp',markers(.5))
+    listing = q('#np-comparison > .np-records')
+    listing.get_by_role('button',name='Next page of return differences').click()
+    expect(listing.locator('.np-change')).to_have_count(26)
+    listing.locator('input').fill('marker 72')
+    expect(listing.locator('.np-change strong')).to_have_text('Marker 72 · Time')
+    expect(listing.locator('.np-change span')).to_have_text(['Sent 72.125 s', 'Returned 72.5 s'])
+    assert json.loads(save('np-report'))['lineage']['counts']['diverged']==76
+    listing.locator('input').fill('missing')
+    expect(listing.locator('[role=status]')).to_have_text('No matches')
+    listing.locator('input').press('Escape')
+    expect(listing.locator('.np-change')).to_have_count(50)
+    print('Practice exercise, large report paging, filtering, reset and preserved data passed.')
     assert not errors,errors
     print('ALS locator handoff, private track changes, xLights effects, 32 timings and four widths passed.')
     browser.close()
