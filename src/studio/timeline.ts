@@ -7,7 +7,7 @@ import type { Show } from './model';
 import { beatTicks, songGrid } from './songTiming';
 import type { AudioAnalysisFrame } from '../types';
 const inks = ['#b596ff', '#69aaff', '#53d8cb', '#ff80b1', '#b28eff', '#f5ae65', '#66caff'];
-export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '', showcase = false) {
+export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '', title = audio.title) {
   const play = mtc
     ? btn(mtc.startsWith('LTC') ? 'ltc' : 'midi', null, mtc, 'Manage timecode', 'box active', 'id="mtc"')
     : btn(
@@ -23,8 +23,8 @@ export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '',
     ? 'Timecode only'
     : audio.source === 'demo' && !audio.silentClock
       ? 'Demo songs'
-      : showcase ? 'Nightfall · Showcase' : audio.title;
-  const label = showcase && source === 'Nightfall · Showcase'
+      : title;
+  const label = source === 'Nightfall · Showcase'
     ? '<span><span class="showcase-song">Nightfall · </span>Showcase</span>'
     : '<span>' + esc(source) + '</span>';
   return `<div class="source"><button type="button" data-act="source" class="audio" title="${esc(source)} · Choose audio source or demo show" aria-label="Choose audio source" aria-haspopup="dialog">${icon('AudioLines')}${label}</button>

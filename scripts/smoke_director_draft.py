@@ -111,6 +111,8 @@ def rehearse(page, site, song):
     mode("conduct")
     assert save("draftPrimary") == draft
     q("#transport .audio").click()
+    click("nightfallGuide")
+    expect(q("#director-handoff")).to_be_hidden()
     click("concert:touring")
     expect(q("#director-handoff")).to_be_visible()
     for width in (320, 390, 768, 1440):

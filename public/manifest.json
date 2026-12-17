@@ -10,7 +10,7 @@
   "theme_color": "#191a21",
   "shortcuts": [
     { "name": "Cue programmer", "url": "./?panel=programmer" },
-    { "name": "Nightfall rehearsal", "url": "./?show=nightfall&mix=redrocks&panel=lab" },
+    { "name": "Red Rocks rig lab", "url": "./?show=nightfall&mix=redrocks&panel=lab" },
     { "name": "Video wall", "url": "./walls.html" }
   ],
   "icons": [

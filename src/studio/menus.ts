@@ -1,3 +1,4 @@
+import { guideCommand, performances } from './demoLibrary';
 import { configureStudy, studyModes } from './rockPatch';
 import { buildPatch } from './patch';
 import { isStudy } from './rockPlots';
@@ -97,7 +98,7 @@ export function music(a: StudioAudio) {
   open(
     'Audio source',
     `<p>${esc(a.inputStatus)} · ${a.playing ? 'Running' : 'Paused'}</p>
-    <h3>Audio for this show</h3>
+    <div class="audio-columns"><div><h3>Audio for this show</h3>
     ${item('loadAudio', 'FileMusic', 'Music file', 'Scan an entire song for builds, changes and drops')}
     ${item('source:system', 'Monitor', 'Listen to PC or tab audio', 'Choose a playing tab or your entire screen and enable Share audio.')}
     ${isLauncher() ? item('source:spotify', 'AudioLines', 'Spotify Desktop', 'Only Spotify on this Windows PC') : ''}
@@ -106,30 +107,19 @@ export function music(a: StudioAudio) {
     <p>In Preview, choosing a file or live input opens the Director. Keep the cues to edit them. Local files stay on this device.</p>
     ${range('sensitivity', a.sensitivity, 'Input gain', 3, '×', 0.2, 0.05)}
     ${item('lyrics', 'ListMusic', 'Lyrics', 'Time the words and score color accents · V')}
+    </div><div>
     <h3>Demo shows</h3>
     <div class="concert-choices">
-    ${item('concert:showcase', 'Disc3', 'Nightfall · Showcase', 'Full festival show · Play from start · 3:02')}
-    ${item('concert:touring', 'Disc3', 'Nightfall · Touring', 'Original festival lighting · 400 profiled units')}
-    ${item('concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix and saved edits · 3:02')}
-    ${item('concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27')}
+    ${performances.map(([id, glyph, name, sub]) => item(id, glyph, name, sub)).join('')}
     </div>
-    ${a.recordingHash ? `<h3>Compare Nightfall lighting</h3>
-    <div class="concert-mixes">
-    ${item('concert:voices', 'Layers', 'Three Voices', 'Wall, backline and ambient strips · 32 cues')}
-    ${item('concert:redrocks', 'Eye', 'Red Rocks', 'Editable touring plot · 70 audience rows')}
-    ${item('concert:generic', 'Cable', 'Generic rig', 'Original Red Rocks patch · 58 universes')}
-    ${item('concert:counterpoint', 'Grid3x3', 'Counterpoint', 'Festival rig · 32 editable LED wall cues')}
-    ${item('concert:stems', 'Sparkles', 'Stem mix', 'Separated instruments and eight-bar lookahead')}
-    ${item('concert:concert', 'AudioLines', 'Encore', 'Trading beams and bass accents')}
-    ${item('concert:base', 'Layers', 'Previous lighting', 'Same recording and 400-light rig')}
-    </div>
-    <p>Showcase starts at the beginning. Compare other mixes at the current song time. Edits save separately.</p>` : ''}
-    <h3>Demo audio on this rig</h3>
-    ${item('source:nightfall', 'Music2', 'Use Nightfall on this rig', 'Fit existing cues to the extended mix · 3:02')}
-    ${item('source:demo', 'Music2', 'Use the original synth', 'Fit existing cues to the two-minute study')}
-    <p>Demo shows have separate autosaves.</p>
-    ${item('concert:nightfall-original', 'History', 'Nightfall · Original show', 'Open your two-minute demo and saved edits')}`,
+    ${item(guideCommand[0], guideCommand[1], guideCommand[2], guideCommand[3])}
+    <p>Opening a show switches rigs. Edits save separately.</p>
+    <h3>Keep this rig</h3>
+    ${item('source:nightfall', 'Music2', 'Fit cues to Nightfall', 'Use just the recording · 3:02')}
+    ${item('source:demo', 'Music2', 'Fit cues to the synth track', 'Use just the recording · 2:00')}
+    </div></div>`,
   );
+  dialog.className = 'audio-menu';
 }
 export function venue(s: Show) {
   open(

@@ -69,7 +69,7 @@ import {
   uid,
   validateShow,
 } from './model';
-import { createShow, migrateClassic, fixture, makeLayer, palettes, fromSheet } from './presets';
+import { createShow, templates, migrateClassic, fixture, makeLayer, palettes, fromSheet } from './presets';
 import { History, homeProject, storeKey } from './history';
 import { workspaceJSON } from './workspaceStorage';
 import { ShowFileStore } from './showFiles';
@@ -96,7 +96,7 @@ import { aimAtPoint, isLamp } from './heads';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import recordingUrl from './nightfall-extended.mp3?url';
 import {
-  nightfallAtRedRocks, nightfallRecordingShow, recordingAnalysis, recordingGrid, recordingHash, recordingLength, recordingPeaks, recordingMap,
+  nightfallAtRedRocks, recordingAnalysis, recordingGrid, recordingHash, recordingLength, recordingPeaks, recordingMap,
 } from './nightfallRecording';
 import { whoElseShow } from './whoElse';
 import { concertPreview } from './concertPreview';
@@ -194,9 +194,10 @@ import * as panel from './panels';
 import { arrangeToMusic } from './phrases';
 import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
-import { nightfallShowcase, showcaseMoments } from './nightfallShowcase';
+import { showcaseMoments } from './nightfallShowcase';
 import { productionNightfall, releaseSampleWheels } from './nightfallRig';
-import { counterpoint, threeVoices } from './counterpoint';
+import { concertLink, demoSlot, isMix, mixes } from './demoLibrary';
+import { nightfallGuide } from './nightfallGuide';
 import { hasMatrix, isPixelBank, physicalBank } from './pixelLook';
 import { DemoWall, demoTrack } from '../walls/demo';
 import { preparePlayerAudio } from './playerAudio';
@@ -304,14 +305,13 @@ const example = isStudy(exampleType) || isVenueStudy(exampleType) || festival ||
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
-const nightfallMixes = ['showcase', 'concert', 'base', 'stems', 'counterpoint', 'voices','redrocks','touring','generic'];
-const mix = nightfallExample && nightfallMixes.includes(options.get('mix') ?? '')
-  ? options.get('mix') : undefined;
+const requestedMix = options.get('mix');
+const mix = nightfallExample && isMix(requestedMix) ? requestedMix : undefined;
 const festivalMix = mix === 'showcase' || mix === 'counterpoint' || mix === 'voices' || mix === 'redrocks' || mix === 'touring' || (nightfallExample && !mix);
 const transferStudy = festivalMix && options.get('panel') === 'transfer';
 const outputStudy = mix === 'voices' && options.get('panel') === 'output';
 // Keep rigs applied in the guided transfer separate from the song editor.
-const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '') +
+const saveName = nightfallExample ? demoSlot(mix ?? 'nightfall') +
     (transferStudy ? '-transfer' : outputStudy ? '-output' : '')
   : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
@@ -356,15 +356,7 @@ function boot(study = false) {
   if (concertExample) return whoElseShow();
   if (trackingExample) return trackingStudy(nightfallAtRedRocks());
   if (productionExample) return productionNightfall(false, 'redrocks');
-  if (mix === 'counterpoint') return counterpoint();
-  if (mix === 'voices') return threeVoices();
-  if (mix === 'redrocks') return productionNightfall(false, 'redrocks');
-  if (mix === 'generic') return nightfallAtRedRocks();
-  if (mix === 'touring') return productionNightfall();
-  if (home || mix === 'showcase' || (nightfallExample && !mix)) return nightfallShowcase();
-  if (nightfallExample) return nightfallRecordingShow(
-    'amphitheatre', mix === 'base' ? 'off' : 'concert', !mix || mix === 'stems',
-  );
+  if (home || nightfallExample) return mixes[mix ?? 'showcase'].create();
   if (arcExample) {
     const study = syncStudy(
       stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
@@ -527,9 +519,8 @@ function attachNightfall(playing: boolean) {
     : recordingGrid;
   const deck = audio;
   void deck.startRecording({
-    url: recordingUrl, title: mix === 'counterpoint' ? 'Nightfall · Counterpoint' :
-      mix === 'voices' ? 'Nightfall · Three Voices' : mix === 'redrocks' ? 'Nightfall · Red Rocks' :
-      mix === 'touring' ? 'Nightfall · Touring' : 'Nightfall', duration: recordingLength,
+    url: recordingUrl, title: 'Nightfall',
+    duration: recordingLength,
     ...grid, sha256: recordingHash,
     playing, peaks: recordingPeaks(), analysis: recordingAnalysis,
   }).then(ready => {
@@ -1033,6 +1024,14 @@ function sheet(resetPosition = false) {
   }
   lockRig();
 }
+// A mix belongs to the demo project. Fitting the recording to a new rig
+// must not carry the previous project's label into the transport or export.
+function songTitle() {
+  if (audio.recordingHash !== recordingHash) return audio.title;
+  if (showcaseMoments(s).length) return 'Nightfall · Showcase';
+  return mix && mix !== 'showcase' && demoTrack(s) === 'recording'
+    ? 'Nightfall · ' + mixes[mix].name : audio.title;
+}
 function transport() {
   lastPlay = audio.playing;
   byId('transport').innerHTML = controls(
@@ -1040,7 +1039,7 @@ function transport() {
     s,
     director ? !director.held : follow,
     chase?.label(performance.now(), s.duration),
-    audio.recordingHash === recordingHash && !!showcaseMoments(s).length,
+    songTitle(),
   );
   if (stack) {
     const b = byId('transport').querySelector<HTMLButtonElement>('[data-act="follow"]');
@@ -3993,6 +3992,7 @@ async function act(action: string, reviewed?: Director) {
       if (isStudy(t) && val('studyMode') !== 'generic') next = configureStudy(next, t, val('studyMode'));
       templateSources(next);
       if (customName) next.name = customName;
+      else if (t === 'arena') next.name = templates[t];
       if (audio.source === 'file') fitToTrack(next, audio.duration);
       if (audio.recordingHash === recordingHash) {
         next.bpm = audio.manualTempo ? audio.bpm : recordingGrid.bpm;
@@ -4245,20 +4245,24 @@ async function act(action: string, reviewed?: Director) {
     case 'source':
       if (chase) return chase instanceof LtcInput ? ltc() : midi();
       return v ? changeSource(v as StudioSource | 'nightfall') : menus.music(audio);
+    case 'nightfallGuide':
+      notLive();
+      return nightfallGuide(audio.recordingHash === recordingHash ? audio.time : undefined, !audio.playing,
+        command => safe(() => act(command)));
     case 'concert':
       notLive();
       if (chase || msc) throw Error('Stop external sync before opening a demo.');
       if (!history.saved && !confirm('Changes could not be saved locally. Open a demo and leave this show?'))
         return;
-      if (v && nightfallMixes.includes(v)) {
-        const at = v !== 'showcase' && audio.recordingHash === recordingHash ? audio.time : 0;
-        audio.pause();
-        const audience = v==='redrocks' ? '&row=36&seat=94&eye=standing&crowd=seated' : '';
-        return location.assign('./?show=nightfall&mix=' + v + '&at=' + at.toFixed(3) + audience);
-      }
-      if (v === 'who-else' || v === 'nightfall' || v === 'nightfall-original') {
-        audio.pause();
-        return location.assign('./?show=' + v);
+      if (v) {
+        const [, , intent, time] = action.split(':');
+        const position = intent === 'study' ? (time ? Number(time) : undefined)
+          : audio.recordingHash === recordingHash ? audio.time : undefined;
+        const destination = concertLink(v, position, intent === 'study');
+        if (destination) {
+          audio.pause();
+          return location.assign(destination);
+        }
       }
       return;
     case 'bridgeAudio':
@@ -5570,14 +5574,18 @@ function tick(now: number) {
               ? 'Eric Rolph · SoundCloud'
               : audio.silentClock
                 ? audio.title + ' · Silent'
-                : audio.title + ' · ' + (audio.recordingHash ? (showcaseMoments(s).length ? 'Showcase' : 'Extended demo') : audio.source === 'demo' ? 'Demo' : audio.source);
+                : audio.recordingHash
+                  ? songTitle()
+                  : audio.title + ' · ' + (audio.source === 'demo' ? 'Demo' : audio.source);
   }
 }
 if (concertExample) {
   // Never run Nightfall or begin the concert behind the opt-in screen.
   void audio.standby('clock', s.duration, s.bpm, s.beatOffset ?? 0);
 } else if (s.beatSha256 === recordingHash) {
-  attachNightfall(!reducedMotion.matches && !trackingExample && !productionExample && !['workerDesk', 'cadPractice'].includes(options.get('panel') ?? ''));
+  const inspect = nightfallExample && (options.get('paused') === '1' || options.get('panel') === 'guide');
+  attachNightfall(!inspect && !reducedMotion.matches && !trackingExample && !productionExample &&
+    !['workerDesk', 'cadPractice'].includes(options.get('panel') ?? ''));
 } else {
   if (reducedMotion.matches) audio.pause();
   audio.setBpm(s.bpm);
@@ -5661,6 +5669,10 @@ if (['showFiles', 'workerDesk', 'cadPractice'].includes(options.get('panel') ?? 
   follow=false;
   render();
   safe(()=>act('tracking:'+current));
+} else if (nightfallExample && options.get('panel') === 'guide' && !autoBenchmark) {
+  audio.pause();
+  render();
+  safe(() => act('nightfallGuide'));
 } else if (options.get('panel') === 'modes' && !autoBenchmark) {
   audio.pause();
   render();

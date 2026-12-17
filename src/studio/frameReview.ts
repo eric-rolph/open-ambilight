@@ -13,6 +13,9 @@ type Review = {
   original: Show; draft: Show; at: number; music: TraceMusic; name: string; camera: string;
   versions: { name: string; read(): Show }[];
   seekLabel?: string;
+  originalLabel?: string;
+  initialLayout?: 'pair' | 'split';
+  guidance?: string;
   source?: Show;
   initialWall?: RehearsalWallMode;
   inspected?: { music: Awaited<ReturnType<TraceMusic>>; start?: number };
@@ -67,7 +70,7 @@ const tool = (id: string, symbol: Icon, title: string, label = '') =>
   `<button type="button" id="fr-${id}" title="${title}" aria-label="${title}">${icon(symbol)}${label}</button>`;
 
 /** Two immutable timeline snapshots. Only "Go to frame" moves the Assistant cursor. */
-export function openFrameReview({ original, draft, at, music, name, camera, versions, seek, seekLabel, inspected, initialWall, source = original }: Review) {
+export function openFrameReview({ original, draft, at, music, name, camera, versions, seek, seekLabel, originalLabel = 'Original', initialLayout, guidance, inspected, initialWall, source = original }: Review) {
   const view = document.createElement('dialog');
   view.className = 'frame-review';
   view.setAttribute('aria-labelledby', 'fr-title');
@@ -88,15 +91,18 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       ${tool('save', 'Download', 'Save both views as a PNG', '<span>Save pair</span>')}
       ${tool('close', 'X', 'Close comparison')}
     </div>
+    <div class="fr-options">
+    ${guidance ? '<p class="fr-guidance">' + esc(guidance) + '</p>' : ''}
     <div class="fr-tools">
       <label><b>A</b><select id="fr-base" aria-label="Left comparison">
-        <option>Original</option>${versions.map(v => '<option>' + esc(v.name) + '</option>').join('')}
+        <option>${esc(originalLabel)}</option>${versions.map(v => '<option>' + esc(v.name) + '</option>').join('')}
       </select></label>
       <div id="fr-modes" role="group" aria-label="Comparison layout">
         <button data-mode="split">Split</button><button data-mode="pair">Pair</button>
         <button data-mode="diff" title="Absolute RGB differences at 3× brightness">Changes</button>
       </div>
       <div class="fr-draft"><span title="${esc(name)}">${esc(name)}</span><b>B</b></div>
+    </div>
     </div>
     <div id="fr-stage" data-mode="split">
       <div id="fr-images" role="img" aria-label="Original and proposed lighting"></div>
@@ -129,6 +135,11 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
   const base = get<HTMLSelectElement>('base'), cues = get<HTMLSelectElement>('cue');
   const lens = get<HTMLSelectElement>('camera'), wall = get<HTMLSelectElement>('wall');
   if (initialWall) wall.value = initialWall;
+  if (guidance) {
+    base.disabled = !versions.length;
+    get('go').title = 'Open ' + name + ' at this frame, including any locally saved edits';
+    get('close').title = 'Back to guide';
+  }
   const scrub = get<HTMLInputElement>('scrub'), split = get<HTMLInputElement>('split');
   const save = get<HTMLButtonElement>('save'), go = get<HTMLButtonElement>('go');
   const stage = get('stage'), images = get('images'), message = get('message');
@@ -339,7 +350,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
   document.body.append(view);
   view.showModal();
   wall.disabled = lens.value === 'pixels';
-  layout(window.matchMedia('(max-aspect-ratio: 3/4)').matches ? 'pair' : 'split');
+  layout(initialLayout ?? (window.matchMedia('(max-aspect-ratio: 3/4)').matches ? 'pair' : 'split'));
   pending('Preparing frames…');
   if (inspected) input = inspected.music;
   loadBase();

@@ -31,6 +31,16 @@ def native_show(page):
     return download.value.path().read_bytes()
 
 
+def open_study(page, mix):
+    page.click("#transport .audio")
+    page.click('[data-act="nightfallGuide"]')
+    target = page.locator(f'[data-act="concert:{mix}"]')
+    if mix in {"base", "concert", "nightfall", "nightfall-original"}:
+        expect(target).to_be_hidden()
+        page.locator("#ng-archive > summary").click()
+    target.click()
+
+
 def check_showcase(page):
     expect(page.locator('#camera [data-act="highlights"]')).to_be_visible(timeout=25000)
     expect(page.locator('#camera [data-act="camera"]')).to_contain_text("Front view")
@@ -210,8 +220,7 @@ with sync_playwright() as pw:
         expect(page.locator("#score-clips .clip")).to_have_count(32)
     page.click('[data-act="design"]')
     for mix, level in [("base", 0.58), ("concert", 0.74), ("counterpoint", 0.68), ("voices", 0.72)]:
-        page.click("#transport .audio")
-        page.click('[data-act="concert:' + mix + '"]')
+        open_study(page, mix)
         page.wait_for_url(base + "?show=nightfall&mix=" + mix + "&at=*")
         expect(page.locator("#cue-now")).to_contain_text("Firebreak")
         set_level(page, level)
@@ -237,8 +246,10 @@ with sync_playwright() as pw:
         else:
             assert ("Bass · downstage" in layers) == (mix == "concert")
         assert page.evaluate("k => localStorage[k]", key + "-nightfall-extended") == extended
-    page.click("#transport .audio")
-    page.click('[data-act="concert:nightfall-original"]')
+    open_study(page, "nightfall")
+    page.wait_for_url(base + "?show=nightfall")
+    expect(page.locator(master)).to_have_value("0.65")
+    open_study(page, "nightfall-original")
     page.wait_for_url(base + "?show=nightfall-original")
     expect(page.locator(master)).to_have_value("0.71")
     print("400-fixture drop, reduced motion, Director and separate two-minute original passed.")

@@ -1,0 +1,142 @@
+dialog.audio-menu,
+dialog.nightfall-guide {
+  width: min(796px, 95vw);
+}
+.audio-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+}
+.audio-columns > div {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.audio-columns > div + div {
+  border-left: 1px solid #363946;
+  padding-left: 20px;
+}
+.concert-choices,
+.ng-list,
+#ng-archive[open] {
+  display: grid;
+  gap: 6px;
+}
+.concert-choices .menuitem,
+#ng-archive .menuitem,
+.ng-row {
+  background: var(--well);
+  margin: 0;
+  padding-inline: 12px;
+}
+.concert-choices .menuitem:hover,
+#ng-archive .menuitem:hover {
+  background: #302b44;
+}
+.audio-columns [data-act='nightfallGuide'] {
+  color: #c7b3ff;
+}
+.nightfall-guide section {
+  gap: 10px;
+}
+.nightfall-guide .ng-intro {
+  color: #c8b6ff;
+  font-weight: 600;
+  margin-bottom: -6px;
+}
+.ng-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: center;
+  padding-block: 12px;
+  border-radius: 8px;
+}
+.ng-glyph {
+  display: grid;
+  place-items: center;
+  color: #baa0fd;
+}
+.ng-row:nth-child(even) .ng-glyph,
+.ng-save {
+  color: #71ddce;
+}
+.ng-names {
+  font-size: 11px;
+  font-weight: 550;
+  color: #bda7ff;
+}
+.ng-save {
+  margin-left: 10px;
+  font-size: 11px;
+}
+.ng-copy h3 {
+  margin: 3px 0;
+}
+.ng-row p {
+  line-height: 1.45;
+  font-size: 12px;
+}
+.ng-actions {
+  display: flex;
+  gap: 6px;
+}
+.ng-actions [data-compare],
+.ng-actions .ng-open:only-child {
+  background: #302945;
+  border: 1px solid #554669;
+  color: #dacaff;
+  font-variant-numeric: tabular-nums;
+}
+.ng-actions [data-compare]:hover,
+.ng-actions .ng-open:only-child:hover {
+  background: #49366c;
+}
+.ng-actions .ng-open {
+  border: 1px solid #3a3b47;
+}
+.ng-here {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #e1daff;
+}
+.ng-here input {
+  width: 16px;
+  height: 16px;
+  accent-color: #bfabff;
+}
+#ng-archive summary {
+  cursor: pointer;
+  padding: 8px 0;
+  color: #cec8e5;
+}
+#ng-archive .menuitem {
+  width: 100%;
+}
+.nightfall-guide section .ng-rigs {
+  margin: 5px 0 0;
+}
+@media (max-width: 700px) {
+  .audio-columns {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .audio-columns > div + div {
+    padding: 16px 0 0;
+    border: 0;
+    border-top: 1px solid #363946;
+  }
+  .ng-row {
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 9px;
+  }
+  .ng-actions {
+    grid-column: 2;
+    flex-wrap: wrap;
+  }
+  .nightfall-guide section {
+    padding: 12px;
+  }
+}

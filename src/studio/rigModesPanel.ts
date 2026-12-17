@@ -19,7 +19,7 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 const color = ['#ae98f7', '#79adef', '#5adac6', '#ef96b4', '#f5bc6b', '#69bfcf', '#9ed48d'];
 
 export function openRigModes(source: Show, apply: (next: Show) => void) {
-  if (!isNightfallRig(source)) throw Error('Choose Nightfall · Touring in Demo songs to use this patch.');
+  if (!isNightfallRig(source)) throw Error('Choose Audio source → Inside Nightfall → Compare fixture modes to use this patch.');
   const original = controlPatch(source),
     catalog = bankModes();
   const released = releaseSampleWheels(source);

@@ -47,6 +47,8 @@ dialog.frame-review {
   padding: 10px 18px;
 }
 .fr-tools, .fr-stats { background: #1a1b23 }
+.fr-guidance { padding: 9px 18px; color: #d7ccf5; background: #262237; line-height: 1.45; font-size: 12px }
+.fr-tools #fr-base:disabled { opacity: 1; appearance: none; background-image: none; color: var(--a); cursor: default }
 .fr-tools b { color: var(--a); font-weight: 700 }
 .fr-tools label { color: var(--a); margin: 0 }
 .fr-tools #fr-base { background-color: transparent; border-color: transparent; font-weight: 550; font-size: 13px; padding-left: 4px }

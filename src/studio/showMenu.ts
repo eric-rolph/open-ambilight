@@ -1,3 +1,4 @@
+import { guideCommand, performances } from './demoLibrary';
 import { dialog, open, btn, icon, esc, input, type Icon } from './ui';
 import type { Show } from './model';
 import { buildPatch, type Patch } from './patch';
@@ -12,6 +13,63 @@ import { directLookup, exactTool, rankTools, type Command } from './toolSearch';
 import { taskGuides } from './taskGuides';
 import { guideMatch } from './guideSearch';
 import './showMenu.css';
+
+const musicExamples: Command[] = [
+  [
+    'arcDemo',
+    'ChartSpline',
+    'Song arc',
+    'Score every entrance',
+    '',
+    'demo story analysis music lighting',
+  ],
+  ['syncDemo', 'AudioWaveform', 'Timecode', 'Line up the drop', '', 'ltc clock'],
+  ['clockDemo', 'Radio', 'Follow a show clock', 'Rehearse ArtTimeCode sync', '', 'demo external player clock source chase rehearsal'],
+  [
+    'referenceDemo',
+    'Clapperboard',
+    'Red Rocks lighting',
+    'Study video on a 400-fixture rig',
+    '',
+    'demo reference studio ai concert of the trees lszee bob moses',
+  ],
+  [
+    'referenceDemo:play',
+    'Clapperboard',
+    'Broadway lighting',
+    'Study video on a theatre rig',
+    '',
+    'demo reference studio ai theater the outsiders',
+  ],
+];
+const cueExamples: Command[] = [
+  ['travelDemo', 'Gauge', 'Motor rehearsal', 'Land 192 motors on a drop', '', 'demo travel pan tilt music arrival lead'],
+  ['marksDemo', 'Spotlight', 'A change of focus', 'Rehearse moves in black', '', 'demo auto mark mib cue position beam'],
+  ['partsDemo','Rows3','After the downbeat','Multipart cues','','demo music cue part delay follow fade independent timing'],
+  ['individualDemo','Spotlight','Crossing beams','Fixture timing','','demo individual discreet discrete timing fade fixture pan tilt'],
+  ['timingDemo', 'Rows3', 'Fades', 'Festival cue timing', '', 'demo fade timing'],
+  [
+    'beamDemo',
+    'Spotlight',
+    'Open sky',
+    'Iris and frost',
+    '',
+    'demo touring beam aperture diffusion curve',
+  ],
+  ['frameDemo', 'Maximize', 'Cut light', 'Beam framing', '', 'demo blade framing shutter shape'],
+  ['motionDemo', 'Activity', 'Festival drop', '400 fixtures', '', 'demo choreography stage'],
+  ['stripMotionDemo', 'Waves', '120 LEDs', 'Ribbon', '', 'demo led strip home'],
+  ['paletteDemo', 'Aperture', 'Palettes', 'Edit shared colors', '', 'demo palette'],
+  ['effectsExample', 'Play', 'Sky bloom', 'FX and set', '', 'demo effect 400'],
+];
+const liveExamples: Command[] = [
+  ['routesDemo', 'Radio', 'Festival network', 'Trace five controller routes', '', 'demo ports split mirror dmx nodes'],
+  ['tourDemo', 'ArrowRight', 'Rig tour', '88 to 400 fixtures', '', 'demo clone'],
+  ['stackDemo', 'ListVideo', 'Call a show', 'Curtain call', '', 'demo cue stack live go'],
+  ['setDemo', 'ListMusic', 'Full set', '3 numbers', '', 'demo setlist standby'],
+  ['deskExample', 'SlidersHorizontal', 'Live desk', '5 playback pages', '', 'demo playback busk 400'],
+  ['example', 'Play', 'Storm Prism', 'Release · 11 cues', '', 'demo'],
+];
 
 const groups: { name: string; items: Command[] }[] = [
   {
@@ -270,65 +328,11 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Practice shows',
     items: [
-      ['concert:showcase', 'Disc3', 'Nightfall · Showcase', 'Full festival show from the start · 3:02', '', 'music demo featured performance lights main festival homepage'],
-      ['concert:touring', 'Cable', 'Nightfall · Touring', '400 profiled units · 3:02', '', 'music rehearsal track production manufacturer patch'],
-      ['concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix and saved edits · 3:02', '', 'music rehearsal track'],
-      ['concert:generic', 'Cable', 'Nightfall · Generic rig', 'Original Red Rocks patch · 58 universes', '', 'music rehearsal legacy comparison'],
-      ['concert:counterpoint', 'Grid3x3', 'Nightfall · Counterpoint', '32 LED wall cues · 3:02', '', 'music ai pixel design festival matrix pattern'],
-      ['concert:voices', 'Layers', 'Nightfall · Three Voices', 'Three pixel tracks · 3:02', '', 'music ai pixel design festival strips wall backline ambient'],
-      ['concert:redrocks', 'Eye', 'Nightfall · Red Rocks', 'Editable touring plot and seat views · 3:02', '', 'venue audience seats crowd rig truss touring house stage'],
-      ['concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27', '', 'demo concert music song laser strobe'],
-      ['concert:nightfall-original', 'History', 'Nightfall · Original show', 'Synth study · 2:00', '', 'demo previous saved edits'],
-      [
-        'arcDemo',
-        'ChartSpline',
-        'Song arc',
-        'Score every entrance',
-        '',
-        'demo story analysis music lighting',
-      ],
-      ['syncDemo', 'AudioWaveform', 'Timecode', 'Line up the drop', '', 'ltc clock'],
-      ['clockDemo', 'Radio', 'Follow a show clock', 'Rehearse ArtTimeCode with Nightfall', '', 'demo external player clock source chase rehearsal'],
-      [
-        'referenceDemo',
-        'Clapperboard',
-        'Red Rocks lighting',
-        'Study video on a 400-fixture rig',
-        '',
-        'demo reference studio ai concert of the trees lszee bob moses',
-      ],
-      [
-        'referenceDemo:play',
-        'Clapperboard',
-        'Broadway lighting',
-        'Study video on a theatre rig',
-        '',
-        'demo reference studio ai theater the outsiders',
-      ],
-      ['travelDemo', 'Gauge', 'Motor rehearsal', 'Land 192 motors on a drop', '', 'demo travel pan tilt music arrival lead'],
-      ['marksDemo', 'Spotlight', 'A change of focus', 'Rehearse moves in black', '', 'demo auto mark mib cue position beam'],
-      ['partsDemo','Rows3','After the downbeat','Multipart cues','','demo music cue part delay follow fade independent timing'],
-      ['individualDemo','Spotlight','Crossing beams','Fixture timing','','demo individual discreet discrete timing fade fixture pan tilt'],
-      ['timingDemo', 'Rows3', 'Fades', 'Festival cue timing', '', 'demo fade timing'],
-      [
-        'beamDemo',
-        'Spotlight',
-        'Open sky',
-        'Iris and frost',
-        '',
-        'demo touring beam aperture diffusion curve',
-      ],
-      ['frameDemo', 'Maximize', 'Cut light', 'Beam framing', '', 'demo blade framing shutter shape'],
-      ['motionDemo', 'Activity', 'Festival drop', '400 fixtures', '', 'demo choreography stage'],
-      ['stripMotionDemo', 'Waves', '120 LEDs', 'Ribbon', '', 'demo led strip home'],
-      ['routesDemo', 'Radio', 'Festival network', 'Trace five controller routes', '', 'demo ports split mirror dmx nodes'],
-      ['tourDemo', 'ArrowRight', 'Rig tour', '88 to 400 fixtures', '', 'demo clone'],
-      ['stackDemo', 'ListVideo', 'Call a show', 'Curtain call', '', 'demo cue stack live go'],
-      ['setDemo', 'ListMusic', 'Full set', '3 numbers', '', 'demo setlist nightfall standby'],
-      ['paletteDemo', 'Aperture', 'Palettes', 'Nightfall', '', 'demo palette'],
-      ['deskExample', 'SlidersHorizontal', 'Live desk', '5 playback pages', '', 'demo playback busk 400'],
-      ['effectsExample', 'Play', 'Sky bloom', 'FX and set', '', 'demo effect 400'],
-      ['example', 'Play', 'Storm Prism', 'Release · 11 cues', '', 'demo'],
+      ...performances,
+      guideCommand,
+      ...musicExamples,
+      ...cueExamples,
+      ...liveExamples,
     ],
   },
 ];
@@ -431,7 +435,7 @@ function overview(s: Show, patch: Patch, phase: Phase) {
   if (phase === 'prep') return s.cues.filter(c => !c.trigger).length + ' GO cues · ' +
     (s.executors?.length ?? 0) + ' playbacks · ' + (s.take?.length ?? 0) + ' recorded actions';
   if (phase === 'exchange') return 'Keep a Studio copy and your media before transferring files.';
-  if (phase === 'practice') return 'Opening an example leaves this show. Export your edits first.';
+  if (phase === 'practice') return 'Compare designs in place. Opening a show switches workspaces.';
   return s.fixtures.length + (s.fixtures.length === 1 ? ' fixture · ' : ' fixtures · ') +
     patch.pixels.toLocaleString() + (patch.pixels === 1 ? ' pixel · ' : ' pixels · ') +
     s.cues.length + (s.cues.length === 1 ? ' cue' : ' cues');
@@ -544,7 +548,7 @@ export function project(
       section('Tools', toolsFound, unavailable ? 'disabled' : '');
       if (!scoped) targetSection();
       if (!filesFirst) section('Files & exchange', match);
-      section('Practice shows · opens another show', demos, 'data-practice');
+      section('Practice shows & comparisons', demos, 'data-practice');
       const n = targets.length + toolsFound.length + demos.length + match.length + (suggested ? 1 : 0);
       count.textContent = n === 1 ? '1 match' : n + ' matches';
       info.textContent = unavailable ? 'No ' + exact + ' available right now.' : targets.length
@@ -579,7 +583,13 @@ export function project(
     } else {
       count.textContent = '';
       info.textContent = context.director ? 'Director preview · Project counts refer to the saved cues.' : overview(s, patch, phase);
-      if (phase === 'practice') section('Practice shows', practice, 'data-practice');
+      if (phase === 'practice') {
+        section('Full shows', performances, 'data-practice');
+        section('Compare designs', [guideCommand], 'data-practice');
+        section('Music, timecode & references', musicExamples, 'data-practice');
+        section('Cue programming & optics', cueExamples, 'data-practice');
+        section('Rigs & live playback', liveExamples, 'data-practice');
+      }
       else {
         if (phase === 'all') section('Pinned tools', pins.map(id => registry.get(id)!), '', 'sm-pinned');
         if (context.guided) {
