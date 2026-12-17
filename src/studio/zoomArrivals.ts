@@ -1,3 +1,4 @@
+import type { Frame } from './engine';
 import { equipment } from './equipment';
 import { zoomTravel } from './fixtureRates';
 import { clamp, type Fixture, type Show } from './model';
@@ -58,6 +59,14 @@ export type ZoomArrival = {
   late: number;
   clipped: number;
 };
+
+// Keep the parked stage on the same player tick as the inspector. Bound the
+// copy cost across the rehearsal, independently of report size. Rejected
+// proposals and old reports release their frames automatically.
+const landings = new WeakMap<ZoomArrival, Frame>();
+export function zoomFrame(row: ZoomArrival, time: number) {
+  if (Math.abs(row.at - time) < 1e-6) return landings.get(row);
+}
 
 // Use the same comparison as cueAt(). Multiplying a GO by the rate and
 // rounding up alone can accidentally give a tick to the preceding cue.
@@ -163,6 +172,7 @@ export async function zoomArrivals(
   // The empty ID cannot match a validated fixture. Skip the single-fixture
   // ownership trace and reuse one array for all frames.
   const probe: RenderProbe = { fixture: '', cell: 1, claims: [], layers: [], fade: { cell: 1 }, zoomTargets };
+  const retainFrames = windows.length * show.fixtures.reduce((n, f) => n + 256 + f.ledCount, 0) <= 6_000_000;
   const points = Math.min(50, Math.floor(262144 / (windows.length * lenses.length)));
   player.command('go', 0);
   let next = 0, yieldAt = performance.now() + 12;
@@ -214,6 +224,7 @@ export async function zoomArrivals(
       if (sample) check.trace!.push([time, target, actual]);
       if (tick === land) finish(row, check, m, requested, error, late);
     }
+    if (retainFrames && tick === land) landings.set(row, structuredClone(player.motorPreview()));
     if (tick + 1 === stop) next++;
     if (tick + 1 === total || performance.now() >= yieldAt) {
       progress?.(tick + 1, total);

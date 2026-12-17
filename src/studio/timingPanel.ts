@@ -1,7 +1,9 @@
 import { motorRequest } from './motorRequest';
 import { mountMotors } from './motorPanel';
-import { hasMotor } from './fixtureRates';
-import { Nightfall, NIGHTFALL_LENGTH, SYNTH_STUDY } from './nightfall';
+import { canLimitZoom, hasMotor } from './fixtureRates';
+import { SYNTH_STUDY } from './nightfall';
+import type { rehearsalMusic } from './rehearsalMusic';
+import { traceSignal } from './outputTrace';
 import { mountParts } from './partsPanel';
 import { cueDuration, type DetailLane } from './transition';
 import { banks, editIndividuals, timingSource, type Bank } from './individualTime';
@@ -49,6 +51,7 @@ import {
   rowView,
   drawSpan,
   listRows,
+  timingChanged,
   identify,
   helpFor,
   tiny,
@@ -57,7 +60,7 @@ import {
 import './motionPanel.css';
 import './timingPanel.css';
 
-type Track = { buffer?: AudioBuffer; bpm: number; offset: number; sensitivity: number; title: string };
+type Track = { signal: ReturnType<typeof rehearsalMusic>; measuredBuffer?: AudioBuffer; bpm: number; offset: number; sensitivity: number; title: string };
 const panels = ['look', 'fx', 'parts', 'ai', 'file'] as const;
 const views = ['attributes', 'groups', 'individual', 'parallel', 'trace', 'travel'] as const;
 type View = (typeof views)[number];
@@ -70,11 +73,16 @@ export function openTiming(
   startIndividual: boolean | number[] | 'parts' | 'travel' = false,
 ) {
   if (!source.fixtures.length) throw Error('Add fixtures first.');
-  const monitor = new TourMonitor(source.bpm, source.duration, track.buffer);
-  const probe = track.buffer
-    ? fileProbe(track.buffer, track.bpm, track.offset, track.sensitivity)
-    : undefined;
-  const music = probe ? (t: number) => probe((t * track.buffer!.duration) / source.duration) : undefined;
+  const inputTrack = track.signal;
+  const file = inputTrack.audio === 'recording' ? inputTrack.file : undefined;
+  const buffer = inputTrack.audio === 'measured' ? track.measuredBuffer : file;
+  const monitor = new TourMonitor(source.bpm, source.duration, buffer);
+  const music = file ? fileProbe(file, track.bpm, track.offset, track.sensitivity)
+    : traceSignal(source, {audio: inputTrack.audio, sensitivity: track.sensitivity,
+        bins: inputTrack.audio === 'recording' ? inputTrack.bins : undefined});
+  const sourceLabel = inputTrack.audio === 'measured' ? 'Nightfall · recorded analysis'
+    : inputTrack.audio === 'clock' ? 'Show clock' : inputTrack.audio === 'nightfall' ? SYNTH_STUDY
+    : file ? track.title : 'Saved analysis';
   const beat = 60 / source.bpm;
   let i = index,
     draft = source,
@@ -169,7 +177,7 @@ export function openTiming(
             t + available(draft, i),
             t +
               Math.max(0.15, duration() || (mode === 'fade' ? 0.5 : 0)) +
-              (mode === 'fade' ? 0 : 1.5 * beat),
+              (mode === 'fade' ? (tab === 'travel' && !running ? 0.025 : 0) : 1.5 * beat),
           );
     return { a, b, span: b - a };
   };
@@ -246,6 +254,7 @@ export function openTiming(
     pressed('cm-before', before);
     pressed('cm-after', !before);
     el('tm-elapsed').classList.toggle('tm-original', before);
+    if (motorPreview) motors.showSide(before);
   }
   function choose(n: number, following = false) {
     if (!draft.cues[n]) return;
@@ -297,13 +306,7 @@ export function openTiming(
   }
   function stats() {
     const n = draft.cues.reduce(
-      (total, c, k) =>
-        total +
-        Number(
-          c !== source.cues[k] &&
-            (c.fade !== source.cues[k].fade ||
-              JSON.stringify(c.transition) !== JSON.stringify(source.cues[k].transition)),
-        ),
+      (total, c, k) => total + Number(timingChanged(c,source.cues[k])),
       0,
     );
     button('cm-save').disabled = !n || motorPreview;
@@ -649,6 +652,8 @@ export function openTiming(
     if (plan) {
       if (button('tm-travel').hidden) throw Error('Enable a motorized fixture first.');
       feedback();
+      if (plan.axis && !draft.fixtures.some((f) => f.enabled && canLimitZoom(f)))
+        throw Error('Enable a fixture with a mapped zoom range first.');
       motors.request(plan);
       view('travel');
       return;
@@ -713,8 +718,8 @@ export function openTiming(
   root.innerHTML = timingView(
     source,
     isLauncher(),
-    canMonitor(source.duration, track.buffer),
-    music ? track.title : SYNTH_STUDY,
+    (!!buffer || inputTrack.audio === 'nightfall') && canMonitor(source.duration, buffer),
+    sourceLabel,
   );
   put('tm-first', i + 1);
   put('tm-last', i + 1);
@@ -772,22 +777,25 @@ export function openTiming(
       view('individual');
     },
   });
-  const demo = music ? undefined : new Nightfall(Math.round(source.bpm));
   const motors = mountMotors(root, {
     signal,
     draft: () => draft,
     index: () => i,
-    probe: music ?? ((t) => demo!.analysis((t * NIGHTFALL_LENGTH) / source.duration, 1)),
+    probe: music,
+    source: sourceLabel,
     freeze,
     jump: (n, t) => {
       freeze();
       choose(n);
-      seekSeconds(t);
+      // The first frame after the deadline can lie just outside the fade.
+      at = q().time + clamp(t, 0, Math.max(0, available(draft, n) - 1e-7));
+      sync();
+      stamp = 0;
     },
-    inspect: (n) => {
+    inspect: (n, zoom) => {
       put('tm-fixture', n);
-      put('it-bank', 'position');
-      row = 'pan';
+      put('it-bank', zoom ? 'optics' : 'position');
+      row = zoom ? 'zoom' : 'pan';
       view('trace');
     },
     revise,
@@ -805,7 +813,7 @@ export function openTiming(
     say,
   });
   button('tm-travel').hidden =
-    !source.fixtures.some((f) => f.enabled && hasMotor(f)) && startIndividual !== 'travel';
+    !source.fixtures.some((f) => f.enabled && (hasMotor(f) || canLimitZoom(f))) && startIndividual !== 'travel';
   bind('tm-rehearse', () => view('travel'));
   function refreshRequest() {
     const selection = selectionText();
@@ -1344,8 +1352,11 @@ export function openTiming(
         dot.style.opacity = String(0.22 + 0.78 * clamp((ratio - r * amount) / (1 - amount)));
       });
     }
+    const show = motorPreview ? (original ? draft : (motors.preview() ?? draft)) : original ? source : draft;
     return {
-      show: motorPreview ? (original ? draft : (motors.preview() ?? draft)) : original ? source : draft,
+      show,
+      inspectedFrame: running ? undefined : motors.frame(show,at),
+      replayTake: tab === 'travel' && !!show.take?.length,
       index: n,
       at,
       fixture:
@@ -1358,8 +1369,8 @@ export function openTiming(
               : -1,
       camera: val('cm-camera'),
       running,
-      demo: !music,
-      music: music?.(at),
+      demo: false,
+      music: music(at),
       balancedPreview: true,
       followMusic: true,
     };

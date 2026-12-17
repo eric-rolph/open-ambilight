@@ -1,6 +1,6 @@
 // Route explicit simulation requests locally, including when a model is
 // connected. Free-form design directions continue through the timing planner.
-export type MotorRequest = { fit: boolean; indices: number[] };
+export type MotorRequest = { fit: boolean; indices: number[]; axis?: 'zoom' };
 
 export function motorRequest(
   text: string,
@@ -14,11 +14,11 @@ export function motorRequest(
     .replace(/[.!?]+$/, '')
     .replace(/\s+/g, ' ');
   const match =
-    /^(?:please )?(check|audit|rehearse|simulate|fit|fix|correct) (?:the )?(?:late )?(?:motor(?:s| timing| travel| moves)?|movers|moving heads|pan and tilt|late moves)(?: (?:in|on|for|across|throughout) (.+))?$/.exec(
+    /^(?:please )?(check|audit|rehearse|simulate|fit|fix|correct) (?:the )?(?:late )?(motor(?:s| timing| travel| moves)?|movers|moving heads|pan and tilt|late moves|(?:zoom|lens)(?: timing| travel| moves| arrivals| motors)?)(?: (?:in|on|for|across|throughout) (.+))?$/.exec(
       words,
     );
   if (!match) return;
-  const where = match[2]?.replace(/^the /, '');
+  const where = match[3]?.replace(/^the /, '');
   let indices: number[];
   if (!where || /^(?:selected cues|selection)$/.test(where)) indices = selection();
   else if (/^(?:whole show|entire show|all cues|show)$/.test(where))
@@ -34,5 +34,9 @@ export function motorRequest(
   }
   indices = [...new Set(indices)].filter((i) => i > 0).sort((a, b) => a - b);
   if (!indices.length) throw Error('Select a cue after the opener to check its arrival.');
-  return { fit: ['fit', 'fix', 'correct'].includes(match[1]), indices };
+  return {
+    fit: ['fit', 'fix', 'correct'].includes(match[1]),
+    indices,
+    ...(/^(zoom|lens)/.test(match[2]) ? { axis: 'zoom' as const } : {}),
+  };
 }

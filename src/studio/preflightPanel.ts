@@ -1,4 +1,4 @@
-import { hasMotor } from './fixtureRates';
+import { canLimitZoom, hasMotor } from './fixtureRates';
 import { preflight, type PreflightItem } from './preflight';
 import type { Show } from './model';
 import type { Patch } from './patch';
@@ -81,7 +81,7 @@ export function openPreflight(s: Show, p: Patch, allowCueJump = true) {
     ${allowCueJump ? btn('rigLab','Gauge','Touring rig lab','Trace cues, inject faults and compare a capture offline','box') : ''}
     ${allowCueJump ? '' : '<small>Editing links are hidden during a set, active output or timecode chase.</small>'}
     ${
-      allowCueJump && s.cues.length > 1 && s.fixtures.some((f) => f.enabled && hasMotor(f))
+      allowCueJump && s.cues.length > 1 && s.fixtures.some((f) => f.enabled && (hasMotor(f) || canLimitZoom(f)))
         ? '<div class="row">' +
           btn(
             'motorAudit',
@@ -90,7 +90,7 @@ export function openPreflight(s: Show, p: Patch, allowCueJump = true) {
             'Simulate movement across the whole cue list',
             'box',
           ) +
-          '<small>Check pan, tilt and settling time across the show.</small></div>'
+          '<small>Check pan, tilt, zoom and settling time across the show.</small></div>'
         : ''
     }
     ${body}`,

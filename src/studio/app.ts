@@ -2870,7 +2870,8 @@ function editProduction(
           base,
           selectedIndex,
           save,
-          trackSettings,
+          { ...trackSettings, signal: rehearsalMusic(base, audio, !!source?.live && !source.synced),
+            measuredBuffer: audio.recordingHash === recordingHash ? audio.fileBuffer : undefined },
           checkMotors ? 'travel' : targets ?? (individualExample || (base.cues[selectedIndex].transition?.parts ? 'parts' : false)),
         ),
       );

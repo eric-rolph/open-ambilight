@@ -42,6 +42,60 @@
   & #mt-state[data-state='checking'] {
     color: var(--cm-violet);
   }
+  & #mt-axis button {
+    flex: 1;
+    min-height: 28px;
+    font-size: 12px;
+  }
+  & #mt-lens {
+    background: #13141f;
+    border: var(--cm-line);
+    border-radius: 7px;
+    padding: 9px 11px;
+    color: var(--cm-mute);
+    font-size: 11.5px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  & #mt-lens .mt-flex {
+    justify-content: space-between;
+    white-space: nowrap;
+  }
+  & #mt-lens b {
+    text-overflow: ellipsis;
+    overflow: hidden;
+    color: #eeeefa;
+  }
+  & #mt-lens strong {
+    font-size: 14px;
+    color: var(--cm-ink);
+  }
+  & #mt-lens svg {
+    width: 100%;
+    max-height: 85px;
+    margin-top: 4px;
+    display: block;
+  }
+  & #mt-lens .mt-key {
+    justify-content: start;
+    gap: 13px;
+    margin: 6px 0;
+    font-size: 11px;
+    color: #f3bf86;
+  }
+  & .mt-key span::before {
+    content: '';
+    display: inline-block;
+    width: 15px;
+    border-top: 2px solid;
+    vertical-align: middle;
+    margin-right: 5px;
+  }
+  & .mt-key span:first-child::before {
+    border-top-style: dashed;
+  }
+  & .mt-key span:first-child { color: #cab4ff; }
+  & .mt-key span:nth-child(2) { color: #68ead5; }
   & #mt-progress {
     width: 100%;
     height: 5px;
@@ -91,6 +145,11 @@
     border-left: 2px solid #eca550;
     font-size: 12px;
     margin: 0;
+  }
+  & #mt-action {
+    color: #ede9ff;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
   }
   & #mt-filter select {
     max-width: 140px;

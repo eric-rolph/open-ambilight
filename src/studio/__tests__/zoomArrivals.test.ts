@@ -6,7 +6,7 @@ import { autoPatch } from '../patch';
 import { applyPersonality, type Personality } from '../personalities';
 import { createShow, fixture, makeLayer } from '../presets';
 import { touringModes } from '../touring';
-import { zoomArrivals, zoomTolerance } from '../zoomArrivals';
+import { zoomArrivals, zoomFrame, zoomTolerance } from '../zoomArrivals';
 
 const signal = new AbortController().signal;
 const music = { audio: 'clock', sensitivity: 1 } as const;
@@ -61,6 +61,10 @@ it('matches an independently clocked Rivale player and its encoded lens across o
   expect(c.startZoom).toBe(values.get(12));
   expect(c.goZoom).toBe(values.get(row.firstAt));
   expect(c.actualZoom).toBe(values.get(row.at));
+  // Downstream holds must not overwrite the saved landing or leak into a nearby seek.
+  expect(zoomFrame(row, row.at)?.aim.get(f.id)?.zoom).toBe(c.actualZoom);
+  expect(zoomFrame(row, row.at - 0.025)).toBeUndefined();
+  expect(zoomFrame(row, row.deadline)).toBeUndefined();
   expect(c.targetZoom).toBe(15);
   expect(c.late).toBeCloseTo(c.error + 0.2);
   expect(c.rateSeconds).toBeCloseTo(6.5);

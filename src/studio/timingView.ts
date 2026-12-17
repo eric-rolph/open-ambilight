@@ -1,5 +1,5 @@
 import { mtDock, mtSide } from './motorView';
-import { hasMotor } from './fixtureRates';
+import { canLimitZoom, hasMotor } from './fixtureRates';
 import { icon, esc, pad, clock, opts, type Icon } from './ui';
 import { roles, groups, type Show } from './model';
 import { orders, available, lanes, inks, readRow, nameOf, inkOf, isLane, type Row } from './timingDesk';
@@ -28,15 +28,17 @@ const hints = {
   settle: 'Close in toward the center, dimming gently',
   score: 'Match the incoming musical section and phrase',
 };
+export function timingChanged(q: Show['cues'][number], other: Show['cues'][number]) {
+  return q !== other && (q.fade !== other.fade ||
+    JSON.stringify(q.transition) !== JSON.stringify(other.transition) ||
+    JSON.stringify(q.marks) !== JSON.stringify(other.marks));
+}
 export function listRows(s: Show, i: number, source: Show) {
   return s.cues
     .map((q, j) => {
       const duration = cueDuration(q);
       const cut = duration === 0;
-      const touched =
-        q !== source.cues[j] &&
-        JSON.stringify([q.fade, q.transition]) !==
-          JSON.stringify([source.cues[j].fade, source.cues[j].transition]);
+      const touched = timingChanged(q, source.cues[j]);
       const long = duration > available(s, j) + 1e-5;
       return `<button data-tcue="${j}" aria-pressed="${i === j}" title="${esc(q.name + ' · ' + q.notes)}" class="${long ? 'tm-long' : ''}">
  <small>${pad(j + 1)}</small><i style="background:${colorBand(q.layers[0])}"></i>
@@ -51,7 +53,7 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
     plan: 'Top plot',
     pixels: 'Pixels',
   };
-  const motors = s.fixtures.some((f) => f.enabled && hasMotor(f));
+  const motors = s.fixtures.some((f) => f.enabled && (hasMotor(f) || canLimitZoom(f)));
   const demos = { ...presets, score: 'Score cue' };
   const phrase = s.cues.map((q, i) => [
     i,
@@ -139,7 +141,7 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  <div id="tm-ai-panel" hidden>
  <label>Direction<textarea rows="2" id="tm-brief" placeholder="Move first, then bring up intensity over two seconds." maxlength="1550"></textarea></label>
  ${b('tm-ask', local ? 'Draft with AI' : 'Draft commands', 'Sparkles', 'cm-ai-button')}
- ${motors ? '<small>Try “Check motors across the whole show” or “Fix late movers in cues 3–5”. These requests run locally and open a simulation for review.</small>' : ''}
+ ${motors ? '<small>Try “Check motors across the whole show” or “Fit zoom timing in cues 3–5”. Review the simulation before adding changes. These requests run locally.</small>' : ''}
  ${local ? '<small>Model input · direction, section, tempo, cue count, timing, part names and fixture numbers</small>' : '<small>Built-in phrases work offline. Try “Delay color until 60 percent, snap the beam at 75 percent”. Freeform AI runs in the local launcher.</small>'}
  <p id="tm-feedback" role="status" hidden></p>
  <div class="cm-action">${b('tm-move', 'Move first', undefined, 'cm-box') + b('tm-rise', 'Build', undefined, 'cm-box') + b('tm-fan', 'Fan out', undefined, 'cm-box')}</div>
