@@ -1,3 +1,5 @@
+import { beamLens, lensMarkup } from './cadBeamLensPanel';
+import { solveWidthKeys, poseAlongPath, type WidthKey } from './cadBeamWidthFollow';
 import { beamDirection, directionMarkup } from './beamDirection';
 import { activeBeamTransfers, aimHoldIssue, holdOptics, widthHoldIssue } from './cadAimHold';
 import { beamPath, motionMarkup } from './cadBeamPathPanel';
@@ -13,7 +15,7 @@ import { attributeLabel, type Attribute } from './tracking';
 import { callNumber } from './callNumbers';
 import './cadBeam.css';
 
-type Point = { x: number; depth: number; diameter?: number; path?: BeamKey[] };
+type Point = { x: number; depth: number; diameter?: number; path?: BeamKey[]; widths?: WidthKey[] };
 export type BeamTransfer = {
   plans: ReadonlyMap<string, CadAdaptation>;
   routed: Show;
@@ -32,6 +34,7 @@ const template = `<summary>Beam positions <span id="mi-beam-summary"></span></su
 <div>
 <div class="bm-stage"><canvas width="1050" height="620" id="mi-beam-deck" aria-label="Top view of the deck. Use X and depth to place a mark."></canvas></div>
 <div class="bm-legend"><span id="mi-beam-corner"></span><span>Audience ↓</span><span id="mi-beam-size"></span></div>
+${lensMarkup}
 </div>
 <div class="bm-side">
 <div id="mi-beam-from"></div><div id="mi-beam-to"></div>
@@ -43,13 +46,14 @@ const template = `<summary>Beam positions <span id="mi-beam-summary"></span></su
 <label>Depth (m)<input id="mi-beam-depth" type="number" step="any" min="0" inputmode="decimal"></label>
 <button id="mi-beam-match" type="button" class="box">Match original</button></div>
 <div class="bm-actions"><small id="mi-beam-angles" role="status"></small><button type="button" id="mi-beam-nearby" hidden class="box">Find nearby mark</button></div>
-<div class="bm-fields">
+<div id="mi-beam-size-fields"><div class="bm-fields">
 <label>Beam Ø (m)<input id="mi-beam-diameter" type="number" step="any" min="0" inputmode="decimal" placeholder="Follow cue" aria-describedby="mi-beam-size-note"></label>
 <button id="mi-beam-match-size" type="button" class="box">Match width</button>
 <button id="mi-beam-clear-size" type="button" class="box">Follow cue</button></div>
-<small id="mi-beam-size-note" role="status"></small>
+<small id="mi-beam-size-note" role="status"></small></div>
 <div class="bm-actions">
 <button type="button" id="mi-beam-hold">Hold for this cue</button>
+<button type="button" id="mi-beam-reset" class="box" hidden>Reset draft</button>
 <button type="button" id="mi-beam-remove" class="box">Release target</button></div>
 ${directionMarkup}
 </div>
@@ -241,8 +245,18 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     refresh,
     jump,
   );
-  const review = cueScan(root, jump, (r) => {
-    if (eligible) {
+  const lens = beamLens(root, refresh, jump);
+  const review = cueScan(root, jump, (r, withWidth) => {
+    if (!eligible) return;
+    if (withWidth) {
+      if (!r.lens || !('keys' in r.lens) || issueSize) return;
+      lens.load(r.lens.keys);
+      // Width transfer must not replace manually placed focus marks.
+      if (!path.keys) path.follow(r);
+      crop = false;
+      refresh();
+      el('lens').scrollIntoView({ block: 'center' });
+    } else {
       crop = true;
       path.follow(r);
     }
@@ -302,6 +316,20 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
           ?.holds?.find((h) => h.to === chosen!.to && h.index === view!.row.index)
       : undefined;
   }
+  function restore() {
+    crop = false;
+    path.load(saved()?.path);
+    if (path.keys) showPoint(path.keys[0]);
+    else setMark(saved());
+    size.value = String(saved()?.diameter ?? '');
+    lens.load(saved()?.widths);
+  }
+  button('reset').onclick = () => {
+    if (eligible) {
+      restore();
+      refresh();
+    }
+  };
   function choose() {
     review.clear();
     director.reset();
@@ -312,12 +340,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       view.row.slot === undefined
         ? aimHoldIssue(view.transfer.routed, chosen.source, view.row.index, chosen.to)
         : 'Playback steps are available for comparison only.';
-    crop = false;
-    path.load(saved()?.path);
-    if (path.keys) {
-      showPoint(path.keys[0]);
-    } else setMark(saved());
-    size.value = String(saved()?.diameter ?? '');
+    restore();
     optics = undefined;
     issueSize = issue ?? widthHoldIssue(view.transfer.routed, chosen.source, view.row.index, chosen.to);
     el('summary').textContent =
@@ -349,12 +372,28 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     el('size').textContent = `${+width.toFixed(2)} × ${+d.toFixed(2)} m`;
     choose();
   }
-  function projected(p: Point & { diameter: number }) {
+  function entryOptics() {
     if (!view?.transfer || !chosen || !next || issueSize)
       throw Error(issueSize ?? 'Choose a receiving beam.');
     optics ??= holdOptics(view.transfer.routed, view.row.index, chosen.to);
-    return deckZoom(next, chosen.to, p, p.diameter, optics);
+    return optics;
   }
+  function projected(p: Point & { diameter: number }) {
+    return deckZoom(next!, chosen!.to, p, p.diameter, entryOptics());
+  }
+  function checkLens(p: Point, diameter?: number) {
+    if (!path.keys || !lens.keys || !next || !chosen) return;
+    const positions = path.keys.map((k, i) => (i === path.index ? { ...k, x: p.x, depth: p.depth } : k));
+    const widths = lens.keys.map((k, i) =>
+      i === lens.index && diameter !== undefined ? { ...k, diameter } : k,
+    );
+    solveWidthKeys(next, chosen.to, positions, widths, entryOptics());
+  }
+  const scope = el<HTMLSelectElement>('scope');
+  scope.onchange = () => {
+    director.reset();
+    paint();
+  };
   const director = beamDirection(
     root,
     () => {
@@ -362,6 +401,11 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         throw Error('Pause on a lit frame of the transfer.');
       const { width, depth: d } = view.after.venue;
       const p = point();
+      if (
+        lens.keys &&
+        (!Number.isFinite(lens.keys[lens.index].diameter) || lens.keys[lens.index].diameter <= 0)
+      )
+        throw Error('Check the selected diameter first.');
       if ([x, depth, size].some((input) => !input.validity.valid) || p.diameter === 0)
         throw Error('Check the current values or clear them first.');
       const round = (n: number) => +n.toFixed(5);
@@ -377,15 +421,25 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         current: {
           x: x.value ? p.x : round(data.b.hit.x),
           depth: depth.value ? p.depth : round(data.b.hit.depth),
-          diameter: p.diameter ?? 0,
+          diameter: lens.keys?.[lens.index].diameter ?? p.diameter ?? 0,
         },
       };
     },
     (proposal) => {
       if (!next || !chosen) throw Error('Choose a receiver first.');
+      if (lens.keys) {
+        if (!proposal.diameter && scope.value !== 'position')
+          throw Error(
+            'Give this width mark a positive diameter. To remove the curve, choose Use opening zoom only.',
+          );
+        const p = point();
+        if (scope.value === 'width') proposal = { ...proposal, x: p.x, depth: p.depth };
+        if (scope.value === 'position') proposal = { ...proposal, diameter: lens.keys[lens.index].diameter };
+      }
       deckAim(next, chosen.to, proposal);
       path.check(next, chosen.to, proposal);
-      if (proposal.diameter > 0)
+      if (lens.keys) checkLens(proposal, proposal.diameter);
+      else if (proposal.diameter > 0)
         projected({ ...(path.keys && path.index ? path.keys[0] : proposal), diameter: proposal.diameter });
       path.set(proposal);
       if (path.keys) showPoint(proposal);
@@ -393,7 +447,8 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         x.value = String(proposal.x);
         depth.value = String(proposal.depth);
       }
-      size.value = proposal.diameter ? String(proposal.diameter) : '';
+      if (lens.keys) lens.set(proposal.diameter);
+      else size.value = proposal.diameter ? String(proposal.diameter) : '';
       paint();
       if (!eligible) throw Error('The comparison changed. Ask again.');
     },
@@ -421,6 +476,9 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       locked,
       age,
       issue ?? (!a.hit || !b.hit ? 'Choose a lit frame with both centers on the deck.' : undefined),
+      issueSize,
+      !!path.keys,
+      !!lens.keys,
     );
     const number = step ? '' : String(callNumber(before.cues[view.row.index], view.row.index));
     const both = a.hit && b.hit;
@@ -457,7 +515,9 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
                   number +
                   ' · ' +
                   target.path.length +
-                  ' marks held. Scan the cue to check movement.'
+                  ' marks held' +
+                  (target.widths ? ' · ' + target.widths.length + ' width marks' : '') +
+                  '. Scan the cue to check movement.'
                 : `Cue ${number} · Target held at ${target.x.toFixed(3)}, ${target.depth.toFixed(3)} m. Check the fade.`
               : `Cue ${number} · Pick a point on the deck or match the original. Tracking resumes at the next cue.`));
     el('status').textContent = message;
@@ -470,20 +530,36 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
     button('clear-size').disabled = !eligible || (!size.value && !size.validity.badInput);
     button('remove').hidden = !target;
     button('remove').disabled = locked;
-    button('hold').textContent = path.keys
-      ? target?.path
-        ? 'Update motion'
-        : 'Hold motion for this cue'
-      : target
-        ? 'Update target'
-        : 'Hold for this cue';
-    el('director').querySelector('summary')!.textContent = path.keys
-      ? 'Direct mark ' + (path.index + 1) + ' with AI'
-      : 'Direct with AI';
+    button('hold').textContent = lens.keys
+      ? target?.widths
+        ? 'Update motion + width'
+        : 'Hold motion + width'
+      : path.keys
+        ? target?.path
+          ? 'Update motion'
+          : 'Hold motion for this cue'
+        : target
+          ? 'Update target'
+          : 'Hold for this cue';
+    el('scope-wrap').hidden = !lens.keys;
+    scope.disabled = !eligible;
+    el('director').querySelector('summary')!.textContent = lens.keys
+      ? 'Direct ' +
+        [
+          scope.value !== 'width' ? 'mark ' + (path.index + 1) : '',
+          scope.value !== 'position' ? 'width ' + (lens.index + 1) : '',
+        ]
+          .filter(Boolean)
+          .join(' and ') +
+        ' with AI'
+      : path.keys
+        ? 'Direct mark ' + (path.index + 1) + ' with AI'
+        : 'Direct with AI';
     const length =
       (view.after.cues[view.row.index + 1]?.time ?? view.after.duration) -
       view.after.cues[view.row.index].time;
-    const solved = path.update(next, chosen.to, length, eligible);
+    const solved = path.update(next, chosen.to, length, eligible, !!lens.keys);
+    const lensStep = lens.update(next, chosen.to, path.keys, entryOptics, length, age, eligible, issueSize);
     const first = path.keys?.[0];
     let draft: BeamSpot | undefined, obstruction: Point | undefined;
     let mark: Point | undefined,
@@ -504,10 +580,19 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       (target.path || path.keys
         ? JSON.stringify(path.keys) === JSON.stringify(target.path)
         : Math.hypot(target.x - p.x, target.depth - p.depth) < 0.00001) &&
-      target.diameter === p.diameter;
+      target.diameter === p.diameter &&
+      JSON.stringify(target.widths) === JSON.stringify(lens.keys);
+    button('reset').hidden = !!same || !eligible || (!target && !x.value && !depth.value && !size.value);
     let sizeNote = issueSize ?? 'Leave blank to follow the cue’s zoom, iris and frost.';
     let validSize = p.diameter === undefined;
-    if (!validSize && eligible && !issueSize && view.transfer) {
+    if (lens.keys) {
+      validSize = !!lensStep;
+      if (eligible && !same && lensStep && path.keys && optics) {
+        const pose = poseAlongPath(next, chosen.to, path.keys, lensStep.time);
+        const preview = { ...optics, ...pose, zoom: lensStep.value };
+        draft = beamSpot(next, chosen.to, { ...data.frame, aim: new Map([[chosen.to, preview]]) });
+      }
+    } else if (!validSize && eligible && !issueSize && view.transfer) {
       sizeNote = 'Set a valid position first.';
       if (mark && p.diameter !== undefined) {
         try {
@@ -577,7 +662,11 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
         : path.keys
           ? 'Choose Frame path to see the marks. '
           : '') +
-      (draft?.ellipse ? 'Gold dashes show your draft. ' : '') +
+      (draft?.ellipse
+        ? lensStep
+          ? 'Gold dashes show the width target at +' + lensStep.time.toFixed(3) + ' s. '
+          : 'Gold dashes show your draft. '
+        : '') +
       (a.strike || b.strike || obstruction ? 'Red × marks a blocked center. ' : '') +
       (a.shadow?.hits.length || b.shadow?.hits.length || draft?.shadow?.hits.length
         ? 'Amber dots show blocked samples within the full cone. '
@@ -613,7 +702,13 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       director.reset();
       const selected = point();
       const target = path.keys
-        ? { ...selected, x: path.keys[0].x, depth: path.keys[0].depth, path: path.keys }
+        ? {
+            ...selected,
+            x: path.keys[0].x,
+            depth: path.keys[0].depth,
+            path: path.keys,
+            ...(lens.keys ? { widths: lens.keys } : {}),
+          }
         : selected;
       view.transfer.edit(chosen.source, view.row.index, chosen.to, remove ? undefined : target);
     } catch (e) {
@@ -689,7 +784,8 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void, j
       rig = next;
     const m = nearbyMark(rig, receiver, p, (at) => {
       path.check(rig, receiver, at);
-      if (p.diameter !== undefined)
+      if (lens.keys) checkLens(at);
+      else if (p.diameter !== undefined)
         projected({ ...(path.keys && path.index ? path.keys[0] : at), diameter: p.diameter });
     });
     if (!m) {

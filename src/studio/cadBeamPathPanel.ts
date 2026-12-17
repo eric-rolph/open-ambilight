@@ -103,7 +103,7 @@ export function beamPath(
     select(i + 1);
   };
   btn('single').onclick = () => {
-    if (!keys || !canEdit) return;
+    if (!keys || !canEdit || btn('single').disabled) return;
     const p = keys[index];
     load();
     edit(p);
@@ -146,7 +146,7 @@ export function beamPath(
           keys.map((k, i) => (i === index ? { ...k, x: p.x, depth: p.depth } : k)),
         );
     },
-    update(rig: ReturnType<typeof beamRig>, id: string, length: number, eligible: boolean) {
+    update(rig: ReturnType<typeof beamRig>, id: string, length: number, eligible: boolean, widths = false) {
       error = '';
       if (!keys) return;
       duration = length;
@@ -163,13 +163,18 @@ export function beamPath(
       }
       error = cache.error;
       time.disabled = !eligible || index === 0;
-      pick.disabled = btn('single').disabled = !eligible;
+      pick.disabled = !eligible;
+      btn('single').disabled = !eligible || widths;
       btn('locate').disabled = !eligible || !Number.isFinite(keys[index].time);
       const i = Math.min(index, keys.length - 2);
       btn('add').disabled =
         !eligible || keys.length >= 128 || !!error || keys[i + 1].time - keys[i].time < 0.02;
       btn('delete').disabled = !eligible || index === 0 || keys.length <= 2;
-      status.textContent = error || 'Edit the selected mark on the deck or below. Width applies at GO.';
+      status.textContent =
+        error ||
+        (widths
+          ? 'Move this mark on deck or below. Width marks keep their own times.'
+          : 'Edit the selected mark on the deck or below. Width applies at GO.');
       status.classList.toggle('bm-blocked', !!error);
       return cache.result?.[index];
     },

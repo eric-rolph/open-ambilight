@@ -9,9 +9,13 @@ export const scanMarkup = `<section id="mi-beam-review" hidden aria-label="Whole
 <div class="bm-traces"><div>Original<br>Receiver</div><canvas width="1280" height="64" tabindex="0" role="slider" aria-label="Cue scan. Use arrow keys to review intervals" aria-valuemin="1"></canvas></div>
 <small class="bm-key">Red · blocked center　 Amber · shadow samples　 Purple · lit mismatch　 Mint · both centers reach deck　 Gray · no pair</small>
 <div class="bm-traces" id="mi-beam-gap-trace" hidden><span>Center gap<br><span id="mi-beam-scale"></span></span><canvas width="1280" height="84" aria-label="Maximum distance between centers by interval"></canvas></div>
+<div class="bm-traces" id="mi-beam-width-trace" hidden><span>Width gap<br><span id="mi-beam-width-scale"></span></span><canvas width="1280" height="84" aria-label="Maximum diameter difference by interval"></canvas></div>
 <div id="mi-beam-findings"></div><small id="mi-beam-stats"></small>
 <div class="bm-actions bm-follow"><button type="button" class="box" id="mi-beam-peak" hidden></button><button type="button" id="mi-beam-follow">Follow original motion</button>
-<small id="mi-beam-fit-note"></small></div></div>
+<small id="mi-beam-fit-note"></small></div>
+<div class="bm-actions bm-follow"><button type="button" class="box" id="mi-beam-peak-width" hidden></button>
+<button type="button" id="mi-beam-follow-width">Follow motion + width</button>
+<small id="mi-beam-lens-fit"></small></div></div>
 </section>`;
 function side(label: string, s: BeamScanSide) {
   const obstacles = s.objects.filter((o) => o.strikes).map((o) => o.name);
@@ -44,7 +48,11 @@ function problem(r: BeamScan) {
     return { label: 'Width difference', tick: r.peakDiameter.tick };
   if (r.peakDrive && r.peakDrive.value > 0) return { label: 'RGB difference', tick: r.peakDrive.tick };
 }
-export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: (r: BeamScan) => void) {
+export function cueScan(
+  root: HTMLElement,
+  jump: (tick: number) => void,
+  onFit: (r: BeamScan, width: boolean) => void,
+) {
   const el = (id: string) => root.querySelector<HTMLElement>('#mi-beam-' + id)!;
   const review = el('review'),
     status = el('scan-status'),
@@ -53,7 +61,12 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: 
     go = el('scan-jump') as HTMLButtonElement,
     save = el('scan-save');
   const graph = review.querySelector('canvas')!;
-  const curve = el('gap-trace').querySelector('canvas')!;
+  const centerCurve = el('gap-trace').querySelector('canvas')!;
+  const sizeCurve = el('width-trace').querySelector('canvas')!;
+  const widthPeak = el('peak-width') as HTMLButtonElement;
+  widthPeak.onclick = () => {
+    if (report?.peakDiameter && !locked) jump(report.peakDiameter.tick);
+  };
   const peak = el('peak') as HTMLButtonElement;
   peak.onclick = () => {
     if (report?.peakGap && !locked) jump(report.peakGap.tick);
@@ -72,6 +85,10 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: 
     review.hidden = result.hidden = go.hidden = save.hidden = true;
     el('findings').textContent = el('stats').textContent = '';
     status.textContent = 'Compare both rigs from cue start.';
+  }
+  function ceiling(max: number) {
+    const step = max <= 0.1 ? 0.01 : max <= 1 ? 0.1 : 0.5;
+    return +Math.max(step, Math.ceil(max / step) * step).toFixed(2);
   }
   function draw(r: BeamScan) {
     const g = graph.getContext('2d')!,
@@ -99,22 +116,26 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: 
     g.fillRect(x - 4, 0, 8, 64);
     g.fillStyle = '#fff';
     g.fillRect(x - 2, 0, 4, 64);
-    if (r.peakGap) {
+    for (const [curve, field, peak, fill, stroke] of [
+      [centerCurve, 'gap', r.peakGap, '#554c7a', '#c4acff'],
+      [sizeCurve, 'diameter', r.peakDiameter, '#245758', '#58ebce'],
+    ] as const) {
+      if (!peak) continue;
       const c = curve.getContext('2d')!,
         h = curve.height;
-      const limit = Math.max(0.5, Math.ceil(2 * r.peakGap.value) / 2);
+      const limit = ceiling(peak.value);
       c.clearRect(0, 0, w, h);
       c.fillStyle = '#2d3544';
       for (let i = 0; i <= 4; i++) c.fillRect(0, Math.floor(((h - 2) * i) / 4), w, 2);
-      c.fillStyle = '#554c7a';
+      c.fillStyle = fill;
       for (let i = 0; i < r.bins.length; i++) {
-        const d = r.bins[i].gap;
+        const d = r.bins[i][field];
         if (d === undefined) continue;
         const y = Math.max(2, ((h - 4) * d) / limit);
         c.fillRect(i * scale, h - y, Math.ceil(scale), y);
-        c.fillStyle = '#c4acff';
+        c.fillStyle = stroke;
         c.fillRect(i * scale, h - y, Math.ceil(scale), 3);
-        c.fillStyle = '#554c7a';
+        c.fillStyle = fill;
       }
       c.fillStyle = '#fff';
       c.fillRect(x - 2, 0, 4, h);
@@ -124,12 +145,38 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: 
     graph.setAttribute('aria-valuetext', '+' + age.toFixed(3) + ' seconds');
   }
   const fit = root.querySelector<HTMLButtonElement>('#mi-beam-follow')!;
-  let unavailable = '';
+  const fitLens = el('follow-width') as HTMLButtonElement;
+  let unavailable = '',
+    lensUnavailable = '',
+    hasPath = false,
+    hasWidths = false;
   function motion(r: BeamScan) {
     const m = r.motion;
     const problem = !m ? 'No usable motion.' : 'issue' in m ? m.issue : unavailable;
     fit.disabled = !!problem || locked;
-    peak.disabled = locked;
+    peak.disabled = widthPeak.disabled = locked;
+    const lens = r.lens;
+    const reason =
+      problem || lensUnavailable || (!lens ? 'No width measurements.' : 'issue' in lens ? lens.issue : '');
+    fitLens.disabled = locked || !!reason;
+    fitLens.textContent = hasWidths
+      ? 'Refit original widths'
+      : hasPath
+        ? 'Add original widths'
+        : 'Follow motion + width';
+    fit.textContent = hasPath ? 'Refit original motion' : 'Follow original motion';
+    el('lens-fit').textContent =
+      reason ||
+      (lens && 'keys' in lens
+        ? lens.keys.length +
+          ' width marks · ' +
+          Math.ceil(lens.error * 1000) +
+          ' mm estimated on the original fit. ' +
+          (hasPath ? 'Keep your position marks. ' : '') +
+          (hasWidths ? 'Replace draft widths. ' : '') +
+          'Check zoom speed on site.'
+        : '');
+
     el('fit-note').textContent =
       problem ||
       (m && 'keys' in m
@@ -140,7 +187,10 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: 
         : '');
   }
   fit.onclick = () => {
-    if (!locked && !fit.disabled && report) onFit(report);
+    if (!locked && !fit.disabled && report) onFit(report, false);
+  };
+  fitLens.onclick = () => {
+    if (!locked && !fitLens.disabled && report) onFit(report, true);
   };
   function show(r: BeamScan) {
     motion(r);
@@ -153,8 +203,15 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: 
     if (r.peakGap) {
       const mm = Math.round(r.peakGap.value * 1000);
       peak.textContent = 'Largest gap · ' + mm + ' mm';
-      curve.setAttribute('aria-label', 'Center gap over time, maximum ' + mm + ' mm');
-      el('scale').textContent = '0–' + Math.max(0.5, Math.ceil(r.peakGap.value * 2) / 2) + ' m';
+      centerCurve.setAttribute('aria-label', 'Center gap over time, maximum ' + mm + ' mm');
+      el('scale').textContent = '0–' + ceiling(r.peakGap.value) + ' m';
+    }
+    widthPeak.hidden = el('width-trace').hidden = !r.peakDiameter;
+    if (r.peakDiameter) {
+      const mm = Math.round(r.peakDiameter.value * 1000);
+      widthPeak.textContent = 'Largest width gap · ' + mm + ' mm';
+      sizeCurve.setAttribute('aria-label', 'Width gap over time, maximum ' + mm + ' mm');
+      el('width-scale').textContent = '0–' + ceiling(r.peakDiameter.value) + ' m';
     }
     if (event) {
       go.hidden = false;
@@ -166,7 +223,9 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: 
       r.peakGap && r.meanGap !== undefined
         ? `${r.clearPairs} comparable frames · max / mean gap ${r.peakGap.value.toFixed(3)} / ${r.meanGap.toFixed(3)} m`
         : 'No unblocked pair on deck',
-      r.peakDiameter ? 'max Ø change ' + r.peakDiameter.value.toFixed(3) + ' m' : '',
+      r.peakDiameter
+        ? 'max / mean Ø change ' + r.peakDiameter.value.toFixed(3) + ' / ' + r.meanDiameter?.toFixed(3) + ' m'
+        : '',
       r.peakDrive ? 'max RGB change ' + r.peakDrive.value.toFixed(0) + '/255' : '',
       r.litMismatch + ' lit mismatches',
     ]
@@ -181,16 +240,26 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: 
   graph.onclick = (e) => {
     if (report) visit(Math.floor((e.offsetX / graph.clientWidth) * report.bins.length));
   };
-  curve.onclick = (e) => {
-    if (report) visit(Math.floor((e.offsetX / curve.clientWidth) * report.bins.length));
-  };
-  curve.onmousemove = (e) => {
-    if (!report) return;
-    const bin = report.bins[Math.floor((e.offsetX / curve.clientWidth) * report.bins.length)];
-    if (bin)
+  for (const [curve, field, tick] of [
+    [centerCurve, 'gap', 'gapTick'],
+    [sizeCurve, 'diameter', 'diameterTick'],
+  ] as const) {
+    const sample = (e: MouseEvent) =>
+      report?.bins[Math.floor((e.offsetX / curve.clientWidth) * report.bins.length)];
+    curve.onclick = (e) => {
+      const frame = sample(e)?.[tick];
+      if (!locked && frame !== undefined) jump(frame);
+    };
+    curve.onmousemove = (e) => {
+      const row = sample(e),
+        frame = row?.[tick],
+        v = row?.[field];
       curve.title =
-        bin.gap === undefined ? 'No pair' : Math.round(bin.gap * 1000) + ' mm maximum in this interval';
-  };
+        !report || frame === undefined || v === undefined
+          ? 'No pair'
+          : Math.round(v * 1000) + ' mm at +' + (frame / report.rate).toFixed(3) + ' s';
+    };
+  }
   graph.onkeydown = (e) => {
     if (!report || locked) return;
     const i = Number(graph.getAttribute('aria-valuenow')) - 1;
@@ -281,7 +350,18 @@ export function cueScan(root: HTMLElement, jump: (tick: number) => void, onFit: 
     draft(dirty: boolean) {
       el('unheld').hidden = !dirty;
     },
-    update(next: BeamScanInput | undefined, busy: boolean, time: number, issue?: string) {
+    update(
+      next: BeamScanInput | undefined,
+      busy: boolean,
+      time: number,
+      issue?: string,
+      widthIssue?: string,
+      path = false,
+      widths = false,
+    ) {
+      lensUnavailable = widthIssue ?? '';
+      hasPath = path;
+      hasWidths = widths;
       unavailable = issue ?? '';
       if (!next) {
         clear();

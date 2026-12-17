@@ -15,7 +15,7 @@ BASE = 'http://127.0.0.1:5191/'
 DIRECT = 'http://127.0.0.1:5193/api/direct'
 
 
-def run(page, kit, live, evidence):
+def run(page, kit, live, evidence, lens=False):
     q = page.locator
     errors, inputs, replies, delayed = [], [], [], []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -35,6 +35,9 @@ def run(page, kit, live, evidence):
                 return
             if live:
                 return r.continue_()
+            if lens:
+                return r.fulfill(json=dict(x=1, depth=1, diameter=inputs[-1]['current']['diameter']+.01, model='fixture'),
+                                 headers={'Access-Control-Allow-Origin': BASE[:-1]})
             return r.fulfill(json=dict(x=5.34609, depth=2.43337, diameter=3.17525, model='fixture'),
                              headers={'Access-Control-Allow-Origin': BASE[:-1]})
         if req.method == 'POST':
@@ -69,7 +72,7 @@ def run(page, kit, live, evidence):
     expect(q('#mi-ancestor')).to_contain_text('original.mvr')
     with page.expect_file_chooser() as choice:
         q('#mi-resume-review').click()
-    choice.value.set_files(kit / 'review.cad.json')
+    choice.value.set_files(kit / ('lens-review.cad.json' if lens else 'review.cad.json'))
     expect(q('#mi-review-state')).to_contain_text('Restored drawing choices')
     q('#mi-prepare').press('Enter')
     expect(q('#mi-apply')).to_be_enabled()
@@ -77,7 +80,13 @@ def run(page, kit, live, evidence):
     q('#mi-start').click()
     expect(q('#mi-beam-distance')).to_have_text('0.00 m apart')
     before = report()
-    assert 'diameter' not in before
+    if lens:
+        q('#mi-beam-width-key').select_option('1')
+        q('#mi-beam-width-locate').click()
+        expect(q('#mi-seconds')).to_have_text(f"+{before['widths'][1]['secondsFromGo']:.3f} s")
+        expect(q('#mi-beam-match')).to_be_enabled()
+    else:
+        assert 'diameter' not in before
     panel = q('#mi-beam-director')
     panel.locator('summary').click()
     brief = q('#mi-beam-brief')
@@ -86,6 +95,9 @@ def run(page, kit, live, evidence):
     depth = q('#mi-beam-depth')
     size = q('#mi-beam-diameter')
     move = 'Move 0.25 metres upstage from the original center. Match its original diameter. Keep X the same.'
+    if lens:
+        size = q('#mi-beam-width-value')
+        move = 'Widen this beam by one centimeter. Keep the position fixed.'
     brief.fill(move)
     ask.click()
     expect(ask).to_have_text('Suggest target', timeout=150000)
@@ -93,12 +105,29 @@ def run(page, kit, live, evidence):
     data = inputs[0]
     assert set(data) == {'task', 'brief', 'width', 'depth', 'canSize', 'current', 'original'}
     assert data['brief'] == move and data['canSize']
-    assert data['current']['diameter'] == 0
+    assert data['current']['diameter'] == (before['widths'][1]['diameter'] if lens else 0)
     assert set(data['original']) == set(data['current']) == {'x', 'depth', 'diameter'}
     original = data['original']
     result = replies[0].json()
     print('INFERENCE' if live else 'FIXTURE', data, result, flush=True)
     assert status.inner_text().startswith('Preview only'), status.inner_text()
+    if lens:
+        current = data['current']
+        assert abs(float(size.input_value()) - current['diameter'] - .01) < .00005
+        assert abs(float(q('#mi-beam-x').input_value()) - current['x']) < .00005
+        assert abs(float(depth.input_value()) - current['depth']) < .00005
+        assert report() == before
+        if evidence:
+            panel.screenshot(path=evidence/'suggestion.png')
+        size.fill(str(current['diameter']+.02))
+        q('#mi-beam-hold').click()
+        expect(q('#mi-apply')).to_be_enabled()
+        expect(q('#mi-beam-hold')).to_be_disabled()
+        after = report()
+        before['widths'][1]['diameter'] += .02
+        assert after == before and not errors, errors
+        print('PASS selected width, human revision, identical positions, other widths and opening diameter')
+        return
     assert abs(float(depth.input_value()) - original['depth'] - .25) < .001
     assert abs(float(q('#mi-beam-x').input_value()) - original['x']) < .001
     assert abs(float(size.input_value()) - original['diameter']) < .001
@@ -152,6 +181,7 @@ if __name__ == '__main__':
     parser.add_argument('kit', type=Path, help='Tour folder from smoke_cad_aim.py --evidence')
     parser.add_argument('--local-model', action='store_true')
     parser.add_argument('--evidence', type=Path)
+    parser.add_argument('--lens', action='store_true', help='Use a touring kit with lens-review.cad.json')
     args = parser.parse_args()
     if not __debug__:
         parser.error('Enable Python assertions.')
@@ -169,4 +199,4 @@ if __name__ == '__main__':
         browser = pw.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
         stack.callback(browser.close)
         page = browser.new_page(service_workers='block', reduced_motion='reduce', locale='en-US')
-        run(page, args.kit, args.local_model, args.evidence)
+        run(page, args.kit, args.local_model, args.evidence, args.lens)

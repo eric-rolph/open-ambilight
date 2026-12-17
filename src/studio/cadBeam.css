@@ -234,3 +234,37 @@ dialog.mi-panel #mi-beam {
 #mi-beam .bm-traces > :first-child { width: 72px; }
 #mi-beam #mi-beam-peak { color: #d8caff; }
 #mi-beam #mi-beam-path-status.bm-blocked { color: #ffa494; }
+
+#mi-beam #mi-beam-width-trace {
+  margin: 0 0 10px;
+  color: #68e1ce;
+  & canvas { height: 48px; background: #11131d; }
+}
+#mi-beam #mi-beam-lens {
+  background: #15242b;
+  border-left: 2px solid #58ebce;
+  padding: 6px 10px 9px;
+  margin-top: 8px;
+  min-width: 0;
+  & .bm-legend { gap:4px; }
+  & strong { color:#74e6cc; font-size: 13px; }
+  & #mi-beam-width-curve {
+    width: 100%;
+    height: 86px;
+    margin-top: 6px;
+    cursor: ns-resize;
+    touch-action: none;
+    outline-color: #344b53;
+  }
+  & .bm-fields { margin-top:6px; }
+  & .bm-fields label:first-child { flex: 1.4; min-width: 130px; }
+  & select { min-width: 0; width: 100%; }
+  & .bm-actions { margin: 8px 0 5px; gap:5px; }
+  & .bm-blocked { color: #ffa494; }
+}
+#mi-beam #mi-beam-scope-wrap {
+  & select { max-width:100%; }
+  & small { display:block; }
+}
+#mi-beam .bm-body:has(#mi-beam-lens:not([hidden])) { align-items:start; }
+#mi-beam .bm-body > div { min-width:0; }

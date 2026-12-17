@@ -1,5 +1,7 @@
 import { beamRig, beamSpot, type BeamSpot } from './cadBeam';
 import { followBeam, type BeamKey } from './cadBeamFollow';
+import { followWidth, type WidthKey } from './cadBeamWidthFollow';
+import { holdOptics } from './cadAimHold';
 import { cadTimeline } from './cadTimeline';
 import type { Show } from './model';
 import type { TraceMusicData } from './outputTrace';
@@ -42,6 +44,8 @@ export type BeamScanBin = BeamMoment & {
   clearPairs: number;
   gap?: number;
   diameter?: number;
+  diameterTick?: number;
+  gapTick?: number;
   drive: number;
   beforeStrike: boolean;
   afterStrike: boolean;
@@ -63,6 +67,9 @@ export type BeamScan = {
   meanGap?: number;
   peakGap?: BeamPeak;
   peakDiameter?: BeamPeak;
+  meanDiameter?: number;
+  widthPairs: number;
+  lens?: ReturnType<typeof followWidth> | { issue: string };
   peakDrive?: BeamPeak;
   bins: BeamScanBin[];
   motion?: ReturnType<typeof followBeam> | { issue: string };
@@ -168,10 +175,13 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
     after: b.summary,
     clearPairs: 0,
     litMismatch: 0,
+    widthPairs: 0,
     bins: [],
   };
   const samples: BeamKey[] = [];
+  const widths: WidthKey[] = [];
   let sumGap = 0,
+    sumWidth = 0,
     lastProgress = 0,
     priority = -1;
   for (;;) {
@@ -181,8 +191,11 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
       y = beamSpot(right, to, motorAfter);
     const p = a.observe(x, moment),
       q = b.observe(y, moment);
-    if (p && x.lit && samples.length === moment.tick && moment.tick <= 3600 * timeline.rate)
-      samples.push({ time: moment.tick / timeline.rate, x: p.x, depth: p.depth });
+    if (p && x.lit && samples.length === moment.tick && moment.tick <= 3600 * timeline.rate) {
+      const time = moment.tick / timeline.rate;
+      samples.push({ time, x: p.x, depth: p.depth });
+      if (x.diameter && x.diameter > 0) widths.push({ time, diameter: x.diameter });
+    }
     const drive = rgbDelta(motorBefore.rgb.get(source), motorAfter.rgb.get(to));
     report.peakDrive = peak(report.peakDrive, moment, drive);
     const mismatch = x.lit !== y.lit;
@@ -225,12 +238,16 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
     bin.mismatch ||= mismatch;
     if (gap !== undefined) {
       bin.clearPairs++;
+      if (gap > (bin.gap ?? -1)) bin.gapTick = moment.tick;
       bin.gap = Math.max(bin.gap ?? 0, gap);
       report.clearPairs++;
       report.peakGap = peak(report.peakGap, moment, gap);
       sumGap += gap;
       if (x.diameter !== undefined && y.diameter !== undefined) {
         const delta = Math.abs(x.diameter - y.diameter);
+        report.widthPairs++;
+        sumWidth += delta;
+        if (delta > (bin.diameter ?? -1)) bin.diameterTick = moment.tick;
         bin.diameter = Math.max(bin.diameter ?? 0, delta);
         report.peakDiameter = peak(report.peakDiameter, moment, delta);
       }
@@ -243,12 +260,14 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
     }
     timeline.next();
   }
+  if (report.widthPairs) report.meanDiameter = sumWidth / report.widthPairs;
   if (report.clearPairs) report.meanGap = sumGap / report.clearPairs;
   for (const s of [report.before, report.after])
     s.objects.sort((x, y) => y.strikes - x.strikes || y.hits - x.hits);
   try {
     if (report.frames > 3600 * timeline.rate + 1) throw Error('Follow a cue up to one hour long.');
-    if (report.before.missing.length) throw Error('Restore missing scenery in the original before transferring a path.');
+    if (report.before.missing.length)
+      throw Error('Restore missing scenery in the original before transferring a path.');
     if (samples.length !== report.frames)
       throw Error('The original needs a single lit, unblocked center on deck throughout the cue.');
     report.motion = followBeam(right, to, samples);
@@ -256,6 +275,16 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
     report.motion = {
       issue: e instanceof Error ? e.message : 'Check the movement on the receiving fixture.',
     };
+  }
+  // A receiver can reproduce the movement even when a fixed lens, a
+  // protection or a range limit rules out transferring the diameter.
+  if ('keys' in report.motion) {
+    try {
+      if (widths.length !== report.frames) throw Error('A lit diameter is required on every original frame.');
+      report.lens = followWidth(right, to, report.motion.keys, widths, holdOptics(after, index, to));
+    } catch (e) {
+      report.lens = { issue: e instanceof Error ? e.message : 'Check the receiver’s zoom range.' };
+    }
   }
   progress?.(1);
   return report;

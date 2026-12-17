@@ -57,6 +57,10 @@ function promptFor(input: BeamContext & { brief: string }) {
 export const directionMarkup = `<details id="mi-beam-director">
 <summary>Direct with AI</summary>
 <div class="bm-brief">
+<div id="mi-beam-scope-wrap" hidden>
+<label>Allow changes to <select id="mi-beam-scope">
+<option value="width">Selected width only</option><option value="position">Selected position only</option><option value="both">Both selected marks</option></select></label>
+<small>Original values come from the paused frame. Other marks stay fixed.</small></div>
 <label>Describe a change for this cue
 <textarea rows="2" maxlength="600" id="mi-beam-brief" placeholder="Match the original width and move 25 cm upstage from the original center."></textarea></label>
 <small id="mi-beam-share"></small>
