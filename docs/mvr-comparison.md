@@ -104,7 +104,11 @@ If the editor removed the marker, the drawing predates this feature or the retur
 
 Choose **Save CAD review** to download a small JSON file. Keep the Studio show, incoming MVR and any original MVR separately. Reopen the same show, choose **CAD revision**, load the return and reselect the original if you used one. Choose **Resume review** and open the JSON. Studio checks the show and resolved drawings before restoring matches, support links, exclusions, removals and drawing choices. A rejected file leaves the draft in place.
 
-The recovery file omits manual equipment and score proposals, virtual playback settings and permission to discard local edits. Review those again before applying. This file cannot approve a change or enable an output.
+When you stage a manual fixture mode or score, **Include equipment and score** appears. Leave it checked to save mode choices, section boundaries, authorship, pins, LED requests and individually held cues. Fixture and cue IDs are included. Keep this file with the matching production. It contains no audio, model brief, output settings or approval. The checksums detect accidental changes and do not authenticate the sender.
+
+Uncheck the option for a drawing-only file. Use this to pause work while a conflict, patch error or removal still needs attention. Existing drawing-only reviews remain supported. If a different draft is open, choose **Keep current draft** or **Replace current draft** after verification. A changed score analysis or incompatible profile can block a production review.
+
+After recovery, choose **Review equipment and score**, check the proposed modes and held looks, then **Prepare revision** again. Approve removals separately. Audition settings reset and the model is not called again. Changing from a custom score to a single style asks before clearing pins and LED requests. Cancel keeps the existing preview.
 
 **Plot focus** is off initially. It controls MVR drawing targets separately from programmed pan, tilt and the fixture's local role. The plot marks original targets in violet and proposed targets in gold. All references to one target UUID must agree. To move just one reference, assign a distinct target in the drawing first. After a partial match, target change or mode replacement, use a fresh **Export MVR**. Keep the source archive for third-party data and hierarchy.
 

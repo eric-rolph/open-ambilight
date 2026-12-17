@@ -34,3 +34,14 @@ python scripts/benchmark_rescore.py --model "your-loaded-model-id" --context nig
 The [context generator](../scripts/rescore_context.ts) uses the bundled rig and musical analysis. It sends no project files. The benchmark invokes the same constrained suggestion route as Studio and records the expected and actual styles, timing, errors and SHA-256 fingerprints for the context and prompt code. It never connects to lighting equipment.
 
 For the full operator journey, build Studio and run `python scripts/smoke_production_revision.py` against a loopback preview URL. The optional `--local-model` check uses the local Director. The normal rehearsal runs without a model.
+
+### Repeat with a Spotlight drawing
+
+Use a Nightfall V4 touring export and a return from a copy of its Spotlight drawing with all 400 fixtures translated 25.4 mm on positive X. Leave the stage geometry stationary. Keep the files local. The independent checker is for trusted input. Start with the strict winding check and investigate changes before accepting any double-sided reversals.
+
+```sh
+python scripts/check_spotlight_return.py original.mvr revised.mvr --expected-offset-mm 25.4 0 0
+python scripts/smoke_production_revision.py http://127.0.0.1:5264/ --original original.mvr --revised revised.mvr --dx-mm 25.4
+```
+
+For the local model test, build Studio, start the configured local model server and replace the preview URL with `--local-model`. The script serves the built app on loopback. Use `--evidence folder` for a screenshot of the draft decision. The test checks particular choices against the brief, including the opening, a drop and the climax. Different responses can fail this check even when a proposal is technically valid.
