@@ -132,7 +132,7 @@ dialog.frame-review {
   .fr-stats > div span:first-child, .fr-note #fr-limits { display: none }
   .fr-colors i { width: 13px }
   #fr-go { white-space: nowrap }
-  .fr-head #fr-save span { display: none }
+  .fr-head :is(#fr-save,#fr-dmx) span { display: none }
   #fr-message { font-size: 12px }
 }
 

@@ -28,28 +28,30 @@ export function channelPanel(
   host: HTMLDetailsElement,
   open: () => void,
   highlight: (owners?: ChannelOwners) => void,
+  scope: 'mi' | 'fc' = 'mi',
 ) {
+  const prefix = scope + '-channel-';
   host.innerHTML = `
     <summary>Inspect DMX channels <span>Open to pause and trace a fixture</span></summary>
-    <p id="mi-channel-status" role="status"></p>
-    <div id="mi-channel-tools" hidden>
+    <p id="${prefix}status" role="status"></p>
+    <div id="${prefix}tools" hidden>
       <div class="mi-channel-bar">
-        <select id="mi-channel-filter" aria-label="Channels to compare">${opts(channelFilters, 'differences')}</select>
-        <input type="search" id="mi-channel-search" maxlength="120" placeholder="U1.035, U1, #12, pan or fixture" aria-label="Find channel by address, universe, fixture number, function, name or ID">
-        <button type="button" class="box" id="mi-channel-export">Export CSV</button>
+        <select id="${prefix}filter" aria-label="Channels to compare">${opts(channelFilters, 'differences')}</select>
+        <input type="search" id="${prefix}search" maxlength="120" placeholder="U1.035, U1, #12, pan or fixture" aria-label="Find channel by address, universe, fixture number, function, name or ID">
+        <button type="button" class="box" id="${prefix}export">Export CSV</button>
       </div>
       <div class="mi-channel-bar">
-        <span id="mi-channel-count" role="status"></span>
-        <button type="button" class="box" id="mi-channel-prev">Previous</button>
-        <button type="button" class="box" id="mi-channel-next">Next</button>
+        <span id="${prefix}count" role="status"></span>
+        <button type="button" class="box" id="${prefix}prev">Previous</button>
+        <button type="button" class="box" id="${prefix}next">Next</button>
       </div>
-      <p id="mi-channel-limit" hidden>Choose a universe or filter to export up to 100,000 channels.</p>
-      <div id="mi-channel-detail" hidden></div>
-      <div id="mi-channel-list" role="group" aria-label="Channel comparison"></div>
-      <button type="button" class="box" id="mi-channel-all" hidden>Search all patched channels</button>
+      <p id="${prefix}limit" hidden>Choose a universe or filter to export up to 100,000 channels.</p>
+      <div id="${prefix}detail" hidden></div>
+      <div id="${prefix}list" role="group" aria-label="Channel comparison"></div>
+      <button type="button" class="box" id="${prefix}all" hidden>Search all patched channels</button>
     </div>`;
   const get = <T extends HTMLElement = HTMLElement>(id: string) =>
-    host.querySelector<T>('#mi-channel-' + id)!;
+    host.querySelector<T>('#' + prefix + id)!;
   const button = (id: string) => get<HTMLButtonElement>(id);
   const tools = get('tools'),
     list = get('list'),
@@ -110,7 +112,7 @@ export function channelPanel(
     };
     detail.innerHTML = `<div class="mi-channel-bar"><b>${address} · ${channelStatus(snapshot, r)}</b>
       <button type="button" class="box">Close detail</button></div>
-      <div class="mi-channel-sides">${snapshot.sides?.single ? '' : side(true, r.beforeOwner, r.beforeSlot, r.from)}
+      <div class="mi-channel-sides"${scope === 'fc' ? ' tabindex="0" role="region" aria-label="Programmed sources"' : ''}>${snapshot.sides?.single ? '' : side(true, r.beforeOwner, r.beforeSlot, r.from)}
         ${side(false, r.afterOwner, r.afterSlot, r.to)}</div>
       <small>Stored inputs explain the programming. Fades, movement and other playbacks can affect the sampled bytes.</small>`;
     detail.querySelector('button')!.onclick = () => {
@@ -165,7 +167,7 @@ export function channelPanel(
       el.type = 'button';
       el.className = 'mi-channel-row';
       el.setAttribute('aria-pressed', 'false');
-      el.setAttribute('aria-controls', 'mi-channel-detail');
+      el.setAttribute('aria-controls', detail.id);
       const change = r.changed ? (r.from < r.to ? '+' : '') + (r.to - r.from) : '';
       const status = channelStatus(snapshot, r).replace('Changed', change);
       el.innerHTML =

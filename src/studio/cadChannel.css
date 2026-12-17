@@ -1,4 +1,4 @@
-dialog.mi-panel, dialog.equipment-panel {
+dialog.mi-panel, dialog.equipment-panel, dialog.frame-channels {
   & #mi-loop-range {
     font-size: 12px;
     color: var(--hint);
@@ -8,7 +8,7 @@ dialog.mi-panel, dialog.equipment-panel {
     color: var(--aqua);
     border-color: #409999;
   }
-  & #mi-channels {
+  & :is(#mi-channels, #fc-channels) {
     margin: 8px 0;
     padding: 8px 10px;
     border: 1px solid var(--border);
@@ -18,20 +18,20 @@ dialog.mi-panel, dialog.equipment-panel {
     container-type: inline-size;
     scroll-margin-block: 65px 80px;
   }
-  & #mi-channels summary {
+  & :is(#mi-channels, #fc-channels) summary {
     color: #e7ebfa;
     font-weight: 600;
     cursor: pointer;
   }
-  & #mi-channels[open] summary span {
+  & :is(#mi-channels, #fc-channels)[open] summary span {
     display: none;
   }
-  & #mi-channels summary span {
+  & :is(#mi-channels, #fc-channels) summary span {
     font-weight: 400;
     margin-left: 6px;
     color: var(--hint);
   }
-  & #mi-channel-status {
+  & :is(#mi-channel-status, #fc-channel-status) {
     margin-top: 7px;
     color: var(--aqua);
   }
@@ -42,11 +42,11 @@ dialog.mi-panel, dialog.equipment-panel {
     gap: 6px;
     margin: 7px 0;
   }
-  & #mi-channel-count,
+  & :is(#mi-channel-count, #fc-channel-count),
   & .mi-channel-bar > b {
     flex: 1 1 auto;
   }
-  & #mi-channels :is(input, select, .box) {
+  & :is(#mi-channels, #fc-channels) :is(input, select, .box) {
     font-size: 12px;
     min-height: 32px;
     padding: 5px 8px;
@@ -56,22 +56,22 @@ dialog.mi-panel, dialog.equipment-panel {
     max-width: 100%;
     color: #eff3ff;
   }
-  & #mi-channels :is(input, select) {
+  & :is(#mi-channels, #fc-channels) :is(input, select) {
     background: #10131c;
   }
-  & #mi-channels #mi-channel-export {
+  & :is(#mi-channels, #fc-channels) :is(#mi-channel-export, #fc-channel-export) {
     color: var(--aqua);
   }
   &
-    #mi-channels
-    #mi-channel-tools:has(#mi-channel-prev:disabled):has(#mi-channel-next:disabled)
-    :is(#mi-channel-prev, #mi-channel-next) {
+    :is(#mi-channels, #fc-channels)
+    :is(#mi-channel-tools, #fc-channel-tools):has(:is(#mi-channel-prev, #fc-channel-prev):disabled):has(:is(#mi-channel-next, #fc-channel-next):disabled)
+    :is(#mi-channel-prev, #fc-channel-prev, #mi-channel-next, #fc-channel-next) {
     display: none;
   }
-  & #mi-channel-search {
+  & :is(#mi-channel-search, #fc-channel-search) {
     flex: 1 1 202px;
   }
-  & #mi-channel-detail {
+  & :is(#mi-channel-detail, #fc-channel-detail) {
     background: #1f2b38;
     border-left: 2px solid var(--aqua);
     padding: 4px 10px 9px;
@@ -91,7 +91,7 @@ dialog.mi-panel, dialog.equipment-panel {
   & .mi-channel-sides p {
     color: #cfdaea;
   }
-  & #mi-channel-list {
+  & :is(#mi-channel-list, #fc-channel-list) {
     max-height: 252px;
     overflow: auto;
     overscroll-behavior: contain;
@@ -161,7 +161,7 @@ dialog.mi-panel, dialog.equipment-panel {
       outline: 2px solid var(--aqua);
     }
   }
-  & #mi-channels.mi-single {
+  & :is(#mi-channels, #fc-channels).mi-single {
     & .mi-channel-sides {
       grid-template-columns: 1fr;
     }
@@ -177,13 +177,13 @@ dialog.mi-panel, dialog.equipment-panel {
     }
   }
   @container (max-width:420px) {
-    & #mi-channel-filter {
+    & :is(#mi-channel-filter, #fc-channel-filter) {
       flex: 1 0 100%;
     }
-    & #mi-channel-search {
+    & :is(#mi-channel-search, #fc-channel-search) {
       flex: 1 1 130px;
     }
-    & #mi-channel-count {
+    & :is(#mi-channel-count, #fc-channel-count) {
       flex-basis: 100%;
     }
   }

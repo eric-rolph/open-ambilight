@@ -1,4 +1,5 @@
 import { cueAt, type Show } from './model';
+import { openFrameChannels } from './frameChannels';
 import { loadPlaybackPair, replayTime, type PlaybackPair } from './playbackPair';
 import { rehearsalSignal } from './replayMusic';
 import { rehearsalInput } from './rehearsalInput';
@@ -88,6 +89,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
           <option value="show">Show wall</option><option value="patch">Patch pixels</option>
         </select>
       </div>
+      ${tool('dmx', 'Cable', 'Inspect DMX for this frame', '<span>DMX</span>')}
       ${tool('save', 'Download', 'Save both views as a PNG', '<span>Save pair</span>')}
       ${tool('close', 'X', 'Close comparison')}
     </div>
@@ -137,11 +139,19 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
   if (initialWall) wall.value = initialWall;
   if (guidance) {
     base.disabled = !versions.length;
+  }
+  if (seekLabel === 'Open here') {
     get('go').title = 'Open ' + name + ' at this frame, including any locally saved edits';
     get('close').title = 'Back to guide';
   }
   const scrub = get<HTMLInputElement>('scrub'), split = get<HTMLInputElement>('split');
   const save = get<HTMLButtonElement>('save'), go = get<HTMLButtonElement>('go');
+  const dmx = get<HTMLButtonElement>('dmx');
+  dmx.onclick = () => {
+    if (!pair || !input || dmx.disabled) return;
+    openFrameChannels({ before: left, after: draft, source, beforeName: base.value, afterName: name,
+      time: pair.metrics.time, music: input, playback: pair.metrics.history });
+  };
   const stage = get('stage'), images = get('images'), message = get('message');
   const controller = new AbortController();
   const renderer = new RehearsalRenderer(640, 360);
@@ -176,7 +186,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
 
   function pending(text: string) {
     pair = undefined;
-    go.disabled = save.disabled = true;
+    go.disabled = save.disabled = dmx.disabled = true;
     delete images.dataset.time;
     message.textContent = text;
     message.hidden = false;
@@ -226,7 +236,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       layout(stage.dataset.mode!);
       images.dataset.time = timecode(m.time);
       message.hidden = true;
-      go.disabled = save.disabled = false;
+      go.disabled = save.disabled = dmx.disabled = false;
     } catch (error) {
       if (!task.signal.aborted) pending((error as Error).message);
     }
