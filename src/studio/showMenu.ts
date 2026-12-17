@@ -205,6 +205,7 @@ const groups: { name: string; items: Command[] }[] = [
       ['coverage', 'Scan', 'Control coverage', 'Check laser cues, fixture modes and protocols', '', 'lasers simulation safety dmx output hardware profiles protocols fb4 ilda idn osc rdm art-net sacn'],
       ['audience', 'Eye', 'Audience review', 'Inspect laser paths and record specialist evidence', '', 'lasers audience seats crew performer occupied areas safety review handoff elevation'],
       ['tour', 'Cable', 'Rig transfer', 'Fit this show to another rig', '', 'remap clone adapt'],
+      ['wallTrack', 'Clapperboard', 'Video wall', 'Cut and direct wall shots against the lighting cues', '', 'video wall studio vj cut shot edl otio projections footage generator timeline'],
       [
         'media',
         'Clapperboard',
@@ -361,7 +362,7 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
   all: [
     ['Create a show', 'source', 'conduct', 'buildSet', 'refine'],
     ['Prepare the production', 'patchStudio', 'preflight', 'exchange', 'exchange:native'],
-    ['Shape the music', 'arc', 'motion', 'balance', 'lyrics', 'media', 'fx', 'projection', 'reference'],
+    ['Shape the music', 'arc', 'motion', 'balance', 'lyrics', 'wallTrack', 'media', 'fx', 'projection', 'reference'],
     ['Program cues', 'programmer', 'tracking', 'programSources:cue', 'timing', 'palettes', 'paths', 'marks', 'stackEdit'],
     ['Direct with AI', 'assist', 'equipment', 'equipment:review', 'models'],
     ['Stage & rig', 'addFixture', 'venue', 'profiles', 'rigModes', 'tour', 'circuits', 'motorAudit'],
@@ -377,7 +378,7 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
   program: [
     ['Score the music', 'source', 'conduct', 'arc', 'lyrics', 'reference', 'equipment'],
     ['Edit cues', 'workspace', 'programmer', 'explainOutput', 'tracking', 'programSources:cue', 'palettes', 'timing', 'stackEdit'],
-    ['Design the look', 'motion', 'balance', 'paths', 'marks', 'fx', 'projection', 'media'],
+    ['Design the look', 'motion', 'balance', 'paths', 'marks', 'fx', 'projection', 'wallTrack', 'media'],
     ['Work with AI', 'refine', 'assist', 'models'],
   ],
   prep: [
@@ -386,7 +387,7 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
     ['Hand off & run', 'independent', 'rehearsalRoom', 'changes', 'exchange', 'files', 'packages', 'outputs'],
   ],
   exchange: [
-    ['Work with other apps', 'exchange', 'exchange:native', 'profiles', 'legacy'],
+    ['Work with other apps', 'exchange', 'exchange:native', 'wallTrack', 'profiles', 'legacy'],
     ['Revise a drawing', 'compareMvr', 'importMvr:cad', 'reviseMvr', 'cadPractice'],
     ['Save & collaborate', 'showFiles', 'packages', 'files', 'changes', 'rehearsalRoom', 'independent'],
   ],

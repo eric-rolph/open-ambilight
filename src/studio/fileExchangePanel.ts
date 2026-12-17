@@ -359,8 +359,9 @@ export function openFileExchange(
         ) +
         group(
           'Video wall · OTIO / CMX 3600',
-          'Edit cuts and relink offline sources in Wall Studio. ' +
+          'Save the cut list with the show. Relink source slots in Wall Studio. ' +
             guide('wall-interchange', 'Timeline guide'),
+          btn('wallTrack','Clapperboard','Video wall','Edit the video wall track','box') +
           '<a class="box" href="./walls.html?panel=direct" target="_blank" rel="noopener">Wall Studio ↗</a>',
         ) +
         group(

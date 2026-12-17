@@ -1,3 +1,5 @@
+import { wallPhrase, wantsWall } from './wallCommands';
+import { suggestWall } from './wallDirection';
 import { fixtureNumbers } from './model';
 import { serializeTourShow } from './tourShow';
 import { resolveSequence } from './executors';
@@ -101,7 +103,7 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
      <summary>${esc(entry.name)} <small>${entry.fields.length}</small></summary>
      ${entry.executor ? `<button type="button" class="sa-jump" data-slot="${entry.executor}" data-step="${entry.executorStep ?? ''}">${icon('Play', 12)} Preview executor ${entry.executor}</button>` : ''}
      ${entry.type === 'set' ? `<button type="button" class="sa-jump" data-stage>${icon('Box', 12)} Preview set</button>` : ''}
-     ${entry.cue !== undefined ? `<button type="button" class="sa-jump" data-peek="${entry.cue}" data-moment="${entry.previewTime ?? ''}">${icon('Play', 12)} Preview ${entry.type === 'fx' ? 'clip' : 'cue'}</button>` : ''}
+     ${entry.cue !== undefined ? `<button type="button" class="sa-jump" data-peek="${entry.cue}" data-preview-kind="${entry.type}" data-moment="${entry.previewTime ?? ''}">${icon('Play', 12)} Preview ${entry.type === 'fx' ? 'clip' : entry.type === 'wall' ? 'wall shot' : 'cue'}</button>` : ''}
      ${entry.fields.map((f) => `<div><span>${esc(f.label)}</span><s>${colorStrip(f.before)}</s><b>${colorStrip(f.after)}</b></div>`).join('')}
      </details>`,
     )
@@ -361,7 +363,9 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
     if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '1';
   };
   let parked: { show: Show; time: number; frame: import('./engine').Frame } | undefined;
+  let previewWallShot = false;
   function audition(slot?: number, step?: number) {
+    previewWallShot=false;
     parked = undefined;
     requestedSlot = slot;
     requestedStep = step;
@@ -631,6 +635,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       const muted = result.show.fixtures.filter((f) => !f.enabled).length;
       const parts = [
         changed('cue') ? stepCount(changed('cue'), 'cue') : '',
+        changed('wall') ? stepCount(changed('wall'), 'wall shot') : '',
         changed('fixture') ? stepCount(changed('fixture'), 'fixture') : '',
         changed('fx') ? stepCount(changed('fx'), 'visual effect') : '',
         changed('executor') ? stepCount(changed('executor'), 'executor') : '',
@@ -647,6 +652,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
        <select style="flex:1" id="sa-step" aria-label="Playback step" hidden></select></div>`
            : ''
        }
+       ${changed('wall') ? '<p class="sa-notice">Video wall changes are saved with the show. Programmed matrix cues take priority. No wall video is sent to devices.</p>' : ''}
        ${changed('palette') ? '<p class="sa-notice">Palette edits propagate to linked cue and playback layers. Unlinking keeps the current values.</p>' : ''}
        ${changed('set') ? '<p class="sa-notice">Set pieces use metres. Position is the center or, for attached pieces, the offset from a fixture.</p>' : ''}
        <ol>${result.steps.map((step, i) => `<li><span>${i + 1}</span><div><b>${esc(step.title)}</b><p>${esc(step.detail)}</p>${/^rescore\s+sections\b/i.test(step.line)?`<button type="button" class="box" data-section-step="${i}">Edit sections</button>`:''}${readDesignStep(step.line)?`<button type="button" class="box" data-design-step="${i}">${icon('Grid3x3',14)} Edit pixels &amp; optics</button>`:''}</div><button type="button" data-edit-step="${i}" aria-label="Edit step ${i + 1}">${icon('PencilRuler', 14)}</button></li>`).join('')}</ol>
@@ -655,7 +661,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
        ${changed('fx') ? '<p class="sa-notice">Visual FX stay on the stage preview and cue sheets. No hardware commands.</p>' : ''}
        ${result.steps.some(s => s.title === 'Pixel surface' || s.sectionPixelTracks) ? '<p class="sa-notice">Pixel patterns replace the selected surface’s RGB layers. These values also reach connected outputs during playback.</p>' : ''}
        ${checks.length ? `<details class="sa-checks"><summary>Show check · ${checks.length} to review</summary>${checks.map((c) => `<p><b>${esc(c.title)}</b> ${esc(c.detail)}</p>`).join('')}</details>` : ''}
-       ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a name or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', fx: 'Visual effects', executor: 'Executors', palette: 'Palettes', set: 'Set pieces', show: 'Show settings' }, 'all')}</select></div>` : ''}
+       ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a name or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', fx: 'Visual effects', wall: 'Video wall', executor: 'Executors', palette: 'Palettes', set: 'Set pieces', show: 'Show settings' }, 'all')}</select></div>` : ''}
        <div class="sa-key"><span>Control</span><span>Original</span><span>Proposed</span></div><div id="sa-diff"></div>
        ${result.changes.length > 10 ? `<div id="sa-pages">${button('prev', 'Previous')}<span id="sa-page"></span>${button('next', 'Next')}</div>` : ''}
        `;
@@ -683,6 +689,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
               (b.onclick = () => {
                 audition();
                 display(true, Number(b.dataset.peek));
+                previewWallShot=b.dataset.previewKind==='wall';
                 if (b.dataset.moment) {
                   at = Number(b.dataset.moment);
                   if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '0';
@@ -1338,6 +1345,38 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
     const prior = lightChoices[targets.selectedIndex];
     const priorIndex = lightIndex;
     try {
+      if (wantsWall(prompt)) {
+        const anchor = prior?.ids[0] ?? lightIndex;
+        const revision=editGeneration, active=plan;
+        if (ai) {
+          const wasDisabled=applyBtn.disabled;
+          controller = lightTask = task;
+          action('light-ai').textContent = 'Stop drafting';
+          applyBtn.disabled=true;
+          task.signal.addEventListener('abort', () => {
+            lightTask=controller=undefined;
+            action('light-ai').innerHTML=icon('Sparkles')+'Draft with AI';
+            applyBtn.disabled=wasDisabled;
+            lightStatus('Cancelled. Your draft is unchanged.');
+          },{once:true});
+          lightStatus('Drafting the wall against the lighting cues…');
+        }
+        const steps=ai ? await suggestWall(base,anchor,prompt,task.signal) : wallPhrase(base,anchor,prompt);
+        if(task.signal.aborted) return;
+        if(!steps || !dialog.open || lines.value!==previous || active!==plan || editGeneration!==revision ||
+          (sourceCurrent && !sourceCurrent())) throw Error('The draft changed. Try the wall edit again.');
+        const text=[previous.trim(),steps].filter(Boolean).join('\n');
+        const result=planSteps(pos,text), first=result.steps.at(-1)!.cueIndex ?? anchor;
+        if (ai) task.abort();
+        const count=result.changes.filter(c=>c.type==='wall').length;
+        setDraft(text,undefined,{prompt,first,scope:lightScopes(result.show,first)[0],
+          summary:(ai?'AI · ':'')+stepCount(count,'wall shot')+' changed · Edit by hand in Video wall after applying.'});
+        lightWords.value='';
+        previewPlan(result);
+        if(followup) followup.checked=true;
+        lightWords.focus({preventScroll:true});
+        return;
+      }
       const edit = readDirection(base, lightIndex, prior, prompt);
       if (pixelDesk.direct(edit.words, edit.scope, ai)) {
         lightWords.value = '';
@@ -1895,7 +1934,8 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       at,
       index,
       camera: camera.value,
-      fixture: inspected ? inspected.fixture-1 : proposed ? plan!.position.fixture : pos.fixture,
+      fixture: inspected ? inspected.fixture-1 : (previewWallShot || /^wall\s/i.test(plan?.steps.at(-1)?.line ?? '')) ? -1 :
+        proposed ? plan!.position.fixture : pos.fixture,
       inspectedCell: inspected?.cell,
       inspectedFrame: inspected && !playing ? explanation.frame(visible,at) : parked?.frame,
       running: playing,

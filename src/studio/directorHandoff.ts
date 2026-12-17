@@ -2,7 +2,7 @@
 // Assistant or Refine edit already commits the draft as one reversible change.
 const destinations: Record<string, string> = {
   design: 'Design', patch: 'Patch', cues: 'Cues', live: 'Live',
-  stackEdit: 'Cue stack',
+  stackEdit: 'Cue stack', wallTrack: 'Video wall',
   exchange: 'File exchange', showFiles: 'Show files', setlist: 'Set list',
   programmer: 'Cue programmer', programSources: 'Programming sources', tracking: 'Tracking', signals: 'Signals',
   profiles: 'Fixture profiles', addFixture: 'Add lights', independent: 'Independent player',

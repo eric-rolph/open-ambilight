@@ -205,6 +205,7 @@ import { concertLink, demoSlot, isMix, mixes } from './demoLibrary';
 import { nightfallGuide } from './nightfallGuide';
 import { hasMatrix, isPixelBank, physicalBank } from './pixelLook';
 import { DemoWall, demoTrack } from '../walls/demo';
+import { projectWall as linkedWall } from './projectWall';
 import { preparePlayerAudio } from './playerAudio';
 import { WorkspaceLayout } from './workspace';
 
@@ -487,7 +488,8 @@ const showFiles = new ShowFileStore(projectKey, (message) => toast(message, 6000
 const history = new History(initialShow, projectKey, showFiles.snapshot);
 let rehearsalRoom: import('./rehearsalRoom').RehearsalRoom | undefined;
 let s = history.show;
-graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
+graphics.hasWall = () => !!linkedWall(s) || (!!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s));
+graphics.savedCuts = () => linkedWall(s)?.scenes.length ?? 0;
 graphics.canEditWall = () => graphics.hasWall() && demoTrack(s) === 'recording';
 graphics.pixelCues = () => s.cues.filter(hasMatrix).length;
 const festivalDemo = () => (home && !home.saved) || festivalMix;
@@ -765,6 +767,7 @@ function openSignals() {
   if (innerWidth <= 860) root.dataset.drawer = 'right';
 }
 function resetScene() {
+  graphics.clearPreview();
   wallReceiver.stop();
   releaseManual();
   leaveSignals();
@@ -1638,6 +1641,7 @@ async function exchangeFiles(initial?: Parameters<typeof import('./fileExchangeP
     if (history.saved) toast(holdCue===undefined?'File changes applied · Undo restores the previous show.':'Holding cue '+(holdCue+1)+' · Levels applied. Undo restores the previous show.');
   }, (target, f) => safe(() => {
     unchanged();
+    if (target === 'wallTrack') return wallEditor(undefined, f);
     if (target === 'signals') {
       openSignals();
       return signals?.openFile(f);
@@ -2282,9 +2286,10 @@ function assistantStage(now: number, t: number) {
     previewHeads,
     demo: demoPreview,
   } = auditionPlan!(now, relative);
-  // A balance edit changes only grade objects. Keep the scene buffers and the
-  // motors' positions between adjacent fader events on the same patch.
-  if (balancedPreview && rehearsal && rehearsal.show.fixtures === show.fixtures) rehearsal.show = show;
+  // Wall and balance drafts share the patch. Keep the scene buffers and
+  // the motors' positions between adjacent fader events and A/B changes.
+  const wallDesk = dialog.classList.contains('wall-desk');
+  if ((balancedPreview || wallDesk) && rehearsal?.show.fixtures === show.fixtures) rehearsal.show = show;
   if (!rehearsal || rehearsal.show !== show) {
     const engine = new ShowEngine();
     engine.prepare(show.fixtures);
@@ -2315,8 +2320,9 @@ function assistantStage(now: number, t: number) {
   const fade = cueDuration(target);
   if (running) rehearsal.frozen = undefined;
   else rehearsal.frozen ??= structuredClone(analysis);
-  const nightfallPreview = dialog.classList.contains('show-assistant') &&
-    audio.recordingHash === recordingHash && demoTrack(show) === 'recording';
+  const assistant = dialog.classList.contains('show-assistant');
+  const nightfallPreview = (assistant || wallDesk) && show.beatSha256 === recordingHash &&
+    show.duration === recordingLength && (wallDesk || audio.recordingHash === recordingHash);
   const music =
     previewMusic ??
     (nightfallPreview ? recordingAnalysis(at, audio.sensitivity) : undefined) ??
@@ -2363,10 +2369,15 @@ function assistantStage(now: number, t: number) {
     // Simulated stage effects are a separate pass and have no DMX address.
     f.fxTime = undefined;
   }
-  const previewWall = nightfallPreview && !executor && !replayTake && !director && fixture < 0;
-  if ((dialog.classList.contains('fx-editor') || previewWall) && graphics.wall !== 'off' && graphics.hasWall() &&
-    !isolatedStep && !blackout && !previewHeads && !media.active && !dmx.connected && !strip.connected)
-    demoWall.attach(show, at, graphics.wall === 'full', previewWall ? graphics.wallEdit : undefined, f);
+  // Drafts can add or remove the first wall. Resolve each side against
+  // its own snapshot, independent of any temporary GPU preset on the desk.
+  const previewWall = (wallDesk || (assistant && (nightfallPreview || linkedWall(show)))) &&
+    !executor && !replayTake && !director && fixture < 0;
+  if ((previewWall || (dialog.classList.contains('fx-editor') && graphics.hasWall())) &&
+    graphics.wall !== 'off' && !isolatedStep && !blackout && !previewHeads && !media.active &&
+    !dmx.connected && !strip.connected)
+    demoWall.attach(show, at, !wallDesk && graphics.wall === 'full', undefined, f, undefined,
+      wallDesk ? previewMusic : undefined);
   try {
     scene.render(demoWall.renderShow(show), f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0, inspectedCell);
   } finally {
@@ -2449,8 +2460,8 @@ function reviewDirectorExit(source: Director, action: string, route: DirectorHan
       // Replacing a show immediately after keeping it could erase the only saved copy.
       if (route.kind !== 'continue' || !history.saved) return dialog.close();
     }
-    if (action.split(':')[0] === 'stackEdit') {
-      // The cue editor owns a preview player. Finish the handoff dialog's
+    if (['stackEdit', 'wallTrack'].includes(action.split(':')[0])) {
+      // These editors own preview players. Finish the handoff dialog's
       // close event before registering the editor's playback cleanup.
       const original = s;
       dialog.addEventListener('close', () => {
@@ -3004,6 +3015,59 @@ function editProduction(
     }
   }
 }
+async function wallEditor(shot?:number, incoming?:File) {
+  const check=()=>{
+    if (director) throw Error('Choose Design to leave Show Director before editing the wall.');
+    notLive();
+    if (run || stack || deskInput.active || playbacks.running || chase || msc || calls.recording ||
+      audio.loading || auditionPlan || media.active || wallReceiver.live)
+      throw Error('Finish the current control session and clear any video preview before editing the wall.');
+  };
+  check();
+  const base=s, stamp=JSON.stringify(base);
+  const {openWallDesk, offlineWall}=await import('./wallDesk');
+  check();
+  if (dialog.open || s!==base || stamp!==JSON.stringify(s)) return;
+  const verify=()=>{
+    notLive();
+    if (history.changedElsewhere || s!==base || stamp!==JSON.stringify(s) || run || stack || director ||
+      deskInput.active || playbacks.running || chase || msc || calls.recording || media.active || wallReceiver.live)
+      throw Error('The show or transport changed. Reopen Video wall before applying.');
+  };
+  const save=(next:Show, at?:number)=>{
+    verify();
+    s=history.show=validateShow(next);
+    graphics.clearPreview();
+    previous=undefined;
+    if (at!==undefined) {
+      cancelLaunch();
+      solo=undefined;
+      selected='';
+      if(audio.seekable) playAt(at);
+      current=cueAt(s.cues,at);
+      layerIndex=0;
+      follow=true;
+    }
+    commit(true,false,'saved');
+    if (history.saved) toast((next.wallScore ? 'Wall track saved' : 'Wall track removed')+' · Undo restores the previous show.');
+  };
+  const picked=audio.pickedFile && reference(audio.pickedFile).sha256;
+  const source=!base.beatSha256 && picked && Math.abs(audio.duration-base.duration)<.01
+    ? {...base,beatSha256:picked,beatOffset:base.beatOffset ?? audio.gridOffset ?? 0} : base;
+  if (!source.beatSha256 || (source.wallScore && !linkedWall(source)))
+    return offlineWall(base,save);
+  graphics.close();
+  if(audio.seekable) audio.pause();
+  cancelLaunch();
+  const at=follow ? trackTime() : cue().time;
+  const matching=source.beatSha256===audio.recordingHash || matchesRecording(source,audio);
+  previewDesk(openWallDesk(source,{
+    at, shot, incoming, verify, save, attach:source!==base,
+    temporary:graphics.canEditWall() ? graphics.wallEdit : undefined,
+    muted:graphics.wall==='off' || blackout, buffer:()=>matching ? audio.fileBuffer : undefined,
+    peaks:matching ? audio.peaks : undefined, sensitivity:audio.sensitivity,
+  }));
+}
 function assist(guide = false, incomingStep?: string, explain: boolean | URLSearchParams = false) {
   notLive();
   if (chase) throw Error('Stop timecode chase to rehearse edits.');
@@ -3103,6 +3167,7 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
         if (!plan.replaces && source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
         audio.setLiveDuration(next.duration, source.seconds);
       }
+      if (plan.changes.some(change=>change.type==='wall')) graphics.clearPreview();
       if (plan.replaces) {
         resetScene();
         originalCamera = { view: 'stage', yaw: 0, elevation: 7, zoom: 1, plan: false, house:undefined };
@@ -3117,6 +3182,15 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
       current = position.cue;
       layerIndex = position.layer;
       selected = s.fixtures[position.fixture]?.id ?? '';
+      const wallTime=plan.steps.findLast(step=>/^wall\s/i.test(step.line))?.previewTime;
+      if (wallTime!==undefined && plan.steps.every(step=>/^wall\s/i.test(step.line)) && audio.seekable) {
+        audio.pause();
+        selected='';
+        current=cueAt(s.cues,wallTime);
+        layerIndex=0;
+        playAt(wallTime);
+        follow=true;
+      }
       if (selected) opened.add(s.fixtures[position.fixture].group);
       const programmed = plan.steps.findLast((step) => step.executor)?.executor;
       if (programmed) {
@@ -3130,7 +3204,7 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
           plan.steps.length +
           ' step' +
           (plan.steps.length === 1 ? '' : 's') +
-          ' · Holding ' +
+          (follow ? ' · Following ' : ' · Holding ') +
           cue().name +
           '. Undo restores the saved show.',
         4800,
@@ -3437,7 +3511,8 @@ async function openPlaybackMonitor(rehearsal?: { time: number; universe: number;
   };
   try {
     openWorkerDesk(snapshot, audio, outputOptions.bridgeUrl, reviewedRoutes, (frame, status, now) => {
-      if (!status.blackout && status.mode === 'timeline' && graphics.wall !== 'off' && graphics.hasWall())
+      if (!status.blackout && status.mode === 'timeline' && graphics.wall !== 'off' &&
+        (graphics.hasWall() || linkedWall(snapshot)))
         demoWall.attach(snapshot, status.time, graphics.wall === 'full', graphics.wallEdit, frame);
       try {
         scene.render(demoWall.renderShow(snapshot), frame, '', status.blackout, now);
@@ -3587,6 +3662,7 @@ async function act(action: string, reviewed?: Director) {
       'programmer',
       'tracking',
       'programSources',
+      'wallTrack',
       'refine',
     ].includes(a) &&
     dialog.open
@@ -3905,6 +3981,8 @@ async function act(action: string, reviewed?: Director) {
       render();
       return;
     }
+    case 'wallTrack':
+      return wallEditor(v === undefined ? undefined : i);
     case 'media':
       return menus.mediaMenu(media, s, wallReceiver.connected, graphics.hasWall());
     case 'wallLink':
@@ -5577,11 +5655,12 @@ function tick(now: number) {
         !run && !playbacks.running && !dmx.connected && !strip.connected && !selected;
       const useReturn = canPreviewWall && wallReceiver.live && !locked() && !preview.matrixImage;
       let viewport = preview;
-      if (canPreviewWall && graphics.wall !== 'off' && graphics.hasWall() &&
-        (audio.recordingHash === recordingHash || (audio.source === 'demo' && originalExample) || concertExample)) {
+      if (canPreviewWall && graphics.wall !== 'off' && (linkedWall(s) || (graphics.hasWall() &&
+        (audio.recordingHash === recordingHash || (audio.source === 'demo' && originalExample) || concertExample)))) {
         demoWall.attach(s, t, graphics.wall === 'full', graphics.wallEdit, preview,
-          useReturn ? surface => wallReceiver.surface(surface, s.master * s.levels.center) :
-          preview !== frame ? surface => wallPreview(surface, signal!.set, 'center') : undefined);
+          useReturn ? (surface, power) => wallReceiver.surface(surface, power) :
+          preview !== frame ? surface => wallPreview(surface, signal!.set, 'center') : undefined,
+          matchesRecording(s, audio) ? analysis : undefined);
       } else if (useReturn && !graphics.hasWall()) {
         viewport = wallReceiver.panels(preview, s);
       }
@@ -5643,7 +5722,7 @@ if (concertExample) {
 } else if (s.beatSha256 === recordingHash) {
   const inspect = nightfallExample && (options.get('paused') === '1' || options.get('panel') === 'guide');
   attachNightfall(!inspect && !reducedMotion.matches && !trackingExample && !productionExample &&
-    !['workerDesk', 'cadPractice'].includes(options.get('panel') ?? ''));
+    !['workerDesk', 'cadPractice','wallTrack'].includes(options.get('panel') ?? ''));
 } else {
   if (reducedMotion.matches) audio.pause();
   audio.setBpm(s.bpm);
@@ -5673,7 +5752,7 @@ if (example || audio.recordingHash) {
           );
   }
 }
-if (['showFiles', 'workerDesk', 'cadPractice'].includes(options.get('panel') ?? '') && !autoBenchmark) {
+if (['showFiles', 'workerDesk', 'cadPractice','wallTrack'].includes(options.get('panel') ?? '') && !autoBenchmark) {
   audio.pause();
   render();
   safe(() => act(options.get('panel')!));

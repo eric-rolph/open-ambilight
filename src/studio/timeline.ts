@@ -1,3 +1,5 @@
+import { projectWall } from './projectWall';
+import { looks } from '../walls/scoreData';
 import { cueDuration } from './transition';
 import { gradientOf, swatches } from './arcGraph';
 import { arcPalettes } from './arcLook';
@@ -67,11 +69,17 @@ export function timeline(s: Show, index: number, audio?: StudioAudio) {
         `<i title="FX ${i + 1} · ${esc(c.name)} · ${clock(c.start, true)}" style="left:${(100 * c.start) / duration}%;width:${(100 * c.duration) / duration}%;background:${c.color};opacity:${c.enabled ? 1 : 0.25};bottom:${(i % 2) * 3}px"></i>`,
     )
     .join('');
+  const wall = projectWall(s);
+  const label = s.wallScore ? (wall ? 'Wall · '+wall.scenes.length : 'Wall offline') : 'Wall';
+  const ribbon = wall ? '<div class="wall-ribbon">'+wall.scenes.map((c,i)=>
+    '<button type="button" data-act="wallTrack:'+i+'" title="'+esc(clock(c.time,true)+' · '+c.name+' · '+looks[c.look]+(c.pinned?' · Pinned':''))+
+    '" aria-label="Edit wall shot '+(i+1)+'" style="width:'+100*((wall.scenes[i+1]?.time ?? duration)-c.time)/duration+'%;--ink:'+c.ink+';--flare:'+c.flare+'"><span>'+
+    (c.pinned ? '◆ ' : '')+esc(c.name)+'</span></button>').join('')+'</div>' : '';
   return `<div class="tracks">
     <div class="row">${currentCue}${btn('addCue', 'Plus', '', 'Record cue here')}</div>
-    <div class="row ly-audio">${btn('source', 'AudioWaveform', 'Audio', 'Select audio source')}${btn('lyrics','ListMusic','Lyrics','Edit lyric timing and accents (V)','ly-shortcut')}${btn('loadAudio', 'FileMusic', '', 'Load audio file')}</div>${btn('fx', 'Waves', 'FX' + (s.effects?.length ? ' · ' + s.effects.length : ''), 'Effects timeline (E)', 'fx-track')}</div>
+    <div class="row ly-audio">${btn('source', 'AudioWaveform', 'Audio', 'Select audio source')}${btn('lyrics','ListMusic','Lyrics','Edit lyric timing and accents (V)','ly-shortcut')}${btn('loadAudio', 'FileMusic', '', 'Load audio file')}</div>${btn('fx', 'Waves', 'FX' + (s.effects?.length ? ' · ' + s.effects.length : ''), 'Effects timeline (E)', 'fx-track')}${btn('wallTrack','Clapperboard', label, 'Edit the video wall track',wall ? 'wt-open saved' : 'wt-open')}</div>
     <div id="lanes"><div id="ruler" style="--step:${(step * 25) / duration}%">${ticks}${s.timecode?.markers.map((m) => `<i class="sync-flag" style="left:${(m.at * 100) / duration}%;border-top-color:${m.color}" title="${esc(m.name)}"></i>`).join('') ?? ''}${fx ? `<div class="fx-stripe">${fx}</div>` : ''}</div><div class="clips${compact ? ' compact-cues' : ''}">${clips}</div>
-    <canvas id="wave" aria-label="Music waveform, drag to seek" title="${gridHint}" data-duration="${duration}" data-offset="${grid.offset}" data-step="${grid.step}"></canvas><div id="head"></div></div>`;
+    ${ribbon}<canvas id="wave" aria-label="Music waveform, drag to seek" title="${gridHint}" data-duration="${duration}" data-offset="${grid.offset}" data-step="${grid.step}"></canvas><div id="head"></div></div>`;
 }
 export class Wave {
   private live = new Float32Array(512);

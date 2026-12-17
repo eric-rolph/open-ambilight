@@ -24,8 +24,8 @@ import { createShow, makeLayer } from './presets';
 import { validateShow, type Show } from './model';
 
 export const fileTypes =
-  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.wire,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.table,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio,.show,.vwx,.toe,.esf';
-export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv' | 'signals';
+  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.wire,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.table,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio,.edl,.show,.vwx,.toe,.esf';
+export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv' | 'signals' | 'wallTrack';
 export type Changes = {
   show: Show;
   rows: number;
@@ -77,7 +77,6 @@ const guide: Record<string, string> = {
   esf: 'Export an Eos patch CSV, or use a supported Eos 3.x .esf3d for fixture positions.',
   dwg: 'Export an ASCII DXF ground plan or GLB mesh before opening in Set designer.',
   toe: 'A TouchDesigner network runs in TouchDesigner. Exchange cue tables as TSV, use Signals for OSC or render video for Wall Studio.',
-  edl: 'Open CMX cut lists in Wall Studio. Choose Design & video below.',
   fbx: 'Convert the mesh to embedded GLB or OBJ in the authoring application.',
 };
 export const extension = (name: string) => name.split('.').at(-1)?.toLowerCase() ?? '';
@@ -100,7 +99,18 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
   if (ext === 'mvr') return 'mvr';
   if (ext === 'gdtf') return 'profile';
   if (ext === 'oap') return 'show';
-  if (ext === 'otio') return 'packages';
+  const timelineDestination = (timeline: { OTIO_SCHEMA?: string; metadata?: Record<string,unknown> }) =>
+    timeline?.metadata?.['org.openambilight.walls'] ||
+    (!timeline?.metadata?.['org.openambilight.studio'] && timeline?.OTIO_SCHEMA === 'Timeline.1')
+      ? 'wallTrack' : 'packages';
+  if (ext === 'edl') return 'wallTrack';
+  if (ext === 'otio') {
+    if (file.size <= 4 * 1024 * 1024) {
+      const timeline = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()));
+      return timelineDestination(timeline);
+    }
+    return 'packages';
+  }
   if (ext === 'glb') {
     if (!file.size || file.size > maxCadBytes) throw Error('Choose a non-empty GLB up to 12 MiB.');
     const data = await file.arrayBuffer();
@@ -141,11 +151,13 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
   }
   if (ext === 'json') {
     const obj = JSON.parse(text());
+    if (obj?.OTIO_SCHEMA === 'Timeline.1' && timelineDestination(obj)==='wallTrack') return 'wallTrack';
+    if (obj?.format === 'open-ambilight/walls-2' || obj?.format === 'open-ambilight/walls-1') return 'wallTrack';
     if (obj?.format === 'open-ambilight/production/1') return 'packages';
     if (obj?.format === 'open-ambilight/6' || (obj?.version === 2 && obj.settings)) return 'show';
     if (Array.isArray(obj?.channels) || obj?.availableChannels || obj?.modes) return 'profile';
     throw Error(
-      'Choose a Studio show, production module, fixture profile or Classic backup. Open other JSON in its own editor.',
+      'Choose a Studio show, wall edit, production module, fixture profile or Classic backup. Open other JSON in its own editor.',
     );
   }
   if (ext === 'avc') {

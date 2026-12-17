@@ -9,6 +9,14 @@ export class PreviewPanel {
   hasWall = () => false;
   canEditWall = () => false;
   pixelCues = () => 0;
+  savedCuts = () => 0;
+  clearPreview() {
+    this.editRevision++;
+    this.wallEdit = undefined;
+    this.editTitle = '';
+    this.cancel('Test stopped because the wall edit changed.');
+    this.invalidate();
+  }
   wallEdit?: Score;
   private editRevision = 0;
   private editTitle = '';
@@ -110,7 +118,7 @@ export class PreviewPanel {
       ${
         this.hasWall()
           ? field(
-              'Demo wall',
+              this.savedCuts() ? 'Project wall' : 'Demo wall',
               select(
                 'preview.wall',
                 {
@@ -129,7 +137,7 @@ export class PreviewPanel {
         this.canEditWall()
           ? `${this.pixelCues() ? '<small>Programmed matrix cues take priority over video edits. Choose Assistant → Pixel design → Use layers to restore the video on selected cues.</small>' : ''}
         <div class="wall-edits" role="group" aria-label="Nightfall wall edit">
-        <button class="box" id="wall-clear" type="button" aria-pressed="${!this.wallEdit}">Patterns</button>
+        <button class="box" id="wall-clear" type="button" aria-pressed="${!this.wallEdit}">${this.savedCuts() ? 'Saved track' : 'Patterns'}</button>
         <button class="box" id="wall-scenic" type="button" aria-pressed="${!!this.wallEdit && this.editTitle === 'Scenery'}">Scenery</button>
         <button class="box" id="wall-club" type="button" aria-pressed="${!!this.wallEdit && this.editTitle === 'Club'}">Club cut</button>
         <button class="box" id="wall-open" type="button">Open edit</button>
@@ -142,10 +150,11 @@ export class PreviewPanel {
             this.wallEdit.scenes.length +
             ' cuts · Preview only' +
             (this.wallEdit.scenes.some((c) => c.slot) ? '. Offline media slots use their generator.' : '')
-          : 'Preview a Nightfall wall score or 30 fps cut list. Patterns active.'
+          : this.savedCuts() ? this.savedCuts()+' shots saved in this show.' : 'Preview a Nightfall wall score or 30 fps cut list. Patterns active.'
       }</small>`
           : ''
       }
+      ${this.hasWall() ? btn('wallTrack','Clapperboard',this.canEditWall() && this.wallEdit ? 'Review & save this preview' : 'Edit wall track', 'Edit the video wall track','box') : ''}
       <small id="gpu-status">${esc(g.details)}</small>
       <div class="preview-controls" ${!g.active ? 'hidden' : ''}>
         ${range('preview.room', v.room, 'Venue ambient light')}

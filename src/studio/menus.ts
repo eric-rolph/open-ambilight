@@ -40,7 +40,10 @@ export function mediaMenu(deck: import('./media').MediaDeck, s: Show, linked: bo
   );
   open(
     'Pixel mapping',
-    `<h3>${icon('Clapperboard')} Live video wall</h3>
+    `<h3>${icon('ListVideo')} Video wall</h3>
+    <p>${s.wallScore ? s.wallScore.score.scenes.length+' shots saved in this show.' : 'Cut visuals on the same clock as the lighting cues.'} Edit a draft on stage or bring in a Wall Studio score.</p>
+    ${btn('wallTrack','Clapperboard','Edit wall track','Edit the video wall track','box')}
+    <h3>${icon('Clapperboard')} Live video wall</h3>
     <p>Mix up to six sources in Wall Studio. Choose <b>Send to stage</b> to preview the program ${demo ? 'on the demo wall during video cues' : 'across matrix fixtures'}. Keep both windows visible. Separate clocks · no audio or hardware output.</p>
     <div class="row wrap">${linked ? btn('wallStop', 'X', 'Disconnect', 'Restore the programmed wall', 'box') : ''}
     ${deck.active ? 'Clear local media first.' : demo || s.fixtures.some(f => f.kind === 'matrix' && f.enabled)

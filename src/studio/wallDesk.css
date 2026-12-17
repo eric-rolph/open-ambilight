@@ -1,0 +1,523 @@
+body.sa-open.wd-open {
+  --sa-width: clamp(346px, 30vw, 458px);
+  --sa-base: 181px;
+}
+body.wd-open #studio #stage {
+  inset: 48px 0 var(--sa-base);
+}
+#dialog.wall-desk {
+  font-variant-numeric: tabular-nums;
+  & :is(input, select) {
+    min-width: 0;
+    width: 100%;
+    font-size: 12px;
+  }
+  & button {
+    gap: 6px;
+  }
+  & button[aria-pressed='true']:not([data-shot]) {
+    color: #e1d5ff;
+    background: #393049;
+  }
+  & h2 {
+    font-size: 15px;
+    letter-spacing: -0.03em;
+  }
+  & h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 620;
+  }
+  & small,
+  & p {
+    color: #adb3c8;
+    font-size: 11.5px;
+    line-height: 1.55;
+  }
+  & a {
+    color: #b4adff;
+  }
+  & .wd-stage {
+    min-width: 0;
+    display: grid;
+    grid-template-rows: 48px minmax(0, 1fr) var(--sa-base);
+    overflow: hidden;
+  }
+  & .wd-top,
+  & .wd-heading,
+  & .wd-toggle,
+  & .wd-transport,
+  & .wd-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  & .wd-row > :is(select, input:not([type='checkbox'])) {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+  }
+  & .wd-row > button {
+    flex: 0 0 auto;
+  }
+  & h2:focus {
+    outline: none;
+  }
+  & #wd-import {
+    max-height: 3em;
+    overflow: auto;
+    margin: 0 0 6px;
+  }
+  & .wd-top {
+    padding: 0 18px;
+    border-bottom: 1px solid var(--line);
+    background: #15161e;
+    justify-content: space-between;
+  }
+  & .wd-top h2 svg,
+  & .wd-direct h3 svg {
+    color: var(--violet);
+  }
+  & .wd-toggle {
+    gap: 2px;
+    background: #0c0e14;
+    padding: 3px;
+    border-radius: 7px;
+  }
+  & .wd-toggle button {
+    padding: 5px 13px;
+  }
+  & #wd-view {
+    width: auto;
+    max-width: 133px;
+    height: 29px;
+    background-color: var(--panel);
+  }
+  & .wd-screen {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+  }
+  & #wd-priority {
+    position: absolute;
+    left: 14px;
+    bottom: 9px;
+    background: #10121ceb;
+    border: 1px solid #363848;
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-size: 11px;
+    color: #cccddd;
+  }
+  & #wd-feed {
+    width: 100%;
+    height: 100%;
+    background: black;
+    object-fit: contain;
+  }
+  & .wd-dock {
+    background: #14151c;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 0 16px 14px;
+    gap: 2px;
+  }
+  & .wd-transport {
+    height: 51px;
+    flex-shrink: 0;
+    gap: 7px;
+  }
+  & #wd-time {
+    font-size: 14px;
+    margin: 0 6px;
+    color: #e8e5ff;
+    font-weight: 560;
+  }
+  & #wd-play {
+    border-radius: 50%;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+  }
+  & #wd-reading {
+    color: #abadc4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+  }
+  & #wd-split {
+    margin-left: auto;
+    color: var(--cyan);
+  }
+  & .wd-lanes {
+    position: relative;
+    flex: 1;
+    display: grid;
+    min-height: 0;
+    grid-template-rows: 23% 37% 1fr;
+    gap: 3px;
+  }
+  & #wd-cuts,
+  & #wd-cues {
+    display: flex;
+    overflow: hidden;
+  }
+  & .wd-lanes button {
+    flex-shrink: 0;
+    container-type: inline-size;
+    border: 1px solid #151622;
+    color: #f6f6ff;
+    background: linear-gradient(
+      107deg,
+      color-mix(in srgb, var(--a) 45%, #161620),
+      color-mix(in srgb, var(--b) 24%, #161620)
+    );
+    justify-content: flex-start;
+    border-radius: 4px;
+    overflow: hidden;
+    padding: 0;
+    font-size: 11px;
+  }
+  & #wd-cues button {
+    background: linear-gradient(#12131ea6, #12131ea6), var(--color);
+    color: #dbdce5;
+  }
+  & .wd-lanes button span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 7px;
+  }
+  & .wd-lanes button b {
+    display: none;
+    font-size: 10.5px;
+    margin: auto;
+    font-weight: 560;
+  }
+  @container (max-width: 63px) {
+    & .wd-lanes button span {
+      display: none;
+    }
+    & .wd-lanes button b {
+      display: inline;
+    }
+  }
+  @container (max-width: 17px) {
+    & .wd-lanes button b {
+      display: none;
+    }
+  }
+  & .wd-lanes button:focus-visible {
+    outline-offset: -2px;
+  }
+  & #wd-cuts button.changed {
+    box-shadow: inset 0 -3px var(--cyan);
+  }
+  & #wd-cuts button[aria-pressed='true'],
+  & .wd-lanes button:hover {
+    border-color: #f9f5ff;
+    filter: brightness(1.2);
+  }
+  & #wd-seek {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 36%;
+    cursor: crosshair;
+    opacity: 0;
+  }
+  & #wd-peaks {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: #101119;
+  }
+  & #wd-peaks:has(+ input:focus-visible) {
+    outline: 2px solid var(--violet);
+  }
+  & #wd-head {
+    position: absolute;
+    pointer-events: none;
+    top: 0;
+    bottom: 0;
+    background: white;
+    width: 1.5px;
+    box-shadow: 0 0 5px black;
+  }
+  & #wd-head::before {
+    content: '';
+    position: absolute;
+    top: -3px;
+    left: -4px;
+    border: 5px solid transparent;
+    border-top: 7px solid white;
+  }
+  & .wd-desk {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    background: #1a1b24;
+    border-left: 1px solid #363949;
+  }
+  & .wd-heading {
+    padding: 0 12px 0 18px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--line);
+    gap: 4px;
+  }
+  & .wd-heading strong {
+    flex: 1;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    font-size: 14px;
+  }
+  & .wd-scroll {
+    overflow: auto;
+    padding: 16px 20px 21px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    scrollbar-width: thin;
+  }
+  & .wd-scroll > * {
+    flex-shrink: 0;
+  }
+  & .wd-select {
+    gap: 2px;
+    margin: 0 -6px;
+  }
+  & #wd-pick {
+    font-weight: 620;
+    font-size: 14px;
+    background-color: transparent;
+    border-color: transparent;
+  }
+  & #wd-pick option {
+    background: #191a21;
+  }
+  & #wd-pin {
+    color: #cdc1ff;
+  }
+  & #wd-music {
+    color: var(--cyan);
+    font-size: 11.5px;
+    margin-top: -8px;
+  }
+  & .wd-look,
+  & .wd-timing {
+    display: grid;
+    align-items: end;
+    grid-template-columns: minmax(110px, 1fr) 50px 50px 36px;
+  }
+  & .wd-timing {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  & .wd-row label {
+    font-size: 11.5px;
+    color: #c5c7d4;
+    min-width: 0;
+    display: grid;
+    gap: 5px;
+  }
+  & input[type='color'] {
+    height: 33px;
+    border-radius: 5px;
+    padding: 2px;
+  }
+  & #wd-reverse {
+    border: 1px solid #444556;
+    height: 33px;
+  }
+  & .wd-values {
+    padding: 7px 0;
+    display: grid;
+    gap: 13px;
+  }
+  & .wd-slider {
+    display: grid;
+    grid-template-columns: 100px minmax(58px, 1fr) 40px;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: #c8cbd9;
+  }
+  & .wd-slider input {
+    grid-column: auto;
+    background: none;
+  }
+  & .wd-slider output {
+    text-align: right;
+    color: #efecff;
+  }
+  & #wd-help {
+    margin-top: -6px;
+  }
+  & .wd-direct,
+  & details {
+    border-top: 1px solid #333542;
+    padding-top: 14px;
+  }
+  & .wd-direct {
+    display: grid;
+    gap: 10px;
+  }
+  & .wd-check {
+    color: #d5d6e3;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  & .wd-check input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--violet);
+  }
+  & .box {
+    padding: 6px 9px;
+    min-height: 33px;
+  }
+  & #wd-try {
+    color: #cfbdff;
+  }
+  & #wd-files summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 590;
+  }
+  & #wd-files > :not(summary) {
+    margin-top: 11px;
+  }
+  & #wd-files button {
+    flex-grow: 1;
+  }
+  & #wd-import:empty {
+    display: none;
+  }
+  & .wd-bottom {
+    border-top: 1px solid #373946;
+    background: #1d1f29;
+    padding: 12px 18px 15px;
+  }
+  & .wd-bottom .wd-row {
+    justify-content: space-between;
+  }
+  & #wd-status {
+    font-size: 12px;
+    color: #c5b5ed;
+    line-height: 1.44;
+    max-height: 4.5em;
+    overflow: auto;
+    margin-bottom: 9px;
+    overflow-wrap: anywhere;
+  }
+  & #wd-status.wd-error {
+    color: var(--red);
+  }
+}
+@media (max-width: 1210px) {
+  #dialog.wall-desk :is(#wd-one, #wd-all, #wd-files .box) svg {
+    display: none;
+  }
+  #dialog.wall-desk .wd-row {
+    gap: 5px;
+  }
+}
+@media (max-width: 1040px) {
+  #dialog.wall-desk .wd-toggle button svg {
+    display: none;
+  }
+  #dialog.wall-desk .wd-top {
+    padding: 0 9px;
+  }
+  #dialog.wall-desk .wd-top h2 {
+    font-size: 13px;
+  }
+  #dialog.wall-desk .wd-toggle button {
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 760px) {
+  body.sa-open.wd-open {
+    --sa-base: 113px;
+    --sa-stage: clamp(232px, 43dvh, 388px);
+  }
+  body.wd-open #studio #stage {
+    inset: 40px 0 var(--sa-base);
+  }
+  #dialog.wall-desk {
+    & .wd-stage {
+      grid-template-rows: 40px minmax(0, 1fr) var(--sa-base);
+    }
+    & .wd-top h2 {
+      font-size: 0;
+      gap: 0;
+    }
+    & .wd-dock {
+      padding: 0 9px 6px;
+    }
+    & .wd-transport {
+      height: 37px;
+      gap: 2px;
+    }
+    & .wd-lanes {
+      grid-template-rows: 19px 27px 1fr;
+    }
+    & .wd-heading {
+      min-height: 35px;
+    }
+    & .wd-scroll {
+      padding: 10px 15px 20px;
+    }
+    & .wd-bottom {
+      padding: 7px 14px;
+    }
+    & #wd-status {
+      margin-bottom: 4px;
+    }
+    & .wd-bottom .primary {
+      padding: 7px 11px;
+    }
+    & .wd-desk {
+      border-left: 0;
+    }
+  }
+}
+@media (max-width: 370px) {
+  #dialog.wall-desk {
+    & .wd-top h2,
+    & .box svg {
+      display: none;
+    }
+    & .wd-look {
+      grid-template-columns: minmax(92px, 1fr) 38px 38px 32px;
+    }
+    & .wd-scroll {
+      padding-inline: 12px;
+    }
+    & #wd-time {
+      font-size: 12px;
+    }
+  }
+}
+@media (max-width: 760px) and (max-height: 545px) {
+  body.sa-open.wd-open {
+    --sa-stage: 48dvh;
+    --sa-base: 38px;
+  }
+  #dialog.wall-desk .wd-lanes {
+    display: none;
+  }
+  #dialog.wall-desk .wd-dock {
+    padding-bottom: 0;
+  }
+}
