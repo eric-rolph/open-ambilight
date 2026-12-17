@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { neutralArc } from '../arcLook';
+import { artistReason, neutralArc } from '../arcLook';
+import { applyArtist, captureArtist } from '../artistMatch';
 import { arcFallback, type ArcEvidence } from '../arcMusic';
 import { makeFx } from '../fx';
 import { validateShow } from '../model';
@@ -302,6 +303,88 @@ describe('Production direction from musical evidence to review', () => {
 });
 
 describe('Portable production directions', () => {
+  it('restores artist provenance and preserves the original simulated clip independently of the new look', () => {
+    const { s, plan, story, meters, ids } = club();
+    const i = 2;
+    plan[i - 1].light.level = 30;
+    plan[i].light = { ...neutralArc(), reason: 'Private notes from rehearsal' };
+    s.cues[i].layers.at(-1)!.colors = ['#000000', '#a55aff', '#ffffff'];
+    const sample = captureArtist(
+      plan[i],
+      {
+        ...plan[i],
+        origin: 'Edited',
+        light: { ...plan[i].light, level: 83, palette: 'gold', shape: 'strike' },
+      },
+      story[i],
+      meters[i],
+    )!;
+    const learned = applyArtist(s, plan, story, meters, [i], [sample], policy).rows;
+    const original = compileProduction(s, learned, policy, kit).show;
+    const clip = original.effects!.find((c) => c.start === plan[i].peak);
+    expect(clip).toMatchObject({ kind: 'laser', color: '#a55aff', intensity: 0.88, phrasing: 'trade' });
+    const data = exportDirection(s, learned);
+    expect(data.cues[i]).toMatchObject({ personalized: true, effectLight: neutralArc() });
+    const text = JSON.stringify(data);
+    expect(text).not.toMatch(/Private notes|Artist direction|examples|reason|locked|profile/);
+    const rows = importDirection(text, s, plan, ids, 'strip', kit);
+    expect(rows[i].light).toMatchObject({
+      level: 83,
+      palette: 'gold',
+      shape: 'strike',
+      reason: artistReason,
+    });
+    expect(exportDirection(s, rows).cues[i]).toEqual(data.cues[i]);
+    const compiled = compileProduction(s, rows, policy, kit).show;
+    expect(compiled.cues[i].arc?.reason).toBe(artistReason);
+    const restored = compiled.effects!.find((c) => c.start === plan[i].peak);
+    expect({ ...restored, id: undefined }).toEqual({ ...clip, id: undefined });
+    const repeated = applyArtist(s, rows, story, meters, [i], [sample], policy);
+    expect(repeated.changes).toEqual([]);
+    expect(repeated.rows[i].light.level).toBe(83);
+    expect(
+      captureArtist(
+        rows[i],
+        { ...rows[i], origin: 'Edited', light: { ...rows[i].light, level: 70 } },
+        story[i],
+        meters[i],
+      ),
+    ).toBeUndefined();
+    const noKit = importDirection(text, s, plan, ids, 'strip', []);
+    expect(noKit[i].effect).toBeUndefined();
+    expect(noKit[i].effectLight).toBeUndefined();
+    expect(noKit[i].light.reason).toBe(artistReason);
+  });
+
+  it('strictly validates optional effect looks and artist markers even outside the import selection', () => {
+    const { s, plan } = club();
+    const data = exportDirection(s, plan);
+    expect(data.cues[2]).not.toHaveProperty('personalized');
+    expect(data.cues[2]).not.toHaveProperty('effectLight');
+    const read = (edit: object) => {
+      const cues = [...data.cues];
+      cues[2] = { ...cues[2], ...edit };
+      return importDirection(JSON.stringify({ ...data, cues }), s, plan, [0], 'strip', kit);
+    };
+    expect(read({ personalized: false, effectLight: neutralArc() })[2]).toBe(plan[2]);
+    for (const edit of [
+      { personalized: 'true' },
+      { personalized: 1 },
+      { personalized: null },
+      { effectLight: null },
+      { effectLight: [] },
+      { effectLight: { level: 80 } },
+      { effectLight: { ...neutralArc(), level: 101 } },
+      { effectLight: { ...neutralArc(), motion: '10' } },
+      { effectLight: { ...neutralArc(), shape: 'arbitrary' } },
+      { effectLight: { ...neutralArc(), palette: 'constructor' } },
+      { effectLight: { ...neutralArc(), reason: artistReason } },
+      { effectLight: { ...neutralArc(), locked: true } },
+      { effectLight: neutralArc(), effect: undefined },
+    ])
+      expect(() => read(edit)).toThrow();
+  });
+
   it('round trips only artistic settings, preserving unselected local cues, pins and locks', () => {
     const { s, plan } = club();
     plan[0].use = false;

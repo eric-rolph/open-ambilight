@@ -1,7 +1,7 @@
 import type { Show } from './model';
 import { arcOf, composeArc } from './arcPlan';
 import type { ArcStyle } from './arcDesign';
-import { validateArc, arcPalettes } from './arcLook';
+import { validateArc, arcPalettes, artistReason, type ArcLook } from './arcLook';
 import type { ArcEvidence } from './arcMusic';
 import { type PixelKind, patterns, type PixelPattern } from './pixelLook';
 import type { StoryBeat } from './productionStory';
@@ -185,28 +185,32 @@ export function directStory(
 }
 
 const format = 'open-ambilight.direction/1';
+function portableLight({ level, width, motion, shape, palette }: ArcLook) {
+  return { level, width, motion, shape, palette };
+}
 // Carry the artistic decisions, never project state, device references,
 // protected flags, arbitrary code, model prompts or specialist permissions.
 export function exportDirection(s: Show, plan: Proposal[]) {
   return {
     format,
     duration: s.duration,
-    cues: plan.map((d, i) => {
-      const { level, width, motion, shape, palette } = d.light;
-      return {
-        time: s.cues[i].time,
-        use: d.use && !s.cues[i].arc?.locked,
-        light: { level, width, motion, shape, palette },
-        optic: d.optic ?? 'inherit',
-        pattern: d.pattern,
-        effect: d.effect,
-        backing: d.backing,
-        pixelLevel: d.pixelLevel,
-        motif: d.motif,
-        formation: d.formation,
-        peak: d.peak,
-      };
-    }),
+    cues: plan.map((d, i) => ({
+      time: s.cues[i].time,
+      use: d.use && !s.cues[i].arc?.locked,
+      light: portableLight(d.light),
+      // Preserve the no-stacking marker without disclosing a profile,
+      // and keep simulated clips independent of later artist changes.
+      ...(d.light.reason === artistReason && { personalized: true }),
+      ...(d.effect && d.effectLight && { effectLight: portableLight(d.effectLight) }),
+      optic: d.optic ?? 'inherit',
+      pattern: d.pattern,
+      effect: d.effect,
+      backing: d.backing,
+      pixelLevel: d.pixelLevel,
+      motif: d.motif,
+      formation: d.formation,
+      peak: d.peak,
+    })),
   };
 }
 const strictObject = (v: unknown, fields: string[]): Record<string, unknown> => {
@@ -214,6 +218,11 @@ const strictObject = (v: unknown, fields: string[]): Record<string, unknown> => 
     throw Error('Unexpected direction data.');
   return v as Record<string, unknown>;
 };
+function readLight(raw: unknown) {
+  const light = strictObject(raw, ['level', 'motion', 'width', 'palette', 'shape']);
+  validateArc(light);
+  return light;
+}
 function option<T extends string>(v: unknown, options: readonly T[]): T {
   if (typeof v !== 'string' || !options.includes(v as T)) throw Error('Unknown direction choice.');
   return v as T;
@@ -248,6 +257,8 @@ export function importDirection(
       'time',
       'use',
       'light',
+      'personalized',
+      'effectLight',
       'optic',
       'pattern',
       'effect',
@@ -268,9 +279,11 @@ export function importDirection(
       d.peak >= end
     )
       throw Error('Check timing at cue ' + (i + 1) + '.');
-    const intent = strictObject(d.light, ['level', 'motion', 'width', 'palette', 'shape']);
-    validateArc(intent);
+    const intent = readLight(d.light);
     const light = compatibleArc(intent, rig);
+    if (d.personalized !== undefined && typeof d.personalized !== 'boolean')
+      throw Error('Invalid artist marker at cue ' + (i + 1) + '.');
+    if (d.personalized) light.reason = artistReason;
     const motif = option(d.motif, ['diamond', 'wave', 'star'] as const);
     const formation = option(d.formation, ['line', 'arc', 'wings'] as const);
     const optic = option(d.optic, Object.keys(inserts) as OpticalIntent[]);
@@ -288,6 +301,8 @@ export function importDirection(
       throw Error('Check the pixel level at cue ' + (i + 1) + '.');
     const effect =
       d.effect === undefined ? undefined : option(d.effect, ['laser', 'fog', 'confetti'] as const);
+    const effectLight = d.effectLight === undefined ? undefined : readLight(d.effectLight);
+    if (effectLight && !effect) throw Error('Missing simulated effect at cue ' + (i + 1) + '.');
     let pattern =
       d.pattern === undefined ? undefined : option(d.pattern, Object.keys(patterns) as PixelPattern[]);
     if (!d.use || !plan[i].use || c.arc?.locked || !target.has(i)) return plan[i];
@@ -310,6 +325,7 @@ export function importDirection(
       pattern: surface ? pattern : undefined,
       surface,
       effect: effect && kit.includes(effect) ? effect : undefined,
+      ...(effectLight && effect && kit.includes(effect) && { effectLight: compatibleArc(effectLight, rig) }),
       motif,
       formation,
       backing,

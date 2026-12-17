@@ -2693,7 +2693,7 @@ function editProduction(
           throw Error('The Director score changed. Reopen Equipment to review the latest draft.');
         apply(next);
       }, {
-        buffer:audio.fileBuffer, listen:()=>audio.fileBuffer, recording:audio.recordingHash === recordingHash, moments:source?.map?.moments??(audio.recordingHash===recordingHash?recordingMap().moments:undefined),
+        music:exchangeMusic(base), buffer:audio.fileBuffer, listen:()=>audio.fileBuffer, recording:audio.recordingHash === recordingHash, moments:source?.map?.moments??(audio.recordingHash===recordingHash?recordingMap().moments:undefined),
         demo: audio.source==='demo'&&!audio.silentClock,
         bpm:audio.manualTempo&&audio.bpm?audio.bpm:base.bpm,
       }, paletteIndex === 2 ? 'review' : paletteIndex === 1, source ? s : undefined,

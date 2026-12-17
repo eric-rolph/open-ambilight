@@ -63,6 +63,7 @@ export function openEquipment(
   selected: string,
   save: (show: Show) => void,
   track: {
+    music?: import('./outputPanel').TraceMusic;
     listen?: () => AudioBuffer | undefined;
     recording?: boolean;
     buffer?: AudioBuffer;
@@ -134,7 +135,7 @@ export function openEquipment(
   <div id="eq-impact" hidden></div>
   <div id="eq-score" hidden>
     <div class="eq-line eq-score-tools"><select id="eq-scope" aria-label="Redraft scope">${opts(scopeNames, 'song')}</select><select id="eq-style" aria-label="Creative direction">${opts(arcStyles, 'festival')}</select><select id="eq-treatment" aria-label="Arrangement">${opts(treatments, 'build')}</select><select id="eq-surface" aria-label="Pixel surface">${opts({ ...Object.fromEntries(surfaces.map((k) => [k, k === 'matrix' ? 'Matrix wall' : 'LED strips'])), '': 'No pixel feed' }, surfaces[0] ?? '')}</select>
-     <button id="eq-draft" class="primary">${icon('Sparkles', 15)}Redraft</button><button id="eq-learn" title="Use your pinned changes as examples for musically similar cues" class="box" disabled>Learn from edits</button><button id="eq-undo" class="box" disabled>Undo redraft</button><button id="eq-stop" class="box" hidden>Cancel AI</button><span id="eq-source"></span></div>
+     <button id="eq-draft" class="primary">${icon('Sparkles', 15)}Redraft</button><button id="eq-learn" title="Use your pinned changes as examples for musically similar cues" class="box" disabled>Learn from edits</button><button class="box" id="eq-artists" disabled>${icon('SlidersHorizontal',14)}Artist profiles</button><button id="eq-undo" class="box" disabled>Undo redraft</button><button id="eq-stop" class="box" hidden>Cancel AI</button><span id="eq-source"></span></div>
     <div id="eq-direction" class="eq-line"><input type="text" id="eq-brief" aria-label="Production direction" maxlength="760" placeholder="Impacts glacier strike. Impacts wall facets ember 45%." autocomplete="off"><button id="eq-words" class="box" title="Make specific edits in the current scope without a model">Edit by text</button>${isLauncher() ? `<button id="eq-model" class="primary" title="${esc(connectionLabel())}">Ask configured AI</button>` : ''}
     <button id="eq-options" class="box" aria-label="Show direction examples" aria-expanded="false" title="Direction examples">?</button></div>
     <div id="eq-examples" hidden>Try a precise edit. Choose an example, then press Edit by text.<div class="eq-line eq-wrap">${['Impacts glacier strike. Pullbacks motion 5.', 'Cue ' + (index + 1) + ' gold level 80.', ...(surfaces.length ? ['Impacts wall facets ember 45%.'] : []), ...(lenses.fan ? ['Impacts optical fan.'] : [])].map((x) => `<button class="box" data-example>${esc(x)}</button>`).join('')}</div>
@@ -403,6 +404,7 @@ export function openEquipment(
   }
   function learnStatus() {
     const count = [...examples.keys()].filter((i) => plan?.[i].use && pinned.has(i)).length;
+    button('artists').disabled = busy || !plan || !compiled;
     button('learn').disabled = busy || !count;
     button('learn').textContent = 'Learn from edits' + (count ? ' · ' + count : '');
   }
@@ -535,7 +537,11 @@ export function openEquipment(
       d.use = input('use').checked;
       d.light.palette = val('palette') as ArcPalette;
       d.light.shape = val('shape') as ArcShape;
-      d.effect = (val('effect') as Sim) || undefined;
+      const effect = (val('effect') as Sim) || undefined;
+      // A new effect takes its design from the current look. Preserve an existing
+      // clip's independent light settings while editing pixels, timing or optics.
+      if (effect !== d.effect) delete d.effectLight;
+      d.effect = effect;
       d.pattern = (val('pattern') as PixelPattern) || undefined;
       d.backing = val('backing') as Proposal['backing'];
       d.formation = val('formation') as Proposal['formation'];
@@ -644,6 +650,26 @@ export function openEquipment(
     review();
     paintCue(true);
   }
+  button('artists').onclick = async () => {
+    if (!plan || busy || !compiled) return;
+    const stamp = scoreState();
+    const current = () => button('artists').isConnected && !busy && scoreState() === stamp;
+    try {
+      preview?.pause();
+      const { openArtistDesk } = await import('./artistDesk');
+      if (!current()) return;
+      openArtistDesk({
+        show: { ...s, fixtures }, rows:plan, story, meters, scope:(el('scope') as HTMLSelectElement).selectedOptions[0].text,
+        targets:targets(), policy:policy(), kit:kit(), music:track.music,
+        pins:[...examples].filter(([i])=>pinned.has(i) && plan![i].use),
+        use(rows, count) {
+          if (!current()) throw Error('The score changed. Reopen Artist profiles to compare again.');
+          propose(rows);
+          notifyDraft('Artist preferences · ' + count + ' cues updated. Review the draft before applying.');
+        },
+      });
+    } catch (e) { fail(e); }
+  };
   button('learn').onclick = () => {
     if (!plan || busy) return;
     try {

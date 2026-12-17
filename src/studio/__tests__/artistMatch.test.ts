@@ -11,6 +11,7 @@ import { applyPersonality } from '../personalities';
 import { pixelLooks } from '../pixelLook';
 import { createShow, fixture } from '../presets';
 import { compileProduction, directProduction, type Proposal } from '../productionScore';
+import { scoreArc } from '../programFields';
 import { productionStory, type StoryBeat } from '../productionStory';
 import { touringModes } from '../touring';
 
@@ -316,6 +317,16 @@ describe('Portable artist preferences', () => {
     expect(
       applyArtist(show, rows, story, meters, [1], [sample], { ...pixelsOnly, pixels: false }).changes,
     ).toEqual([]);
+  });
+
+  it('keeps the applied marker while restoring an independent manual field', () => {
+    const { show, rows } = studio(2, true);
+    const cue = show.cues[0];
+    cue.arc = { ...rows[0].light, level: 44 };
+    cue.program = { pinned: ['arc.level'] };
+    const other = { ...rows[0].light, level: 72 };
+    expect(scoreArc(cue, { ...other, reason: artistReason })).toMatchObject({ level: 44, reason: artistReason });
+    expect(scoreArc(cue, { ...other, reason: 'Old description' }).reason).toBeUndefined();
   });
 
   it('filters protected, disabled and unavailable fields before they reach the artist library', () => {

@@ -36,6 +36,19 @@ In the [400-fixture rehearsal](https://eric-rolph.github.io/open-ambilight/?show
 4. To reshape just the returns, pin cue 7, choose **Linked cues**, change the arrangement and redraft. The selector limits the next operation. **Include this cue** and the lane checkboxes govern what gets applied. A scope change does not remove previously drafted material. Use **None** and check only the cues you intend to apply for a surgical edit.
 5. If review notes appear, inspect each affected cue. **Refine draft** can thin overlapping virtual accents, preserve space before an impact and lower a weak lead-in. It prioritizes impacts, checks eight-beat spacing and budgets roughly one added accent per 48 beats. Those are creative defaults. Review also reports optical requests that could not be programmed. It cannot qualify real-world effects. Existing clips, locked rows, pins and rows outside the chosen scope stay unchanged.
 
+## Reuse a look across songs
+
+Try this in [Production score](https://eric-rolph.github.io/open-ambilight/?show=equipment&tab=score). Set cue 7 to Jade. The edit pins that cue. **Learn from edits** uses it for this session. For a reusable example, open **Artist profiles**, type a name, choose **New**, check the pinned edits and press **Add selected edits**. Select an example to inspect the musical measurements and correct the preferences. **Update example** changes your working copy. **Save profile** stores it in this browser.
+
+In another production, choose the scope in the score editor first. Select a saved profile and press **Compare**. The two strips show energy as height and palette as color. Dimmed cues are outside the editable scope. The list shows which examples contributed, the old and new values and the strength of each match. Expand unchanged cues to inspect skipped moments. Uncheck any change you want to leave out. **Compare stage** previews your selection at the same instant in both versions.
+
+**Use in score** updates the draft only. Use **Undo redraft** to compare another artist from the same starting point. **Apply draft** commits one undoable change to the project. Saving or deleting a profile never alters a show. Each visit starts without a selected profile.
+
+- Examples can carry level, palette, envelope, motion, width, optical intent, pixel level, screen pattern and backing palette. Relative changes are limited to 20 points. Save the actual project or a direction file separately for cue timings, fixture choices, specific animations and simulated effects.
+- Matching uses musical role and similar energy, tone, bass, air, attacks, buildup and contrast. Live examples stay separate from recorded examples. Each field needs 60% weighted agreement among the closest examples, including ties. The score measures similarity and agreement. A 90/100 match does not predict approval.
+- Keep up to 16 profiles, each with 48 examples. **Export** makes a portable JSON file without the name or recording. **Import** opens a new working copy. Give it a distinct name to save it. The trash button and **Confirm delete** remove a saved profile. A deleted browser profile cannot retract a file or a previous share.
+- An [MCP assistant](studio-mcp.md#reuse-artist-preferences) can reuse a profile for the current shared snapshot. It receives no library access.
+
 ## Carry the same direction across rigs
 
 Under **Scoring options & portable direction**, **Save direction** writes a versioned `open-ambilight.direction/1` JSON file of proposed creative choices. The file leaves out fixture IDs, addresses, prompts, project geometry and device settings. It is distinct from a **Review JSON** report, which documents compiled decisions and can include project metadata.

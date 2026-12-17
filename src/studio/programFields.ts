@@ -1,5 +1,5 @@
 import type { Cue, Layer, Show } from './model';
-import { neutralArc, type ArcLook } from './arcLook';
+import { clearArcExplanation, neutralArc, type ArcLook } from './arcLook';
 
 export type Author = 'operator' | 'assistant' | 'director' | 'template';
 export interface Program {
@@ -68,7 +68,7 @@ export function scoreArc(cue: Cue, proposal: ArcLook) {
   const result = {...proposal};
   for (const k of arcKeys) if (fieldKept(cue,k)) {
     const v = fieldValue(cue,k), prop = k.slice(4);
-    if (v !== Reflect.get(result,prop)) delete result.reason;
+    if (v !== Reflect.get(result,prop)) clearArcExplanation(result);
     if (v === undefined) Reflect.deleteProperty(result,prop);
     else Reflect.set(result,prop,v);
   }
