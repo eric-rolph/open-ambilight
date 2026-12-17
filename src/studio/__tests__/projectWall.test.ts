@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { clubEdit } from '../../walls/director';
 import { cmx, loadList, readCmx, saveList } from '../../walls/edl';
-import { readTimeline } from '../../walls/interchange';
+import { readTimeline, writeTimeline } from '../../walls/interchange';
 import { arrange, enterFade, exitFade, flashes, wallFrame, type Score } from '../../walls/score';
 import { rehearsalBase } from '../assistantVersions';
 import { bundleSummary, exportBundle, importBundle, parseBundle, productionZip, readBundle } from '../bundle';
@@ -122,6 +122,24 @@ it('only uses an exact recording and duration match, preserving offline edits th
   expect(warnings.filter(w => w.includes('wall cuts'))).toHaveLength(2);
 });
 
+it('tolerates only decoder rounding on standalone import, with no cut or source retiming', () => {
+  const { score, music, duration } = project().wallScore!;
+  const json = JSON.parse(saveList(score, music, duration));
+  const otio = writeTimeline(score, music, duration);
+  for (const target of [duration - 1 / 44100, duration, duration + 1 / 32000]) {
+    expect(loadList(json, music, target)).toEqual(score);
+    expect(readTimeline(otio, music, target).score).toEqual(score);
+  }
+  expect(() => loadList(json, music, duration + 0.001)).toThrow(/matching/);
+  expect(() => readTimeline(otio, music, duration + 0.001)).toThrow(/matching/);
+  expect(() => loadList({ ...json, duration: null }, music, duration)).toThrow(/matching/);
+  const edited = JSON.parse(otio);
+  edited.tracks.children[0].children[0].source_range.duration.value += 30 / 32000;
+  expect(() => readTimeline(JSON.stringify(edited), music, duration + 1 / 32000)).toThrow(/Timeline runs/);
+  delete json.duration;
+  expect(loadList(json, music, duration)).toEqual(score);
+});
+
 it('rejects invalid nested or unknown fields even on a dormant score, never carrying them in set lists or bundles', () => {
   const source = project();
   const outer = source.wallScore!;
@@ -176,6 +194,7 @@ it('restores Nightfall cuts, media trims and pins from production and editorial 
   expect(restored.fixtures.length).toBe(400);
   expect(projectWall(restored)).toEqual(score);
   const json = JSON.parse(text('video/wall.json'));
+  expect(json.duration).toBe(recordingLength);
   expect(loadList(json, recordingHash, recordingLength)).toEqual(score);
   const otio = readTimeline(text('video/wall.otio'), recordingHash, recordingLength);
   expect(otio.score).toEqual(score);

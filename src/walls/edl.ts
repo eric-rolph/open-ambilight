@@ -1,6 +1,6 @@
 import { fps, formatCode, framesPerDay, parseCode, type Rate } from '../studio/timecode';
 import { limit, readWallList } from './scoreData';
-import { recordingHash } from '../studio/nightfallRecording';
+import { recordingHash, recordingLength } from '../studio/nightfallRecording';
 import { lookPresets, loadScore, looks, sceneAt, type Scene, type Score } from './score';
 
 // Record out is exclusive and always equals the next record in. Keeping the
@@ -42,17 +42,27 @@ export function retime(cuts: Scene[], i: number, t: number, length: number) {
   cuts[i] = { ...cuts[i], time: t, pinned: true };
 }
 
-export function saveList(score: Score, music: string) {
-  return JSON.stringify({ ...score, format: 'open-ambilight/walls-2', music }, null, 2);
+// Identical recordings can decode to slightly different sample counts in
+// Wall Studio's 32 kHz analysis and the desk's native-rate audio context.
+// Accept two 32 kHz samples on file import only. Never retime a cut.
+export function matchingWallDuration(saved: unknown, duration: number) {
+  return typeof saved === 'number' && saved > 0 && Math.abs(saved - duration) <= 2 / 32000;
+}
+
+export function saveList(score: Score, music: string, duration?: number) {
+  return JSON.stringify({ ...score, format: 'open-ambilight/walls-2', music, duration }, null, 2);
 }
 export function loadList(input: unknown, music: string, duration: number): Score {
-  const x = input as Omit<Score, 'format'> & { format: string; music: string };
-  if (x?.format === 'open-ambilight/walls-1' && music === recordingHash) return loadScore(input);
+  const x = input as Omit<Score, 'format'> & { format: string; music: string; duration?: number };
+  if (x?.format === 'open-ambilight/walls-1' && music === recordingHash && duration === recordingLength)
+    return loadScore(input);
   if (x?.format !== 'open-ambilight/walls-2') throw Error('Choose a valid wall score saved for this music.');
   if (x.music !== music)
     throw Error(
       'Load the matching song first. The score identifies the exact audio file by its SHA-256 hash.',
     );
+  if (x.duration !== undefined && !matchingWallDuration(x.duration, duration))
+    throw Error('Restore the matching timeline length before opening this wall score.');
   return readWallList(x, duration);
 }
 

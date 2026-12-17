@@ -284,7 +284,7 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
       'Media is not included. Relink numbered slots in Wall Studio. Laser choices are simulations only.',
     );
     optional('video/wall.json', () => {
-      const bytes = strToU8(saveList(score, music));
+      const bytes = strToU8(saveList(score, music, duration));
       if (bytes.length > 1024 * 1024) throw Error('Exceeds the 1 MiB import limit. Use production.json.');
       return bytes;
     }, 'Load the matching recording in Wall Studio and open this editable score.');

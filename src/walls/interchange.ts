@@ -1,5 +1,5 @@
 import { fps, type Rate } from '../studio/timecode';
-import { cmxCuts, type Cut, endOf, limit, loadList, logicalCut, reel } from './edl';
+import { cmxCuts, type Cut, endOf, limit, loadList, logicalCut, matchingWallDuration, reel } from './edl';
 import type { Score, Scene } from './score';
 
 const ns = 'org.openambilight.walls';
@@ -196,11 +196,8 @@ export function readTimeline(text: string, music: string, duration: number): Con
   if (text.length > maxTimeline) throw Error('Choose an OTIO file up to 4 MiB.');
   const root = schema(JSON.parse(text), 'Timeline.1');
   const own = meta(root);
-  if (
-    own &&
-    (own.music !== music || typeof own.duration !== 'number' || Math.abs(own.duration - duration) > 1e-7)
-  )
-    throw Error('Load the matching song first.');
+  if (own && (own.music !== music || !matchingWallDuration(own.duration, duration)))
+    throw Error('Load the matching song and restore its duration first.');
   const stack = schema(root.tracks, 'Stack.1');
   check(stack);
   if (stack.source_range != null || !Array.isArray(stack.children))
@@ -270,7 +267,10 @@ export function readTimeline(text: string, music: string, duration: number): Con
     if (Math.abs(trim.start) > 1e-7 || Math.abs(trim.duration - cursor) > 1e-7)
       throw Error('Remove the video track trim and export the full sequence.');
   }
-  if (Math.abs(duration - cursor) > (own ? 1e-6 : 0.5 / rate + 1e-7))
+  // Check the returned edit against its own declared clock. Decoder rounding
+  // is not an allowance for a trimmed or incomplete timeline.
+  const expected = own ? Number(own.duration) : duration;
+  if (Math.abs(expected - cursor) > (own ? 1e-6 : 0.5 / rate + 1e-7))
     throw Error(
       'Timeline runs ' + cursor.toFixed(3) + ' s. Match the song length of ' + duration.toFixed(3) + ' s.',
     );

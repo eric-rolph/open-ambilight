@@ -929,7 +929,7 @@ function run(gl: WebGL2RenderingContext) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   }
-  el('save').onclick = () => download(saveList({ ...score, events: timeline() }, music.hash), 'walls.json');
+  el('save').onclick = () => download(saveList({ ...score, events: timeline() }, music.hash, length), 'walls.json');
   const exportRate = rateControls();
   el('otio').onclick = () => attempt(() => {
     download(writeTimeline({ ...score, events: timeline() }, music.hash, length, exportRate()), 'otio');
