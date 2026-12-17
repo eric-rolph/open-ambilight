@@ -8,6 +8,16 @@ Use **File exchange → Music & timing** with a copy of your REAPER project. Sta
 
 Times are elapsed **seconds from project start**. Align the song start to project zero. A ruler offset changes what you see on the ruler. It does not move the exported markers. Tempo changes and meter maps remain in the project. Studio keeps its existing beat grid, cue fades, effects and programming. No automation, action or playback commands run during exchange.
 
+## Compare a native return
+
+In **File exchange → Native projects**, compare the Studio copy with the RPP saved after reopening in REAPER. Marker and region totals still count only timeline records. Additional checks under **Settings** identify arrangement differences by track and item number. Private names and paths are compared in memory and omitted from arrangement issue labels. A handoff ZIP contains the actual project files and should remain private.
+
+- Check the base tempo and meter, ruler offset in seconds and tempo envelope point times, BPM, curve shape and packed meter.
+- Check top-level track order, saved identifiers, names, level and pan, mute and solo, main sends and receive records. A send appears on its destination track.
+- Check direct item and take IDs, positions, lengths, offsets, rates, names, volume, pan, mute and direct WAVE file references. A relink changes a reference even if both files contain identical audio.
+
+These checks compare stored values, rounding numeric fields to nine decimal places. Inserting or moving a track or item can affect subsequent numbered entries. REAPER can add defaults to sparse files. Review those differences with an unedited control save. The comparison excludes audio contents, file existence, MIDI events, plug-in internals, nested sources, arbitrary automation, additional tempo-point fields and the hardware signal path. Open the returned project in REAPER to check these.
+
 ## Supported layouts
 
 - UTF-8 `REAPER_PROJECT 0.1` text up to 16 MiB. The reader accepts up to 8,192 top-level `MARKER` lines including both ends of each region, 128 levels of nesting, 600,000 lines and 16 KiB per marker line. It leaves nested track and take markers alone.

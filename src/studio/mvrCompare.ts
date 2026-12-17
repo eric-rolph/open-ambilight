@@ -196,6 +196,23 @@ function inventory(bytes: Uint8Array) {
 
 /** Compare two actual archive inventories, independently of the open Studio show.
  * A fallback by name or fixture number is useful for review, never proof of identity. */
+// Exact field history complements the tolerance- and asset-aware return check.
+// Never infer an identity from a recycled fixture number or display label.
+export function mountInventory(bytes: Uint8Array) {
+  const rows: [string, unknown][] = [];
+  const seen = new Set<string>();
+  for (const mount of inventory(bytes).rows) {
+    const id = key(mount);
+    if (!id || seen.has(id)) throw Error('Unique mount UUIDs are required to trace plot revisions.');
+    seen.add(id);
+    const { row: _row, uuid: _uuid, issues: _issues, ...fields } = mount;
+    for (const [field,value] of Object.entries(fields))
+      rows.push([mount.uuid + ' / ' + mount.break + ' · ' + field, value ?? null]);
+  }
+  if (!rows.length) throw Error('No UUID-linked mounts to trace in this drawing.');
+  return { scope: 'MVR mount fields by UUID and break', rows };
+}
+
 export function compareReturnedMounts(expected: Uint8Array, returned: Uint8Array) {
   const a = inventory(expected), b = inventory(returned);
   const issues: string[] = [];

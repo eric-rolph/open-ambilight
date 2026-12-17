@@ -52,7 +52,7 @@ function parse(bytes: Uint8Array) {
       if (layers.length === 1 && !el.hasAttribute('fixed')) tracks.set(name, children(layers[0], 'Effect'));
     }
   }
-  return { text, bom, tracks, used, duration, frame, display, effects };
+  return { text, bom, tracks, used, duration, frame, display, effects, root };
 }
 
 /** Offer regular, single-layer timing tracks. Lyrics, models and fixed grids are kept in the original. */
@@ -195,4 +195,44 @@ export function saveXlights(show: Show, bytes: Uint8Array): Uint8Array<ArrayBuff
   if (parse(out).tracks.get(name)?.length !== show.cues.length)
     throw Error('Could not verify the new timing track.');
   return out;
+}
+
+export const xlightsScope = 'xLights frame grid, timing tracks and marks, model effects, display and sequence settings';
+
+// Match regular timing tracks by name. Preserve all other elements, including
+// effect and palette databases, in order. Never serialize their content into a report.
+export function xlightsInventory(bytes: Uint8Array) {
+  const { root, tracks, duration, frame } = parse(bytes);
+  type Row = [string, unknown];
+  const rows: Row[] = [['Sequence duration and frame interval (ms)', [duration, frame]]];
+  const guards: Row[] = [];
+  const marks = new Map<Element, number>();
+  let ordinal = 0;
+  for (const [name, items] of tracks) {
+    for (const [i, item] of items.entries()) {
+      if (++ordinal > 100000) throw Error('Use up to 100,000 timing marks per sequence.');
+      const key = 'Track ' + JSON.stringify(name) + ' / mark ' + (i + 1);
+      rows.push([key, [millis(item, 'startTime'), millis(item, 'endTime')]]);
+      guards.push(['Settings / ' + key + ' label', item.getAttribute('label')]);
+      marks.set(item, i + 1);
+    }
+  }
+  // Skip only the three fields already checked above. Preserve the order of
+  // the timing tracks in the guard, including their display and layer settings.
+  function collect(el: Element, depth: number): unknown {
+    if (depth > 128) throw Error('xLights XML nesting exceeds 128 levels.');
+    const attrs = Array.from(el.attributes)
+      .filter(a => !marks.has(el) || !['startTime', 'endTime', 'label'].includes(a.name))
+      .map(a => [a.name, a.value])
+      .sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
+    const parts: unknown[] = [el.nodeName, attrs];
+    for (let c = el.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 1) parts.push(collect(c as Element, depth + 1));
+      else if (c.nodeType !== 8 && (c.nodeType !== 3 || c.nodeValue?.trim()))
+        parts.push([c.nodeType, c.nodeName, c.nodeValue]);
+    }
+    return parts;
+  }
+  guards.push(['Settings / Sequence structure, effects and metadata', collect(root, 0)]);
+  return { scope: xlightsScope, rows, guards };
 }

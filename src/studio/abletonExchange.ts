@@ -85,7 +85,7 @@ function tempo(live: Element) {
   return bpm;
 }
 type Locator = { name: string; time: number; id: number; node: Element };
-function parse(bytes: Uint8Array) {
+export function parseAbleton(bytes: Uint8Array) {
   const xml = unpack(bytes);
   if (/<!DOCTYPE|<!ENTITY|\0/i.test(xml) || (xml.match(/</g)?.length ?? 0) > 450000)
     throw Error('Unsupported or oversized Live Set XML.');
@@ -139,15 +139,15 @@ function parse(bytes: Uint8Array) {
     'Matches [OA 1] style cue numbers or exact unique names. Saving adds numbered locators for missing cues.',
     'Only cue starts transfer. Audio, tempo, fades, effects and other tracks keep their existing timing. Open a trusted copy offline to check the result.',
   ];
-  return { entries, bpm, block, locate, xml, warnings };
+  return { entries, bpm, block, locate, xml, warnings, root, live };
 }
 
 export function scanAbleton(bytes: Uint8Array) {
-  const { entries, warnings } = parse(bytes);
+  const { entries, warnings } = parseAbleton(bytes);
   return { count: entries.length, warnings };
 }
 const tag = /^\[OA (\d+)\](?: |$)/;
-function pair(show: Show, data: ReturnType<typeof parse>) {
+function pair(show: Show, data: ReturnType<typeof parseAbleton>) {
   const names = new Map<string, number>();
   show.cues.forEach((c, i) => names.set(c.name, names.has(c.name) ? -1 : i));
   const byCue = new Map<number, Locator>();
@@ -166,7 +166,7 @@ function pair(show: Show, data: ReturnType<typeof parse>) {
   return byCue;
 }
 export function reviewAbleton(show: Show, bytes: Uint8Array) {
-  const data = parse(bytes),
+  const data = parseAbleton(bytes),
     matches = pair(show, data);
   if (!matches.size)
     throw Error(
@@ -206,7 +206,7 @@ function escape(value: string) {
 
 export function saveAbleton(show: Show, bytes: Uint8Array): Uint8Array {
   validateCueStack(show);
-  const data = parse(bytes),
+  const data = parseAbleton(bytes),
     matches = pair(show, data);
   const { entries, xml, bpm, block, locate } = data;
   const edits: { start: number; end: number; text: string }[] = [];

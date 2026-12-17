@@ -1,6 +1,7 @@
 import { zipSync, unzipSync, strToU8 } from 'fflate';
+import { traceEdits, type Lineage } from './nativeLineage';
 import { inspectExchange, extension, type Review } from './fileExchange';
-import { checkReturn, type ReturnTypeKey } from './nativeReturn';
+import { checkReturn, nativeInventory, type ReturnTypeKey } from './nativeReturn';
 import { wireInventory, wireControls, writeWireConstant, writeWireLayout } from './wireProject';
 import { maxInventory, maxControls, writeMaxConstant, writeMaxLayout } from './maxProject';
 import { readResolume } from './resolume';
@@ -29,6 +30,9 @@ const limits: Record<ReturnTypeKey, number> = {
   tsv: 4,
   table: 5,
   rpp: 16,
+  als: 8,
+  qxw: 16,
+  xsq: 16,
   mvr: 128,
 };
 const key = (f: File) => extension(f.name) as ReturnTypeKey;
@@ -52,19 +56,14 @@ async function stamp(file: File, data: Uint8Array) {
 export async function inspectProject(file: File) {
   if (!isProject(file)) throw Error('Choose a native project.');
   const kind = extension(file.name) as Kind;
-  bound(
-    file,
-    kind === 'rpp' || kind === 'wire' || kind === 'maxpat'
-      ? 16
-      : kind === 'esf3d'
-        ? 64
-        : kind === 'avc'
-          ? 32
-          : 256,
-  );
+  bound(file, Object.hasOwn(limits, kind) ? limits[kind as ReturnTypeKey] : 256);
   const data = new Uint8Array(await file.arrayBuffer());
   const text = new TextDecoder().decode(data.subarray(0, 32));
   let identification = 'Extension only · contents opaque';
+  if (kind === 'als' || kind === 'qxw' || kind === 'xsq') {
+    const records = nativeInventory(kind, data);
+    identification = records.rows.length + ' records · ' + records.scope;
+  }
   if (kind === 'maxpat') identification = maxInventory(data).rows.length + ' boxes · Max patch';
   if (kind === 'wire') {
     identification = wireInventory(data).rows.length + ' nodes · Wire patch';
@@ -152,19 +151,36 @@ export async function compareFiles(show: Show, sent: File, returned: File, proje
 // operator selection only. Fingerprinting cannot establish their provenance.
 export type ReturnSet = {
   returned: File;
+  baseline?: File;
   backup?: Project;
   report: Awaited<ReturnType<typeof compareFiles>> & {
+    baselineFile?: Project['source'];
+    lineage?: Lineage;
+    traceWarning?: string;
     savedProject?: Project['source'];
     sameProjectBytes?: boolean;
   };
 };
-export async function reviewReturn(show: Show, sent: File, files: File[], p?: Project): Promise<ReturnSet> {
+export async function reviewReturn(show: Show, sent: File, files: File[], p?: Project, companion?: File): Promise<ReturnSet> {
   const backupFile = p && key(sent) !== p.kind ? files.find((f) => extension(f.name) === p.kind) : undefined;
   const backup = backupFile ? await inspectProject(backupFile) : undefined;
   const returned = await objectFile(files.filter((f) => f !== backupFile));
-  const report = await compareFiles(show, sent, returned, p);
+  const report: ReturnSet['report'] = await compareFiles(show, sent, returned, p);
+  const baseline = p && p.kind === key(sent) ? p.file : companion;
+  if (baseline && p && key(baseline) === key(sent) && key(sent) === key(returned)) {
+    checkType(baseline);
+    const bytes = new Uint8Array(await baseline.arrayBuffer());
+    report.baselineFile = await stamp(baseline, bytes);
+    try {
+      report.lineage = traceEdits(key(sent), bytes, new Uint8Array(await sent.arrayBuffer()),
+        new Uint8Array(await returned.arrayBuffer()));
+    } catch (e) {
+      report.traceWarning = e instanceof Error ? e.message : 'Check the original export.';
+    }
+  }
   return {
     returned,
+    baseline: baseline && p && key(sent) !== p.kind && key(baseline) === key(sent) ? baseline : undefined,
     backup,
     report: backup
       ? {
@@ -327,8 +343,10 @@ export async function handoff(show: Show, p: Project, companion?: File): Promise
     };
   }
   const add = (r: Review) => {
-    if (!r.copy || (r.tracks && !r.tracks.length)) return;
-    for (const track of r.tracks?.map((t) => t.name) ?? [undefined]) {
+    if (!r.copy) return;
+    // xLights adds a new timing track regardless of the current selection.
+    const tracks = kind === 'xsq' ? [undefined] : r.tracks?.map(t => t.name) ?? [undefined];
+    for (const track of tracks) {
       actions.push({
         label: [r.copyLabel ?? r.title, track].filter(Boolean).join(' · '),
         prepare: () => {
@@ -368,17 +386,22 @@ const instructions = (p: Project) =>
     'Original project and Studio revision. Keep a backup. Review in an offline copy before using.\n' +
       p.platform.how,
   );
-export async function packageProject(p: Project, sent: File, proof?: ReturnSet) {
+export async function packageProject(p: Project, sent: File, proof?: ReturnSet, companion?: File) {
   const k = checkType(sent);
   if (!p.platform.accepts.includes(k)) throw Error('Incompatible handoff format.');
-  if (p.file.size + sent.size + (proof?.returned.size ?? 0) + (proof?.backup?.file.size ?? 0) > maximum)
+  const baseline = k !== p.kind ? proof?.baseline ?? companion : undefined;
+  if (baseline && checkType(baseline) !== k) throw Error('Check the original export type.');
+  if (p.file.size + sent.size + (baseline?.size ?? 0) + (proof?.returned.size ?? 0) + (proof?.backup?.file.size ?? 0) > maximum)
     throw Error('Over 128 MiB together. Keep the original and download the revision separately.');
   const original = new Uint8Array(await p.file.arrayBuffer()),
     data = new Uint8Array(await sent.arrayBuffer());
   if ((await digest(original)) !== p.source.sha256) throw Error('The native file changed. Start again.');
   const files: Record<string, Uint8Array> = { ['original.' + p.kind]: original, ['studio.' + k]: data };
+  const baseData = baseline ? new Uint8Array(await baseline.arrayBuffer()) : undefined;
+  if (baseData) files['baseline.' + k] = baseData;
   const meta = {
-    format: proof ? 'open-ambilight.native/2' : 'open-ambilight.native/1',
+    baseline: baseline && baseData ? await stamp(baseline, baseData) : undefined,
+    format: baseline ? (proof ? 'open-ambilight.native/4' : 'open-ambilight.native/3') : proof ? 'open-ambilight.native/2' : 'open-ambilight.native/1',
     source: p.source,
     sent: await stamp(sent, data),
     returned: proof?.report.returnedFile,
@@ -388,6 +411,7 @@ export async function packageProject(p: Project, sent: File, proof?: ReturnSet) 
     const { returned, backup, report } = proof;
     const saved = new Uint8Array(await returned.arrayBuffer());
     if (
+      (meta.baseline && report.baselineFile?.sha256 !== meta.baseline.sha256) ||
       report.source?.sha256 !== p.source.sha256 ||
       report.expectedFile.sha256 !== meta.sent.sha256 ||
       report.returnedFile.sha256 !== (await digest(saved)) ||
@@ -420,8 +444,8 @@ export function unpackProject(bytes: Uint8Array) {
       if (
         names.has(e.name) ||
         (![manifest, readme, bridge].includes(e.name) &&
-          !/^(original|studio|returned|backup)\.[a-z0-9]{2,6}$/.test(e.name)) ||
-        names.size >= 7 ||
+          !/^(original|studio|returned|backup|baseline)\.[a-z0-9]{2,6}$/.test(e.name)) ||
+        names.size >= 8 ||
         e.compression !== 0 ||
         e.size !== e.originalSize ||
         (total += e.size) > 140 * MiB ||
@@ -434,8 +458,10 @@ export function unpackProject(bytes: Uint8Array) {
   });
   if (!files[manifest]) throw Error('Missing handoff manifest.');
   const meta = JSON.parse(new TextDecoder().decode(files[manifest]));
-  const archive = meta?.format === 'open-ambilight.native/2';
-  if (!archive && meta?.format !== 'open-ambilight.native/1') throw Error('Unknown handoff version.');
+  const archive = meta?.format === 'open-ambilight.native/2' || meta?.format === 'open-ambilight.native/4';
+  const hasBaseline = meta?.format === 'open-ambilight.native/3' || meta?.format === 'open-ambilight.native/4';
+  if (hasBaseline !== !!meta?.baseline) throw Error('Missing or unexpected original export.');
+  if (!archive && !hasBaseline && meta?.format !== 'open-ambilight.native/1') throw Error('Unknown handoff version.');
   if ((!archive && (meta.returned || meta.backup)) || (archive && !meta.returned))
     throw Error('Incomplete return manifest.');
   const allowed = new Set([
@@ -444,6 +470,7 @@ export function unpackProject(bytes: Uint8Array) {
     'original.' + extension(String(meta.source?.name)),
     'studio.' + extension(String(meta.sent?.name)),
   ]);
+  if (hasBaseline) allowed.add('baseline.' + extension(String(meta.baseline.name)));
   if (archive) allowed.add('returned.' + extension(String(meta.returned.name)));
   if (meta.backup) allowed.add('backup.' + extension(String(meta.backup.name)));
   if (allowed.has('studio.tsv') || allowed.has('studio.table')) allowed.add(bridge);
@@ -463,7 +490,10 @@ export function unpackProject(bytes: Uint8Array) {
       const project = await inspectProject(file);
       if (!project.platform.accepts.includes(checkType(sent)))
         throw Error('Incompatible project and revision.');
-      if (file.size + sent.size > maximum) throw Error('Native handoff exceeds 128 MiB.');
+      const baseline = hasBaseline ? await restore('baseline', meta.baseline) : undefined;
+      if (baseline && (checkType(baseline) !== key(sent) || key(sent) === project.kind))
+        throw Error('Incompatible original export.');
+      if (file.size + sent.size + (baseline?.size ?? 0) > maximum) throw Error('Native handoff exceeds 128 MiB.');
       function verifyText(name: string, expected: Uint8Array) {
         const data = files[name];
         if (data.length !== expected.length || !expected.every((v, i) => data[i] === v))
@@ -482,10 +512,10 @@ export function unpackProject(bytes: Uint8Array) {
           throw Error('Incompatible return format.');
         if (backup && (extension(backup.name) !== project.kind || a === project.kind))
           throw Error('Incompatible saved project.');
-        if (file.size + sent.size + returned.size + (backup?.size ?? 0) > maximum)
+        if (file.size + sent.size + (baseline?.size ?? 0) + returned.size + (backup?.size ?? 0) > maximum)
           throw Error('Native handoff exceeds 128 MiB.');
       }
-      return { project, sent, returned, backup };
+      return { project, sent, returned, backup, baseline };
     },
   );
 }

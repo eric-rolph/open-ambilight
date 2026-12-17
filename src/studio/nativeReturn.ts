@@ -1,3 +1,6 @@
+import { abletonInventory, abletonScope } from './abletonReturn';
+import { qlcInventory, qlcReturnScope } from './qlcReturn';
+import { xlightsInventory, xlightsScope } from './xlightsExchange';
 import { augmentChanges, augmentInventory } from './augmentExchange';
 import { eosInventory } from './eosReturn';
 import { maxInventory } from './maxProject';
@@ -8,14 +11,18 @@ import { wireInventory } from './wireProject';
 import { readPairZip } from './maPairReview';
 import { scanMaPair } from './maPair';
 import { compareReturnedMounts } from './mvrCompare';
+import { reaperGuards } from './reaperArrangement';
 import { reaperTimeline } from './reaperExchange';
 import { returnTable } from './touchTable';
 import { decodeTouchDat } from './touchDat';
 import type { Show } from './model';
 
 type Row = [string, unknown];
-type Inventory = { scope: string; rows: Row[]; guards?: Row[]; notes?: string[] };
+export type Inventory = { scope: string; rows: Row[]; guards?: Row[]; notes?: string[] };
 export const returnTypes = {
+  als: abletonScope,
+  qxw: qlcReturnScope,
+  xsq: xlightsScope,
   xml: 'Sequence programming and part attributes, or supported timecode lanes',
   zip: 'Linked grandMA3 sequence programming, parts, Goto labels, track targets and event times',
   avc: 'Resolume decks, columns, clip cells, layers and composition settings',
@@ -26,7 +33,7 @@ export const returnTypes = {
   mvr: 'Mount UUIDs, transforms, focus, DMX breaks, profile links, modes, scene geometry and symbol references',
   tsv: 'Table DAT rows and columns, including custom fields',
   table: 'Expanded Table DAT rows and columns, including custom fields',
-  rpp: 'Project marker and region numbers, names, flags and times',
+  rpp: 'REAPER markers, regions, tempo points, track order, sends, timing and direct WAVE links',
 };
 export type ReturnTypeKey = keyof typeof returnTypes;
 
@@ -87,7 +94,7 @@ function reaper(bytes: Uint8Array): Inventory {
     if (flags & 1) edges.add(id);
     return [kind + ' ' + id, [name, Number(time.toFixed(9)), flags]];
   });
-  return { scope: returnTypes.rpp, rows };
+  return { scope: returnTypes.rpp, rows, guards: reaperGuards(bytes) };
 }
 
 function changeText(before: string, after: string) {
@@ -173,7 +180,7 @@ function changedFields(scope: string, sequence: boolean, id: string, a: unknown,
 }
 
 function diff(a: Inventory, b: Inventory, redact = false) {
-  if (!a.rows.length || a.scope !== b.scope) throw Error('Choose matching, non-empty export types.');
+  if ((!a.rows.length && a.scope !== returnTypes.rpp) || a.scope !== b.scope) throw Error('Choose matching, non-empty export types.');
   const left = new Map([...a.rows, ...(a.guards ?? [])]),
     right = new Map([...b.rows, ...(b.guards ?? [])]);
   if (
@@ -226,6 +233,23 @@ function diff(a: Inventory, b: Inventory, redact = false) {
   };
 }
 
+export function nativeInventory(kind: Exclude<ReturnTypeKey, 'mvr'>, bytes: Uint8Array): Inventory {
+  if (kind === 'esf3d') return mounts(augmentInventory(bytes));
+  if (kind === 'table') return table(decodeTouchDat(bytes));
+  const read = { xml, zip: paired, csv: eos, tsv: table, rpp: reaper, als: abletonInventory,
+    qxw: qlcInventory, xsq: xlightsInventory, maxpat: maxInventory, wire: wireInventory, avc: resolumeInventory }[kind];
+  return read(bytes);
+}
+
+function mounts(data: ReturnType<typeof augmentInventory>): Inventory {
+  return {
+    scope: returnTypes.esf3d,
+    rows: data.units.map(({ id, channel, name, pos, local }) => [
+      id, [channel, name, pos.x, pos.y, pos.z, local.x, local.y, local.z],
+    ]),
+  };
+}
+
 export function checkReturn(
   show: Show,
   kind: ReturnTypeKey,
@@ -268,20 +292,12 @@ export function checkReturn(
   if (kind === 'esf3d') {
     const a = augmentInventory(sent),
       b = sent === returned ? a : augmentInventory(returned);
-    const mounts = (data: typeof a): Inventory => ({
-      scope: returnTypes.esf3d,
-      rows: data.units.map(({ id, channel, name, pos, local }) => [
-        id,
-        [channel, name, pos.x, pos.y, pos.z, local.x, local.y, local.z],
-      ]),
-    });
     const result = diff(mounts(a), mounts(b));
     const changes = augmentChanges(a, b);
     result.issues.push(...changes.issues);
     result.notes.push(...changes.notes);
     return result;
   }
-  if (kind === 'table') return diff(table(decodeTouchDat(sent)), table(decodeTouchDat(returned)));
-  const read = { xml, zip: paired, csv: eos, tsv: table, rpp: reaper }[kind];
-  return diff(read(sent), read(returned));
+  const source = nativeInventory(kind, sent);
+  return diff(source, sent === returned ? source : nativeInventory(kind, returned), true);
 }

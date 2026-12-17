@@ -40,6 +40,21 @@ export const platforms = {
     accepts: ['tsv', 'table'],
     how: 'Use a cue Table DAT or start from Studio cues. In a copy of your network, follow the bridge instructions to create a disconnected DAT. Save, reopen and export the table.',
   },
+  als: {
+    title: 'Ableton Live',
+    accepts: ['als'],
+    how: 'Update arrangement locators in a copy. Keep media and devices with the Live project. Reopen and save a separate Live Set for comparison.',
+  },
+  qxw: {
+    title: 'QLC+',
+    accepts: ['qxw'],
+    how: 'Review fixture addresses and save a workspace copy. Check the patch in QLC+ with outputs disconnected. Save under a new name and compare the workspace.',
+  },
+  xsq: {
+    title: 'xLights',
+    accepts: ['xsq'],
+    how: 'Add a timing track on the sequence frame grid. Save the sequence in xLights, reopen it with its show folder and compare the saved XSQ.',
+  },
   rpp: {
     title: 'REAPER',
     accepts: ['rpp'],
@@ -76,6 +91,9 @@ export function handoffGuide(kind: ProjectKind) {
     maxpat: 'Review patch layout and editable numbers in a copy.',
     wire: 'Review graph layout and supported numeric inputs in a copy.',
     avc: 'Review columns and cue links. Keep the original media paths.',
+    als: 'Write arrangement locators. Check the tempo and look for changes to tracks and devices.',
+    qxw: 'Write addresses. Check fixture identities, functions and control settings.',
+    xsq: 'Add a cue track. Check timing marks, model effects and sequence settings.',
     rpp: 'Review point markers. Keep audio files alongside the project.',
   };
   return {

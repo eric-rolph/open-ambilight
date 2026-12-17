@@ -20,7 +20,7 @@ function field(el: Element, tag: string) {
   return part.textContent!.trim();
 }
 type Span = { start: number; end: number; value: number };
-function parse(bytes: Uint8Array) {
+export function readQlc(bytes: Uint8Array) {
   if (!bytes.length || bytes.length > maxBytes) throw Error('Choose a QLC+ workspace up to 16 MiB.');
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   const bom = text.startsWith('\uFEFF') ? 1 : 0;
@@ -112,11 +112,11 @@ function parse(bytes: Uint8Array) {
   ];
   if (repeated) warnings.push('Duplicate names prevent matching. Rename fixtures in QLC+ first.');
   if (overlap) warnings.push('Overlapping fixture addresses prevent exchange.');
-  return { text, rows, warnings, repeated, overlap };
+  return { text, rows, warnings, repeated, overlap, root, engine, fixtures };
 }
 
 export function scanQlc(bytes: Uint8Array) {
-  const { rows, warnings } = parse(bytes);
+  const { rows, warnings } = readQlc(bytes);
   return {
     rows: rows.length,
     unpatched: 0,
@@ -131,7 +131,7 @@ export function scanQlc(bytes: Uint8Array) {
   };
 }
 function match(show: Show, bytes: Uint8Array, saving: boolean) {
-  const { text, rows, warnings, repeated, overlap } = parse(bytes);
+  const { text, rows, warnings, repeated, overlap } = readQlc(bytes);
   if (repeated || overlap) throw Error('Resolve repeated names and address overlaps in QLC+ first.');
   const patch = buildPatch(show.fixtures);
   if (!patch.valid) throw Error('Check the Studio patch. ' + patch.errors[0]);
