@@ -69,6 +69,17 @@ Try this on [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightf
 - Reopening starts at **Keep** with the last applied direction visible. **Reuse style** copies that style into a new handpicked draft. New lighting uses the current music and rig. Applying a style saves its pin for the next round. A pin on Keep belongs to the draft and its saved versions. Use [Programming sources](programming-sources.md) for lasting protection of specific fields.
 - **Keep** leaves the cue's layers intact. Earlier changes can still affect tracked values or the time available for a dark move. Rehearse the transitions as well as the cue itself.
 
+### Direct the wall and the lights together
+
+On Nightfall, select **Drop** at 00:30.20. Choose **Chrome** for the lights and **Crown** for the wall. The pin keeps this pairing during suggestions. Use **Suggest for → Pick sections…** to select the opening, the next two drops and the ending. Turn on **Suggest video too**. Use **Suggest styles** in the browser or **Draft with AI** in the updated local launcher. Try “Open in Velvet with Silk on the wall. Use Embers and Vault on the drops. Return to the opening look at the end.” The editor enforces your selection even if the model returns extra choices. You can edit either column before approving the result.
+
+Use **Keep** for lighting to change just the wall. Choose a generator directly, follow or complement the stage colors, or use **Rest** to lower generator gain to zero. Existing timed events still play during Rest. **Compare stage** shows both versions at the same song time. Scrub across the boundary into the next passage to check that the original shot resumes. Open **Video wall** after applying to adjust individual shots.
+
+- On a custom show, enable a matrix and create a linked track in **Video wall** first. Editing a generator changes the Stage picture. To program LED channels, use **Match LEDs** separately.
+- A pinned shot, media slot, active laser override, matrix track or crossfade, tracked matrix, dark cue or reserved video cue can protect part or all of a section. Check the reason beside the preview. Releasing a suggestion pin does not release a saved shot in Video wall.
+- In **CAD revision**, keeping the original cue also restores its picture, while retaining your equipment and framing changes. Apply the production once to group these changes for undo.
+- For a manual command, `rescore sections 6 keep 7 chrome/crown 32 keep @040` changes and pins only cue 7 in a 32-cue project. Use `7 keep/crown` for a wall-only edit. Dense commands encode both choices and their sources. Reopen **Edit sections** to read them.
+
 ### Transfer a score
 
 Use a versions file to return to the same score. Studio checks the analyzed recording and section timing, including the musical hits and stem levels used by the score. If the analysis changes, review the steps against the new music before approving another version. [Studio link](studio-mcp.md) can send custom analysis to a local MCP session with your permission. Plain steps files replay on the current show and contain no analysis check.
