@@ -78,3 +78,10 @@
   .sa-desk .sa-heading:has(#sa-link):has(#sa-output:not([hidden])) #sa-output span { font-size:0; gap:0 }
   #sa-link span { font-size:11px }
 }
+
+#sl-constraints .sl-flex {flex-wrap:wrap}
+#sl-panel #sl-scope-summary {overflow-wrap:anywhere;line-height:1.5}
+#sl-constraints:has(#sl-unlimit:not([hidden])) #sl-scope-summary {color:#96e4db}
+#sl-artist-state {overflow-wrap:anywhere}
+#sl-panel #sl-release:not([hidden]) {margin-top:10px;color:#ffd498;line-height:1.5}
+#sl-panel #sl-release[hidden] {display:none}

@@ -1,0 +1,101 @@
+{
+  "format": "open-ambilight/artist/1",
+  "samples": [
+    {
+      "air": 31,
+      "attacks": 90,
+      "bass": 54,
+      "contrast": 77,
+      "energy": 64,
+      "live": false,
+      "rise": 29,
+      "role": "impact",
+      "surface": "matrix",
+      "target": 87,
+      "tone": 26,
+      "edits": {
+        "backing": "jade",
+        "level": -13,
+        "motion": -20,
+        "optic": "fan",
+        "palette": "orchid",
+        "pattern": "orbit",
+        "pixelLevel": -14,
+        "shape": "echo",
+        "width": -20
+      }
+    },
+    {
+      "air": 31,
+      "attacks": 90,
+      "bass": 54,
+      "contrast": 77,
+      "energy": 64,
+      "live": false,
+      "rise": 29,
+      "role": "impact",
+      "surface": "strip",
+      "target": 87,
+      "tone": 26,
+      "edits": {
+        "backing": "jade",
+        "level": -13,
+        "motion": -20,
+        "optic": "fan",
+        "palette": "orchid",
+        "pattern": "orbit",
+        "pixelLevel": -14,
+        "shape": "echo",
+        "width": -20
+      }
+    },
+    {
+      "air": 31,
+      "attacks": 64,
+      "bass": 54,
+      "contrast": -24,
+      "energy": 65,
+      "live": false,
+      "rise": 1,
+      "role": "develop",
+      "surface": "matrix",
+      "target": 63,
+      "tone": 41,
+      "edits": {
+        "backing": "jade",
+        "level": -13,
+        "motion": -20,
+        "optic": "fan",
+        "palette": "orchid",
+        "pattern": "orbit",
+        "pixelLevel": -14,
+        "shape": "echo",
+        "width": -20
+      }
+    },
+    {
+      "air": 31,
+      "attacks": 64,
+      "bass": 54,
+      "contrast": -24,
+      "energy": 65,
+      "live": false,
+      "rise": 1,
+      "role": "develop",
+      "surface": "strip",
+      "target": 63,
+      "tone": 41,
+      "edits": {
+        "backing": "jade",
+        "level": -13,
+        "motion": -20,
+        "optic": "fan",
+        "palette": "orchid",
+        "pattern": "orbit",
+        "pixelLevel": -14,
+        "shape": "echo",
+        "width": -20
+      }
+    }
+  ]
+}

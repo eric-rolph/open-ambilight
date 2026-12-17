@@ -64,6 +64,19 @@ With a model connected, ask “On cue 1, design a bold level loop for fixtures 1
 
 Review the group, preset, step values and timing in the proposal. Applying adds a fresh selection and a selective preset for each line. Adjust the new objects in the programmer. Existing recipes, protected layers, locked song sections, tracked values and incompatible fixture assignments can block a proposal. Keep other edits in a separate draft.
 
+## Artist profiles
+
+Try a different look in [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase). Press **Ctrl+K** or **Cmd+K** and choose **Artist profiles**. If there are unfinished steps, preview them first. This works locally, including with the MCP server disconnected.
+
+1. Select **Nightfall Orchid (example)**. These four synthetic examples cover two musical roles and both matrix and strip programming. **Open profile** accepts an exported artist JSON file up to 64 KB for this dialog. Your saved library is available here too.
+2. Choose **Clear cues**, then **23 · Firebreak**. **Similar cues** uses musical role, sound and energy. A suggested cue may be away from the playhead. Hand-picked targets stay selected when you switch profiles.
+3. Choose **Clear fields**. Select **Palette**, **Matrix**, **Pattern** and **Optics**. Leave replacement off. Check the palette followers, pattern, compatible heads and the cue where the prism restores. Individual pixel bank overrides stay in place.
+4. Use **Compare stage** and select **Pair**. Scrub across the transition to cue 24. Return to **Artist profiles**, then choose **Preview draft**. Inspect the steps, refine them with [Pixels and optics](#pixels-and-optics), or undo the draft. **Apply changes** commits one reversible show edit.
+
+A draft can include 24 steps total. Try fewer cues when a passage needs several steps per cue. Locked cues, blackouts, already personalized cues and protected changes can limit the result. A missing or conflicting musical example can leave a cue unchanged. Check the stage even when the palette name changes, as some layers keep their own colors.
+
+Use [Studio link](studio-mcp.md#limit-a-paired-proposal) to have an assistant explain and rehearse a restricted draft.
+
 ## Pixels and optics
 
 Open **Show assistant → Pixels & optics** to put a pattern and a wheel change on the same cue. For a proposal from a [local assistant](studio-mcp.md#direct-pixels-and-optics-together), choose **Edit pixels & optics** under the numbered design step. Choose the cue within the step to adjust that cue alone.

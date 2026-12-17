@@ -8,6 +8,7 @@ import { isLauncher } from './audio';
 import { parseModeLine, type ModeChoice } from './modeLimits';
 import { openModeDesk } from './modeDesk';
 import { verifyModeDraft } from './modeSelection';
+import { openArtistRequest } from './artistRequest';
 import { openDesignDesk } from './designDesk';
 import { readDesignStep } from './designCommands';
 import { openColorDesk } from './colorDesk';
@@ -197,6 +198,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       <div class="sa-actions">
         ${button('light-preview', 'Preview', 'Eye', 'class="box" title="Preview locally (' + ctrl + ' + Enter)"')}
         ${launcher ? button('light-ai', 'Draft with AI', 'Sparkles', 'class="box"') : ''}
+        ${button('artist', 'Artist profiles', 'Sparkles', 'title="Preview selected preferences from your library or a file"')}
         ${button('design', 'Pixels & optics', 'Grid3x3', 'title="Combine patterns, colors, gobos and prisms on a cue"')}
         ${button('optics', 'Fixture optics', 'Aperture', 'title="Inspect gobos, prisms and encoded wheel positions"')}
         ${button('modes', 'Compare modes', 'Cable', 'title="Compare channel maps, cue programming and stage output"')}
@@ -895,6 +897,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   const studioLink = linkPanel({
     dialog,show,map,music,
     open() { explanation.close(); outputs.close(); },
+    pause() { playing=sync=false; stamp=0; transport(); },
     capture() {
       if (sourceCurrent && !sourceCurrent()) throw Error('The project changed. Reopen the assistant to share it.');
       const active = plan, text = lines.value, generation = editGeneration;
@@ -1040,6 +1043,24 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
     }catch(e){lightStatus(e instanceof Error?e.message:String(e),true)}
   }
   action('design').onclick=()=>editDesign();
+  action('artist').onclick=()=>{
+    const active=plan, previous=lines.value, generation=editGeneration;
+    if(controller||(!active&&previous.trim()))return lightStatus('Preview or clear the working draft first.',true);
+    const current=()=>dialog.open && lines.isConnected && !controller && plan===active && previous===lines.value &&
+      generation===editGeneration && (!sourceCurrent||sourceCurrent());
+    playing=sync=false;
+    stamp=0;
+    transport();
+    try {
+      openArtistRequest({
+        base:show,seed:sessionId,anchor:pos,map,prior:active?capture().saved:undefined,music,time:at,current,
+        preview(draft) {
+          if(!current())throw Error('The draft changed. Reopen Artist profiles.');
+          restoreDraft({ ...recovered(draft), seed:sessionId },saveDraft);
+        },
+      });
+    } catch(e){lightStatus(e instanceof Error?e.message:String(e),true)}
+  };
   let lightTask: AbortController | undefined;
   function lightStatus(text: string, failed = false) {
     $('light-status').textContent = text;

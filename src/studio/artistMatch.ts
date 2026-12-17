@@ -161,7 +161,7 @@ export function filterArtistCapture(
 
 // Same acoustic scale as in-show corrections. Local phrase indices cannot
 // identify related passages across songs. Keep live and recorded takes apart.
-function similarity(a: Omit<ArtistSample, 'edits'>, b: ArtistSample) {
+export function artistSimilarity(a: Omit<ArtistSample, 'edits'>, b: ArtistSample) {
   if (a.role !== b.role || a.live !== b.live) return 0;
   const energy = Math.abs(a.energy - b.energy),
     bass = Math.abs(a.bass - b.bass),
@@ -180,7 +180,8 @@ function similarity(a: Omit<ArtistSample, 'edits'>, b: ArtistSample) {
       Math.abs(a.rise - b.rise) +
       Math.abs(a.contrast - b.contrast) / 2) /
     13;
-  return Math.max(0, 1 - distance / 18) ** 2;
+  const weight = Math.max(0, 1 - distance / 18) ** 2;
+  return weight >= 0.1 ? weight : 0;
 }
 
 function contrastLimit(
@@ -272,8 +273,8 @@ export function applyArtist(
     const music = artistContext(beat, meters[i]);
     if (!music) return 'No usable music evidence.';
     const matches = samples
-      .map((sample, index) => ({ sample, index, weight: similarity(music, sample) }))
-      .filter((m) => m.weight >= 0.1)
+      .map((sample, index) => ({ sample, index, weight: artistSimilarity(music, sample) }))
+      .filter((m) => m.weight > 0)
       .sort((a, b) => b.weight - a.weight || a.index - b.index);
     if (!matches.length) return 'No close example for this musical role and sound.';
     const changes: ArtistChange[] = [];

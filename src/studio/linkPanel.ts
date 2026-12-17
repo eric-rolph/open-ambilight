@@ -1,11 +1,15 @@
 import { linkAvailable, linkCode, readOffers, replayOffer, sharedScore,
-  type LinkOffer, type LinkSource, type LinkView } from './linkReview';
+  type LinkOffer, type LinkSource, type LinkView, type OrderedReview } from './linkReview';
 import type { Show } from './model';
 import type { TraceMusic } from './outputPanel';
 import { signalLabels } from './outputReview';
 import type { TraceMusicData } from './outputTrace';
 import type { SongMap } from './songScan';
 import type { Rehearsal } from './assistantVersions';
+import { artistExample } from './artistExample';
+import { openArtistRequest } from './artistRequest';
+import { transferSource } from './assistantVersions';
+import { artistOrderLabel,type ArtistOrder } from './artistScope';
 import { artistFormat, loadArtists } from './artistBook';
 import { clock, esc, icon } from './ui';
 import './linkPanel.css';
@@ -20,12 +24,13 @@ type LinkConfig = {
   keep(packet:string):Promise<void>;
   compare(offer:LinkOffer,read:(candidate:LinkOffer)=>Show,others:LinkOffer[]):void;
   open():void;
+  pause():void;
 };
 
 type Peer = {base:string;key:string};
 type Lease = {
   peer:Peer; revision:string; source:LinkSource; view:ReturnType<LinkConfig['capture']>;
-  music?:string; artists?:number;
+  music?:string; artists?:number; restriction?:OrderedReview;
   stale:boolean; inbox?:{id:string; rows:LinkOffer[]; packet:string};
 };
 const message=(error:unknown)=>error instanceof Error?error.message:'Check the Studio connection.';
@@ -53,7 +58,7 @@ function release(peer:Peer) {
   void request(peer.base,'disconnect',{key:peer.key}).catch(()=>{ /* Expiry also revokes abandoned tabs. */ });
 }
 
-export function linkPanel({dialog,show,map,music,capture,preview,compare,open,keep}:LinkConfig) {
+export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pause,keep}:LinkConfig) {
   const find=<T extends HTMLElement=HTMLElement>(id:string)=>dialog.querySelector<T>('#'+id)!;
   const button=(id:string)=>find<HTMLButtonElement>(id);
   const toggle=button('sa-link'),panel=find('sl-panel');
@@ -81,6 +86,15 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,ke
       <label for="sl-artist">Artist preferences for this snapshot</label>
       <select id="sl-artist" autocomplete="off" aria-describedby="sl-artist-info" style="width:100%;min-width:0"></select>
       <p id="sl-artist-info"></p>
+      <div id="sl-constraints" hidden>
+        <div class="sl-flex">
+          <button type="button" class="box" id="sl-scope">${icon('SlidersHorizontal',14)} Choose cues &amp; fields</button>
+          <button type="button" id="sl-unlimit" hidden>Clear limits</button>
+        </div>
+        <p id="sl-scope-summary"></p>
+      </div>
+      <label id="sl-release" hidden><input type="checkbox" autocomplete="off" id="sl-open">
+        Allow proposals outside the previous limits on this next share</label>
     </div>
     <div id="sl-pair">
       <label for="sl-code">One-time code</label>
@@ -101,6 +115,58 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,ke
   const include=find<HTMLInputElement>('sl-music'),audioState=find('sl-audio-state');
   const artist=find<HTMLSelectElement>('sl-artist'),artistInfo=find('sl-artist-info');
   let artistSnapshot:string|null|undefined;
+  let limits:{order:ArtistOrder;choice:string;current():boolean}|undefined;
+  let requestDialog:HTMLDialogElement|undefined;
+  // Consent to share a profile is one-shot. Dropping a restriction also
+  // needs an explicit choice, even after a failed pairing or a stale draft.
+  let limited=false;
+  const unrestricted=find<HTMLInputElement>('sl-open');
+  const needsRelease=()=>limited&&!limits;
+  function releaseState(){
+    find('sl-release').hidden=!needsRelease();
+    share.disabled=refresh.disabled=working||(needsRelease()&&!unrestricted.checked);
+  }
+  unrestricted.onchange=releaseState;
+  function scopeState(){
+    unrestricted.checked=false;
+    releaseState();
+    find('sl-constraints').hidden=!artist.value;
+    button('sl-unlimit').hidden=!limits;
+    find('sl-scope-summary').textContent=limits
+      ? artistOrderLabel(limits.order)+'. Only this proposal can be returned.'
+      : 'Open proposals. Choose limits to restrict this snapshot to specific edits.';
+  }
+  function resetLimits(){
+    requestDialog?.close();
+    requestDialog=undefined;
+    limits=undefined;
+    scopeState();
+  }
+  artist.onchange=resetLimits;
+  button('sl-unlimit').onclick=resetLimits;
+  button('sl-scope').onclick=async()=>{
+    const choice=artist.value, expected=artistSnapshot;
+    if(!choice||working||tab?.inbox)return;
+    try{
+      pause();
+      const view=capture();
+      const name=artist.selectedOptions[0].text;
+      const {portable}=await transferSource(show,map);
+      const valid=()=>alive()&&!working&&!tab?.inbox&&artist.value===choice&&artistSnapshot===expected&&view.current();
+      if(!valid())return;
+      const selected=selectedProfile(choice,expected)!;
+      requestDialog=openArtistRequest({
+        base:show,seed:portable,map,prior:view.draft,music,time:view.time,current:valid,
+        linked:{profile:{name,samples:selected.samples},initial:limits?.order,
+          accept(order){
+            selectedProfile(choice,expected);
+            limited=true;
+            limits={order,choice,current:view.current};
+            scopeState();
+          }},
+      });
+    }catch(e){tell(message(e),true)}
+  };
   function loadProfiles() {
     artist.replaceChildren(new Option('No artist profile','',true,true));
     artistSnapshot=undefined;
@@ -110,13 +176,15 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,ke
       shelf.entries.forEach(({name},i)=>artist.add(new Option(name,String(i+1))));
       artistInfo.textContent=shelf.entries.length
         ? 'Shares only musical summaries and edits from one profile. Its name stays here.'
-        : 'Save examples in Production score to share a profile.';
+        : 'Try the Nightfall example or save your own in Production score.';
     } catch {
-      artistInfo.textContent='Artist profiles are unavailable. You can still share the show.';
+      artistInfo.textContent='Your artist library is unavailable. The built-in example still works.';
     }
+    artist.add(new Option(artistExample.name,'example'));
   }
   function selectedProfile(choice:string,expected:typeof artistSnapshot) {
     if (!choice) return;
+    if (choice==='example') return {format:artistFormat,samples:artistExample.samples};
     const shelf=loadArtists(localStorage);
     const entry=shelf.entries[Number(choice)-1];
     if (!entry || shelf.snapshot!==expected)
@@ -126,6 +194,7 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,ke
   function resetSharing() {
     include.checked=false;
     artist.value='';
+    resetLimits();
   }
   const status=find('sl-status'),inbox=find('sl-inbox'),share=button('sl-share'),refresh=button('sl-refresh');
   const dismiss=button('sl-dismiss'),save=button('sl-keep');
@@ -156,14 +225,15 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,ke
     audioState.hidden=!tab;
     audioState.classList.toggle('sl-shared',!!tab?.music);
     find('sl-artist-state').textContent=tab?.artists
-      ? 'Shared · '+tab.artists+' artist example'+(tab.artists===1?'':'s')+' · Name omitted'
+      ? 'Shared · '+tab.artists+' artist example'+(tab.artists===1?'':'s')+' · Name omitted'+(tab.restriction?' · Only '+artistOrderLabel(tab.restriction.order):'')
       : 'Artist preferences off';
     find('sl-boundary').textContent=(tab?.music && !count ? 'Leave unchecked to remove analysis on the next share. ' : '')+
       'Share latest replaces the snapshot and remote drafts. Closing Show assistant disconnects.';
     find('sl-tools').hidden=!tab&&!working;
     refresh.hidden=!tab||!!count;
     save.hidden=dismiss.hidden=!count;
-    save.disabled=dismiss.disabled=refresh.disabled=working;
+    save.disabled=dismiss.disabled=working;
+    releaseState();
     find('sl-boundary').hidden=!tab;
     if (!count) inbox.replaceChildren();
     if (!tab) {
@@ -187,6 +257,7 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,ke
     toggle.setAttribute('aria-expanded',String(visible));
     if (visible) {
       loadProfiles();
+      resetLimits();
       paint();
       open();
       panel.scrollIntoView({block:'start'});
@@ -276,7 +347,7 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,ke
       if (typeof delivery.id!=='string' || typeof delivery.packet!=='string') throw Error('Invalid review packet.');
       let rows:LinkOffer[];
       try {
-        rows=await readOffers(show,map,link.source,delivery.packet,link.view.draft,signal);
+        rows=await readOffers(show,map,link.source,delivery.packet,link.view.draft,signal,link.restriction);
         if (signal.aborted || !alive()) return;
         if (changed(link)) throw Error('The draft changed during validation. Share latest to continue.');
       } catch(e) {
@@ -330,14 +401,18 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,ke
   }
   async function publish() {
     if (working || !alive() || tab?.inbox) return;
+    if (needsRelease()&&!unrestricted.checked)
+      return tell('Select a profile and limits again or explicitly allow other proposals.',true);
     // Consent is for one snapshot only, including failed or cancelled attempts.
-    const withMusic=include.checked,choice=artist.value,expected=artistSnapshot;
+    const withMusic=include.checked,choice=artist.value,expected=artistSnapshot,approved=limits;
     resetSharing();
     let invite:ReturnType<typeof linkCode>|undefined;
     let view:ReturnType<typeof capture>;
     try {
       if (!peer) invite=linkCode(code.value);
       selectedProfile(choice,expected);
+      if(approved && (approved.choice!==choice || !approved.current()))
+        throw Error('The draft changed. Choose the profile and limits again.');
       view=capture();
     } catch(e) { tell(message(e),true); return; }
     const signal=begin();
@@ -373,13 +448,17 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,ke
       // Audio analysis and pairing can take time. Recheck the shelf immediately
       // before sending so a changed profile can never inherit an earlier opt-in.
       const profile=selectedProfile(choice,expected);
-      const snapshot=profile?{...payload,artist:profile}:payload;
+      const restriction=profile && approved ? {order:approved.order,samples:profile.samples,anchor:{
+        cue:payload.selection.cue-1,layer:payload.selection.layer-1,fixture:(payload.selection.fixture??0)-1,
+      }} : undefined;
+      const snapshot=profile?{...payload,artist:profile,...(restriction && {artistOrder:restriction.order})}:payload;
       const {revision}=await request(peer!.base,'share',{key:peer!.key,snapshot},signal);
       if (signal.aborted || !alive()) return;
       if (typeof revision!=='string' || !/^[0-9a-f]{64}$/.test(revision)) throw Error('Invalid Studio revision.');
-      tab={peer:peer!,revision,view,source,stale:!view.current(),artists:profile?.samples.length,
+      limited=!!restriction;
+      tab={peer:peer!,revision,view,source,stale:!view.current(),artists:profile?.samples.length,restriction,
         music:sample && signalLabels[sample.audio]+' · '+sample.sensitivity+'× sensitivity'};
-      tell(tab.stale?'Local edits since sharing. Share latest to continue.':'Connected. Waiting for proposals.',tab.stale);
+      tell(tab.stale?'Local edits since sharing. Share latest to continue.':restriction?'Connected. Ask the assistant to propose the selected artist edits.':'Connected. Waiting for proposals.',tab.stale);
     } catch(e) {
       if (!signal.aborted) stop(message(e),true);
     } finally { end(signal); }

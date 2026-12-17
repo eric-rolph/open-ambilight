@@ -6,6 +6,7 @@ Pass the deployed GitHub Pages URL instead to test the public tab.
 Set OA_AUDITION=1 for a measured palette round trip instead of wheel edits.
 Set OA_SUBSTITUTION=1 for a muted factory-mode proposal and isolated stage review.
 Set OA_ARTIST=1 for a single-share artist preference and anonymous MCP replay.
+Set OA_SCOPE=1 for a Studio-selected cue and fields, restricted MCP and human revision.
 Set OA_SHOTS to save screenshots. The pairing code is never recorded.
 """
 import argparse
@@ -13,6 +14,8 @@ import asyncio
 import json
 import os
 import re
+from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -85,7 +88,8 @@ async def exercise(page, base, client):
         await page.route(LAUNCHER + "**", mirror)
 
     app = PAGES if base == PAGES else LAUNCHER
-    artist = os.environ.get("OA_ARTIST") == "1"
+    ordered = os.environ.get("OA_SCOPE") == "1"
+    artist = not ordered and os.environ.get("OA_ARTIST") == "1"
     if artist:
         # Capture through the real editor in a separate project. No fixture IDs,
         # artist names, credentials or source copies are written to the test log.
@@ -116,6 +120,33 @@ async def exercise(page, base, client):
         page.on("request", observe)
     await page.goto(app, wait_until="domcontentloaded")
     await expect(q("#status")).to_contain_text("400 fixtures", timeout=25000)
+    if ordered:
+        # Synthetic Firebreak-compatible example with all nine fields. This
+        # browser context is disposable. Never copy the operator's library.
+        private_name = "Private rehearsal"
+        sample = dict(air=31, attacks=90, bass=54, contrast=77, energy=64, live=False,
+                      rise=29, role="impact", surface="matrix", target=87, tone=26,
+                      edits=dict(backing="jade", level=-13, motion=-20, optic="fan", palette="orchid",
+                                 pattern="orbit", pixelLevel=-14, shape="echo", width=-20))
+        expected = dict(format="open-ambilight/artist/1", samples=[sample])
+        order = dict(cues=[23], fields=["pattern", "optic"], surface="matrix", replacePixels=False)
+        shares = []
+        leaked = []
+
+        def inspect_request(request):
+            if request.method != "POST":
+                return
+            if private_name in (request.post_data or ""):
+                leaked.append(True)
+            if urlsplit(request.url).path == "/studio/share":
+                snapshot = request.post_data_json["snapshot"]
+                shares.append((snapshot.get("artist"), snapshot.get("artistOrder")))
+
+        page.on("request", inspect_request)
+        await page.evaluate(
+            "rows => localStorage.setItem('open-ambilight-artist-library-v1', JSON.stringify(rows))",
+            [dict(name=private_name, samples=[sample])],
+        )
     original = await export()
     assert len(original["cues"]) == 32
 
@@ -129,7 +160,7 @@ async def exercise(page, base, client):
 
     await page.keyboard.press("Control+k")
     working = "cue 8 arc lock\ncue 7 layer 2 phrase key 3 level 68%"
-    substitution = os.environ.get("OA_SUBSTITUTION") == "1"
+    substitution = not ordered and os.environ.get("OA_SUBSTITUTION") == "1"
     if substitution:
         working += "\ncue 7 fixture 1-4 indexedgobo 2@reverse25 only"
     await preview_steps(working)
@@ -151,6 +182,57 @@ async def exercise(page, base, client):
         await expect(choice).to_have_value("")
         assert not shares
         await choice.select_option(label=private_name)
+    if ordered:
+        choice = q("#sl-artist")
+        await expect(choice).to_have_value("")
+        await expect(choice.locator('option[value="example"]')).to_have_text("Nightfall Orchid (example)")
+        await choice.select_option(label=private_name)
+        await q("#sl-scope").click()
+        dialog = q("#artist-request")
+        accept = q("#aq-accept")
+        await expect(dialog).to_be_visible()
+        await q("#aq-clear-cues").click()
+        await expect(accept).to_be_disabled()
+        await q("[data-aq-cue='23']").check()
+        await q("#aq-clear-fields").click()
+        await expect(accept).to_be_disabled()
+        await q("[data-aq-field='pattern']").check()
+        await q("[data-aq-field='optic']").check()
+        await expect(accept).to_be_enabled()
+        for text in ["168", "24", "Orbit"]:
+            await expect(q("#aq-review")).to_contain_text(text)
+        for size, label in [(DESKTOP, "desktop"), ({"width": 390, "height": 844}, "phone")]:
+            await page.set_viewport_size(size)
+            await q("#aq-review").scroll_into_view_if_needed()
+            assert await dialog.evaluate('''el => {
+              const box = el.getBoundingClientRect();
+              return box.left >= -1 && box.right <= innerWidth + 1 &&
+                box.top >= -1 && box.bottom <= innerHeight + 1 && el.scrollWidth <= el.clientWidth + 1;
+            }'''), size
+            await screenshot("order-" + label)
+        await page.set_viewport_size(DESKTOP)
+        await accept.click()
+        await expect(dialog).to_be_hidden()
+        await expect(q("#sl-scope-summary")).to_contain_text("23")
+        await q("#sl-code").fill("bad")
+        await q("#sl-share").click()
+        await expect(q("#sl-open")).to_be_visible()
+        await expect(q("#sl-share")).to_be_disabled()
+        await q("#sl-code").press("Enter")
+        await expect(q("#sl-status")).to_contain_text("explicitly allow")
+        await q("#sl-open").check()
+        await expect(q("#sl-share")).to_be_enabled()
+        await choice.select_option("1")
+        await expect(q("#sl-open")).not_to_be_checked()
+        await q("#sl-scope").click()
+        await q("#aq-clear-cues").click()
+        await q('[data-aq-cue="23"]').check()
+        await q("#aq-clear-fields").click()
+        for field in ("pattern", "optic"):
+            await q('[data-aq-field="' + field + '"]').check()
+        await accept.click()
+        await expect(q("#sl-open")).to_be_hidden()
+        assert not shares and not leaked
     invitation = await await_link("waiting")
     await q("#sl-code").fill(invitation["code"])
     # Typing the code alone must never send a show.
@@ -166,6 +248,104 @@ async def exercise(page, base, client):
     assert (await tool("inspect_cue", id=parent, cue=8))["arc"]["locked"]
     assert (await tool("inspect_cue", id=parent, cue=7, layer=2))["selectedLayer"]["choreography"]["keys"][2]["level"] == .68
     print("Linked the edited source, selected cue and working draft.", flush=True)
+
+    if ordered:
+        await expect(choice).to_have_value("")
+        assert shares == [(expected, order)] and not leaked
+        assert source["artistOrder"] == order and source["artist"] == {"shared": True, "examples": 1}
+        assert private_name not in json.dumps(source)
+        args = dict(revision=source["revision"], name="Firebreak focus", useShared=True)
+        await tool("propose_artist", **args, cues=[7, 23], lighting=True, replacePixels=True, reject=True)
+        await tool("propose_edit", revision=source["revision"], name="Other",
+                   parent=parent, lines=["cue 7 arc jade"], reject=True)
+        await tool("capture_artist", revision=source["revision"], id=parent, approved=True,
+                   cues=[7], reject=True)
+        assert len((await tool("inspect_show"))["drafts"]) == 1
+        result = await tool("propose_artist", **args)
+        assert result["artistOrder"] == order
+        assert [(c["cue"], c["field"], c["after"]) for c in result["changes"]] == [
+            (23, "pattern", "orbit"), (23, "optic", "fan")
+        ]
+        assert [(o["applied"], o["restore"]) for o in result["optics"]] == [(168, 24)]
+        offer = result["proposal"]
+        line = "cue 23 design artist matrix pattern orbit optic fan"
+        assert offer["lines"] == [line] and offer["sharedSteps"] == 2
+        assert private_name not in json.dumps(result)
+        await submit(source, offer["id"])
+        received = q("#sl-inbox [data-preview]")
+        await expect(received).to_have_count(1, timeout=15000)
+        await expect(q("#sa-lines")).to_have_value(working)
+        await screenshot("order-inbox")
+        await received.click()
+        await await_link(delivery="previewed")
+        draft = working + "\n" + line
+        await expect(q("#sa-lines")).to_have_value(draft)
+        await q('[data-design-step="2"]').click()
+        await expect(q("#dd-cue")).to_have_value("22")
+        await expect(q("#dd-optic")).to_have_value("fan")
+        await q("#dd-optic").select_option("texture")
+        await expect(q("#dd-stage")).to_be_enabled()
+        await screenshot("order-revised")
+        await q("#dd-stage").click()
+        revised = draft.replace("optic fan", "optic texture")
+        await expect(q("#sa-lines")).to_have_value(revised)
+        await q("#sa-restore").click()
+        await expect(q("#sa-lines")).to_have_value(draft)
+        await q("#sa-redo").click()
+        await expect(q("#sa-lines")).to_have_value(revised)
+        await q("#sa-apply").click()
+        await expect(q("#dialog")).to_be_hidden()
+        fresh = await await_link("waiting")
+        await tool("inspect_show", reject=True)
+        saved = await export()
+        assert saved["fixtures"] == before["fixtures"]
+        assert saved.get("effects") == before.get("effects")
+        assert [i+1 for i, c in enumerate(saved["cues"]) if c != before["cues"][i]] == [7, 8, 23, 24]
+        assert saved["cues"][7]["arc"]["locked"]
+        assert saved["cues"][6]["layers"][1]["choreography"]["keys"][2]["level"] == .68
+        cue, old = saved["cues"][22], before["cues"][22]
+        assert cue["pixels"] == dict(target="matrix", pattern="orbit", palette="source", level=75,
+                                     speed=75, detail=4, response=50)
+        assert cue["pixelTracks"] == [old["pixels"]]
+        assert cue["arc"] == {**old["arc"], "reason": cue["arc"]["reason"]}
+        assert cue["arc"]["reason"].startswith("Artist direction")
+        assert len(cue["tracking"]) == 168
+        assert Counter(k for row in cue["tracking"].values() for k in row) == {
+            "indexedGobo": 96, "fixedGobo": 48, "secondGobo": 24
+        }
+        restored = deepcopy(before["cues"][23])
+        for fixture, row in cue["tracking"].items():
+            for lane, move in row.items():
+                assert move["kind"] == "move" and move["owner"] == "assistant"
+                prior = restored["tracking"].setdefault(fixture, {})
+                assert lane not in prior
+                prior[lane] = dict(kind="restore", owner="assistant", value=None)
+        assert saved["cues"][23] == restored
+        await q("#undo").click()
+        assert await export() == before
+        await q("#redo").click()
+        assert await export() == saved
+        await q("#undo").click()
+        assert await export() == before
+
+        # Reopening must not silently share either the artist or the order.
+        await page.keyboard.press("Control+k")
+        await show_panel()
+        await expect(choice).to_have_value("")
+        await q("#sl-code").fill(fresh["code"])
+        await q("#sl-share").click()
+        await expect(q("#sl-status")).to_contain_text("Connected", timeout=20000)
+        refreshed = await tool("inspect_show")
+        assert shares == [(expected, order), (None, None)] and not leaked
+        assert "artistOrder" not in refreshed and refreshed["artist"] == {"shared": False, "examples": 0}
+        await tool("propose_artist", **args, reject=True)
+        await q("#sl-disconnect").click()
+        await await_link("waiting")
+        await q("#sa-cancel").click()
+        await expect(q("#dialog")).to_be_hidden()
+        assert await export() == before and not errors, errors
+        print("Studio request passed on desktop and phone. Restricted proposal, 168 gobo restores, exact undo and reset.")
+        return
 
     if artist:
         await expect(choice).to_have_value("")
