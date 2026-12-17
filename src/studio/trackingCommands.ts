@@ -277,9 +277,11 @@ export function trackingContext(show: Show, index: number, fixture: number) {
   return rows;
 }
 
+type Replacement = { from: Fixture; to: Fixture };
+type Replacements = ReadonlyMap<string, Replacement>;
+
 // Structural commands can truncate a protected region without touching the
 // source cue. Compare the actual start and next move for each protected span.
-type Replacements = ReadonlyMap<string, { from: Fixture; to: Fixture }>;
 function protectedSpans(stack: Cue[], duration: number, playback?: Executor, replacements?: Replacements) {
   const ends = new Map<string, number>();
   const result = new Map<string, string>();
@@ -300,7 +302,7 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor, rep
           let value = move.value;
           const pair = replacements?.get(id);
           if (pair && isWheel(attr)) {
-            const mapped = typeof value === 'number' ? undefined : matchingDetent(pair.from, pair.to, attr, value);
+            const mapped = matchingDetent(pair.from, pair.to, attr, row[attr]!.value);
             if (mapped === undefined) throw Error('Protected ' + attributeLabel(attr) + ' has no verified equivalent.');
             value = mapped;
           }
@@ -366,13 +368,13 @@ function guardProtectedStack(before: Show, after: Show, old?: Executor, next?: E
 export function guardProtectedTracking(before: Show, after: Show, substitutions?: ReadonlyMap<string, string>) {
   // Only an explicit, reviewed substitution may translate a protected
   // detent. A plain swap and all other guard callers keep literal equality.
-  const replacements = new Map<string, { from: Fixture; to: Fixture }>();
+  const replacements = new Map<string, Replacement>();
   if (substitutions?.size) {
     const originals = new Map(before.fixtures.map(f => [f.id, f]));
     for (const to of after.fixtures) {
       const mode = substitutions.get(to.id);
       const from = originals.get(to.id);
-      if (mode && from && from.personality?.catalog !== mode && to.personality?.catalog === mode && !to.enabled)
+      if (mode && from && from.personality?.catalog !== mode && to.personality?.catalog === mode && to.enabled === false)
         replacements.set(to.id, { from, to });
     }
   }

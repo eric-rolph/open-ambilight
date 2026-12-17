@@ -179,6 +179,11 @@ describe('profile substitution through the editable planner', () => {
       expect(() => applyRigCommand(s, text)).toThrow(message);
       expect(s).toEqual(before);
     }
+    const home = rig(['rogue-r2x-wash-23']);
+    const channel = home.fixtures[0].personality!.channels.find(c => c.name === 'CTC')!;
+    channel.value = 131;
+    expect(() => applyRigCommand(home, 'fixtures 1 substitute rogue-r2x-wash-15')).toThrow(/edited CTC/);
+    expect(channel.value).toBe(131);
     const mixed = rig(['rivale-65', 'rogue-r2x-wash-54']);
     const saved = structuredClone(mixed);
     expect(() => applyRigCommand(mixed, 'fixtures 1, 2 substitute rivale-42')).toThrow(/cells/);
@@ -208,5 +213,9 @@ describe('profile substitution through the editable planner', () => {
     const frame = encodeDmx(patch, new Map([[f.id, Uint8Array.of(255, 255, 255)]]));
     const offset = patch.rows[0].spans[0].offset;
     expect(frame.slice(offset, offset + 65)).toEqual(new Uint8Array(65));
+    const restored = buildPlan(show, position, 'fixtures 1-96 substitute rivale-65').show;
+    expect(home(restored).value).toBe(17);
+    expect(restored.cues).toEqual(s.cues);
+    expect(restored.fixtures.slice(0, 96)).toEqual(s.fixtures.slice(0, 96).map(x => ({ ...x, enabled: false })));
   });
 });
