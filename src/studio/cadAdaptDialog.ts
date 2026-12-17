@@ -1,6 +1,8 @@
 import { adaptationPreview, adaptationPlan, adaptedReplacements, type CadAdaptation } from './cadAdapt';
-import { isWheel, wheelSelector } from './goboSlots';
-import { isNative, nativeLanes, nativeMap } from './nativeFrame';
+import { selectorChannel } from './transferHistory';
+import { routeDistance } from './routeDirector';
+import { routeTools } from './cadRouteTools';
+import type { SongMap } from './songScan';
 import { callNumber } from './callNumbers';
 import type { Fixture, Show } from './model';
 import { slotAddress } from './outputReview';
@@ -9,15 +11,8 @@ import { esc } from './ui';
 import './cadAdapt.css';
 
 function selector(f: Fixture, attr: string) {
-  if (!f.personality) return;
-  const motor = nativeMap(f.personality);
-  const offset = isWheel(attr)
-    ? wheelSelector(f.personality, attr)
-    : isNative(attr) && motor
-      ? motor.offset + motor.stride * nativeLanes.indexOf(attr)
-      : f.personality.channels.findIndex((c) => c.role === attr);
-  if (offset < 0 || f.dmxChannel + offset > 512) return;
-  return 'U' + slotAddress(f.dmxUniverse, f.dmxChannel + offset);
+  const channel = selectorChannel(f, attr);
+  return channel && 'U' + slotAddress(f.dmxUniverse, channel);
 }
 
 export function openAdaptation(
@@ -29,6 +24,7 @@ export function openAdaptation(
   adaptations: ReadonlyMap<string, CadAdaptation>,
   current: () => boolean,
   commit: (plan: CadAdaptation) => void,
+  music?: SongMap,
 ) {
   const owner = host.closest('dialog');
   const modal = document.createElement('dialog');
@@ -69,8 +65,9 @@ export function openAdaptation(
  ${
    needs.length
      ? `<section><div class="adapt-line"><h3>Reassign ${needs.length} ${needs.length === 1 ? 'passage' : 'passages'}</h3>
- <button id="mi-suggest-routes" type="button" class="box">Suggest nearest</button></div>
- <p>Move only the named control and its releases. Suggestions fill empty assignments.</p>
+</div>
+ <p>Manual choices stay pinned. Pin any suggestion to keep it when you try another look.</p>
+ <div class="adapt-tools"></div>
  <ol></ol></section>`
      : ''
  }
@@ -120,16 +117,38 @@ export function openAdaptation(
       field.disabled = !need.targets.length;
       const destination = document.createElement('div');
       const path = document.createElement('small');
+      const line = document.createElement('div');
+      line.className = 'adapt-receiver';
+      const pin = document.createElement('button');
+      pin.type = 'button';
+      pin.className = 'adapt-pin';
+      pin.setAttribute('aria-label', 'Pin destination for ' + range + ' · ' + attr);
+      pin.onclick = () => {
+        if (!field.value) return;
+        if (!field.dataset.suggested) field.dataset.suggested = 'Open';
+        else delete field.dataset.suggested;
+        field.dispatchEvent(new Event('change'));
+        field.dispatchEvent(new CustomEvent('pinchange'));
+      };
+      line.append(field, pin);
       path.className = 'adapt-path';
       const updatePath = () => {
+        const pinned = !!field.value && !field.dataset.suggested;
+        pin.disabled = !field.value;
+        pin.setAttribute('aria-pressed', String(pinned));
+        pin.textContent = pinned ? 'Pinned' : 'Pin';
+        pin.title = pinned ? 'Allow a new suggestion here' : 'Keep this destination across suggestions';
         const before = selector(f, need.attribute);
         const target = fixtures.get(field.value)?.f;
         const after = target && selector(target, need.attribute);
-        path.textContent = before && after ? before + ' → ' + after : '';
+        path.textContent = target
+          ? [before && after ? before + ' → ' + after : '', routeDistance(show, f, target), field.dataset.suggested]
+              .filter(Boolean).join(' · ')
+          : '';
       };
       field.onchange = updatePath;
       updatePath();
-      destination.append(field, path);
+      destination.append(line, path);
       li.append(destination);
       body.querySelector('ol')!.append(li);
       return field;
@@ -151,18 +170,10 @@ export function openAdaptation(
         ? [todo ? todo + ' to assign' : '', pending ? pending + ' to review' : ''].filter(Boolean).join(' · ')
         : muted + (muted === 1 ? ' fixture stays' : ' fixtures stay') + ' muted until enabled in Patch.';
     };
-    body.onchange = update;
-    const suggest = body.querySelector<HTMLButtonElement>('#mi-suggest-routes');
-    if (suggest)
-      suggest.onclick = () => {
-        fields.forEach((field, i) => {
-          if (!field.value && needs[i].targets.length) {
-            field.value = needs[i].targets[0];
-            field.dispatchEvent(new Event('change'));
-          }
-        });
-        update();
-      };
+    body.addEventListener('change', (event) => {
+      if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) update();
+    });
+    if (fields.length) routeTools(modal, preview.show, f, needs, fields, current, update, music);
     stage.onclick = () => {
       if (stage.disabled) return;
       try {

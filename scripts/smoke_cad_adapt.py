@@ -1,4 +1,4 @@
-"""Exercise a human-approved Nightfall substitution with no equivalent wheel.
+"""Exercise two Nightfall substitutions and trace an edited cue across both.
 
 Use a loopback Studio preview. No broker, output, external media or model is
 required. --evidence saves UI captures, the review and paused U1 CSV exports.
@@ -9,6 +9,7 @@ import csv
 from io import StringIO
 import json
 from pathlib import Path
+import re
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -23,13 +24,25 @@ from smoke_production_revision import operator_edits
 GOBO = {1: 24, 3: 24, 4: 0, 10: 44, 12: 0, 17: 24, 20: 0, 28: 94, 30: 0}
 
 
-def expected_show(before):
-    """Independent expectation, including where each authored release belongs."""
+def endpoint(fixture, attr):
+    """Rivale Extended selector addresses from the known first-universe patch."""
+    start = fixture['dmxChannel']
+    assert fixture['dmxUniverse'] == 1 and fixture['personality']['catalog'] == 'rivale-65'
+    return dict(id=fixture['id'], name=fixture['name'], universe=1, start=start,
+                mode='rivale-65', channel=start + {'fixedGobo': 34, 'blade1a': 46}[attr])
+
+
+def expected_show(before, *, second=False):
+    """Account for every field, including each authored release and earlier step."""
     result = deepcopy(before)
-    head, neighbor, other = result['fixtures'][:3]
+    source = 1 if second else 0
+    head = result['fixtures'][source]
+    primary = 3 if second else 1
+    receivers = (primary,) if second else (primary, 2)
     head['personality'] = next(f['personality'] for f in result['fixtures']
                                if f['personality'].get('catalog') == WASH)
-    for fixture in (head, neighbor, other):
+    for index in (source, *receivers):
+        fixture = result['fixtures'][index]
         assert fixture['enabled']
         fixture['enabled'] = False
     head['matchedPreview'] = True
@@ -39,11 +52,21 @@ def expected_show(before):
         for key, move in tracked.pop(head['id'], {}).items():
             assert key in ('fixedGobo', 'blade1a')
             carried.append((i, key))
-            target = other if i in (10, 12) else neighbor
+            target = result['fixtures'][2 if i in (10, 12) else primary]
             lane = tracked.setdefault(target['id'], {})
             assert key not in lane
-            lane[key] = {**move, 'protected': True}
-    assert sorted(carried) == [(1, 'blade1a'), *((i, 'fixedGobo') for i in GOBO if i != 3)]
+            prior = move.get('transfers', [])
+            assert len(prior) == int(second)
+            step = {'from': endpoint(before['fixtures'][source], key), 'to': endpoint(target, key),
+                    'cue': cue['id'], 'first': i, 'attribute': key, 'kind': move['kind'],
+                    'value': move['value'], 'owner': move['owner']}
+            if 'callNumber' in cue:
+                step['callNumber'] = cue['callNumber']
+            if move.get('protected'):
+                step['protected'] = True
+            lane[key] = {**move, 'protected': True, 'transfers': [*prior, step]}
+    starts = (1, 4, 17, 20, 28, 30) if second else (1, 4, 10, 12, 17, 20, 28, 30)
+    assert sorted(carried) == [(1, 'blade1a'), *((i, 'fixedGobo') for i in starts)]
     return result
 
 
@@ -107,6 +130,39 @@ def verify_frame(rows, before, number, virtual):
     return [r['Before byte'] for r in rows]
 
 
+def verify_second_frame(rows, before, *, virtual):
+    """The earlier wash is still muted. Only fixtures #2 and #4 are auditioned."""
+    assert [int(r['Channel']) for r in rows] == [*range(1, 16), *range(66, 456)]
+    assert {r['Universe'] for r in rows} == {'1'}
+    assert {r['Cue or step'] for r in rows} == {'1'}
+    by_channel = {int(r['Channel']): r for r in rows}
+    for channel, row in by_channel.items():
+        index, slot = divmod(channel - 1, 65)
+        fixture = before['fixtures'][index]
+        assert row['Before ID'] == fixture['id'] and int(row['Before slot']) == slot + 1
+        assert row['Before enabled'] == ('Yes' if fixture['enabled'] else 'No')
+        if index == 1 and slot >= 15:
+            assert row['Status'] == 'Released' and row['After ID'] == row['After byte'] == ''
+            continue
+        assert row['After ID'] == fixture['id'] and row['After slot'] == row['Before slot']
+        if index not in (1, 3):
+            for field in ('function', 'enabled', 'byte'):
+                assert row['Before ' + field] == row['After ' + field], row
+        else:
+            assert row['After enabled'] == ('Yes' if virtual else 'No')
+            if not virtual:
+                assert row['After byte'] == '0'
+            elif index == 3 and channel not in (230, 242, 243):
+                assert row['Before byte'] == row['After byte'], row
+    assert by_channel[100]['Before byte'] == '14'  # Tunnel, after editing Smoke rings (24).
+    assert by_channel[230]['Before byte'] == '0'
+    assert by_channel[230]['After byte'] == ('14' if virtual else '0')
+    assert by_channel[230]['After function'] == 'Fixed gobo'
+    blade = round(.37 * 65535)
+    assert int(by_channel[112]['Before byte']) * 256 + int(by_channel[113]['Before byte']) == blade
+    assert int(by_channel[242]['After byte']) * 256 + int(by_channel[243]['After byte']) == (blade if virtual else 0)
+
+
 def run(page, base, evidence):
     q = page.locator
     errors = []
@@ -159,6 +215,11 @@ def run(page, base, evidence):
         expect(q('button.project span')).to_have_text(show['name'])
         assert save() == show
 
+    def reopen(show):
+        # A matching title alone cannot establish that the file was read.
+        load({**before, 'name': 'Nightfall reload checkpoint'})
+        load(show)
+
     before = operator_edits(save())
     assert len(before['fixtures']) == 400 and len(before['cues']) == 32
     head, primary, alternate, _, occupied = before['fixtures'][:5]
@@ -174,14 +235,14 @@ def run(page, base, evidence):
         (evidence / '03 Changed fixture.mvr').write_bytes(returned)
     expected = expected_show(before)
 
-    def drawings(*, incoming=False):
+    def drawings(*, incoming=False, baseline=original):
         q(files).first.click()
         with page.expect_file_chooser() as picker:
             q('#dialog [data-act=importMvr]').click()
-        data = returned if incoming else original
+        data = returned if incoming else baseline
         picker.value.set_files(dict(name='Return.mvr', mimeType='application/zip', buffer=data))
         expect(q('[data-mi=cad]')).to_have_attribute('aria-pressed', 'true')
-        q('#mi-base').set_input_files(dict(name='Original.mvr', mimeType='application/zip', buffer=original))
+        q('#mi-base').set_input_files(dict(name='Original.mvr', mimeType='application/zip', buffer=baseline))
         expect(q('#mi-ancestor')).to_contain_text('Original.mvr')
         if incoming:
             return
@@ -196,16 +257,29 @@ def run(page, base, evidence):
     dialog = q('#mi-adaptation')
     stage = q('#mi-stage-adaptation')
 
-    def prepare_draft(count, muted=3):
+    def prepare_draft(count, muted=3, *, second=False):
         expect(apply).to_be_disabled()
         prepare.press('Enter')
         expect(q('#mi-ready')).to_contain_text(f'1 replacement · {count} cues rescored', timeout=25000)
-        expect(q('#mi-ready')).to_contain_text('40,390 slots in 101 universes')
-        expect(q('#mi-proof')).to_contain_text(f'5 assignments · {muted} muted fixtures')
+        slots, assignments = ('40,340', 4) if second else ('40,390', 5)
+        expect(q('#mi-ready')).to_contain_text(f'{slots} slots in 101 universes')
+        expect(q('#mi-proof')).to_contain_text(f'{assignments} assignments · {muted} muted fixtures')
         expect(apply).to_be_enabled()
 
     def route(cue, attr='fixedGobo'):
         return dialog.locator(f'select[data-route][data-first="{cue}"][data-attr="{attr}"]')
+
+    def inspect_wash(source):
+        q('#mi-unit').select_option(source['id'])
+        q('#mi-mode-review > details > summary').press('Enter')
+        q('#mi-mode-search').fill(WASH)
+        wash = q(f'#mi-mode-review [data-mode-key="{WASH}"]')
+        expect(wash).to_have_attribute('data-fit', 'false')
+        expect(wash.locator('[data-mode-choice]')).to_have_count(0)
+        wash.locator('summary').press('Enter')
+        wash.locator('[data-mode-inspect]').press('Enter')
+        expect(impact).to_be_visible()
+        expect(q('#mi-impact-stage')).to_be_hidden()
 
     def verify_choices(target):
         expect(dialog.locator('select[data-route]')).to_have_count(5)
@@ -217,6 +291,60 @@ def run(page, base, evidence):
         expect(dialog).to_contain_text('U1.035 → U1.100')
         if target == alternate['id']:
             expect(dialog).to_contain_text('U1.035 → U1.165')
+
+    def verify_director():
+        # No clipboard, model or network. Use known replies to exercise the
+        # same constraint checks a touring operator sees after pasting JSON.
+        routes = dialog.locator('select[data-route]')
+        clear = dialog.get_by_role('button', name='Clear suggestions')
+        pin = dialog.locator('.adapt-pin').first
+        expect(pin).to_have_attribute('aria-pressed', 'false')
+        pin.press('Enter')
+        clear.press('Enter')
+        expect(pin).to_have_attribute('aria-pressed', 'true')
+        expect(route(1)).to_have_value(primary['id'])
+        pin.press('Enter')
+        clear.press('Enter')
+        expect(route(1)).to_have_value('')
+        expect(pin).to_be_disabled()
+        route(10).select_option(alternate['id'])
+        q('#mi-trade').press('Enter')
+        for first in (1, 10, 17, 28):
+            expect(route(first)).to_have_value((primary if first in (1, 17) else alternate)['id'])
+        expect(route(1, 'blade1a')).to_have_value(primary['id'])
+        clear.press('Enter')
+        expect(route(10)).to_have_value(alternate['id'])
+        expect(clear).to_be_hidden()
+        direct = q('#mi-direct')
+        direct.press('Enter')
+        q('#mi-direction').fill('Keep the opening close to fixture #2. Hold the manual choice at cue 10.')
+        q('#mi-import-route').press('Enter')
+        reply = q('#mi-route-result')
+        preview = q('#mi-read-route')
+        accepted = {'r1': 2, 'r3': 2, 'r4': 2, 'r5': 2}
+        for payload, warning in (
+            ('{"r1":2,"r1":2}', 'only once'),
+            (json.dumps({**accepted, 'r1': 5}), 'No choices changed'),
+            (json.dumps({**accepted, 'r2': 2}), 'No choices changed'),
+        ):
+            reply.fill(payload)
+            preview.press('Enter')
+            expect(q('#mi-route-feedback')).to_contain_text(warning)
+            assert routes.evaluate_all('items => items.map(e => e.value)') == ['', alternate['id'], '', '', '']
+            expect(stage).to_be_disabled()
+        reply.fill(json.dumps(accepted))
+        preview.press('Enter')
+        verify_choices(alternate['id'])
+        expect(dialog.locator('.adapt-path').filter(has_text='Pasted')).to_have_count(4)
+        expect(stage).to_be_disabled()
+        capture('pasted-directions')
+        clear.press('Enter')
+        expect(route(10)).to_have_value(alternate['id'])
+        direct.press('Enter')
+        route(10).select_option('')
+        suggest.press('Enter')
+        verify_choices(primary['id'])
+        print('PASS alternating fixtures, manual pin, rejected duplicate, occupied and pinned replies, editable pasted plan.')
 
     def compare_stages(name):
         if evidence:
@@ -287,6 +415,7 @@ def run(page, base, evidence):
     capture('studio-mount')
     suggest.press('Enter')
     verify_choices(primary['id'])
+    verify_director()
     for ack in acks.all():
         ack.check()
     stage.press('Enter')
@@ -318,16 +447,7 @@ def run(page, base, evidence):
 
     # Keep the imported MVR identical to the baseline to isolate the requested swap.
     drawings()
-    q('#mi-unit').select_option(index=0)
-    q('#mi-mode-review > details > summary').press('Enter')
-    q('#mi-mode-search').fill(WASH)
-    wash = q(f'#mi-mode-review [data-mode-key="{WASH}"]')
-    expect(wash).to_have_attribute('data-fit', 'false')
-    expect(wash.locator('[data-mode-choice]')).to_have_count(0)
-    wash.locator('summary').press('Enter')
-    wash.locator('[data-mode-inspect]').press('Enter')
-    expect(impact).to_be_visible()
-    expect(q('#mi-impact-stage')).to_be_hidden()
+    inspect_wash(head)
     capture('review')
     adapt = q('#mi-adapt')
     adapt.press('Enter')
@@ -439,32 +559,40 @@ def run(page, base, evidence):
     print('PASS per-span override, stale approval cleared, rejected tampering and restored version 3 review.')
 
     audition = q('#mi-audition')
-    if not audition.evaluate('e => e.open'):
-        q('#mi-impact').click()
     cue = q('#mi-cue')
-    cue.select_option('main/0')
-    expect(q('#mi-delta')).to_contain_text('50 released', timeout=25000)
-    q('#mi-start').click()
-    expect(q('#mi-step')).to_be_enabled(timeout=25000)
-    expect(q('#mi-seconds')).to_have_text('+0.000 s')
-    q('#mi-channels > summary').click()
-    q('#mi-channel-filter').select_option('all')
     search = q('#mi-channel-search')
-    search.fill('U1')
 
-    def channels(number, virtual):
+    def inspect_channels():
+        if not audition.evaluate('e => e.open'):
+            q('#mi-impact').click()
+        cue.select_option('main/0')
+        expect(q('#mi-delta')).to_contain_text('50 released', timeout=25000)
+        q('#mi-start').click()
+        expect(q('#mi-step')).to_be_enabled(timeout=25000)
+        expect(q('#mi-seconds')).to_have_text('+0.000 s')
+        q('#mi-channels > summary').click()
+        q('#mi-channel-filter').select_option('all')
+        search.fill('U1')
+
+    def channels(number, virtual, *, second_show=None):
         label = 'virtual replacements on' if virtual else 'replacements muted'
         status = q('#mi-channel-status')
         expect(status).to_contain_text(before['cues'][number - 1]['name'] + ' · +', timeout=25000)
         expect(status).to_contain_text(label, timeout=25000)
-        expect(q('#mi-channel-count')).to_contain_text('of 455')
+        expect(q('#mi-channel-count')).to_contain_text('of 405' if second_show else 'of 455')
         expect(q('#mi-channel-export')).to_be_enabled(timeout=25000)
         filename = f'cue-{number}-virtual.csv' if virtual else f'cue-{number}-muted.csv'
+        if second_show:
+            filename = 'transfer-2-' + filename
         rows = list(csv.DictReader(StringIO(download('#mi-channel-export', filename).decode('utf-8-sig'))))
         if number == 1:
             assert all(float(row['Elapsed seconds']) == 0 for row in rows)
+        if second_show:
+            verify_second_frame(rows, second_show, virtual=virtual)
+            return [r['Before byte'] for r in rows]
         return verify_frame(rows, before, number, virtual)
 
+    inspect_channels()
     muted = channels(1, False)
     q('#mi-virtual').check()
     assert channels(1, True) == muted, 'Virtual rehearsal changed the Studio frame'
@@ -476,7 +604,8 @@ def run(page, base, evidence):
             search.fill('U1.165')
             q('button.mi-channel-row').first.click()
             detail = q('#mi-channel-detail .mi-channel-sides > div').last
-            for label in ('Fixed gobo', 'Cue 10', 'Abstract square', 'Protected', 'Next instruction · Cue 12', 'Operator'):
+            for label in ('Fixed gobo', 'Cue 10', 'Abstract square', 'Protected', 'Next instruction · Cue 12',
+                          'Operator', 'Transfer history', 'U1.035', 'U1.165', 'Unlocked'):
                 expect(detail).to_contain_text(label)
             detail.scroll_into_view_if_needed()
             capture('refraction')
@@ -484,7 +613,7 @@ def run(page, base, evidence):
             search.fill('U1')
     print('PASS 4,550 exported channel rows, U1.100 and U1.165 gobo spans and releases, 16-bit framing.')
 
-    apply_and_verify(expected)
+    first_pass = apply_and_verify(expected)
     q('#undo').click()
     assert save() == before
     drawings()
@@ -500,8 +629,152 @@ def run(page, base, evidence):
         expect(q('#mi-delta')).to_contain_text('50 released', timeout=25000)
         compare_stages('rescored')
     apply_and_verify(expected, rescore=True)
+    print('PASS exact muted commit, 32-cue artistic rescore with protections, undo and redo.')
+
+    def tracking(number):
+        q('[data-act=cues]:visible').first.click()
+        q('[data-act=tracking]:visible').click()
+        q('#tk-find').fill(str(number))
+        expect(q('#tk-fixture')).to_have_value(str(number - 1))
+        q('[data-t-bank=wheels]').click()
+
+    def select_cell(number, attr='fixedGobo'):
+        q(f'[data-t-index="{number - 1}"] [data-t-lane="{attr}"]').click()
+        expect(q('#tk-title')).to_contain_text(f'Q{number:02}')
+
+    def history(*terms):
+        section = q('#tk-transfers')
+        expect(section).to_be_visible()
+        if not section.evaluate('e => e.open'):
+            section.locator('summary').press('Enter')
+        listing = q('#tk-transfer-list')
+        expect(listing).to_be_visible()
+        for term in terms:
+            expect(listing).to_contain_text(term)
+        section.evaluate('e => e.scrollIntoView({block:"center"})')
+        return listing.inner_text()
+
+    # Read a saved show after a different show has been loaded. The selected
+    # value is inherited on cue 2. Editing the source must retain the trail.
+    reopen(first_pass)
+    tracking(2)
+    select_cell(2)
+    expect(q('#tk-origin')).to_contain_text('Smoke rings')
+    expect(q('#tk-jump')).to_contain_text('From Q01')
+    history('Inherited from Q01', head['name'], primary['name'], 'U1.035', 'U1.100', 'Smoke rings')
+    expect(q('#tk-transfer-list li')).to_have_count(1)
+    capture('inherited-wheel')
+    select_cell(4)
+    expect(q('#tk-origin')).to_contain_text('Release')
+    history('Stored at Q04', 'U1.035', 'U1.100', 'Release', 'Cue 4', 'Unlocked')
+    select_cell(4, 'indexedGobo')
+    expect(q('#tk-transfers')).to_be_hidden()
+    select_cell(2)
+    q('#tk-jump').click()
+    expect(q('#tk-title')).to_contain_text('Q01')
+    expect(q('#tk-protect')).to_be_checked()
+    tunnel = q('[data-t-slot="rivale-65:1"]')
+    expect(tunnel).to_contain_text('DMX 14')
+    tunnel.click()
+    q('#tk-save').click()
+    expect(q('#dialog')).to_be_hidden()
+    edited = deepcopy(first_pass)
+    edited['cues'][0]['tracking'][primary['id']]['fixedGobo']['value'] = 'rivale-65:1'
+    assert save() == edited, 'A wheel edit changed the previous transfer or another cue'
+    q('#undo').click()
+    assert save() == first_pass
+    q('#redo').click()
+    assert save() == edited
+    print('PASS reopened transfer, inherited wheel, release, unrelated lane and in-place operator edit.')
+
+    # Work only in the disconnected Studio session. Re-enable just the
+    # reviewed recipient for a second equipment revision at its current patch.
+    q('[data-act=patch]:visible').first.click()
+    enable = q('[data-act="toggleFixture:1"]')
+    expect(enable).to_have_attribute('title', 'Enable')
+    enable.click()
+    expect(enable).to_have_attribute('title', 'Mute')
+    q('[data-act=design]:visible').first.click()
+    second_input = deepcopy(edited)
+    second_input['fixtures'][1]['enabled'] = True
+    assert save() == second_input
+    second_expected = expected_show(second_input, second=True)
+    drawings(baseline=export(files, 'exportMvr'))
+    inspect_wash(primary)
+    q('#mi-impact-search').fill('U1.035')
+    expect(impact.locator('li details[open]')).to_have_count(6)
+    expect(impact.locator('li').first).to_contain_text('Tunnel')
+    expect(impact.locator('li details').first).to_contain_text('Smoke rings')
+    capture('second-impact')
+    report = json.loads(download('#mi-mode-report', 'second-impact.json'))
+    traced = [step for row in report['impact']['rows'] for step in row.get('transfers', [])]
+    assert len(traced) == 7
+    assert sum('U1.035' in step['route'] and 'U1.100' in step['route'] for step in traced) == 6
+    assert sum('U1.047' in step['route'] and 'U1.112' in step['route'] for step in traced) == 1
+    assert sum('Release' in step['detail'] for step in traced) == 3
+    adapt.press('Enter')
+    expect(dialog).to_be_visible()
+    expect(dialog.locator('select[data-route]')).to_have_count(4)
+    fourth = before['fixtures'][3]
+    for control in (route(1, 'blade1a'), route(1), route(17), route(28)):
+        control.select_option(fourth['id'])
+    expect(dialog).to_contain_text('U1.100 → U1.230')
+    expect(dialog).to_contain_text('U1.112 → U1.242')
+    for ack in acks.all():
+        ack.check()
+    stage.press('Enter')
+    expect(dialog).to_be_hidden()
+    prepare_draft(0, muted=2, second=True)
+    inspect_channels()
+    muted = channels(1, False, second_show=second_input)
+    q('#mi-virtual').check()
+    assert channels(1, True, second_show=second_input) == muted
+    search.fill('U1.230')
+    q('button.mi-channel-row').first.click()
+    detail = q('#mi-channel-detail .mi-channel-sides > div').last
+    for label in ('Fixed gobo', 'Tunnel', 'Protected', 'Next instruction · Cue 4', 'Transfer history',
+                  'U1.035', 'U1.100', 'U1.230', 'Smoke rings'):
+        expect(detail).to_contain_text(label)
+    detail.scroll_into_view_if_needed()
+    capture('second-rehearsal')
+    apply.click()
+    expect(q('#dialog')).to_be_hidden()
+    final = save()
+    assert final == second_expected, 'Second substitution lost earlier instructions or changed unrelated fields'
+    q('#undo').click()
+    assert save() == second_input
+    q('#redo').click()
+    assert save() == final
+    if evidence:
+        (evidence / '06 Two transfers.show.json').write_text(json.dumps(final, ensure_ascii=False), encoding='utf-8')
+    reopen(final)
+    tracking(4)
+    select_cell(2)
+    expect(q('#tk-origin')).to_contain_text('Tunnel')
+    trail = history(head['name'], primary['name'], fourth['name'], 'U1.035', 'U1.100', 'U1.230',
+                    'Smoke rings', 'Tunnel')
+    expect(q('#tk-transfer-list li')).to_have_count(2)
+    assert trail.index('U1.035') < trail.index('U1.100') < trail.index('U1.230')
+    assert trail.index('Smoke rings') < trail.index('Tunnel')
+    capture('two-transfers')
+    q('[data-t-bank=blades]').click()
+    q('#tk-blade').select_option('blade1a')
+    select_cell(2, 'blade1a')
+    history('U1.047', 'U1.112', 'U1.242', '37%')
+    capture('two-transfers-blade')
+    page.keyboard.press('Escape')
+    expect(q('#dialog')).to_be_hidden()
+    page.keyboard.press('Control+k')
+    q('#sa-lines').fill('cue 2 fixture 4 fixedgobo 3 only')
+    q('#sa-review').click()
+    expect(q('#sa-error')).to_contain_text(re.compile('protected fixedgobo', re.I))
+    expect(q('#sa-apply')).to_be_disabled()
+    page.keyboard.press('Escape')
+    expect(q('#dialog')).to_be_hidden()
+    assert save() == final
     assert not errors, errors
-    print('PASS exact muted commit, 32-cue artistic rescore with protections, undo and redo. No writes or page errors.')
+    print('PASS 810 more channel rows, edited wheel and blade across two transfers, undo/redo, reopen, '
+          'blocked assistant overwrite. No writes or page errors.')
 
 
 if __name__ == '__main__':

@@ -252,7 +252,7 @@ export function productionPanel(
           const buttons = picks.querySelectorAll<HTMLButtonElement>('[data-edit-adaptation]');
           Array.from(buttons).find(b => b.dataset.editAdaptation === id)?.focus();
         });
-      });
+      }, music());
   }
   function refreshModes() {
     find('mode-review').hidden = !cad;

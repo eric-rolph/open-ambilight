@@ -130,7 +130,7 @@ On the Nightfall rehearsal, replacing the first profile with a wash leaves no wh
 When a profile is replaced by a wash, you can use the wash for color and let a nearby profile project the pattern. A new position changes where the beam lands. Check focus and the shape of the look in rehearsal.
 
 1. In **Match fixtures**, select **Keep Studio · skip this unit** for the incompatible head. Confirm keeping the unmatched Studio fixture. After resolving the other rows, **Adapt on Studio mount** tries the incoming factory mode at the retained position and address. To try a mode independently, use **Compare modes → Inspect → Adapt programming**.
-2. Assign each affected passage. **Suggest nearest** fills empty assignments by mount distance. The menu shows the fixture's start address. The line below shows the specific mapped control, such as a gobo selector. A release travels with the pattern. **Edit transfer** lets you change one passage without accepting a new score.
+2. Assign each affected passage. **Suggest nearest** fills unpinned assignments by mount distance. **Alternate fixtures** trades repeated passages between nearby compatible heads. Choosing a destination yourself pins it. Click **Pin** to keep a suggestion or **Pinned** to let Studio reconsider it. The menu shows the fixture's start address. The line below shows the specific mapped control, such as a gobo selector. A release travels with the pattern. **Edit transfer** lets you change one passage without accepting a new score.
 3. Expand the shared settings and review every limitation. Other heads keep their layer programming. The replacement preview omits unsupported controls and limits zoom to its modeled range. Check travel, color, beam, mounting and power separately. Studio retains the existing electrical worksheet values.
 4. **Stage replacement**, optionally change the score, then **Prepare revision**. In **Preview impact**, rehearse virtually and inspect the new control's address on both sides of each release. **Apply production** mutes the changed and receiving heads. One undo restores the previous show.
 5. **Save CAD review** includes editable assignments with the production choices. To resume, use the same show, returned drawing and original. Studio regenerates the transfer and requires fresh preparation. A review cannot arm output.
@@ -138,6 +138,22 @@ When a profile is replaced by a wash, you can use the wash for color and let a n
 This path requires eligible single-cell factory modes. It stops if an unsupported shared layer setting is protected or no free compatible receiver exists. Check scoped timing, playback ownership, marks, recipes, calibration and accessories before changing those relationships.
 
 Run `python scripts/smoke_cad_adapt.py http://127.0.0.1:5264/ --evidence path/to/folder` against a local preview to reproduce the Nightfall test. It saves the practice show, original and modified MVRs, editable review, muted result, channel exports and comparison captures. All output remains virtual.
+
+### Direct a transfer with AI
+
+Select a destination for the opening passage. Open **Direct with AI** and describe the change. On the 400-fixture Nightfall practice rig, pin the first pattern to #2 and try this brief.
+
+> Give only the gobo passage starting at cue 10 to fixture #3. Keep every other passage including the blade on #2.
+
+- In the Windows launcher, **Suggest with AI** uses the displayed connection. The request includes your brief, numbered entrances and controls, relative mount offsets, compatible fixture numbers, pins and section strength. The section comes from aligned analysis where available. Otherwise Studio estimates it from cue information. The app omits names, IDs, raw audio, drawing files and channel data. Keep private details out of your brief when using an external service.
+- On the web, **Copy prompt** lets you use a model separately. **Paste reply → Preview choices** checks a JSON object of passage keys and fixture numbers. With only the opening pinned in this example, the recorded choices were `{"r2":3,"r3":2,"r4":2,"r5":2}`. A different pin changes the required keys. Studio rejects incomplete, duplicated or out-of-list replies.
+- The model gets up to six nearby candidates plus compatible fixtures requested by number with a # sign, up to twelve choices per group and 48 passages per request. Use the drop-downs for other receivers. Competing playbacks sharing a control must share a destination. **Clear suggestions** keeps the pins. Review the actual assignments before staging. The model can select compatible fixtures and still misunderstand your direction.
+
+### Trace an instruction after the show moves
+
+Select the receiving fixture in **Cue tracking** and open **Transfer history** on a moved control or an inherited value. Each entry records the original author, protection at the time, value, fixture modes and addresses. A later live patch may use the same address for a different fixture. Cue source, channel inspection and the mode impact report use the saved snapshots.
+
+The native show keeps up to 32 steps per instruction. Studio refuses a further transfer at this limit. Earlier CAD reviews can regenerate history from the original show and drawings. A previously applied show saved without the original transfer decisions cannot recover that history on its own.
 
 ## Combine equipment changes and a new lighting score
 
