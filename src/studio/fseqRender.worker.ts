@@ -10,8 +10,11 @@ self.onmessage = async ({ data }: MessageEvent<FseqTask>) => {
       const bytes = new Uint8Array(await data.file.arrayBuffer());
       self.postMessage({ result: compareFseq(data.req, bytes, progress) });
     } else if (data.kind === 'render') {
-      const result = renderFseq(data.req, progress);
-      self.postMessage({ result }, { transfer: [result.buffer] });
+      let applied: Uint8Array | undefined;
+      const result = renderFseq(data.req, progress, (frames) => {
+        applied = frames;
+      });
+      self.postMessage({ result, applied }, { transfer: [result.buffer] });
     } else throw Error('Unknown FSEQ operation.');
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : 'FSEQ operation failed.' });

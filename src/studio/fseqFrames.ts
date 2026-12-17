@@ -1,4 +1,6 @@
-import { allocFseq, readFseq } from './fseq';
+import { allocFseq, fseqHeaderSize, readFseq } from './fseq';
+import { wallCapture, wallProducer } from './fseqWall';
+import type { AudioAnalysisFrame } from '../types';
 import { validFraming } from './framing';
 import type { Show } from './model';
 import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
@@ -16,10 +18,18 @@ export type FseqRequest = {
   audio: TraceSource;
   sensitivity: number;
   bins?: Uint8Array;
+  wallLevel?: number;
 };
 export type FseqProgress = (fraction: number) => void;
 
-function layout(patch: Patch, duration: number, start: number, end: number, stepMs: number) {
+function layout(
+  patch: Patch,
+  duration: number,
+  start: number,
+  end: number,
+  stepMs: number,
+  wallLevel?: number,
+) {
   if (
     !Number.isFinite(duration) ||
     !Number.isFinite(start) ||
@@ -50,7 +60,7 @@ function layout(patch: Patch, duration: number, start: number, end: number, step
   const channels = Math.ceil(last / 4) * 4;
   const frames = Math.max(1, Math.ceil(((end - start) * 1000) / stepMs - 1e-9));
   const warmup = Math.max(0, Math.ceil((start * 1000) / stepMs - 1e-9));
-  const bytes = 32 + channels * frames;
+  const bytes = fseqHeaderSize(wallProducer(start, wallLevel)) + channels * frames;
   if (bytes > 512 * 1024 * 1024)
     throw Error('FSEQ exceeds 512 MiB. Shorten the interval, lower the rate or review gaps in the patch.');
   if (frames > 500000) throw Error('Limit FSEQ exports to 500,000 frames. Choose a shorter interval.');
@@ -59,11 +69,14 @@ function layout(patch: Patch, duration: number, start: number, end: number, step
   return { channels, frames, stepMs, bytes, universes: patch.universes, enabled, warmup };
 }
 
-export function fseqSize(show: Show, start: number, end: number, stepMs: number) {
-  return layout(buildPatch(show.fixtures), show.duration, start, end, stepMs);
+export function fseqSize(show: Show, start: number, end: number, stepMs: number, wallLevel?: number) {
+  return layout(buildPatch(show.fixtures), show.duration, start, end, stepMs, wallLevel);
 }
 
-function makePlayer({ show, audio, sensitivity, bins }: FseqRequest) {
+function makePlayer(
+  { show, audio, sensitivity, bins }: FseqRequest,
+  sample: (a: AudioAnalysisFrame) => void,
+) {
   if (
     !['measured', 'clock', 'nightfall', 'recording'].includes(audio) ||
     !Number.isFinite(sensitivity) ||
@@ -87,7 +100,11 @@ function makePlayer({ show, audio, sensitivity, bins }: FseqRequest) {
       ? (t: number) => recordingAnalysis(t, sensitivity)
       : playerSignal({ show, audio, sensitivity, mode: 'timeline' }, bins ?? new Uint8Array());
   // Only lighting fixtures reach the encoder. The detached timeline has no stage FX or network transport.
-  const core = new PlayerCore({ ...show, effects: undefined }, 'timeline', probe);
+  const core = new PlayerCore({ ...show, effects: undefined }, 'timeline', (t) => {
+    const music = probe(t);
+    sample(music);
+    return music;
+  });
   core.command('go', 0);
   return core;
 }
@@ -119,8 +136,15 @@ function routes(patch: Patch) {
 
 function capture(q: FseqRequest, progress?: FseqProgress) {
   const { start, end, stepMs } = q;
-  let player = makePlayer(q);
-  const size = layout(player.patch, q.show.duration, start, end, stepMs);
+  let music: AudioAnalysisFrame | undefined;
+  const startPlayer = () =>
+    makePlayer(q, (a) => {
+      music = a;
+    });
+  let player = startPlayer();
+  const size = layout(player.patch, q.show.duration, start, end, stepMs, q.wallLevel);
+  const wall = wallCapture(q);
+  const applied = wall && new Uint8Array(size.frames);
   const { warmup, frames } = size;
   // Decimal time fields may land a fraction of a nanosecond off the frame grid.
   const ms = start * 1000;
@@ -138,7 +162,7 @@ function capture(q: FseqRequest, progress?: FseqProgress) {
     if (!Number.isInteger(index) || index < 0 || index >= frames)
       throw Error('Choose a frame within the FSEQ interval.');
     if (index < cursor) {
-      player = makePlayer(q);
+      player = startPlayer();
       cursor = -1;
     }
     // Replay history on the requested grid so motion damping, detector envelopes and
@@ -158,7 +182,13 @@ function capture(q: FseqRequest, progress?: FseqProgress) {
         )
           throw Error('Invalid motor target. Check the lighting show.');
       }
-      packet = encodeDmx(player.patch, frame.rgb, player.status().blackout, frame.aim, packet);
+      const status = player.status();
+      const rgb =
+        wall && !status.blackout
+          ? wall.render(frame, player.preview, status.cue - 1, status.time, music)
+          : frame.rgb;
+      if (applied) applied[index] = Number(rgb !== frame.rgb);
+      packet = encodeDmx(player.patch, rgb, status.blackout, frame.aim, packet);
       cursor = index;
     }
     return packet!;
@@ -167,27 +197,41 @@ function capture(q: FseqRequest, progress?: FseqProgress) {
     const bytes = readPacket(index);
     for (const { src, dst, length } of spans) out.set(bytes.subarray(src, src + length), dst);
   }
-  return { size, write, readPacket, patch: player.patch };
+  return { size, write, readPacket, patch: player.patch, applied, destroy: () => wall?.destroy() };
 }
 
 /** Sample a caller-owned frame. Advance on the timeline, restart history for reverse seeks. */
 export function createFseqSampler(req: FseqRequest) {
-  const { size, write } = capture(structuredClone(req));
-  return (frameIndex: number) => {
-    const frame = new Uint8Array(size.channels);
-    write(frameIndex, frame);
-    return frame;
-  };
+  const { size, write, destroy } = capture(structuredClone(req));
+  return Object.assign(
+    (frameIndex: number) => {
+      const frame = new Uint8Array(size.channels);
+      write(frameIndex, frame);
+      return frame;
+    },
+    { destroy },
+  );
 }
 
 /** Fill a single FSEQ allocation in order. No parallel flat copy of the file is needed. */
-export function renderFseq(req: FseqRequest, progress?: FseqProgress) {
+export function renderFseq(req: FseqRequest, progress?: FseqProgress, report?: (frames: Uint8Array) => void) {
   progress?.(0);
-  const { size, write } = capture(req, progress);
-  const { file, data } = allocFseq(size);
-  for (let i = 0; i < size.frames; i++) write(i, data.subarray(i * size.channels, (i + 1) * size.channels));
-  progress?.(1);
-  return file;
+  const { size, write, applied, destroy } = capture(req, progress);
+  try {
+    const { file, data } = allocFseq(size, wallProducer(req.start, req.wallLevel));
+    for (let i = 0; i < size.frames; i++) write(i, data.subarray(i * size.channels, (i + 1) * size.channels));
+    if (applied) {
+      if (!applied.includes(1))
+        throw Error(
+          'Programmed lighting owns every frame in this range. Choose another range or disable the wall.',
+        );
+      report?.(applied);
+    }
+    progress?.(1);
+    return file;
+  } finally {
+    destroy();
+  }
 }
 
 export type FseqComparison = {
@@ -207,53 +251,57 @@ export type FseqComparison = {
 export function compareFseq(req: FseqRequest, bytes: Uint8Array, progress?: FseqProgress): FseqComparison {
   progress?.(0);
   const file = readFseq(bytes);
-  const { size, readPacket, patch } = capture(req, progress);
-  const { frames, channels, stepMs } = size;
-  if (file.frames !== frames || file.channels !== channels || file.stepMs !== stepMs)
-    throw Error('The frame count, channel count and step must match the Studio interval.');
-  const result: FseqComparison = {
-    frames,
-    channels,
-    stepMs,
-    mismatchedFrames: 0,
-    mismatchedChannels: 0,
-    changedValues: 0,
-    maxDelta: 0,
-  };
-  const seen = new Uint8Array(channels),
-    studio = new Uint8Array(channels);
-  // Only disabled motion/custom fixtures can retain pose bytes, and neither splits
-  // across universes. A disabled strip may share its universe tail with other lights.
-  const muted = patch.rows
-    .filter((row) => !row.fixture.enabled && (row.custom || row.fixture.profile === 'head'))
-    .map((row) => {
-      const end = (row.endUniverse - 1) * 512 + row.endChannel;
-      return { start: end - row.channels, end };
-    });
-  for (let frame = 0; frame < frames; frame++) {
-    const actual = file.frame(frame),
-      packet = readPacket(frame);
-    const view = new DataView(packet.buffer, packet.byteOffset, packet.length);
-    for (let j = 0; j < view.getUint16(4); j++) {
-      const record = 8 + 514 * j,
-        offset = (view.getUint16(record) - 1) * 512;
-      studio.set(packet.subarray(record + 2, record + 2 + Math.min(512, channels - offset)), offset);
-    }
-    for (const span of muted) studio.fill(0, span.start, span.end);
-    let changed = false;
-    for (let k = 0; k < channels; k++) {
-      if (actual[k] === studio[k]) continue;
-      changed = true;
-      if (!seen[k]) {
-        seen[k] = 1;
-        result.mismatchedChannels++;
+  const { size, readPacket, patch, destroy } = capture(req, progress);
+  try {
+    const { frames, channels, stepMs } = size;
+    if (file.frames !== frames || file.channels !== channels || file.stepMs !== stepMs)
+      throw Error('The frame count, channel count and step must match the Studio interval.');
+    const result: FseqComparison = {
+      frames,
+      channels,
+      stepMs,
+      mismatchedFrames: 0,
+      mismatchedChannels: 0,
+      changedValues: 0,
+      maxDelta: 0,
+    };
+    const seen = new Uint8Array(channels),
+      studio = new Uint8Array(channels);
+    // Only disabled motion/custom fixtures can retain pose bytes, and neither splits
+    // across universes. A disabled strip may share its universe tail with other lights.
+    const muted = patch.rows
+      .filter((row) => !row.fixture.enabled && (row.custom || row.fixture.profile === 'head'))
+      .map((row) => {
+        const end = (row.endUniverse - 1) * 512 + row.endChannel;
+        return { start: end - row.channels, end };
+      });
+    for (let frame = 0; frame < frames; frame++) {
+      const actual = file.frame(frame),
+        packet = readPacket(frame);
+      const view = new DataView(packet.buffer, packet.byteOffset, packet.length);
+      for (let j = 0; j < view.getUint16(4); j++) {
+        const record = 8 + 514 * j,
+          offset = (view.getUint16(record) - 1) * 512;
+        studio.set(packet.subarray(record + 2, record + 2 + Math.min(512, channels - offset)), offset);
       }
-      result.changedValues++;
-      result.maxDelta = Math.max(result.maxDelta, Math.abs(actual[k] - studio[k]));
-      result.first ??= { frame, channel: k + 1, studio: studio[k], file: actual[k] };
+      for (const span of muted) studio.fill(0, span.start, span.end);
+      let changed = false;
+      for (let k = 0; k < channels; k++) {
+        if (actual[k] === studio[k]) continue;
+        changed = true;
+        if (!seen[k]) {
+          seen[k] = 1;
+          result.mismatchedChannels++;
+        }
+        result.changedValues++;
+        result.maxDelta = Math.max(result.maxDelta, Math.abs(actual[k] - studio[k]));
+        result.first ??= { frame, channel: k + 1, studio: studio[k], file: actual[k] };
+      }
+      if (changed) result.mismatchedFrames++;
     }
-    if (changed) result.mismatchedFrames++;
+    progress?.(1);
+    return result;
+  } finally {
+    destroy();
   }
-  progress?.(1);
-  return result;
 }

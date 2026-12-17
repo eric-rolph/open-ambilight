@@ -19,11 +19,19 @@ function layout({ frames, channels, stepMs }: Layout) {
     fail('Frame time must be 1–255 whole milliseconds.');
 }
 
+/** Optional, NUL-terminated sp field, aligned to a four-byte data offset. */
+export function fseqHeaderSize(producer?: string) {
+  if (producer === undefined) return 32;
+  if (!/^[A-Za-z0-9 .%+-]{1,150}$/.test(producer)) fail('Invalid producer label.');
+  return 32 + 4 * Math.ceil((5 + producer.length) / 4);
+}
+
 /** Allocate once, including the header, for direct render and worker transfer. */
-export function allocFseq(spec: Layout) {
+export function allocFseq(spec: Layout, producer?: string) {
   layout(spec);
   const { frames, channels, stepMs } = spec;
-  const length = 32 + frames * channels;
+  const header = fseqHeaderSize(producer);
+  const length = header + frames * channels;
   if (length > limit) fail('The rendered file exceeds 512 MiB.');
   const file = new Uint8Array(length);
   const view = new DataView(file.buffer);
@@ -33,7 +41,13 @@ export function allocFseq(spec: Layout) {
   file[18] = stepMs;
   // V2 files use an opaque identifier. Avoid timestamps, paths and show names.
   crypto.getRandomValues(file.subarray(24, 32));
-  return { file, data: file.subarray(32) };
+  if (producer) {
+    view.setUint16(4, header, true);
+    view.setUint16(32, producer.length + 5, true);
+    file.set([115, 112], 34);
+    file.set(new TextEncoder().encode(producer), 36);
+  }
+  return { file, data: file.subarray(header) };
 }
 
 /** Full, uncompressed PSEQ v2.0. The header is aligned, the frame width is exact. */
