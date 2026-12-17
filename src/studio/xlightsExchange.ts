@@ -202,11 +202,12 @@ export const xlightsScope = 'xLights frame grid, timing tracks and marks, model 
 // Match regular timing tracks by name. Preserve all other elements, including
 // effect and palette databases, in order. Never serialize their content into a report.
 export function xlightsInventory(bytes: Uint8Array) {
-  const { root, tracks, duration, frame } = parse(bytes);
+  const { root, tracks, duration, frame, display, effects } = parse(bytes);
   type Row = [string, unknown];
   const rows: Row[] = [['Sequence duration and frame interval (ms)', [duration, frame]]];
   const guards: Row[] = [];
-  const marks = new Map<Element, number>();
+  const marks = new Set<Element>();
+  const separate = new Set<Element>();
   let ordinal = 0;
   for (const [name, items] of tracks) {
     for (const [i, item] of items.entries()) {
@@ -214,7 +215,7 @@ export function xlightsInventory(bytes: Uint8Array) {
       const key = 'Track ' + JSON.stringify(name) + ' / mark ' + (i + 1);
       rows.push([key, [millis(item, 'startTime'), millis(item, 'endTime')]]);
       guards.push(['Settings / ' + key + ' label', item.getAttribute('label')]);
-      marks.set(item, i + 1);
+      marks.add(item);
     }
   }
   // Skip only the three fields already checked above. Preserve the order of
@@ -227,11 +228,28 @@ export function xlightsInventory(bytes: Uint8Array) {
       .sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
     const parts: unknown[] = [el.nodeName, attrs];
     for (let c = el.firstChild; c; c = c.nextSibling) {
-      if (c.nodeType === 1) parts.push(collect(c as Element, depth + 1));
+      if (c.nodeType === 1) {
+        if (!separate.has(c as Element)) parts.push(collect(c as Element, depth + 1));
+      }
       else if (c.nodeType !== 8 && (c.nodeType !== 3 || c.nodeValue?.trim()))
         parts.push([c.nodeType, c.nodeName, c.nodeValue]);
     }
     return parts;
+  }
+  // A new timing lane must not claim unrelated palette or model changes.
+  // Keep non-timing ordinals stable when inserting lanes ahead of models.
+  for (const [table, part] of [[display, 'Display'], [effects, 'Effects']] as const) {
+    let index = 0;
+    const order: string[] = [];
+    for (const el of children(table, 'Element')) {
+      const name = el.getAttribute('name') ?? '';
+      const timing = el.getAttribute('type') === 'timing' && tracks.has(name);
+      const label = timing ? 'track ' + JSON.stringify(name) : 'element ' + ++index;
+      separate.add(el);
+      order.push(label);
+      guards.push(['Settings / ' + part + ' / ' + label, collect(el, 0)]);
+    }
+    guards.push(['Settings / ' + part + ' order', order]);
   }
   guards.push(['Settings / Sequence structure, effects and metadata', collect(root, 0)]);
   return { scope: xlightsScope, rows, guards };

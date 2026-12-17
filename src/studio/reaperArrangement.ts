@@ -3,6 +3,7 @@ type Tokens = (string | number)[];
 
 const trackFields = new Set(['NAME', 'TRACKID', 'VOLPAN', 'MUTESOLO', 'MAINSEND', 'AUXRECV']);
 const itemFields = new Set([
+  'TAKE', // Delimits alternate takes. The SEL token determines which one plays.
   'IGUID',
   'GUID',
   'POSITION',

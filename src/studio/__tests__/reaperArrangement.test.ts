@@ -125,3 +125,26 @@ it('compares trackless Studio exports against an expanded ruler without adding g
   expect(result.issues).toEqual([]);
   expect(result.expected).toBe(show.cues.length);
 });
+
+it('reports guarded changes even in arrangements without markers', () => {
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const source = rpp.replace('  MARKER 1 0 "Start" 0', '');
+  const result = checkReturn(
+    createShow(),
+    'rpp',
+    encode(source),
+    encode(source.replace('TEMPO 120', 'TEMPO 121')),
+  );
+  expect(result.expected).toBe(0);
+  expect(result.issues).toHaveLength(1);
+  expect(result.issues[0]).toMatch(/tempo/i);
+});
+
+it('detects alternate take selection and master rate, ignoring item selection in the editor', () => {
+  const source = rpp
+    .replace('IGUID', 'SEL 0\n    IGUID')
+    .replace('    <SOURCE WAVE', '    TAKE SEL\n    GUID {OTHER}\n    <SOURCE WAVE');
+  expect(inventory(source.replace('SEL 0', 'SEL 1'))).toEqual(inventory(source));
+  expect(inventory(source.replace('TAKE SEL', 'TAKE'))).not.toEqual(inventory(source));
+  expect(() => inventory(source.replace('TEMPO 120', 'PLAYRATE 0.9 1\n  TEMPO 120'))).toThrow(/play rate/);
+});

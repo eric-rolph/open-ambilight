@@ -29,7 +29,7 @@ function records(data: Inventory) {
     if (map.has(key)) throw Error('Ambiguous record identities in the original export.');
     map.set(key, JSON.stringify(value));
   }
-  return map;
+  return { map, scope: data.scope };
 }
 
 export function traceEdits(
@@ -38,14 +38,11 @@ export function traceEdits(
   sent: Uint8Array,
   returned: Uint8Array,
 ): Lineage {
-  const base = read(kind, original);
-  const expected = read(kind, sent);
-  const actual = read(kind, returned);
-  if (base.scope !== expected.scope || actual.scope !== expected.scope)
+  const { map: a, scope } = records(read(kind, original));
+  const { map: b, scope: sentScope } = records(read(kind, sent));
+  const { map: c, scope: returnedScope } = records(read(kind, returned));
+  if (scope !== sentScope || returnedScope !== sentScope)
     throw Error('The original, revision and return must cover the same export type.');
-  const a = records(base),
-    b = records(expected),
-    c = records(actual);
   const counts = { retained: 0, reverted: 0, diverged: 0, external: 0 };
   const edits: Entry[] = [];
   let unchanged = 0;
@@ -76,5 +73,5 @@ export function traceEdits(
         : kind === 'rpp'
           ? 'Check audio files, MIDI, plug-ins and automation in REAPER. Only supported arrangement fields are compared.'
           : undefined;
-  return { scope: base.scope, counts, edits, unchanged, limit };
+  return { scope, counts, edits, unchanged, limit };
 }

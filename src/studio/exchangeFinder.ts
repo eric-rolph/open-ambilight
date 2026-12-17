@@ -21,7 +21,7 @@ const paths: Path[] = [
     save: 'Keep a revision with the original in a private ZIP. Compare the returned file after a reload.',
     tab: 0,
     target: 'native',
-    also: 'round trip return comparison compare revision handoff backup hash grandMA3 Vectorworks Spotlight ETC Eos Augment3d TouchDesigner REAPER Resolume Arena Avenue Wire Max',
+    also: 'round trip return comparison compare revision handoff backup hash grandMA3 Vectorworks Spotlight ETC Eos Augment3d TouchDesigner REAPER Resolume Arena Avenue Wire Max Ableton Live QLC+ xLights',
   },
   {
     title: 'Studio production',

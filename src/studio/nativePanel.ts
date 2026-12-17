@@ -1,10 +1,13 @@
 import './nativePanel.css';
+import { practiceReturn } from './nativePractice';
+import { outcomes, type Outcome } from './nativeLineage';
 import { handoffGuide, platforms, type ProjectKind } from './nativeFormats';
 import { download, esc, icon } from './ui';
 import type { Show } from './model';
 import { extension } from './fileExchange';
 import {
   compareFiles,
+  sameExchange,
   reviewReturn,
   type ReturnSet,
   fresh,
@@ -52,6 +55,28 @@ function differences(report: Comparison, returned = false) {
       <span><small>${columns[1]} </small>${value(f.after)}</span></div>`).join('');
   }).join('');
 }
+function historyView(report: ReturnSet['report']) {
+  const review = report.lineage;
+  if (!review) return report.traceWarning
+    ? `<p>Three-way check unavailable · ${esc(report.traceWarning)} The sent and returned files are compared below.</p>`
+    : '<small>Two-file comparison · no matching original export for this revision.</small>';
+  const { counts, edits } = review;
+  const total = counts.retained + counts.reverted + counts.diverged;
+  const groups = (Object.keys(outcomes) as Outcome[]).map(kind => {
+    const items = edits.filter(e => e.outcome === kind);
+    if (!items.length) return '';
+    return `<details data-result="${kind}"><summary>${outcomes[kind]} <b>${items.length}</b></summary>
+      <ul>${items.slice(0,50).map(e => `<li>${esc(e.id)}</li>`).join('')}</ul>
+      ${items.length > 50 ? '<small>First 50 shown. Save the report for the full list.</small>' : ''}</details>`;
+  }).join('');
+  return `<section class="np-history" aria-label="Three-way check">
+    <strong>${total ? counts.retained + ' of ' + total + ' revised records kept as sent' : 'No revision changes in the tracked records'}</strong>
+    <small>Original · ${esc(report.baselineFile!.name)} → Sent → Returned</small>
+    ${groups}
+    <small>${review.unchanged} unchanged · Other changes affect records left alone in the revision. ${esc(review.limit ?? '')}</small>
+  </section>`;
+}
+
 function comparisonNotes(lines: string[]) {
   const unique = new Set(lines);
   const parts: string[] = [];
@@ -134,6 +159,7 @@ function graphView(graph?: Graph, plan?: string, field?: Inventory['fields'][num
 }
 type Options = {
   preferred?: ProjectKind;
+  revision?: File;
   active: () => boolean;
   back: () => void;
   review: (file: File, resume: (copy?: File) => void) => void;
@@ -143,6 +169,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
   let preferred = options.preferred;
   let project: Awaited<ReturnType<typeof inspectProject>> | undefined;
   let input: Handoff | undefined, sent: File | undefined, proof: ReturnSet | undefined;
+  let baseline: File | undefined;
   let pending: File | undefined,
     error = '',
     summary = '',
@@ -165,12 +192,12 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
   function checkpoint() {
     const name = proof?.returned.name ?? sent?.name ?? project?.file.name;
     if (!name) return;
-    const saved = { project, input, pending, sent, proof, summary, transferNotes, changes, action, control,
+    const saved = { project, input, baseline, pending, sent, proof, summary, transferNotes, changes, action, control,
       scalar, graph, inventory, visualIndex, decimal, digest, plan, slot };
     return {
       name,
       restore() {
-        ({ project, input, pending, sent, proof, summary, transferNotes, changes, action, control,
+        ({ project, input, baseline, pending, sent, proof, summary, transferNotes, changes, action, control,
            scalar, graph, inventory, visualIndex, decimal, digest, plan, slot } = saved);
       },
     };
@@ -249,6 +276,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     });
   }
   function resetRevision() {
+    baseline = undefined;
     plan = undefined;
     slot = '';
     sent = undefined;
@@ -267,7 +295,15 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     if (project && (f || project.platform.accepts.includes(project.kind)))
       input = await handoff(show, project, f);
   }
-  function start(files: File[]) {
+  async function labelChanges(original: File, revision: File) {
+    if (project?.kind !== 'show' || extension(revision.name) !== 'xml') return;
+    try {
+      plan = maLabelPlan(new Uint8Array(await original.arrayBuffer()), new Uint8Array(await revision.arrayBuffer()));
+    } catch {
+      plan = { edits: [], blocked: 'Only exact label-only revisions can prepare console commands. Review other changes manually.' };
+    }
+  }
+  function start(files: File[], revision?: File, sample?: File) {
     replace('Reading local project…', async () => {
       project = undefined;
       graph = undefined;
@@ -283,24 +319,44 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       if (files.length === 1 && isBundle(files[0])) {
         if (files[0].size > 140 * 1024 * 1024) throw Error('Native ZIP exceeds 140 MiB.');
         const restored = await unpackProject(new Uint8Array(await files[0].arrayBuffer()));
+        baseline = restored.baseline;
         if (restored.returned) {
           proof = await reviewReturn(
             show,
             restored.sent,
             restored.backup ? [restored.backup, restored.returned] : [restored.returned],
             restored.project,
+            baseline,
           );
         } else await compareFiles(show, restored.sent, restored.sent, restored.project);
         project = restored.project;
         sent = restored.sent;
+        const source = baseline ?? (project.kind === extension(sent.name) ? project.file : undefined);
+        if (source) {
+          pending = source;
+          try {
+            input = await handoff(show, project, source);
+          } catch {
+            transferNotes.push('The original cannot be edited against the open show. You can still inspect the saved revision.');
+          }
+          await labelChanges(source, sent);
+        }
         summary = proof
           ? 'Reopened review · file hashes match. Comparison rerun from the archived files.'
-          : 'Reopened handoff · both SHA-256 hashes match the manifest.';
+          : baseline ? 'Reopened handoff · all three SHA-256 hashes match the manifest.' : 'Reopened handoff · both SHA-256 hashes match the manifest.';
         return;
       }
       const pair = await projectFiles(files);
       project = await inspectProject(pair.project);
       await link(pair.companion);
+      if (revision) {
+        const result = await compareFiles(show, project.file, revision, project);
+        sent = revision;
+        changes = result;
+        summary = 'Latest saved copy · ' + differenceCount(result.differences) + ' from the original.';
+        transferNotes = comparisonNotes(result.notes);
+        if (sample) proof = await reviewReturn(show, revision, [sample], project);
+      }
     });
   }
   function draw() {
@@ -323,6 +379,8 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
               `<option value="${kind}" ${preferred === kind ? 'selected' : ''}>${esc(app.title)} · ${kind.toUpperCase()}</option>`).join('')}
           </select>
           <div id="np-guide" aria-live="polite"></div>
+          ${sent ? '' : `<div class="fe-actions">${button('practice', 'Practice a return')}</div>
+          <small>Try a simulated REAPER handoff with this show’s cue markers. Your show stays unchanged.</small>`}
         </div>`;
     const reviewFile =
       input?.original ??
@@ -366,7 +424,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
          ${plan ? labelPanel(plan, slot) : ''}
          ${changes.issues.length ? `<details><summary>Review ${comparisonLabel(changes)}</summary><div class="np-issues">${differences(changes)}</div>${changes.issues.length > 100 ? button('diff', 'Download all differences') : ''}</details>` : ''}
          <div class="fe-actions">${button('save', 'Save revision')}${button('zip', 'Save handoff ZIP', true)}${patch ? '' : button('inspect', 'Inspect revision')}</div>
-         <p>The ZIP contains your original project and the revision. Keep the ZIP private. Review scripts and console commands offline.</p>
+         <p>The ZIP contains your original project${baseline ? ', the paired export' : ''} and the revision. Keep the ZIP private. Review scripts and console commands offline.</p>
          ${
            p.kind === 'toe'
              ? `<div class="fe-actions">${button('dat', extension(sent.name) === 'table' ? 'Save cue TSV' : 'Save .table')}${button('bridge', 'Save Text DAT')}</div>
@@ -383,10 +441,12 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         <strong>${report.differences ? comparisonLabel(report) : reviewPlot?.requiresReview ? 'Review CAD changes' : 'Compared fields match'} · ${report.expected} sent / ${report.returned} returned</strong>
         ${reviewPlot ? `<small>Scene objects · ${reviewPlot.expected} sent / ${reviewPlot.returned} returned${reviewPlot.requiresReview ? ' · Check metadata, commands and model changes below.' : ''}</small>` : ''}
         <small>${esc(report.returnedFile.name)} · ${esc(report.scope)}</small>
+        ${report.returnedFile.name === 'Practice - Simulated return.rpp' ? '<p>Practice · simulated return. Compare the cue markers and tempo below. No external editor ran.</p>' : ''}
+        ${historyView(report)}
         ${notes(comparisonNotes(report.notes).slice(0, 20))}${report.notes.length > 20 ? '<small>See the full report for additional notes.</small>' : ''}${report.identical ? '<p>Identical bytes. This could be the same file. A reload cannot be inferred.</p>' : ''}
         ${report.issues.length ? `<div class="np-issues">${differences(report, true)}</div>${report.issues.length > 50 ? '<small>Showing the first 50 differences. Save the full report to review every changed record.</small>' : ''}` : ''}
         ${report.savedProject ? `<details open><summary>Saved project · ${esc(report.savedProject.name)}</summary><code>${esc(report.savedProject.sha256)}</code><p>${report.sameProjectBytes ? 'Identical to the original project.' : 'Project bytes changed.'} Check that the export came from this copy. The comparison covers the export only.</p></details>` : ''}
-        <div class="fe-actions">${button('report', 'Save full report')}${p ? button('archive', 'Save review ZIP') : ''}</div>
+        <div class="fe-actions">${p && !patch && !['mvr', 'zip'].includes(extension(proof!.returned.name)) ? button('review-return', 'Inspect returned copy') : ''}${button('report', 'Save full report')}${p ? button('archive', 'Save review ZIP') : ''}</div>
         ${p ? '<small>Keep this ZIP private. It contains the original, revision, returned file and any paired project. Reopen it here to repeat the comparison.</small>' : ''}</div>`
       : '';
     body.innerHTML = `<div class="fe-review np">
@@ -425,6 +485,13 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     const allTypes = nativeTypes + ',.mvr,.csv,.xml,.tsv,.table,.zip';
     if (p) pick('open', allTypes, start, true);
     else {
+      if (!sent) on('practice', () => {
+        try {
+          start(...practiceReturn(show));
+        } catch (e) {
+          failure(e);
+        }
+      });
       const selector = get<HTMLSelectElement>('platform');
       const guide = () => {
         const route = preferred && handoffGuide(preferred);
@@ -502,19 +569,18 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         p.kind === 'show',
       );
       on('embedded', () => replace('Reading scene…', () => link()));
-      const editCopy = (file: File) =>
+      const editCopy = (file: File) => {
+        const origin = baseline ?? input?.original;
         options.review(file, (copy) => {
           if (!copy) return draw();
           replace('Checking the saved revision…', async () => {
             resetRevision();
-            const base = input?.original ?? (extension(copy.name) === p.kind ? p.file : file);
+            const base = origin ?? (extension(copy.name) === p.kind ? p.file : file);
             const comparison = await compareFiles(show, base, copy, p);
-            if (p.kind === 'show' && extension(copy.name) === 'xml' && input?.original)
-              plan = maLabelPlan(
-                new Uint8Array(await base.arrayBuffer()),
-                new Uint8Array(await copy.arrayBuffer()),
-              );
+            if (origin) await labelChanges(origin, copy);
             sent = copy;
+            if (extension(copy.name) !== p.kind && origin && sameExchange(origin, copy))
+              baseline = origin;
             changes = comparison;
             transferNotes = comparisonNotes(comparison.notes);
             summary =
@@ -525,7 +591,9 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
               '. Compare a fresh return.';
           });
         });
+      };
       on('review', () => editCopy(reviewFile!));
+      on('review-return', () => editCopy(proof!.returned));
       on('fresh', () =>
         replace('Preparing export…', async () => {
           resetRevision();
@@ -573,9 +641,9 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
           const draft = actions[action].prepare(control, value);
           const copy = revised(input!.original, draft.data);
           const comparison = await compareFiles(show, input!.original, copy, p);
-          if (p.kind === 'show' && extension(copy.name) === 'xml')
-            plan = maLabelPlan(new Uint8Array(await input!.original.arrayBuffer()), draft.data);
+          await labelChanges(input!.original, copy);
           sent = copy;
+          if (extension(copy.name) !== p.kind) baseline = input!.original;
           changes = comparison;
           transferNotes = comparisonNotes([...draft.notes, ...comparison.notes]);
           summary = draft.summary + ' · ' + differenceCount(comparison.differences) + ' from original.';
@@ -611,7 +679,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       }
       on('zip', () =>
         run('Packing handoff…', async () => {
-          const zip = await packageProject(p, sent!);
+          const zip = await packageProject(p, sent!, undefined, baseline);
           if (options.active()) download('Studio.native.zip', zip.slice(), 'application/zip');
         }),
       );
@@ -643,6 +711,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       p ? p.platform.accepts.map((k) => '.' + k).join(',') : types,
       (fs) => {
         replace('Checking sent file…', async () => {
+          const paired = baseline ?? input?.original;
           resetRevision();
           const f = await objectFile(fs);
           if (
@@ -652,6 +721,10 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
             throw Error('Choose a compatible sent file.');
           await compareFiles(show, f, f, p);
           sent = f;
+          if (p && paired && extension(f.name) !== p.kind && sameExchange(paired, f)) {
+            baseline = paired;
+            await labelChanges(paired, f);
+          }
           summary = 'Selected manually. Confirm this is the copy you sent.';
         });
       },
@@ -669,7 +742,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         (fs) => {
           replace('Comparing files…', async () => {
             proof = undefined;
-            proof = await reviewReturn(show, sent!, fs, p);
+            proof = await reviewReturn(show, sent!, fs, p, baseline);
           });
         },
         pair || !!backup,
@@ -685,13 +758,13 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     on('report', () => download('Studio-return.json', JSON.stringify(report, null, 2), 'application/json'));
     on('diff', () => download('Studio-revision.json', JSON.stringify(changes.issues, null, 2), 'application/json'));
   }
-  if (initial.length) start(initial);
+  if (initial.length) start(initial, options.revision);
   else draw();
-  return (files: File[], kind?: ProjectKind | null) => {
+  return (files: File[], kind?: ProjectKind | null, revision?: File) => {
     // Browsing a different filename must never discard a review already in progress.
     // Tab switches preserve the guide. A generic handoff search clears the filter.
     if (!project && !busy && kind !== undefined) preferred = kind ?? undefined;
-    if (files.length && !busy) start(files);
+    if (files.length && !busy) start(files, revision);
     else draw();
   };
 }

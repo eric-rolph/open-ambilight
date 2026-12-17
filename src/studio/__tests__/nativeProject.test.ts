@@ -46,6 +46,31 @@ it('compares native DAT and TSV cells, retaining the binary revision and its sou
   await expect(compareFiles(rig, tsv, file('corrupt.table', 'oops'), p)).rejects.toThrow();
   await expect(compareFiles(rig, tsv, file('different.xml', '<root/>'), p)).rejects.toThrow();
 });
+it('preserves the real TouchDesigner original and return across TSV and binary DAT representations', async () => {
+  const p = await inspectProject(file('Stage.toe', 'Opaque original'));
+  const original = fresh(rig, p);
+  const cells = await original.text();
+  const edited = cells.replace('First light', 'Other light');
+  const originalDat = file('Original.table', encodeTouchDat(strToU8(cells)));
+  const sentDat = file('Sent.table', encodeTouchDat(strToU8(edited)));
+  const sentText = file('Sent.tsv', edited);
+  for (const [base, sent, returned] of [
+    [original, sentText, originalDat],
+    [originalDat, sentDat, original],
+    [originalDat, sentText, original],
+    [original, sentDat, originalDat],
+  ]) {
+    const proof = await reviewReturn(rig, sent, [returned], p, base);
+    expect(proof.report.lineage!.counts.reverted).toBe(1);
+    const saved = await unpackProject(await packageProject(p, sent, proof));
+    expect(saved.baseline!.name).toBe(base.name);
+    expect(await saved.baseline!.arrayBuffer()).toEqual(await base.arrayBuffer());
+    expect(await saved.returned!.arrayBuffer()).toEqual(await returned.arrayBuffer());
+    const again = await reviewReturn(rig, saved.sent, [saved.returned!], saved.project, saved.baseline);
+    expect(again.report).toEqual(proof.report);
+  }
+});
+
 const xml = (name: string, body: string) => file(name, '<GMA3 DataVersion="2.5.1.1">' + body + '</GMA3>');
 const sequence = xml(
   'Sequence.xml',

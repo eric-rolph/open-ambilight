@@ -762,20 +762,20 @@ export function openFileExchange(
       }
     }
   }
-  async function openProjects(files: File[], preferred?: ProjectKind | null) {
+  async function openProjects(files: File[], preferred?: ProjectKind | null, revision?: File) {
     const number = advance();
     find(true);
     nativeGeneration = number;
     const current = () => active() && number === generation;
     selectTab(targets.length);
     notify();
-    if (native) return native(files, preferred);
+    if (native) return native(files, preferred, revision);
     body.textContent = 'Opening native projects…';
     try {
       const { nativePanel } = await import('./nativePanel');
       if (!current()) return;
       native = nativePanel(body, s, files, {
-        preferred: preferred ?? undefined,
+        preferred: preferred ?? undefined, revision,
         active: () => active() && nativeGeneration === generation,
         back: () => {
           render(lastFormat);
@@ -837,7 +837,29 @@ export function openFileExchange(
         throw Error(
           'Choose a Studio fixture GLB. Keep the stage reference and enable Custom Properties when exporting in Blender.',
         );
-      if (typeof r !== 'string') return present(r, f, practiceFile);
+      if (typeof r !== 'string') {
+        // Keep the exact bytes of the last saved copy, including custom timing,
+        // WAV relinks and clip edits. Preparing again would discard those edits.
+        const kind = projectKindFor(f.name);
+        if (!kind || !['als', 'xsq', 'qxw', 'rpp', 'esf3d', 'avc'].includes(kind))
+          return present(r, f, practiceFile);
+        let copy: File | undefined;
+        const capture: typeof save = (name, data, mime) => {
+          save(name, data, mime);
+          if (extension(name) === kind) {
+            copy = new File([data], name, { type: mime });
+            const link = get('handoff');
+            if (link) link.textContent = 'Check saved copy';
+          }
+        };
+        present(r, f, practiceFile, 0, undefined, capture);
+        const head = body.querySelector('.fe-headline, .vj-head');
+        if (head) {
+          head.insertAdjacentHTML('beforeend', choice('handoff','Repeat2','Native review'));
+          on('handoff', () => void openProjects([f], kind, copy));
+        }
+        return;
+      }
       if (r === 'csv') {
         const fixtures = importCsv(await f.text());
         if (!active() || number !== generation) return;

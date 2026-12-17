@@ -168,3 +168,20 @@ dialog.file-exchange .np {
     overflow-wrap: anywhere;
   }
 }
+
+dialog.file-exchange .np .np-history {
+  display: grid;
+  gap: 6px;
+  padding-block: 10px;
+  border-block: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  & details { margin: 0; background: var(--well); }
+  & summary { cursor: pointer; padding-block: 5px; color: var(--text); }
+  & [data-result=retained] summary { color: var(--cyan); }
+  & [data-result=diverged] summary, & [data-result=reverted] summary { color: #ffd08e; }
+  & summary b { float: right; margin-inline: 10px; }
+  & ul { margin: 0; padding-left: 20px; max-height: 11rem; overflow-y: auto; }
+  & li { padding: 4px 2px; }
+}

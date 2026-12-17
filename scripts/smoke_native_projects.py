@@ -93,7 +93,8 @@ def run(page, base):
     archive, raw = save("np-zip")
     assert archive.endswith(".native.zip")
     with ZipFile(BytesIO(raw)) as files:
-        assert set(files.namelist()) == {"handoff.json", "Read me.txt", "original.show", "studio.xml"}
+        assert set(files.namelist()) == {"handoff.json", "Read me.txt", "original.show", "studio.xml", "baseline.xml"}
+        assert files.read("baseline.xml") == xml
         assert files.read("original.show") == source and files.read("studio.xml") == revised
         manifest = json.loads(files.read("handoff.json"))
         assert manifest["source"] == stamp(project["name"], source)
@@ -110,7 +111,7 @@ def run(page, base):
     expect(q("#np-status")).to_contain_text("SHA-256")
     expect(q("#np-returned")).to_have_count(0)
     load("np-open", upload(archive, raw))
-    expect(q(".np-ready")).to_contain_text("both SHA-256 hashes match")
+    expect(q(".np-ready")).to_contain_text("all three SHA-256 hashes match")
     assert save("np-save") == (revised_name, revised)
     load("np-returned", upload("Same.xml", revised))
     expect(q(".np-result")).to_contain_text("Identical bytes")
@@ -132,6 +133,10 @@ def run(page, base):
     assert report["returnedFile"] == stamp("Changed.xml", changed)
     assert report["differences"] == len(report["issues"]) == 1 and not report["identical"]
     assert all(part in report["issues"][0] for part in ("Side", "Back"))
+    expect(q(".np-history")).to_contain_text("2 of 3 revised records kept as sent")
+    expect(q('.np-history [data-result="diverged"]')).to_contain_text("Cue 1")
+    assert report['lineage']['counts'] == dict(diverged=1, reverted=0, external=0, retained=2)
+    assert report['baselineFile'] == stamp('Three cues.xml', xml)
     assert "null" in report["issues"][0] and "null" not in q("#np-comparison .np-issues").inner_text()
     saved = upload("Saved.show", source + b"saved")
     load("np-returned", saved, upload("Changed.xml", changed))
@@ -145,6 +150,8 @@ def run(page, base):
     expect(q(".np-ready")).to_contain_text("Comparison rerun")
     expect(q(".np-mismatch")).to_contain_text("Cue 1")
     expected_report = json.loads(save("np-report")[1])
+    assert expected_report["lineage"] == report["lineage"]
+    assert expected_report["baselineFile"] == report["baselineFile"]
     assert expected_report["savedProject"] == stamp("Saved.show", saved["buffer"])
     responsive()
     # Browsing formats and returning must not drop the revision or compare it to a stale return.
@@ -195,6 +202,12 @@ def run(page, base):
     q("#np-slot").fill("9001")
     expect(q("#np-preview")).to_contain_text('Label Sequence 9001 Cue 1 "First light"')
     lines = save("np-labels")[1].decode().splitlines()
+    project_name, packed = save("np-zip")
+    load("np-open", upload(project_name, packed))
+    expect(q("#np-prepare")).to_be_enabled()
+    expect(q("#np-labels")).to_be_disabled()
+    q("#np-slot").fill("9001")
+    assert save("np-labels")[1].decode().splitlines() == lines
     assert lines == [f'Label Sequence 9001 Cue {i} "{name}"' for i, name in enumerate(names, 1)]
     responsive()
 

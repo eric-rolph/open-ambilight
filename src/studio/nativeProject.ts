@@ -113,11 +113,16 @@ function checkType(f: File) {
   bound(f, limits[k]);
   return k;
 }
+const tableType = (kind: string) => kind === 'tsv' || kind === 'table';
+export function sameExchange(a: File, b: File) {
+  return key(a) === key(b) || (tableType(key(a)) && tableType(key(b)));
+}
+
 export async function compareFiles(show: Show, sent: File, returned: File, project?: Project) {
   const kind = checkType(sent);
   const other = checkType(returned);
-  const crossTable = (kind === 'tsv' && other === 'table') || (kind === 'table' && other === 'tsv');
-  if (other !== kind && !crossTable) throw Error('Both files must use the same format.');
+  const crossTable = kind !== other;
+  if (!sameExchange(sent, returned)) throw Error('Both files must use the same format.');
   if (project && !project.platform.accepts.includes(kind))
     throw Error('The files do not belong to this project type.');
   const a = new Uint8Array(await sent.arrayBuffer()),
@@ -167,20 +172,22 @@ export async function reviewReturn(show: Show, sent: File, files: File[], p?: Pr
   const returned = await objectFile(files.filter((f) => f !== backupFile));
   const report: ReturnSet['report'] = await compareFiles(show, sent, returned, p);
   const baseline = p && p.kind === key(sent) ? p.file : companion;
-  if (baseline && p && key(baseline) === key(sent) && key(sent) === key(returned)) {
+  if (baseline && p && sameExchange(baseline, sent)) {
     checkType(baseline);
     const bytes = new Uint8Array(await baseline.arrayBuffer());
     report.baselineFile = await stamp(baseline, bytes);
     try {
-      report.lineage = traceEdits(key(sent), bytes, new Uint8Array(await sent.arrayBuffer()),
-        new Uint8Array(await returned.arrayBuffer()));
+      const cells = (f: File, data: Uint8Array) => key(f) === 'table' ? decodeTouchDat(data) : data;
+      report.lineage = traceEdits(tableType(key(sent)) ? 'tsv' : key(sent), cells(baseline, bytes),
+        cells(sent, new Uint8Array(await sent.arrayBuffer())),
+        cells(returned, new Uint8Array(await returned.arrayBuffer())));
     } catch (e) {
       report.traceWarning = e instanceof Error ? e.message : 'Check the original export.';
     }
   }
   return {
     returned,
-    baseline: baseline && p && key(sent) !== p.kind && key(baseline) === key(sent) ? baseline : undefined,
+    baseline: baseline && p && key(sent) !== p.kind && sameExchange(baseline, sent) ? baseline : undefined,
     backup,
     report: backup
       ? {
@@ -390,7 +397,10 @@ export async function packageProject(p: Project, sent: File, proof?: ReturnSet, 
   const k = checkType(sent);
   if (!p.platform.accepts.includes(k)) throw Error('Incompatible handoff format.');
   const baseline = k !== p.kind ? proof?.baseline ?? companion : undefined;
-  if (baseline && checkType(baseline) !== k) throw Error('Check the original export type.');
+  if (baseline) {
+    checkType(baseline);
+    if (!sameExchange(baseline, sent)) throw Error('Check the original export type.');
+  }
   if (p.file.size + sent.size + (baseline?.size ?? 0) + (proof?.returned.size ?? 0) + (proof?.backup?.file.size ?? 0) > maximum)
     throw Error('Over 128 MiB together. Keep the original and download the revision separately.');
   const original = new Uint8Array(await p.file.arrayBuffer()),
@@ -398,7 +408,7 @@ export async function packageProject(p: Project, sent: File, proof?: ReturnSet, 
   if ((await digest(original)) !== p.source.sha256) throw Error('The native file changed. Start again.');
   const files: Record<string, Uint8Array> = { ['original.' + p.kind]: original, ['studio.' + k]: data };
   const baseData = baseline ? new Uint8Array(await baseline.arrayBuffer()) : undefined;
-  if (baseData) files['baseline.' + k] = baseData;
+  if (baseline && baseData) files['baseline.' + key(baseline)] = baseData;
   const meta = {
     baseline: baseline && baseData ? await stamp(baseline, baseData) : undefined,
     format: baseline ? (proof ? 'open-ambilight.native/4' : 'open-ambilight.native/3') : proof ? 'open-ambilight.native/2' : 'open-ambilight.native/1',
@@ -491,8 +501,10 @@ export function unpackProject(bytes: Uint8Array) {
       if (!project.platform.accepts.includes(checkType(sent)))
         throw Error('Incompatible project and revision.');
       const baseline = hasBaseline ? await restore('baseline', meta.baseline) : undefined;
-      if (baseline && (checkType(baseline) !== key(sent) || key(sent) === project.kind))
-        throw Error('Incompatible original export.');
+      if (baseline) {
+        checkType(baseline);
+        if (!sameExchange(baseline, sent) || key(sent) === project.kind) throw Error('Incompatible original export.');
+      }
       if (file.size + sent.size + (baseline?.size ?? 0) > maximum) throw Error('Native handoff exceeds 128 MiB.');
       function verifyText(name: string, expected: Uint8Array) {
         const data = files[name];
@@ -506,10 +518,9 @@ export function unpackProject(bytes: Uint8Array) {
       const returned = archive ? await restore('returned', meta.returned) : undefined;
       const backup = meta.backup ? await restore('backup', meta.backup) : undefined;
       if (returned) {
-        const a = checkType(sent),
-          b = checkType(returned);
-        if (a !== b && !(['table', 'tsv'].includes(a) && ['table', 'tsv'].includes(b)))
-          throw Error('Incompatible return format.');
+        const a = checkType(sent);
+        checkType(returned);
+        if (!sameExchange(sent, returned)) throw Error('Incompatible return format.');
         if (backup && (extension(backup.name) !== project.kind || a === project.kind))
           throw Error('Incompatible saved project.');
         if (file.size + sent.size + (baseline?.size ?? 0) + returned.size + (backup?.size ?? 0) > maximum)

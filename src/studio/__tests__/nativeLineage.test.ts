@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { practiceReturn } from '../nativePractice';
 import { traceEdits } from '../nativeLineage';
 import {
   compareFiles,
@@ -19,6 +20,17 @@ import { checkReturn } from '../nativeReturn';
 const file = (name: string, body: string | Uint8Array) =>
   new File([typeof body === 'string' ? body : body.slice()], name);
 const rig = createShow('theatre');
+
+it('practises a real comparison without changing the source timeline or assuming a minimum cue count', async () => {
+  for (const show of [rig, { ...rig, cues: rig.cues.slice(0, 1) }]) {
+    const before = JSON.stringify(show);
+    const [[original], sent, returned] = practiceReturn(show);
+    const { report } = await reviewReturn(show, sent, [returned], await inspectProject(original));
+    const edits = show === rig ? 1 : 0;
+    expect(report.lineage!.counts).toEqual({ external: 1, retained: edits, reverted: edits, diverged: 0 });
+    expect(JSON.stringify(show)).toBe(before);
+  }
+});
 const sequence = (names: string[]) =>
   strToU8(
     '<GMA3 DataVersion="2.5.1.1"><Sequence Name="Three">' +
@@ -136,6 +148,7 @@ describe('Three-way native revision history', () => {
     const proof = await reviewReturn(rig, copy, [changed], p);
     expect(proof.report.issues).toHaveLength(1);
     expect(proof.report.lineage!.counts.retained).toBeGreaterThan(0);
+    expect(proof.report.lineage!.counts).toMatchObject({ external: 1, diverged: 0 });
     expect(JSON.stringify(proof.report)).not.toContain('private');
     const back = await unpackProject(await packageProject(p, copy, proof));
     expect(await back.project.file.text()).toBe(template);
