@@ -71,6 +71,7 @@ import { fieldKept, cueKeys, layerKeys, recordEdits } from './programFields';
 export type Step = {
   pickups?: Pickup[];
   sectionPixelTracks?: number;
+  sectionWall?: number[];
   freezePreview?: boolean;
   executor?: number;
   executorStep?: number;

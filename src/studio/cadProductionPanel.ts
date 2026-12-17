@@ -89,7 +89,7 @@ export const productionControls = `<details id="mi-production" hidden>
   <div id="mi-ready" role="status"></div>
   <details id="mi-originals" hidden>
     <summary></summary>
-    <small>These cues keep their original lighting through future drafts in this review, even when the current score leaves them unchanged.</small>
+    <small>These cues keep their original lighting and video through future drafts in this review, even when the current score leaves them unchanged.</small>
     <ul id="mi-held-cues"></ul>
   </details>
   <div id="mi-scoreboard" hidden>
@@ -104,7 +104,7 @@ export const productionControls = `<details id="mi-production" hidden>
 </details>`;
 
 export const scoreChoice = `<div id="mi-look" hidden>
-  <div class="mi-title"><label><input type="checkbox" id="mi-keep"> Keep original lighting for this cue</label><span id="mi-kept"></span></div>
+  <div class="mi-title"><label><input type="checkbox" id="mi-keep"> <span id="mi-keep-label">Keep original lighting for this cue</span></label><span id="mi-kept"></span></div>
   <details><summary id="mi-diff-label"></summary><div id="mi-fields"></div></details>
 </div>`;
 
@@ -484,7 +484,8 @@ export function productionPanel(
       (count === 1 ? ' replacement' : ' replacements') +
       ' · ' +
       n +
-      (n === 1 ? ' cue rescored' : ' cues rescored');
+      (n === 1 ? ' cue rescored' : ' cues rescored') +
+      (review.wall ? ' · ' + changes.filter(change => change.type === 'wall').length + ' wall shot changes' : '');
     find('badge').textContent = label;
     status.className = 'mi-verified';
     status.textContent =
@@ -538,7 +539,7 @@ export function productionPanel(
         b.type = 'button';
         const n = callNumber(cue, i);
         const state = held.has(i)
-          ? 'Original lighting'
+          ? review!.wall?.affected.includes(i) ? 'Original lighting and wall' : 'Original lighting'
           : review!.changed.has(i)
             ? 'Rescored'
             : 'Unchanged score';
@@ -616,12 +617,14 @@ export function productionPanel(
     ribbon.children[index]?.setAttribute('aria-current', 'true');
     if (!review.changed.has(index)) return;
     look.hidden = false;
+    find('keep-label').textContent = review.wall?.affected.includes(index)
+      ? 'Keep original lighting and wall for this cue' : 'Keep original lighting for this cue';
     keep.checked = held.has(index);
     const retained = review.retained.find((r) => r.index === index);
     find('kept').textContent = retained?.fields
       ? retained.fields + ' protected fields retained'
       : 'Timing retained';
-    const edits = changes
+    const edits = (keep.checked && review.wall ? review.changes : changes)
       .filter((c) => c.cue === index)
       .flatMap((c) => c.fields)
       .filter((f) => !f.label.startsWith('Mark · '));
@@ -915,7 +918,8 @@ export function productionPanel(
       );
     },
     get hasChanges() {
-      return !!review && !!(choices.size || review.changed.size > held.size);
+      return !!review && !!(choices.size || review.changed.size > held.size ||
+        (review.wall && changes.some(change => change.type === 'wall')));
     },
     update(enabled: boolean, source?: Show) {
       root.hidden = !enabled;

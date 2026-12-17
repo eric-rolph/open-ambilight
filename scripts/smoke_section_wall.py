@@ -218,6 +218,19 @@ def run(page, base, model, evidence):
     expect(parts.first).to_contain_text('Follow')
     expect(style).to_have_value('chrome')
     expect(wall).to_have_value('crown')
+    # Entirely explicit scope. Leave the non-targeted grooves as-is even
+    # if the model invents an accompaniment for them.
+    q('#ss-reset').click()
+    parts.nth(2).click()
+    q('#ss-scope').select_option('pick')
+    selections = q('#ss-targets button')
+    expect(selections.nth(2)).to_be_disabled()
+    for i in [0, 5, 10, 15]:
+        selections.nth(i).click()
+    q('#ss-fill').click()
+    expect(parts.nth(3)).to_contain_text('Keep')
+    expect(parts.first).to_contain_text('Velvet')
+    expect(parts.nth(5)).to_contain_text('Contrast')
     if model:
         q('#ss-brief').fill('Open with intimate Velvet lighting and a Silk wall. Give every drop Embers '
                             'lighting and a Vault wall. Close in Velvet with Silk.')
@@ -233,11 +246,62 @@ def run(page, base, model, evidence):
         expect(style).to_have_value('chrome')
         expect(wall).to_have_value('crown')
         parts.first.click()
-        assert reply['styles'][0] != 'keep' and reply['wall'][0] != 'keep'
+        for i in (0, 15):
+            assert (reply['styles'][i], reply['wall'][i]) == ('velvet', 'silk'), (i,reply)
+        for i in (5, 10):
+            assert (reply['styles'][i], reply['wall'][i]) == ('inferno', 'vault'), (i,reply)
+        for i in (1,3,4,6,7,8,9,11,12,13,14):
+            expect(parts.nth(i).locator('strong')).to_have_text('Keep')
         expect(style).to_have_value(reply['styles'][0])
         expect(wall).to_have_value(reply['wall'][0])
         expect(q('#ss-wall-author')).to_have_text('AI suggestion')
         capture('model')
+        q('#ss-stage').click()
+        model_text = q('#sa-lines').input_value()
+        assert 'rescore sections' in model_text and len(model_text) <= 240
+        if not q('#sa-name').is_visible():
+            q('#sa-versions').click()
+        q('#sa-name').fill('Director pass')
+        q('#sa-keep').click()
+        expect(q('#sa-saved [data-load]')).to_have_count(2)
+        if not q('#sa-send').is_visible():
+            q('#sa-handoff summary').click()
+        director = export('#sa-send', 'director.versions.json')
+        assert {v['name']:v['draft']['text'] for v in director['versions']} == {
+            'First drop': lines, 'Director pass': model_text}
+        q('#sa-versions').click()
+        step.click()
+        expect(parts.nth(3).locator('strong')).to_have_text('Keep')
+        parts.nth(2).click()
+        expect(wall).to_have_value('crown')
+        q('#ss-close').click()
+        # Commit the actual response, check the resulting show and reverse it.
+        # Reopen the reviewed operator version on the restored project.
+        ai_show = apply(original, 'scoped-model')
+        assert ai_show['fixtures'] == original['fixtures']
+        changed = [i+1 for i,(a,b) in enumerate(zip(original['cues'],ai_show['cues'])) if a!=b]
+        print('Applied model and pinned cues', changed, flush=True)
+        assert changed == [1, 2, 7, 12, 23, 30, 31, 32], changed
+        assert ai_show['cues'][6]['scoreOrigin']['author'] == 'operator'
+        assert all(ai_show['cues'][i-1]['scoreOrigin']['author'] == 'model' for i in changed if i!=7)
+        shots = ai_show['wallScore']['score']['scenes']
+        for cue_id, look in [(1,6),(7,15),(8,13),(12,13),(23,13),(30,6)]:
+            at = ai_show['cues'][cue_id-1]['time']
+            cut = next(s for s in reversed(shots) if s['time'] <= at)
+            assert cut['look'] == look, (cue_id,cut)
+        reopen(ai_show)
+        reopen(original)
+        page.keyboard.press('Control+k')
+        receive(director)
+        expect(q('#sa-transfer-status')).to_contain_text('All versions already match')
+        expect(q('#sa-saved [data-load]')).to_have_count(2)
+        q('#sa-saved [data-load]').filter(has_text='Director pass').click()
+        expect(q('#sa-lines')).to_have_value(model_text)
+        if not q('#sa-saved [data-load]').first.is_visible():
+            q('#sa-versions').click()
+        q('#sa-saved [data-load]').filter(has_text='First drop').click()
+        expect(q('#sa-lines')).to_have_value(lines)
+        step.click()
     q('#ss-keep').click()
     expect(q('#ss-stage')).to_be_disabled()
     parts.nth(2).click()

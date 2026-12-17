@@ -362,7 +362,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   const stageView = () => {
     if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '1';
   };
-  let parked: { show: Show; time: number; frame: import('./engine').Frame } | undefined;
+  let parked: { show: Show; time: number; frame: import('./engine').Frame; wallMusic?: Preview['music'] } | undefined;
   let previewWallShot = false;
   function audition(slot?: number, step?: number) {
     previewWallShot=false;
@@ -901,7 +901,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
         outputs.close();
         requestedSlot = requestedStep = undefined;
         seekOutput(true, time);
-        if (playback) parked = { show: visible, time: at, frame: playback.after };
+        if (playback) parked = { show: visible, time: at, frame: playback.after, wallMusic: playback.wallMusic };
         else audition();
       },
     });
@@ -949,7 +949,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
         seek(t, playback, originalLeft) {
           if (!lines.isConnected || !dialog.open || plan!==reference) return;
           seekOutput(!!reference,t);
-          if (playback && originalLeft) parked={ show:visible,time:at,frame:playback.before };
+          if (playback && originalLeft) parked={ show:visible,time:at,frame:playback.before,wallMusic:playback.wallMusic };
           else if (!playback) audition();
         },
       });
@@ -1527,7 +1527,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
         const text = [previous.trimEnd(),line].filter(Boolean).join('\n');
         const checked = planSteps(pos,text);
         confirmColor(base,checked.show,cue,palette);
-        return { show:checked.show, stage(time,frame) {
+        return { show:checked.show, stage(time,frame,wallMusic) {
           current();
           const first=cue-1;
           setDraft(text,undefined,{prompt:'',scope:{label:'Audition colors',ids:[first]},first,
@@ -1536,7 +1536,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
           previewPlan(checked);
           if (plan===checked) {
             seekOutput(true,time);
-            parked={ show:visible, time:at, frame };
+            parked={ show:visible, time:at, frame, wallMusic };
           }
         }};
       },
@@ -1934,10 +1934,11 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       at,
       index,
       camera: camera.value,
-      fixture: inspected ? inspected.fixture-1 : (previewWallShot || /^wall\s/i.test(plan?.steps.at(-1)?.line ?? '')) ? -1 :
+      fixture: inspected ? inspected.fixture-1 : (previewWallShot || plan?.steps.at(-1)?.sectionWall || /^wall\s/i.test(plan?.steps.at(-1)?.line ?? '')) ? -1 :
         proposed ? plan!.position.fixture : pos.fixture,
       inspectedCell: inspected?.cell,
       inspectedFrame: inspected && !playing ? explanation.frame(visible,at) : parked?.frame,
+      music: inspected ? undefined : parked?.wallMusic,
       running: playing,
       executor,
       executorStep,

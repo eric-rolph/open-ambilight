@@ -3,7 +3,7 @@ dialog#section-desk {
   --hint: #b3b5cb;
   --primary: #bea6ff;
   --edge: #3a3b50;
-  width: min(828px, 96vw);
+  width: min(900px, 96vw);
   max-width: 96vw;
   max-height: 94dvh;
   overflow: hidden;
@@ -127,6 +127,45 @@ dialog#section-desk {
   & .ss-intro {
     gap: 20px;
   }
+  & .ss-scope {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    min-width: 0;
+    margin: 0;
+    gap: 10px;
+  }
+  & .ss-scope select {
+    width: min(204px, 52vw);
+  }
+  & #ss-targets:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 12px 0 0;
+  }
+  & #ss-targets button {
+    min-height: 29px;
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+  & #ss-targets button[aria-pressed='true'] {
+    color: #a2f9f0;
+    background: #173433;
+    border-color: #62cfbf;
+  }
+  & .ss-intro .ss-tools {
+    flex-shrink: 0;
+    justify-content: flex-end;
+  }
+  & .ss-link:not([hidden]) {
+    display: inline-flex;
+    gap: 6px;
+    margin: 0 6px 0 0;
+    align-items: center;
+    cursor: pointer;
+    white-space: nowrap;
+  }
   & .ss-ai {
     margin-top: 14px;
     border-top: 1px solid var(--edge);
@@ -169,7 +208,7 @@ dialog#section-desk {
     gap: 18px;
   }
   & #ss-parts {
-    max-height: clamp(396px, 48vh, 495px);
+    max-height: clamp(396px, 62vh, 590px);
     padding: 3px;
     overflow: auto;
     scrollbar-width: thin;
@@ -212,6 +251,34 @@ dialog#section-desk {
     color: #cbb5ff;
     font-size: 12px;
     font-weight: 550;
+    text-align: right;
+    max-width: 145px;
+    white-space: normal;
+  }
+  & #ss-parts strong small {
+    color: #8eece1;
+    font-weight: 475;
+  }
+  & .ss-still {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-top: 9px;
+  }
+  & #ss-image {
+    width: 38%;
+    background: #0b0c12;
+    border: 1px solid var(--edge);
+    border-radius: 4px;
+  }
+  & .ss-still b {
+    font-size: 12px;
+    font-weight: 570;
+    font-variant-numeric: tabular-nums;
+  }
+  & .ss-still small {
+    display: block;
+    font-size: 11px;
   }
   & .ss-edit {
     display: block;
@@ -242,14 +309,16 @@ dialog#section-desk {
     min-height: 25px;
     margin: 0;
   }
-  & .ss-options input {
+  & .ss-options input,
+  & .ss-link input {
     appearance: auto;
     accent-color: var(--primary);
     width: 15px;
     height: 15px;
     margin: 0;
   }
-  & #ss-author {
+  & #ss-author,
+  & #ss-wall-author {
     color: #8eece1;
     font-weight: 450;
     float: right;
@@ -320,6 +389,13 @@ dialog#section-desk {
     & .ss-intro {
       flex-wrap: wrap;
       gap: 9px;
+    }
+    & .ss-intro .ss-tools {
+      flex-shrink: 1;
+      justify-content: flex-start;
+    }
+    & #ss-parts strong {
+      max-width: 92px;
     }
     & .ss-grid {
       grid-template-columns: minmax(0, 1fr);

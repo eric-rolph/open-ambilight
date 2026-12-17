@@ -156,7 +156,7 @@ export function readProductionSettings(data: Settings, revision: ReturnType<type
   const held = new Set(originalLooks);
   check(held.size === originalLooks.length && originalLooks.every((id) => ids.has(id)));
   if (sections !== null) {
-    check(!style && expandSections(sections, show.cues.length).some((s) => s !== 'keep'));
+    check(!style && (expandSections(sections, show.cues.length).some((s) => s !== 'keep') || sections.some(p => p.wall)));
   }
   check(modes.size || style || sections || held.size || data.wall);
   // Rebuild from the original, authenticated drawing pair. A review contains

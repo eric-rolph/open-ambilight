@@ -1,4 +1,5 @@
-import { alignedMusic, followPickups, sectionCommand, type Passage } from './sectionScore';
+import { alignedMusic, followPickups, sectionCommand, sectionData, sectionMusic, type Passage } from './sectionScore';
+import { scoreWall, sectionScreen } from './sectionWall';
 import { applyAimHolds, assertWidthsKept } from './cadAimHold';
 import { routedReplacements, rehearsalIds, spareIds, type CadAdaptation } from './cadAdapt';
 import { validateShow, type Show } from './model';
@@ -102,10 +103,15 @@ export function prepareProduction(
   const plan = line
     ? buildPlan(design, { cue: 0, layer: 0, fixture: -1 }, line, sections ? map : music, 'cad-score-v1')
     : undefined;
-  const show = plan ? { ...equipment, cues: plan.show.cues } : equipment;
+  // The worker may audition muted replacements but only programming is
+  // transferred. Store the musical evidence for recomputing rejected cues.
+  const wall = sections && plan?.steps[0].sectionWall ?
+    { parts: sections, rows: sectionData(design, sections, sectionMusic(design, map)), affected:plan.steps[0].sectionWall } : undefined;
+  const show = plan ? { ...equipment, cues: plan.show.cues,
+    ...(wall ? { wallScore: plan.show.wallScore } : {}) } : equipment;
   if (plan) assertWidthsKept(show, adaptations);
   const proof = assertProgramKept(equipment.cues, show.cues, equipment.duration, show.duration);
-  const changed = new Set<number>();
+  const changed = new Set<number>(wall?.affected);
   for (const [i, cue] of show.cues.entries()) {
     const old = equipment.cues[i];
     if (old.id !== cue.id || old.time !== cue.time) throw Error('A score cannot change the cue timeline.');
@@ -131,6 +137,7 @@ export function prepareProduction(
     tracking: proof.tracking,
     changes: plan?.changes ?? [],
     pickups: plan?.steps[0].pickups ?? [],
+    wall,
   };
 }
 
@@ -142,7 +149,16 @@ export function chooseProductionCues(review: ProductionReview, keep: ReadonlySet
     if (!review.changed.has(index)) throw Error('Choose a cue from the current score.');
   const cues = review.show.cues.map((cue, i) => (keep.has(i) ? review.equipment.cues[i] : cue));
   followPickups(cues, review.pickups.filter(p => keep.has(p.target) && !keep.has(p.source)));
-  const show = validateShow({ ...review.show, cues });
+  const next = { ...review.show, cues };
+  if (review.wall) {
+    if (review.equipment.wallScore) next.wallScore = review.equipment.wallScore;
+    else delete next.wallScore;
+    const result = scoreWall(next, review.wall.parts, review.wall.rows, keep, sectionScreen(review.equipment).locked);
+    const expected = review.wall.affected.filter(i => !keep.has(i));
+    if (expected.length !== result.affected.length || expected.some((i,k) => result.affected[k] !== i))
+      throw Error('That cue shares a protected video transition. Split the passage in Video wall first.');
+  }
+  const show = validateShow(next);
   assertProgramKept(review.equipment.cues, cues, review.equipment.duration, show.duration);
   serializeTourShow(show);
   return show;
@@ -151,6 +167,7 @@ export function chooseProductionCues(review: ProductionReview, keep: ReadonlySet
 // Keep excluded edits visible while showing the actual revised pickup colors
 // for cues still in the draft. The mark inspector handles timing independently.
 export function productionChanges(review: ProductionReview, proposed: Show) {
+  if (review.wall && proposed !== review.show) return changes(review.equipment, proposed);
   const affected = review.pickups.filter(({source}) =>
     proposed.cues[source] !== review.show.cues[source] && proposed.cues[source] !== review.equipment.cues[source]);
   if (!affected.length) return review.changes;

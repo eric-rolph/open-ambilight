@@ -19,7 +19,7 @@ function sameImage(a: Scene, b: Scene) {
 
 // Each range is [from, to). Build fragments against the unedited reel so two
 // neighboring instructions never inherit one another's paint or source time.
-export function spliceWall(score: Score, duration: number, ranges: Range[]) {
+export function spliceWall(score: Score, duration: number, ranges: Range[], accepted?: (from: number, to: number) => void) {
   validateWallData(score, duration);
   const ordered = [...ranges].sort((a, b) => a.from - b.from);
   for (const [i, r] of ordered.entries()) {
@@ -99,6 +99,7 @@ export function spliceWall(score: Score, duration: number, ranges: Range[]) {
       }
       if (from > rest) scenes.push(rest === shot.time ? shot : split(rest, shot));
       scenes.push(from === shot.time ? scene : split(from, scene));
+      accepted?.(from, to);
       rest = to;
       changed++;
     }

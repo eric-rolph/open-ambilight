@@ -1,4 +1,5 @@
 import { sectionPixelSurfaces, sectionPixelEligibility, scoreSectionPixels } from './sectionPixels';
+import { scoreWall, sectionScreen, wallLabel, wallTokens, wallWindow } from './sectionWall';
 import { leadOf } from './figures';
 import { alterArc } from './arcPlan';
 import { neutralArc } from './arcLook';
@@ -32,6 +33,8 @@ export type Passage = {
   author?: 'local' | 'model';
   pinned?: true;
   pixels?: true;
+  wall?: string;
+  wallAuthor?: 'local' | 'model';
 };
 export const sectionLimit = 16;
 export function isTreatment(key: unknown): key is Treatment {
@@ -77,7 +80,11 @@ export function expandSections(parts: Passage[], count: number) {
       ('author' in part && (part.style === 'keep' || !['local', 'model'].includes(part.author!))) ||
       ('pinned' in part && part.pinned !== true) ||
       ('pixels' in part && (part.pixels !== true || part.style === 'keep')) ||
-      Object.keys(part).some((k) => !['end', 'style', 'author', 'pinned', 'pixels'].includes(k))
+      ('wall' in part && (wallTokens.indexOf(part.wall!) < 1 || !!part.pixels)) ||
+      ('wallAuthor' in part && (!part.wall || !['local', 'model'].includes(part.wallAuthor!))) ||
+      Object.keys(part).some(
+        (k) => !['end', 'style', 'author', 'pinned', 'pixels', 'wall', 'wallAuthor'].includes(k),
+      )
     )
       throw Error('Use increasing section ends and a supported style or keep.');
     while (cues.length < part.end) cues.push(part.style);
@@ -100,11 +107,38 @@ export function sectionCommand(parts: Passage[], count: number) {
     )
     .join('');
   const suffix = /^0+$/.test(flags) ? '' : ' @' + flags;
-  const encode = (sep: string) =>
-    'rescore sections ' + parts.map((p) => p.end + sep + p.style).join(' ') + suffix;
-  const full = encode(' ');
-  return full.length <= 240 ? full : encode('');
+  const prefix = 'rescore sections ';
+  const full =
+    prefix +
+    parts
+      .map(
+        (p) =>
+          p.end + ' ' + p.style + (p.wall ? '/' + p.wall + (p.wallAuthor ? ':' + p.wallAuthor : '') : ''),
+      )
+      .join(' ') +
+    suffix;
+  if (full.length <= 240) return full;
+  if (!parts.some((p) => p.wall)) return prefix + parts.map((p) => p.end + p.style).join(' ') + suffix;
+  // Keep all 16 passages in one editable command even on a 512-cue show.
+  // One style ID, one wall ID and one wall attribution digit per section.
+  return (
+    prefix +
+    parts
+      .map(
+        (p) =>
+          p.end +
+          '.' +
+          styleIds.indexOf(p.style) +
+          wallTokens.indexOf(p.wall ?? 'keep').toString(36) +
+          (p.wallAuthor === 'local' ? 1 : p.wallAuthor === 'model' ? 2 : 0),
+      )
+      .join(' ') +
+    ' @' +
+    flags
+  );
 }
+
+const styleIds = ['keep', 'prism', 'nocturne', 'inferno', 'chrome', 'lagoon', 'candy', 'velvet', 'ice'];
 
 export function parseSections(line: string, count: number) {
   if (!/^rescore\s+sections\b/i.test(line)) return;
@@ -116,6 +150,16 @@ export function parseSections(line: string, count: number) {
     if (tokens.length === flags.length) {
       const compact = tokens.splice(0);
       for (const pair of compact) {
+        const dense = /^([1-9]\d{0,2})\.([0-8])([0-9a-j])([012])$/.exec(pair);
+        if (dense) {
+          const id = parseInt(dense[3], 36);
+          if (!id && dense[4] !== '0') throw Error('A held wall has no new direction.');
+          tokens.push(
+            dense[1],
+            styleIds[+dense[2]] + (id ? '/' + wallTokens[id] + ['', ':local', ':model'][+dense[4]] : ''),
+          );
+          continue;
+        }
         const match = /^([1-9]\d{0,2})([a-z]+)$/.exec(pair);
         if (!match) throw Error('Expected paired section ends and styles.');
         tokens.push(match[1], match[2]);
@@ -125,11 +169,14 @@ export function parseSections(line: string, count: number) {
   }
   const parts: Passage[] = [];
   for (let i = 0; i < tokens.length; i += 2) {
-    const style = tokens[i + 1];
+    const choice = /^([a-z]+)(?:\/([a-z-]+)(?::(local|model))?)?$/.exec(tokens[i + 1] ?? '');
+    const style = choice?.[1];
     if (!/^[1-9]\d{0,2}$/.test(tokens[i]) || !isTreatment(style))
       throw Error('Give each section an ending cue position and a style. Try 2 velvet 8 prism.');
     const bits = parseInt(flags[i / 2] ?? '0', 16);
     const p: Passage = { end: Number(tokens[i]), style };
+    if (choice?.[2]) p.wall = choice[2];
+    if (choice?.[3]) p.wallAuthor = choice[3] as Passage['wallAuthor'];
     if (bits & 3) p.author = bits & 1 ? 'local' : 'model';
     if (bits & 4) p.pinned = true;
     if (bits & 8) p.pixels = true;
@@ -148,8 +195,59 @@ export function assignSuggestions(
   return parts.map((p, i) => {
     if (p.pinned) return { ...p };
     const style = styles[i];
-    return style === 'keep' ? { end: p.end, style } : { ...p, style, author: source };
+    if (style !== 'keep') return { ...p, style, author: source };
+    const { pixels, author, ...rest } = p;
+    return { ...rest, style };
   });
+}
+
+export function jointSuggestions(
+  show: Show,
+  parts: Passage[],
+  rows: SectionRow[],
+  reply: unknown,
+  source: 'local' | 'model',
+) {
+  if (
+    !reply ||
+    typeof reply !== 'object' ||
+    !('styles' in reply) ||
+    !('wall' in reply) ||
+    Object.keys(reply).length !== 2 ||
+    !Array.isArray(reply.wall) ||
+    reply.wall.length !== parts.length ||
+    !Array.from(reply.wall).every((id) => typeof id === 'string' && wallTokens.includes(id))
+  )
+    throw Error('Expected one lighting and one wall choice for each section. Your draft is unchanged.');
+  const wall = reply.wall;
+  const screen = sectionScreen(show);
+  const lighting = readSectionStyles({ styles: reply.styles }, parts.length);
+  return assignSuggestions(
+    parts,
+    lighting.map((s, i) => (rows[i].editable === undefined ? 'keep' : s)),
+    source,
+  ).map((p, i): Passage => {
+    if (p.pinned || p.pixels) return p;
+    const { wall: previous, wallAuthor, ...rest } = p;
+    if (wall[i] === 'keep' || wallWindow(screen, show, rows[i]).first === undefined) return rest;
+    return { ...rest, wall: wall[i], wallAuthor: source };
+  });
+}
+
+// Freeze the request scope before sending. A model can return a complete
+// replacement array even when given explicit exceptions. The mask is never
+// saved as an operator pin or applied to the unselected passages.
+export function suggestionScope(parts: Passage[], selected: ReadonlySet<number>) {
+  const editable = parts.map((p, i) => !p.pinned && selected.has(i));
+  if (!editable.some(Boolean)) throw Error('Choose an unpinned section for suggestions.');
+  return {
+    request: parts.map((p, i): Passage => (editable[i] ? { ...p } : { ...p, pinned: true })),
+    merge(picks: Passage[]) {
+      if (parts.length !== picks.length || parts.some((p, i) => p.end !== picks[i]?.end))
+        throw Error('Section boundaries changed. Ask again on the new timeline.');
+      return parts.map((p, i) => ({ ...(editable[i] ? picks[i] : p) }));
+    },
+  };
 }
 
 // Group by recorded section identity, never by obsolete cue times alone.
@@ -281,12 +379,13 @@ export function sectionData(show: Show, parts: Passage[], map?: SongMap) {
 }
 export type SectionRow = ReturnType<typeof sectionData>[number];
 
-export function sectionContext(show: Show, parts: Passage[], map?: SongMap) {
+export function sectionContext(show: Show, parts: Passage[], map?: SongMap, together = false) {
   const rows = sectionData(show, parts, map);
   const rig = inventory(show.fixtures);
   const music = alignedMusic(show, map);
+  const screen = together ? sectionScreen(show) : undefined;
   return [
-    'Production sections v1',
+    together ? 'Production sections v2' : 'Production sections v1',
     'Sections ' + rows.length,
     'Active fixture counts by mapped capability ' + JSON.stringify(rig.counts),
     'Groups ' + rig.byGroup.map((g) => g.role + ' ' + g.units).join(', '),
@@ -301,6 +400,13 @@ export function sectionContext(show: Show, parts: Passage[], map?: SongMap) {
         String(i + 1),
         r.scenes.join('+'),
         parts[i].pinned ? 'fixed style ' + parts[i].style : '',
+        !screen
+          ? ''
+          : parts[i].pinned
+            ? 'fixed wall ' + (parts[i].wall ?? 'keep')
+            : parts[i].pixels || wallWindow(screen, show, r).first === undefined
+              ? 'wall unavailable'
+              : 'wall available',
         'cues ' + (r.first + 1) + '-' + r.end,
         +r.from.toFixed(3) + '-' + +r.to.toFixed(3) + 's',
         r.editable === undefined ? 'fully locked' : r.locked + ' locked',
@@ -351,6 +457,8 @@ export function followPickups(cues: Cue[], pickups: Pickup[]) {
 export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
   const requested = expandSections(parts, show.cues.length);
   const music = sectionMusic(show, map);
+  const rows = parts.some((p) => p.wall) ? sectionData(show, parts, music) : undefined;
+  const originalHolds = rows && sectionScreen(show).locked;
   const moments = music?.moments ?? show.cues.map(inferMoment);
   const available = activeRoles(show.fixtures);
   if (!available.length) throw Error('Enable a group of fixtures for the score first.');
@@ -397,7 +505,7 @@ export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
     }
     return next;
   });
-  if (!changed.length) throw Error('Choose a new style for at least one unlocked section.');
+  if (!changed.length && !rows) throw Error('Choose a new style for at least one unlocked section.');
   const targets = new Map<number, { layer: Layer; target: number }>();
   const pickups: Pickup[] = [];
   if (music?.hits?.length) {
@@ -450,20 +558,30 @@ export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
   // The future lead itself may have inherited a protected operator color.
   followPickups(show.cues, pickups);
   if (recolor.length) show.cues = alterArc(show, recolor, { palette: 'source' }).cues;
+  const wall = rows && scoreWall(show, parts, rows, undefined, originalHolds);
+  if (!changed.length && !wall?.changed)
+    throw Error((wall?.detail ?? '') + ' · Choose an editable wall image or lighting style.');
   const source = music?.study ? 'Four stems' : music ? 'Analyzed song' : 'Existing cue structure';
   const details = parts.map((p, i) => {
+    if (p.style === 'keep' && !p.wall) return '';
     const n = 1 + (parts[i - 1]?.end ?? 0);
     return (
       (n === p.end ? n : n + '–' + p.end) +
       ' ' +
-      (p.style === 'keep' ? 'Keep' : styles[p.style].split(' · ')[0])
+      (p.style === 'keep' ? 'Wall only' : styles[p.style].split(' · ')[0]) +
+      (p.wall
+        ? ' + ' +
+          wallLabel(p.wall) +
+          (p.wallAuthor === 'model' ? ' (AI)' : p.wallAuthor === 'local' ? ' (local)' : '')
+        : '')
     );
   });
   return {
     title: 'Score by section',
     ...(added ? { sectionPixelTracks: added } : {}),
     pickups,
-    cueIndex: changed[0],
+    ...(wall?.changed ? { sectionWall: wall.affected } : {}),
+    cueIndex: changed[0] ?? wall?.affected[0],
     detail:
       source +
       ' · ' +
@@ -471,7 +589,8 @@ export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
       ' of ' +
       show.cues.length +
       ' cues selected · ' +
-      details.join(' / ') +
+      details.filter(Boolean).join(' / ') +
+      (wall ? ' · ' + wall.detail : '') +
       (surfaces
         ? ' · LED tracks added ' + added + Array.from(skipped, ([why, n]) => ' · ' + why + ' × ' + n).join('')
         : '') +

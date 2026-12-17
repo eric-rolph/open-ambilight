@@ -5679,7 +5679,7 @@ function tick(now: number) {
         demoWall.attach(s, t, graphics.wall === 'full', graphics.wallEdit, preview,
           useReturn ? (surface, power) => wallReceiver.surface(surface, power) :
           preview !== frame ? surface => wallPreview(surface, signal!.set, 'center') : undefined,
-          matchesRecording(s, audio) ? analysis : undefined);
+          recordedWall(s, s, rehearsalMusic(s, audio).audio) ? analysis : undefined);
       } else if (useReturn && !graphics.hasWall()) {
         viewport = wallReceiver.panels(preview, s);
       }
