@@ -219,6 +219,109 @@ class ProductionRescoreTests(unittest.TestCase):
         complete.assert_not_called()
 
 
+class ProductionSectionsTests(unittest.TestCase):
+    prefix = "Production sections v1\n"
+    summary = ("Equipment {\"moving_head\":192,\"strip\":80}\n"
+               "Tempo 128 BPM, 32 cues, 2 locked.\n")
+    rows = ("1 | opening | cues 1-2 | energy 18\n"
+            "2 | groove | cues 3-6 | energy 65\n"
+            "3 | drop | cues 7-8 | energy 98")
+    context = prefix + "Sections 3\n" + summary + rows
+    brief = "Start with a candlelit duet, keep the groove and release into a bright festival drop."
+
+    @patch.object(ai, "HTTPConnection")
+    def test_lm_studio_packet_keeps_order_and_scopes_styles_to_supplied_sections(self, connect):
+        conn = connect.return_value
+        packet = {"choices": [{"message": {"content": '{"styles":["velvet","keep","prism"]}'}}]}
+        conn.getresponse.return_value = SimpleNamespace(status=200, read=lambda n: json.dumps(packet).encode())
+        result = ai.direct(request(self.brief, self.context), override="section-test")
+        self.assertEqual(result, {"styles": ["velvet", "keep", "prism"]})
+        sent = json.loads(conn.request.call_args.args[2])
+        self.assertEqual(sent["model"], "section-test")
+        system, user = sent["messages"]
+        self.assertEqual((system["role"], user["role"]), ("system", "user"))
+        for evidence in (self.brief, self.context):
+            self.assertIn(evidence, user["content"])
+            self.assertNotIn(evidence, system["content"])
+        self.assertIn("exactly 3", system["content"])
+        response = sent["response_format"]["json_schema"]
+        self.assertTrue(response["strict"])
+        schema = response["schema"]
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(schema["required"], ["styles"])
+        self.assertEqual(set(schema["properties"]), {"styles"})
+        styles = schema["properties"]["styles"]
+        self.assertEqual((styles["minItems"], styles["maxItems"]), (3, 3))
+        expected = "prism nocturne inferno chrome lagoon candy velvet ice keep".split()
+        self.assertCountEqual(styles["items"]["enum"], expected)
+        self.assertCountEqual(re.findall(r"^([a-z]+) = .+$", system["content"], re.M), expected)
+        # The loopback parser also rejects a duplicate key before scope validation.
+        packet["choices"][0]["message"]["content"] = '{"styles":[],"styles":["velvet","keep","prism"]}'
+        with self.assertRaises(ai.ModelError):
+            ai.direct(request(self.brief, self.context))
+
+    @patch.object(ai, "_complete")
+    def test_exact_section_count_limits_and_explicit_repetition(self, complete):
+        for n in (1, 16):
+            with self.subTest(n=n):
+                context = self.prefix + f"Sections {n}\n" + self.summary + "\n".join(
+                    f"{i} | groove | cue {i} | energy 50" for i in range(1, n + 1))
+                complete.return_value = {"styles": ["chrome"] * n}
+                self.assertEqual(ai.direct(request("Cold steel throughout", context)), complete.return_value)
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]
+                styles = schema["properties"]["styles"]
+                self.assertEqual((styles["minItems"], styles["maxItems"]), (n, n))
+
+    @patch.object(ai, "_complete")
+    def test_rejects_untrusted_replies_even_without_constrained_decoding(self, complete):
+        good = ["velvet", "keep", "prism"]
+        for reply in (None, good, {"styles": None}, {"styles": "ice"}, {"commands": ["rescore candy"]},
+                      {"styles": good, "commands": ["master 100%"]}, {"styles": good[:-1]},
+                      {"styles": good + ["keep"]}):
+            complete.return_value = reply
+            with self.subTest(reply=reply), self.assertRaises(ai.ModelError):
+                ai.direct(request(self.brief, self.context))
+        for invalid in (None, 1, [], {}, "", "prism\n", "KEEP", "unknown", "master 100%", "executor 1 go"):
+            complete.return_value = {"styles": ["nocturne", invalid, "ice"]}
+            with self.subTest(invalid=invalid), self.assertRaises(ai.ModelError):
+                ai.direct(request(self.brief, self.context))
+
+    @patch.object(ai, "_complete")
+    def test_invalid_counts_rows_and_live_operations_never_reach_provider(self, complete):
+        for bad in ("", "Sections 0", "Sections 17", "Sections 03", "Sections 3.0", "Sections 3 extra",
+                    "Sections 4", "Sections 2", "Sections " + "9" * 5000):
+            context = self.prefix + bad + "\n" + self.summary + self.rows
+            with self.subTest(header=bad[:25]), self.assertRaises(ValueError):
+                ai.direct(request(self.brief, context))
+        for bad_rows in ("", "1 | opening\n2 |  \n3 | drop", self.rows.replace("2 |", "1 |"),
+                         self.rows.replace("2 |", "3 |").replace("3 | drop", "2 | drop"),
+                         self.rows + "\n4 | outro | cue 9"):
+            with self.subTest(rows=bad_rows), self.assertRaises(ValueError):
+                ai.direct(request(self.brief, self.prefix + "Sections 3\n" + self.summary + bad_rows))
+        for brief in ("Arm hardware", "Enable output", "Trigger executor 3", "Fire playback 1", " "):
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief, self.context))
+        complete.assert_not_called()
+
+    def test_route_rechecks_section_count_before_accepting_a_fallback(self):
+        import model_routes as routes
+
+        book = routes.RouteBook()
+        choices = [{"provider": "lmstudio", "model": name} for name in ("primary", "backup")]
+        session = book.configure({"action": "select", "choices": choices})
+        envelope = {"route": session["route"], "input": request(self.brief, self.context)}
+        intended = {"styles": ["velvet", "keep", "prism"]}
+        with patch.object(routes.api, "complete") as complete:
+            complete.side_effect = [{"styles": ["prism"]}, intended]
+            reply = book.request(envelope, ai.direct, ai.ModelError)
+            self.assertTrue(reply["fallback"])
+            self.assertEqual(reply["result"], intended)
+            self.assertEqual([call.args[1] for call in complete.call_args_list], ["primary", "backup"])
+            complete.side_effect = [None, {"styles": ["ice", "prism", "master 100%"]}]
+            with self.assertRaisesRegex(ai.ModelError, "Primary and fallback failed"):
+                book.request(envelope, ai.direct, ai.ModelError)
+
+
 @patch.object(ai, "_complete")
 class TestIndividualTiming(unittest.TestCase):
     def test_cue_scope_and_exact_overrides(self, complete):
