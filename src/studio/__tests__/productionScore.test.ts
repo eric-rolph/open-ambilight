@@ -397,6 +397,12 @@ describe('Equipment-aware production proposals', () => {
     expect(pixelOn(edited.show.cues[0], strip.target)).toEqual(strip);
     expect(pixelOn(edited.show.cues[0], 'matrix')?.level).toBe(86);
     expect(edited.show.fixtures).toEqual(original.fixtures);
+
+    p[0].origin = 'Learned';
+    const learned = compileProduction(s, p, { ...policies, replacePixels: true });
+    expect(pixelOn(learned.show.cues[0], wall.target)).toEqual(wall);
+    expect(pixelOn(learned.show.cues[0], strip.target)).toEqual(strip);
+    expect(pixelOn(learned.show.cues[0], 'matrix')?.level).toBe(86);
     expect(s).toEqual(original);
   });
   it('keeps every disabled content policy independent and protects an operator projection and existing clip', () => {

@@ -1,5 +1,6 @@
 import { type Show, type Cue, validateShow } from './model';
-import { type ArcLook, arcColors } from './arcLook';
+import { type ArcLook, arcColors, artistReason } from './arcLook';
+import { artistLayers } from './arcColor';
 import { type ArcEvidence } from './arcMusic';
 import { arcOf, sectionOf } from './arcPlan';
 import { type PixelKind, type PixelPattern, pixelKind, pixelLooks, setPixelTrack } from './pixelLook';
@@ -183,7 +184,11 @@ export function compileProduction(
     const light = scoreArc(c,compatibleArc(d.light, rig));
     if (policy.lighting && rig.enabled.length) {
       result.light = JSON.stringify(c.arc) !== JSON.stringify(light);
-      if (result.light) next.arc = light;
+      if (result.light) {
+        next.arc = light;
+        if (d.origin === 'Learned' || (light.reason === artistReason && c.arc?.reason !== artistReason))
+          next.layers = artistLayers(c, light);
+      }
     }
     if (policy.pixels && d.surface && d.pattern) {
       const target = d.surface;
@@ -191,11 +196,15 @@ export function compileProduction(
       if (!surfaces.includes(target)) result.note = 'No surface';
       else if ((exists && !policy.replacePixels) || fieldKept(c,'pixels') || fieldKept(c,'pixelTracks')) result.note = 'Kept pixels';
       else {
-        // Replacing is scoped to the selected feed. Other surfaces survive.
-        const others = pixelLooks(c).filter((row) => pixelKind(row.target) !== target);
-        delete next.pixels;
-        delete next.pixelTracks;
-        for (const row of others) setPixelTrack(next, row.target, row);
+        // A learned look owns only the base feed. Preserve individual bank
+        // overrides, as in the artist draft. A manual full-surface replace
+        // still explicitly clears banks on that surface.
+        if (d.origin !== 'Learned') {
+          const others = pixelLooks(c).filter((row) => pixelKind(row.target) !== target);
+          delete next.pixels;
+          delete next.pixelTracks;
+          for (const row of others) setPixelTrack(next, row.target, row);
+        }
         setPixelTrack(next, target, {
           target,
           pattern: d.pattern,

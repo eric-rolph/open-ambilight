@@ -1,5 +1,6 @@
-import { arcColors } from './arcLook';
+import { arcColors, type ArcLook } from './arcLook';
 import type { Colors, Cue, Layer } from './model';
+import { fieldKept } from './programFields';
 
 /** A local color choice can precede the first arc pass. It doesn't change the
  * cue lock, unlink a shared palette or override any dimmer and travel curves. */
@@ -23,6 +24,27 @@ export function followsArcColor(cue: Cue, layer: Layer): boolean {
     layer.effect !== 'rainbow' &&
     (layer.colors[1] !== '#000000' || layer.colors[2] !== '#000000')
   );
+}
+
+/** A first artist palette must not hide protected source colors. Materialize
+ * the normal Keep control in the draft, so preview, replay and export agree.
+ * An existing active palette already owns its followers, even on older shows
+ * whose underlying swatches have operator provenance. */
+export function artistLayers(cue: Cue, arc: ArcLook): Layer[] {
+  if (arc.palette === 'source' || (cue.arc && cue.arc.palette !== 'source')) return cue.layers;
+  const next = { ...cue, arc };
+  return cue.layers.map((layer) => {
+    // Follow can be an explicit false or a recorded removal of Keep.
+    if (
+      layer.keepColor === false ||
+      fieldKept(layer, 'keepColor') ||
+      layer.program?.released?.includes('keepColor') ||
+      !followsArcColor(next, layer)
+    )
+      return layer;
+    const protectedLink = layer.links?.color && fieldKept(layer, 'links');
+    return fieldKept(layer, 'colors') || protectedLink ? { ...layer, keepColor: true } : layer;
+  });
 }
 
 /** Resolve the roles before keyed hue offsets. Index the authored stack so

@@ -1,4 +1,5 @@
 import { evidence } from './agentDraft';
+import { artistLayers } from './arcColor';
 import { artistReason, neutralArc, validateArc } from './arcLook';
 import { arcOf } from './arcPlan';
 import {
@@ -287,7 +288,7 @@ export function personalizeDirection(
         throw Error('Invalid artist lighting adjustment.');
       const arc = { ...arcOf(c), [field]: after, reason: artistReason };
       validateArc(arc);
-      candidate.cues[i] = { ...c, arc };
+      candidate.cues[i] = { ...c, arc, layers: artistLayers(c, arc) };
       affected.add(i);
     } else {
       if (result.rows[i][field] !== after) throw Error('Invalid design adjustment.');

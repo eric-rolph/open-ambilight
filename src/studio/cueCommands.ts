@@ -32,7 +32,7 @@ import { harmony, hue, schemes, type Rule } from './harmony';
 import { editTiming } from './timingPlan';
 import { editMarks } from './markCommands';
 import { cueDuration } from './transition';
-import { editedColor, keepLayerColor } from './arcColor';
+import { artistLayers, editedColor, keepLayerColor } from './arcColor';
 import { artistReason, neutralArc } from './arcLook';
 import { changeArc, setLocks } from './arcPlan';
 import { arcScope, directArc } from './arcWords';
@@ -569,6 +569,7 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
     if (artist) for (const i of changed) {
       const cue = next.cues[i];
       cue.arc = { ...(cue.arc ?? neutralArc()), reason: artistReason };
+      cue.layers = artistLayers(show.cues[i], cue.arc);
     }
     show.cues = next.cues;
     return {
