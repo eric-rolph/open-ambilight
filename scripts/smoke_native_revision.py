@@ -124,7 +124,22 @@ with sync_playwright() as pw:
     practice = json.loads(save('np-report'))
     assert practice['lineage']['counts'] == dict(external=1, retained=1, reverted=1, diverged=0)
     expect(q('#np-comparison')).to_contain_text('Simulated return')
+    expect(q('.np-example [data-edit=reverted] th')).to_contain_text('Glass strings')
+    expect(q('.np-example [data-edit=retained] th')).to_contain_text('The pulse')
+    expect(q('.np-example [data-edit=external] td')).to_have_text([
+        'Original128.02 BPM', 'Sent128.02 BPM', 'Returned129.02 BPM', 'New change'])
+    expect(q('.np-breakdown')).not_to_have_attribute('open', '')
     screenshot('practice')
+    for width in (320, 390, 768, 1440):
+        p.set_viewport_size({'width':width,'height':880})
+        for selector in ('#dialog', '#np-comparison', '.np-example'):
+            assert q(selector).evaluate('node=>node.scrollWidth<=node.clientWidth+1'),(width,selector)
+        if width == 390:
+            q('#np-comparison').scroll_into_view_if_needed()
+            screenshot('practice-mobile')
+    q('.np-breakdown summary').first.click()
+    expect(q('.np-history')).to_contain_text('31 records stayed the same across all three files')
+    expect(q('.np-history')).to_contain_text('counting settings separately from objects')
 
     # Same target on page two and filtered to a single result. The preview
     # must use the original record index and keep the full report intact.

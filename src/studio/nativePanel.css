@@ -212,3 +212,55 @@ dialog.file-exchange .np .np-records {
     & input[type=search] { flex-basis: 100%; }
   }
 }
+
+dialog.file-exchange .np .np-result:has(.np-example) {
+  border-color: #66558c;
+  background: linear-gradient(120deg, #232035, #151722);
+  padding: 18px;
+  & .np-breakdown[open] > * + * { margin-top: 8px; }
+  & .np-example {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & .np-example > small:first-child { color: #c5b1ff; font-weight: 600; }
+  & h3 { margin: 0; font-size: 22px; letter-spacing: -.5px; }
+  & .np-example p { color: #d4d5e2; margin: 0; font-size: 13px; }
+  & .np-example table { margin-block: 6px; font-size: 14px; }
+  & .np-example :is(th, td) {
+    position: static;
+    min-width: 0;
+    padding: 10px;
+    white-space: nowrap;
+  }
+  & .np-example tbody th {
+    background: transparent;
+    color: var(--text);
+    font-size: 14px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & .np-example td small { display: none; }
+  & .np-example td:nth-child(4) { background: #ffffff08; font-weight: 600; }
+  & .np-example td:last-child { font-weight: 600; color: var(--violet); }
+  & [data-edit=reverted] td:last-child { color: #ffd08e; }
+  & [data-edit=retained] td:last-child { color: var(--cyan); }
+  @media (max-width: 750px) {
+    padding: 10px;
+    & .np-example :is(table, tbody) { display: block; }
+    & .np-example thead { display: none; }
+    & .np-example tr {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0,1fr));
+      align-items: center;
+      padding: 7px;
+      row-gap: 6px;
+    }
+    & .np-example :is(th, td) { padding: 3px; font-size: 12px; white-space: normal; }
+    & .np-example td small { display: block; font-size: 11px; }
+    & .np-example tr > td { overflow-wrap: anywhere; }
+    & .np-example tbody th { grid-row: 1; grid-column: 1 / 3; }
+    & .np-example td:last-child { grid-row: 1; grid-column: 3; text-align: right; }
+  }
+}

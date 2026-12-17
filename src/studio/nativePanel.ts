@@ -1,4 +1,5 @@
 import './nativePanel.css';
+import { exampleReview } from './nativeExample';
 import { recordList, bindRecords, type List } from './nativeRecords';
 import { practiceReturn } from './nativePractice';
 import { outcomes, type Outcome } from './nativeLineage';
@@ -77,7 +78,7 @@ function historyView(report: ReturnSet['report'], list: (data: List) => string) 
     <strong>${total ? counts.retained + ' of ' + total + ' revised records kept as sent' : 'No revision changes in the tracked records'}</strong>
     <small>Original · ${esc(report.baselineFile!.name)} → Sent → Returned</small>
     ${groups}
-    <small>${review.unchanged} unchanged · Other changes affect records left alone in the revision. ${esc(review.limit ?? '')}</small>
+    <small>${review.unchanged} records stayed the same across all three files, counting settings separately from objects. ${counts.external ? 'Other changes affect records untouched by the sent revision. ' : ''}${esc(review.limit ?? '')}</small>
   </section>`;
 }
 
@@ -170,6 +171,7 @@ type Options = {
 };
 
 export function nativePanel(body: HTMLElement, show: Show, initial: File[], options: Options) {
+  const examples = new WeakMap<ReturnSet, string>();
   let preferred = options.preferred;
   let project: Awaited<ReturnType<typeof inspectProject>> | undefined;
   let input: Handoff | undefined, sent: File | undefined, proof: ReturnSet | undefined;
@@ -359,7 +361,11 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         changes = result;
         summary = 'Latest saved copy · ' + differenceCount(result.differences) + ' from the original.';
         transferNotes = comparisonNotes(result.notes);
-        if (sample) proof = await reviewReturn(show, revision, [sample], project);
+        if (sample) {
+          proof = await reviewReturn(show, revision, [sample], project);
+          if (proof.report.lineage)
+            examples.set(proof, await exampleReview(project.file, revision, sample, proof.report.lineage));
+        }
       }
     });
   }
@@ -371,6 +377,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     };
     const p = project;
     const report = proof?.report;
+    const example = proof && examples.get(proof);
     const backup = p && sent && extension(sent.name) !== p.kind ? p.kind : undefined;
     const patch = p?.kind === 'wire' || p?.kind === 'maxpat';
     const canPair = p && p.platform.accepts.some((k) => k !== p.kind);
@@ -389,7 +396,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
           </select>
           <div id="np-guide" aria-live="polite"></div>
           ${sent ? '' : `<div class="fe-actions">${button('practice', 'Practice a return')}</div>
-          <small>Try a simulated REAPER handoff with this show’s cue markers. Your show stays unchanged.</small>`}
+          <small>Compare three versions of this show’s cue markers in a REAPER simulation. No files needed.</small>`}
         </div>`;
     const reviewFile =
       input?.original ??
@@ -447,16 +454,18 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
     const reviewPlot = report?.scene;
     const result = report
       ? `<div class="np-result ${report.differences || reviewPlot?.requiresReview ? 'np-mismatch' : ''}" id="np-comparison" tabindex="-1" role="status">
+        ${example ? example + '<details class="np-breakdown"><summary>Full comparison</summary>' : ''}
         <strong>${report.differences ? comparisonLabel(report) : reviewPlot?.requiresReview ? 'Review CAD changes' : 'Compared fields match'} · ${report.expected} sent / ${report.returned} returned</strong>
         ${reviewPlot ? `<small>Scene objects · ${reviewPlot.expected} sent / ${reviewPlot.returned} returned${reviewPlot.requiresReview ? ' · Check metadata, commands and model changes below.' : ''}</small>` : ''}
         <small>${esc(report.returnedFile.name)} · ${esc(report.scope)}</small>
-        ${report.returnedFile.name === 'Practice - Simulated return.rpp' ? '<p>Practice · simulated return. Compare the cue markers and tempo below. No external editor ran.</p>' : ''}
+        ${!example && report.returnedFile.name === 'Practice - Simulated return.rpp' ? '<p>Practice filename detected. This file cannot confirm an external reload.</p>' : ''}
         ${historyView(report, list)}
         ${notes(comparisonNotes(report.notes).slice(0, 20))}${report.notes.length > 20 ? '<small>See the full report for additional notes.</small>' : ''}${report.identical ? '<p>Identical bytes. This could be the same file. A reload cannot be inferred.</p>' : ''}
         ${report.issues.length ? list(differences(report, true)) : ''}
         ${report.savedProject ? `<details open><summary>Saved project · ${esc(report.savedProject.name)}</summary><code>${esc(report.savedProject.sha256)}</code><p>${report.sameProjectBytes ? 'Identical to the original project.' : 'Project bytes changed.'} Check that the export came from this copy. The comparison covers the export only.</p></details>` : ''}
-        <div class="fe-actions">${p && !patch && !['mvr', 'zip'].includes(extension(proof!.returned.name)) ? button('review-return', 'Inspect returned copy') : ''}${button('report', 'Save full report')}${p ? button('archive', 'Save review ZIP') : ''}</div>
-        ${p ? '<small>Keep this ZIP private. It contains the original, revision, returned file and any paired project. Reopen it here to repeat the comparison.</small>' : ''}</div>`
+        ${example ? '</details>' : ''}
+        <div class="fe-actions">${p && !patch && !['mvr', 'zip'].includes(extension(proof!.returned.name)) ? button('review-return', 'Inspect returned copy', !!example) : ''}${button('report', 'Save full report')}${p ? button('archive', 'Save review ZIP') : ''}</div>
+        ${p ? '<small>Save the review ZIP to reopen these files together. Keep it private.</small>' : ''}</div>`
       : '';
     body.innerHTML = `<div class="fe-review np">
       <div class="fe-heading"><button id="np-back" type="button">${icon('ArrowLeft', 14)} All formats</button>
@@ -468,10 +477,10 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         ${button('open', p ? 'Change project' : 'Choose project', !p)}</div>${intro}</article>
       ${inputPanel}
       <article><h4>${p ? '03' : '02'} <span>Check a returned export</span></h4>
-        <p>Compare the file you sent with a fresh export after reopening in the original app. This checks file contents only.</p>
+        ${example ? '' : '<p>Reopen your copy in the original app, then compare its fresh export with the file you sent.</p>'}
         ${backup ? `<p id="np-backup-tip">Select the saved .${backup} alongside the fresh export to keep both in your review.</p>` : ''}
         ${sent ? `<div class="np-file" id="np-sent-row"><span>Sent · ${esc(sent.name)}</span><small>${sizes(sent)}</small></div>` : ''}
-        <div class="fe-actions">${button('sent', sent ? 'Change sent file' : 'Choose sent file')}${sent ? button('returned', 'Compare return', true) : ''}</div>
+        <div class="fe-actions">${button('sent', sent ? 'Change sent file' : 'Choose sent file')}${sent ? button('returned', 'Compare return', !example) : ''}</div>
         ${result}</article><div id="np-status" tabindex="-1" role="status" class="${error ? 'fe-error' : 'fe-status'}">${esc(error || busy)}</div>
       ${recovery && !busy ? `<div class="np-recover"><span>Previous work available · ${esc(recovery.name)}</span>
         ${button('restore', 'Restore previous review')}</div>` : ''}
@@ -508,7 +517,7 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         get('guide').innerHTML = route
           ? `<strong id="np-files">${esc(route.files)}</strong>
             <p>${esc(route.scope)}</p><p id="np-instructions">${esc(route.how)}</p>`
-          : '<p>Choose an application for file requirements, or open a project and its export together. Reopen a Studio handoff or review with its .native.zip file.</p>';
+          : '<p>Select an application for file requirements or open a saved .native.zip review.</p>';
         pick('open', route ? route.picker : allTypes, start, true);
       };
       selector.onchange = () => {
