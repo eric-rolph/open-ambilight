@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { beamRig, beamSpot } from '../cadBeam';
+import { beamRig, beamSpot, deckAxis } from '../cadBeam';
+import { solveBeamKeys } from '../cadBeamFollow';
 import { scanBeams, type BeamScanInput, type BeamScanMessage } from '../cadBeamScan';
 import { cadTimeline } from '../cadTimeline';
 import type { Show } from '../model';
@@ -7,6 +8,7 @@ import { applyPersonality } from '../personalities';
 import { createShow, fixture, makeLayer } from '../presets';
 import { createPiece } from '../scenic';
 import { touringModes } from '../touring';
+import { sampleTrackingKeys } from '../trackingKeys';
 
 const music = { audio: 'clock', sensitivity: 1 } as const;
 function plot(id: string, x = 0.5, duration = 1, color = '#ff0000', zoom = 12) {
@@ -112,6 +114,68 @@ it('samples the uninterrupted motor history from GO through the last tick and pr
   expect(result.peakDiameter!.value).toBeCloseTo(result.bins[40].diameter!, 10);
 });
 
+it('fits the original moving beam to another mount from GO through the last partial second', () => {
+  const { before, after } = moving();
+  before.cues[1].focus.a = { pan: 0, tilt: 16 };
+  after.fixtures[0].x = 0.6;
+  after.fixtures[0].enabled = false;
+  const input = request(before, after, 1);
+  const report = scanBeams(input);
+  expect(report.clearPairs).toBe(0);
+  const motion = structuredClone(report.motion);
+  if (!motion || 'issue' in motion) throw Error(motion?.issue ?? 'Missing path');
+  const { keys, error } = motion;
+  expect(keys.length).toBeGreaterThan(2);
+  expect(keys.length).toBeLessThan(report.frames);
+  expect(keys[0].time).toBe(0);
+  expect(keys.at(-1)!.time).toBe((report.frames - 1) / report.rate);
+  const left = beamRig(before), right = beamRig(after);
+  const poses = solveBeamKeys(right, 'b', keys);
+  const lane = (axis: 'pan' | 'tilt') => keys.map(({ time }, i) => ({ time, value: poses[i][axis] }));
+  const pan = lane('pan'), tilt = lane('tilt');
+  const timeline = cadTimeline(before, after, 1, music);
+  let peak = 0;
+  for (let i = 0; i < report.frames; i++) {
+    const sample = i ? timeline.next() : timeline.current;
+    const target = beamSpot(left, 'a', sample.motorBefore).hit!;
+    const axis = deckAxis(right, 'b', {
+      pan: sampleTrackingKeys(pan, i / report.rate),
+      tilt: sampleTrackingKeys(tilt, i / report.rate),
+    })!;
+    expect(axis.strike).toBeUndefined();
+    peak = Math.max(peak, Math.hypot(target.x - axis.hit.x, target.depth - axis.hit.depth));
+  }
+  expect(peak).toBe(error);
+  expect(error).toBeLessThanOrEqual(0.02);
+  expect(after.fixtures[0].enabled).toBe(false);
+});
+
+it('withholds truncated paths when one source tick is lost and distinguishes receiver obstruction', () => {
+  const { before, after } = moving();
+  before.cues[1].focus.a = { pan: 0, tilt: 16 };
+  const timeline = cadTimeline(before, after, 1, music);
+  const left = beamRig(before);
+  for (let i = 0; i < 25; i++) timeline.next();
+  const point = beamSpot(left, 'a', timeline.current.motorBefore).hit!;
+  const trim = {
+    ...riser(before), name: 'Front trim', x: point.x, z: point.depth,
+    y: 0.005, height: 0.01, depth: 0.01,
+  };
+  before.set = [trim];
+  const interrupted = scanBeams(request(before, after, 1));
+  expect(interrupted.before.strikes).toBe(1);
+  expect(interrupted.before.firstStrike?.tick).toBe(25);
+  expect(interrupted.motion).toEqual({ issue: expect.stringMatching(/original.*unblocked/i) });
+  delete before.set;
+  after.set = [trim];
+  const blocked = scanBeams(request(before, after, 1));
+  expect(blocked.before.clear).toBe(blocked.frames);
+  expect(blocked.motion).toEqual({ issue: expect.stringMatching(/Front trim/) });
+  delete after.set;
+  before.master = 0;
+  expect(scanBeams(request(before, after, 1)).motion).toEqual({ issue: expect.stringMatching(/lit/i) });
+});
+
 it('counts actual intercepts separately from shaded envelope samples and discards extrapolated gaps', () => {
   const before = plot('a'),
     after = plot('b');
@@ -160,6 +224,10 @@ it('keeps missing scenery visible in the report even when no obstruction was obs
   const report = scanBeams(request(before, after));
   expect(report.after).toMatchObject({ pieces: 0, triangles: 0, missing: ['Riser'], strikes: 0, tested: 0 });
   expect(report.before.missing).toEqual([]);
+  expect(report.motion).toEqual({ issue: expect.stringMatching(/missing scenery/i) });
+  before.set = after.set;
+  delete after.set;
+  expect(scanBeams(request(before, after)).motion).toEqual({issue:expect.stringMatching(/missing scenery in the original/i)});
 });
 
 it('locates the first obstruction inside a fade and uses only clear pairs for the mean', () => {
@@ -193,6 +261,7 @@ it('keeps dark frames and single-tick cues, comparing drive independently of vis
     peakDrive: { tick: 0, value: 255 },
   });
   expect(result.bins).toMatchObject([{ mismatch: true, frames: 1 }]);
+  expect(result.motion).toEqual({ issue: expect.stringMatching(/two ticks/i) });
 });
 
 it('honours serialized body overrides including absent geometry and keeps long scans bounded', () => {

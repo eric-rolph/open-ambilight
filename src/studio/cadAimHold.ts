@@ -1,5 +1,6 @@
 import type { CadAdaptation } from './cadAdapt';
 import { beamRig, deckAim, deckZoom } from './cadBeam';
+import { solveBeamKeys, type BeamKey } from './cadBeamFollow';
 import { equipment as capability } from './equipment';
 import { resolveSequence } from './executors';
 import { goboWheels } from './goboSlots';
@@ -17,7 +18,7 @@ import type { TransferStep } from './transferHistory';
 
 /** A single main cue, in metres from deck front left. Never persist the
  * derived motor values as replay instructions against a different mount. */
-export type AimHold = { index: number; to: string; x: number; depth: number; diameter?: number };
+export type AimHold = { index: number; to: string; x: number; depth: number; diameter?: number; path?: BeamKey[] };
 type Plans = ReadonlyMap<string, CadAdaptation>;
 type Passage = { source: string; to: string; attributes: string[] };
 const axes = ['pan', 'tilt'] as const;
@@ -39,6 +40,7 @@ export function assertAimHold(value: unknown): asserts value is AimHold {
   const p = value as AimHold;
   const fields = ['index', 'to', 'x', 'depth'];
   if (p && Object.hasOwn(p, 'diameter')) fields.push('diameter');
+  if (p && Object.hasOwn(p, 'path')) fields.push('path');
   if (
     !p || typeof p !== 'object' ||
     (Object.getPrototypeOf(p) !== Object.prototype && Object.getPrototypeOf(p) !== null) ||
@@ -52,6 +54,24 @@ export function assertAimHold(value: unknown): asserts value is AimHold {
     (Object.hasOwn(p, 'diameter') && !(p.diameter !== undefined && Number.isFinite(p.diameter) && p.diameter > 0)) ||
     ![p.x, p.depth].every(n => Number.isFinite(n) && n >= 0 && n <= 1000)
   ) throw Error('Check the cue, receiving fixture and deck point in metres.');
+  if (Object.hasOwn(p,'path')) {
+    const keys = p.path;
+    if (!Array.isArray(keys) || keys.length < 2 || keys.length > 128 ||
+      Reflect.ownKeys(keys).length !== keys.length + 1) throw Error('Use 2 to 128 deck marks.');
+    let time = -1;
+    for (let i = 0; i < keys.length; i++) {
+      const k = Object.getOwnPropertyDescriptor(keys, i)?.value as BeamKey | undefined;
+      if (!k || typeof k !== 'object' || ![null, Object.prototype].includes(Object.getPrototypeOf(k)) ||
+        Reflect.ownKeys(k).length !== 3 || !['time','x','depth'].every(name => {
+          const d = Object.getOwnPropertyDescriptor(k, name);
+          return d?.enumerable && 'value' in d && Number.isFinite(d.value);
+        }) ||
+        k.time <= time || (i === 0 && (k.time !== 0 || k.x !== p.x || k.depth !== p.depth)) ||
+        k.x < 0 || k.x > 1000 || k.depth < 0 || k.depth > 1000)
+        throw Error('Start at the opening mark at zero seconds, then place each mark later in the cue.');
+      time = k.time;
+    }
+  }
 }
 
 // An older route in the history, a copied block or a generated release is
@@ -236,9 +256,9 @@ export function assertWidthsKept(show: Show, adaptations?: Plans) {
   if (!holds.length) return;
   const rig = beamRig(show);
   const entry = openings(show, holds);
-  for (const { index, to, x, depth, diameter } of holds) {
+  for (const { index, to, x, depth, diameter, path } of holds) {
     const pose = entry(index, to);
-    const aim = deckAim(rig, to, { x, depth });
+    const aim = path ? solveBeamKeys(rig,to,path)[0] : deckAim(rig, to, { x, depth });
     const { zoom } = deckZoom(rig, to, { x, depth }, diameter!, pose);
     const lenses = supportedWidth(rig.heads.get(to)!.f);
     for (const attr of [...axes, ...lenses]) {
@@ -277,19 +297,24 @@ export function applyAimHolds(equipment: Show, adaptations?: Plans): Show {
   // Validate every hold against the same original. Adjacent holds share a
   // boundary, so write in cue order regardless of the saved decision order.
   let previous = -1, routes: Passage[] = [];
-  for (const { source, index, to, x, depth, diameter } of holds.sort((a, b) => a.index - b.index)) {
+  for (const { source, index, to, x, depth, diameter, path } of holds.sort((a, b) => a.index - b.index)) {
     if (previous !== index) routes = activeBeamTransfers(equipment, adaptations!, index);
     previous = index;
     if (!routes.some(r => r.source === source && r.to === to))
       throw Error('No active optical transfer for this deck correction. Review the receiver and cue.');
     const issue = holdIssue(equipment, source, index, to, diameter !== undefined);
     if (issue) throw Error(issue);
-    const aim = deckAim(rig, to, { x, depth });
+    const length = (equipment.cues[index + 1]?.time ?? equipment.duration) - equipment.cues[index].time;
+    if (path && path.at(-1)!.time > length) throw Error('Keep every mark within this cue.');
+    const solved = path && solveBeamKeys(rig,to,path);
+    const aim = solved?.[0] ?? deckAim(rig, to, { x, depth });
     const f = rig.heads.get(to)!.f;
     const write = (attr: HoldLane, value: number) => {
       const problem = trackingIssue(f, attr, value);
       if (problem) throw Error(problem);
-      edits.push({ index, id: to, attr, value, operation: 'only', owner: 'operator', protect: true });
+      const keys = path && solved && (attr === 'pan' || attr === 'tilt')
+        ? path.map(({time},i) => ({time, value: solved[i][attr]})) : undefined;
+      edits.push({ index, id: to, attr, value, ...(keys ? {keys} : {}), operation: 'only', owner: 'operator', protect: true });
     };
     for (const axis of axes) write(axis, aim[axis]);
     if (diameter !== undefined) {

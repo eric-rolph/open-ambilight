@@ -57,6 +57,7 @@ export function equipmentRequest(
     const targets = decision.holds?.filter(h => h.to === receiver.id).map(h => ({
       cue: String(callNumber(cad.cues[h.index], h.index)),
       x: h.x, depth: h.depth,
+      ...(h.path ? {path:h.path.map(({time,x,depth})=>({secondsFromGo:time,x,depth}))} : {}),
       ...(h.diameter === undefined ? {} : { diameter: h.diameter }),
     }));
     requests.push({
@@ -77,7 +78,8 @@ export function equipmentRequest(
     });
   }
   return {
-    format: 'open-ambilight/equipment-request-1',
+    format: requests.some(r=>r.deckTargetsM?.some(t=>t.path))
+      ? 'open-ambilight/equipment-request-2' : 'open-ambilight/equipment-request-1',
     status: 'planning',
     review:
       'Muted planning fixtures. Verify fixture mode, DMX address, mounting, power, cable, focus, movement and optics on site. Load and cable length are unassigned.',

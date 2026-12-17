@@ -1,4 +1,5 @@
 import { beamRig, beamSpot, type BeamSpot } from './cadBeam';
+import { followBeam, type BeamKey } from './cadBeamFollow';
 import { cadTimeline } from './cadTimeline';
 import type { Show } from './model';
 import type { TraceMusicData } from './outputTrace';
@@ -64,6 +65,7 @@ export type BeamScan = {
   peakDiameter?: BeamPeak;
   peakDrive?: BeamPeak;
   bins: BeamScanBin[];
+  motion?: ReturnType<typeof followBeam> | { issue: string };
 };
 export type BeamScanMessage = { progress: number } | { result: BeamScan } | { error: string };
 
@@ -168,6 +170,7 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
     litMismatch: 0,
     bins: [],
   };
+  const samples: BeamKey[] = [];
   let sumGap = 0,
     lastProgress = 0,
     priority = -1;
@@ -178,6 +181,8 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
       y = beamSpot(right, to, motorAfter);
     const p = a.observe(x, moment),
       q = b.observe(y, moment);
+    if (p && x.lit && samples.length === moment.tick && moment.tick <= 3600 * timeline.rate)
+      samples.push({ time: moment.tick / timeline.rate, x: p.x, depth: p.depth });
     const drive = rgbDelta(motorBefore.rgb.get(source), motorAfter.rgb.get(to));
     report.peakDrive = peak(report.peakDrive, moment, drive);
     const mismatch = x.lit !== y.lit;
@@ -241,6 +246,17 @@ export function scanBeams(input: BeamScanInput, progress?: (fraction: number) =>
   if (report.clearPairs) report.meanGap = sumGap / report.clearPairs;
   for (const s of [report.before, report.after])
     s.objects.sort((x, y) => y.strikes - x.strikes || y.hits - x.hits);
+  try {
+    if (report.frames > 3600 * timeline.rate + 1) throw Error('Follow a cue up to one hour long.');
+    if (report.before.missing.length) throw Error('Restore missing scenery in the original before transferring a path.');
+    if (samples.length !== report.frames)
+      throw Error('The original needs a single lit, unblocked center on deck throughout the cue.');
+    report.motion = followBeam(right, to, samples);
+  } catch (e) {
+    report.motion = {
+      issue: e instanceof Error ? e.message : 'Check the movement on the receiving fixture.',
+    };
+  }
   progress?.(1);
   return report;
 }

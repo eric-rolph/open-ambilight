@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { adaptationPlan, adaptedReplacements, routedReplacements, type CadAdaptation } from '../cadAdapt';
-import { activeBeamTransfers, aimHoldIssue, applyAimHolds, type AimHold } from '../cadAimHold';
-import { beamRig, beamSpot, deckAim } from '../cadBeam';
+import { activeBeamTransfers, aimHoldIssue, applyAimHolds, assertAimHold, assertWidthsKept, type AimHold } from '../cadAimHold';
+import { beamRig, beamSpot, deckAim, deckAxis } from '../cadBeam';
+import { solveBeamKeys } from '../cadBeamFollow';
 import { prepareProduction, virtualReplacements } from '../cadProduction';
 import { makeExecutor } from '../executorDesign';
 import { validateShow } from '../model';
@@ -10,8 +11,11 @@ import { sampleCadCue } from '../mvrCadPreview';
 import { factory } from '../patchCommands';
 import { applyPersonality } from '../personalities';
 import { createShow, fixture, makeLayer } from '../presets';
+import { assertProgramKept } from '../programming';
 import { emptyDesk, stepValue } from '../recipeDesk';
+import { createPiece } from '../scenic';
 import { defaultSpread } from '../selectionGrid';
+import { serializeTourShow } from '../tourShow';
 import { editTracking, trackedSource } from '../tracking';
 
 const wash = 'rogue-r2x-wash-15';
@@ -80,6 +84,86 @@ it('re-aims one cue at the same deck point from another mount, even after a resc
   expect(show).toEqual(original);
   delete plan.holds;
   expect(adaptedReplacements(show, choices, plans)).toEqual(staged);
+});
+
+function movement() {
+  return [
+    { time: 0, x: mark.x, depth: mark.depth },
+    { time: 1.25, x: 4.4, depth: 3.5 },
+    { time: 3, x: 5.5, depth: 2.75 },
+  ];
+}
+
+it('keeps both protected motor lanes, releases them together and holds only the entry width through a rescore and reload', () => {
+  const { staged, show, choices, plan, plans } = rig();
+  const path = movement();
+  const hold = { ...mark, path, diameter: 2.5 };
+  assertAimHold(hold);
+  plan.holds = [hold];
+  const original = structuredClone({ staged, plans, show });
+  const receiver = beamRig(staged);
+  const target = solveBeamKeys(receiver, mark.to, path);
+  const applied = applyAimHolds(staged, plans);
+  const scored = prepareProduction(show, choices, 'prism', undefined, undefined, undefined, plans).show;
+  const saved = validateShow(JSON.parse(serializeTourShow(scored)));
+  expect({ staged, plans, show }).toEqual(original);
+  for (const next of [applied, scored, saved]) {
+    assertWidthsKept(next, plans);
+    const { pan, tilt, zoom } = next.cues[0].tracking!.b;
+    expect(zoom).toMatchObject({ protected: true, owner: 'operator', kind: 'move' });
+    expect(zoom!.keys).toBeUndefined();
+    for (const attr of ['pan', 'tilt'] as const) {
+      const move = next.cues[0].tracking!.b[attr]!;
+      expect(move).toEqual({
+        owner: 'operator', protected: true, kind: 'move', value: target[0][attr],
+        keys: path.map(({ time }, i) => ({ time, value: target[i][attr] })),
+      });
+      expect(next.cues[1].tracking!.b[attr]).toEqual({ value: null, kind: 'restore', owner: 'operator' });
+      const edit = { id: 'b', index: 0, attr, owner: 'assistant', operation: 'track', value: move.value! } as const;
+      const keys = structuredClone(move.keys!);
+      keys[1].value += 0.1;
+      expect(() => editTracking(next.cues, { ...edit, keys })).toThrow(/protected/i);
+      expect(() => editTracking(next.cues, { ...edit, index: 1, operation: 'clear' })).toThrow(/protected/i);
+      const altered = structuredClone(next.cues);
+      altered[0].tracking!.b[attr]!.keys = keys;
+      expect(() => assertProgramKept(next.cues, altered, next.duration, next.duration)).toThrow();
+    }
+    for (let i = 0; i < path.length; i++) {
+      const hit = deckAxis(receiver, mark.to, { pan: pan!.keys![i].value, tilt: tilt!.keys![i].value })!.hit;
+      expect(hit.x).toBeCloseTo(path[i].x, 8);
+      expect(hit.depth).toBeCloseTo(path[i].depth, 8);
+    }
+  }
+});
+
+it('rejects forged path structure and later invalid edits without applying the opening correction', () => {
+  const { staged, plan, plans } = rig();
+  const before = structuredClone(staged);
+  const [a, b, c] = movement();
+  for (const path of [
+    undefined, [], [a], [a, c, b], [a, a], [a, , c], [{ ...a, time: 0.1 }, b],
+    [{ ...a, x: 4.1 }, b], [{ ...a, depth: 3.1 }, b], [a, { ...b, x: NaN }],
+    [a, { ...b, zoom: 5 }], [a, { ...b, get time() { throw Error('Getter evaluated'); } }],
+    Array.from({ length: 129 }, (_, i) => ({ ...a, time: i / 40 })),
+  ]) {
+    const hold = { ...mark, path };
+    expect(() => assertAimHold(hold)).toThrow(/mark/i);
+    plan.holds = [hold as AimHold];
+    expect(() => applyAimHolds(staged, plans)).toThrow(/mark/i);
+  }
+  plan.holds = [{ ...mark, path: [a, b, { ...c, time: staged.cues[1].time + 0.1 }] }];
+  expect(() => applyAimHolds(staged, plans)).toThrow(/within this cue/i);
+  plan.holds = [{ ...mark, path: [a, b, { ...c, depth: staged.venue.depth + 0.1 }] }];
+  expect(() => applyAimHolds(staged, plans)).toThrow(/deck/i);
+  expect(staged).toEqual(before);
+  plan.holds = [{ ...mark, path: [a, b, c] }];
+  staged.set = [{
+    ...createPiece('box', staged.venue), name: 'Podium', x: b.x, z: b.depth,
+    y: 0.03, height: 0.06, width: 0.25, depth: 0.25,
+  }];
+  expect(() => deckAim(beamRig(staged), mark.to, a)).not.toThrow();
+  expect(() => applyAimHolds(staged, plans)).toThrow(/Podium/);
+  expect(staged.cues).toEqual(before.cues);
 });
 
 it('requires the last matching transfer, even when just one of two optical moves is still active', () => {

@@ -279,6 +279,19 @@ export function deckAim(rig: Rig, id: string, point: Mark): { pan: number; tilt:
   return { pan: aim.pan, tilt: aim.tilt };
 }
 
+/** Project only the centre ray of a programmed position, including when a
+ * spare is muted. This is not an estimate of visibility or beam clearance. */
+export function deckAxis(rig: Rig, id: string, aim: Aim) {
+  const head = rig.heads.get(id);
+  if (!head) return;
+  const v = rig.show.venue;
+  const aperture = pupil(head, v, aim);
+  const cross = crossing(v, aperture);
+  if (!cross || !inside(v, cross.hit)) return;
+  const { hit } = cross;
+  return { hit, strike: rig.scenery.cast(emission(v, aperture), [hit.x, 0, hit.depth]) };
+}
+
 /** Search several directions at each distance, staying on the deck and
  * re-solving the complete mark including the lens for each candidate. */
 export function nearbyMark(rig: Rig, id: string, point: Mark, accept: (mark: Mark) => void) {
