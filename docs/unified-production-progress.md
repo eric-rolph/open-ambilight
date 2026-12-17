@@ -2,6 +2,12 @@
 
 **Open.** The [production goal](unified-production-goal.md) at `1e37dc9` sets the minimum scope. All 21 checklist items remain open. A test below establishes only the stated behavior. Closing the goal requires the seven-step rehearsal, all checklist evidence, every native project case, regression checks and independent final review. Keep the original criteria and record gaps even when a test passes.
 
+## Concert design and mixed video rehearsal
+
+- The first drop in Showcase now opens as an arch, followed by crossing violet banks, warm floor columns and a spectrum crown. The Red Rocks seat study uses those cues. Five stage captures across 19–29 seconds matched the previous build byte for byte. The three numbered Release banks retain their positions for existing motion commands. In Who Else Did You Tell, opposing banks exchange the title phrase on beat 3-and, then play together on “we”. The local rehearsal used the silent score for that song.
+- [Wall Studio](wall-studio.md) adds four procedural generators and a six-slot live mixer. Chrome received six synthetic streams at once. Tests checked actual region colors, preview isolation, queued takes and signal loss. A separate test exercised a local HLS source and a camera. Two-window rehearsal checked a changing camera on the main stage, identical show exports and restoration on stop and close. No physical output, genlock, venue bandwidth, independent playback or sustained frame rate was qualified.
+- [Red Rocks terrain](red-rocks-terrain.md) uses a registered bare-earth grid for audience views. A terrain rebuild matched the bundled elevation data. Browser tests covered five viewport sizes. The seating and structures are approximate and cannot support engineering or safety sign-off.
+
 ## Next rehearsal
 
 Repeat the support transfer in a native CAD editor. Test full parent trees, scenery changes, pixel surfaces and live overrides together. Exercise an incompatible substitution and resolve each lost instruction. Return the changed rig through Spotlight and repeat with an AI rescore on both sides of the edit. Observe first-time users and experienced programmers completing the same tasks without coaching. Continue the outstanding device, native application and artistic evaluations.

@@ -114,6 +114,16 @@ In Studio, select **Musical accents → Camera flashes** on a song with detected
 
 **Verification.** Run `npm test`, `npm run build` and `npm run preview -- --port 5191`. Run `python scripts/smoke_walls.py` for scene, media, timing and persistence checks. Run `python scripts/smoke_wall_streams.py` with FFmpeg, Chrome and Playwright to serve a synthetic HLS test pattern on loopback and test a simulated camera. Five short Windows Chrome runs on AMD Radeon Graphics with Vulkan at a 1,510 × 730 stage drawing buffer produced approximately 150–165 wall draws per second. This measures submissions. Displayed frame pacing, M1 performance, live signal chains, venue output and lighting safety have not been certified.
 
+## How the show compares with Red Rocks
+
+| Production | Design lesson for the demos | Still to demonstrate |
+| --- | --- | --- |
+| [Wooli, ACT Entertainment](https://actentertainment.com/news/ayrton-lighting-fixtures-and-grandma3-consoles-help-wooli-go-big-for-red-rocks-debut/) | Beams behind a permeable LED wall make a reveal possible. Use dark areas and keep the center clear between hits. | Calibrated transmission and occlusion through the installed cabinet and real beam profiles |
+| [Black Coffee, USITT](https://www.usitt.org/news/brown-note-productions-and-high-scream-join-forces-red-rocks-amphitheater) | Rows of pixel bars and strobes can move together as a graphic shape. Showcase uses separately scored apron and beam groups. | Compare cell ordering, intensity curves, strobe response and position timing on the actual touring modes |
+| [Eye Garden, Disguise](https://www.disguise.one/en/insights/case-study/making-triple-headline-history-red-rocks-help-disguise) | Live camera images and animation were distributed over five screens. A preview bus helps prepare the next shot away from Program. | The mixer produces one composition. Five independently addressed, frame-locked destinations, separate processors and backup hosts still need engineering and qualification. |
+
+The procedural looks and song-specific cue choices are editable examples. They do not establish that the AI can direct an unfamiliar concert on its own. Laser and pyro cues remain simulations.
+
 ## 1. What the evidence supports
 
 | Evidence | Consequence for this product |
