@@ -10,6 +10,9 @@ import {
 } from './showFiles';
 import { serializeTourShow } from './tourShow';
 import { serializeAutosave } from './fixtureStorage';
+import { openFrameReview } from './frameReview';
+import { commonRecording } from './pairedFrames';
+import type { TraceMusic } from './outputPanel';
 import { clock, dialog, download, esc, icon, open, toast, type Icon } from './ui';
 import './showFiles.css';
 
@@ -45,7 +48,13 @@ const summary = (s: Show) =>
   '</span>';
 const date = (r: RecoveryRow) => new Date(r.created).toLocaleString();
 
-export function openShowFiles(store: ShowFileStore, current: () => Show, replace: (show: Show) => void) {
+type Copy = { show: Show; file?: NativeShowFile; row?: RecoveryRow; description: string };
+const label = (copy: Copy) => copy.row ? '#' + copy.row.id + ' · ' + copy.show.name : copy.description;
+
+export function openShowFiles(
+  store: ShowFileStore, current: () => Show, replace: (show: Show) => void,
+  preview: { music: TraceMusic; at: number },
+) {
   const source = current(),
     baseline = serializeAutosave(source);
   const picker: FilePicker = window as unknown as FilePicker;
@@ -65,6 +74,7 @@ export function openShowFiles(store: ShowFileStore, current: () => Show, replace
       <p>Studio .show.json files contain the editable design. Keep media separately.
        ${supportsSave ? 'Only Save as and Update file write to disk.' : 'Use Download to save a separate copy in this browser.'}</p>
       <div id="sf-status" role="status" aria-live="polite"></div>
+      <div id="sf-reference" hidden></div>
       <div id="sf-review" hidden></div>
       <div class="sf-bar"><h3>${icon('History', 16)} Recovery copies</h3>${button('checkpoint', 'Plus', 'Checkpoint')}</div>
       <p>Saved in this browser after edits, undo and redo. Up to 16 copies per workspace share a rolling browser limit. Clearing site data removes them.</p>
@@ -79,8 +89,9 @@ export function openShowFiles(store: ShowFileStore, current: () => Show, replace
   const all = get<HTMLInputElement>('all');
   const fileInput = get<HTMLInputElement>('source');
   const review = get('review');
-  let busy = false,
-    pending: { show: Show; file?: NativeShowFile; description: string } | undefined;
+  const reference = get('reference');
+  let busy = false, pending: Copy | undefined, pinned: Copy | undefined;
+  let at = preview.at;
   let rows: RecoveryRow[] = [];
   const active = () => dialog.open && root.isConnected;
   function check() {
@@ -124,16 +135,77 @@ export function openShowFiles(store: ShowFileStore, current: () => Show, replace
     review.replaceChildren();
     review.hidden = true;
   }
-  function inspect(show: Show, description: string, file?: NativeShowFile) {
+  function pin(copy?: Copy) {
+    pinned = copy;
+    reference.hidden = !copy;
+    reference.innerHTML = copy ? `<div><strong>A · ${esc(label(copy))}</strong>
+      <small>Choose a recovery copy or file for B.</small></div>
+      ${button('unpin', 'X', 'Unpin')}` : '';
+    if (copy) {
+      discard();
+      control('unpin').focus({ preventScroll: true });
+      reference.scrollIntoView({ block: 'nearest' });
+    } else if (pending) inspect(pending);
+  }
+  function inspect(copy: Copy) {
     check();
-    pending = { show, file, description };
+    pending = copy;
+    const { show, file, description } = copy;
     review.hidden = false;
-    review.innerHTML = `<p>${esc(description)}</p>
+    review.innerHTML = `<p>${pinned ? 'B · ' : ''}${esc(description)}</p>
       <div>${summary(show)}</div>
-      <p>${serializeAutosave(show) === baseline ? 'This matches the current show.' : 'Replace the current show in this workspace. Undo returns to the previous design.'}</p>
+      <div class="sf-tools">
+        ${button('compare', 'Columns2', pinned ? 'Compare A and B' : 'Compare with current')}
+        ${button('pin', 'Pin', pinned ? 'Replace A' : 'Pin as A')}
+      </div>
+      <p>${serializeAutosave(show) === baseline ? 'This matches the current show.' : 'Opening this copy replaces the current show. Undo restores it.'}</p>
       <div class="sf-tools">${button('apply', 'Check', file ? 'Open & link' : 'Open copy', 'primary')}${button('export', 'Download', 'Download copy')}${button('cancel', 'X', 'Cancel', '')}</div>`;
     review.scrollIntoView({ block: 'nearest' });
-    control('apply').focus({ preventScroll: true });
+    control('compare').focus({ preventScroll: true });
+  }
+  async function verify(copy: Copy) {
+    const { file, row, show } = copy;
+    try {
+      if (file) {
+        const now = await inspectFile(file.handle);
+        if (now.text !== file.text || now.modified !== file.modified)
+          throw Error('The file changed after review. Open it again.');
+      }
+      if (row && serializeAutosave(await store.read(row)) !== serializeAutosave(show))
+        throw Error('The recovery copy changed. Refresh and review it again.');
+    } catch (error) {
+      if (copy === pinned) throw Error('Reference A changed or expired. Unpin it or review it again.');
+      throw error;
+    }
+    check();
+  }
+  async function compare(b: Copy) {
+    const a = pinned;
+    await Promise.all([a && verify(a), verify(b)]);
+    check();
+    const left = a?.show ?? structuredClone(source), right = b.show;
+    const v = left.venue, w = right.venue;
+    const sizesDiffer = v.width !== w.width || v.depth !== w.depth || v.height !== w.height;
+    const strip = [left, right].some(s => s.fixtures.length === 1 && s.fixtures[0].kind === 'strip');
+    const end = Math.min(left.duration, right.duration);
+    const nightfall = commonRecording(left, right);
+    // Equal durations alone don't identify a recording from another workspace.
+    const linked = !!source.beatSha256 && [left, right].every(s =>
+      s.beatSha256 === source.beatSha256 && s.duration === source.duration);
+    const hints = ['Preview only. Choose Back to review to keep this time for the next comparison.'];
+    if (sizesDiffer) hints.push('The stage sizes differ. Fixture pixels align rows by fixture ID.');
+    if (!linked && !nightfall) hints.push('No shared recording verified. Comparing by elapsed time with neutral audio.');
+    if (left.duration !== right.duration) hints.push('Comparison ends at ' + clock(end, true) + '.');
+    openFrameReview({
+      original: left, originalLabel: a ? label(a) : 'Current show', draft: right, name: label(b),
+      source: linked ? source : left, camera: sizesDiffer || strip ? 'pixels' : 'front',
+      at: Math.max(0, Math.min(at, end - .001)), initialLayout: 'pair', versions: [],
+      music: linked ? preview.music : async () => ({ audio: nightfall ? 'measured' : 'clock', sensitivity: 1 }),
+      guidance: hints.join(' '), seekLabel: 'Back to review',
+      seek(time) {
+        if (active() && pending === b) at = time;
+      },
+    });
   }
   async function save(update: boolean) {
     const text = serializeTourShow(validateShow(source));
@@ -180,15 +252,17 @@ export function openShowFiles(store: ShowFileStore, current: () => Show, replace
     try {
       message('');
       if (id === 'cancel') return discard();
+      if (id === 'unpin') return pin();
       if (id === 'refresh') return await refresh();
       check();
+      if (id === 'compare' && pending) return await compare(pending);
+      if (id === 'pin' && pending) {
+        await verify(pending);
+        return pin(pending);
+      }
       if (id === 'apply' && pending) {
-        if (pending.file) {
-          const now = await inspectFile(pending.file.handle);
-          if (now.text !== pending.file.text || now.modified !== pending.file.modified)
-            throw Error('The file changed after review. Open it again.');
-        }
-        check();
+        if (pinned) await verify(pinned);
+        await verify(pending);
         replace(pending.show);
         if (pending.file) store.attach(pending.file);
         else store.detach();
@@ -207,18 +281,18 @@ export function openShowFiles(store: ShowFileStore, current: () => Show, replace
         const row = rows.find((r) => r.id === Number(id.slice(7)));
         if (!row) throw Error('Refresh the recovery copies and try again.');
         discard();
-        inspect(await store.read(row), actions[row.action] + ' · ' + date(row));
+        inspect({ show: await store.read(row), row, description: '#' + row.id + ' · ' + actions[row.action] + ' · ' + date(row) });
       } else if (id === 'open') {
         discard();
         if (file) {
           const { show } = await openStudioFile(file);
-          inspect(show, file.name);
+          inspect({ show, description: file.name });
         } else if (picker.showOpenFilePicker) {
           const [handle] = await picker.showOpenFilePicker(options);
           if (!handle) return;
           const data = await handle.getFile();
           const { show, text } = await openStudioFile(data);
-          inspect(show, data.name, { handle, text, modified: data.lastModified });
+          inspect({ show, description: data.name, file: { handle, text, modified: data.lastModified } });
         } else {
           fileInput.value = '';
           fileInput.click();

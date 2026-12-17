@@ -70,6 +70,26 @@
 #sf-list p {
   padding: 12px;
 }
+#sf-reference {
+  display: flex;
+  scroll-margin-top: 64px;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  border-left: 3px solid #74dfd8;
+  background: #192b31;
+  color: #90ebe5;
+  padding: 9px 12px;
+  border-radius: 4px;
+}
+#sf-files [data-sf="compare"] {
+  color: #e5d8ff;
+  background: #3c3153;
+  border-color: #695998;
+}
+#sf-files [data-sf="compare"]:hover {
+  background: #564478;
+}
 #sf-review {
   display: grid;
   gap: 8px;
@@ -78,6 +98,9 @@
   border-radius: 9px;
   padding: 13px;
   scroll-margin-top: 64px;
+}
+#sf-review > p {
+  overflow-wrap: anywhere;
 }
 #sf-files :is(.sf-copy, .sf-bar) {
   justify-content: space-between;
@@ -103,7 +126,7 @@
 }
 @media (max-width: 460px) {
   #sf-files .sf-tools button {
-    flex: 1;
+    flex: 1 0 auto;
     justify-content: center;
   }
   #sf-files .sf-copy {

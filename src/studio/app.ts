@@ -4461,7 +4461,7 @@ async function act(action: string, reviewed?: Director) {
           throw Error('Finish playback, editing and sharing before replacing a show.');
         if (history.changedElsewhere) throw Error('Another tab saved this show. Reopen Studio first.');
         return mode === 'live' ? playbacks.materialize() : s;
-      }, replace);
+      }, replace, { music: exchangeMusic(s), at: trackTime() });
     }
     case 'independent': {
       notLive();
