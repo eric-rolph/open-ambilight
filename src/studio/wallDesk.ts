@@ -33,6 +33,7 @@ import { clock, dialog, download, esc, icon, open, opts, pad, btn, type Icon } f
 import './wallDesk.css';
 
 type Options = {
+  render?: (at:number)=>void;
   at: number;
   shot?: number;
   incoming?: File;
@@ -162,6 +163,7 @@ function controls(launcher: boolean) {
      <p>Local variations follow the music and learn from pins. Slots, flash settings and simulated effects stay in place.</p>
     </div>
     <details id="wd-files"><summary>Import &amp; export</summary>
+      ${command('fseq','Download','Render LED channels…','class="box" hidden')}
       <div class="wd-row"><select id="wd-rate" aria-label="Exchange frame rate">${opts(Object.fromEntries(rates.map((r) => [r, r + ' fps'])), '30')}</select>
        ${command('open', 'FolderOpen', 'Open edit', 'class="box"')}<input type="file" id="wd-file" accept=".json,.otio,.edl" hidden></div>
       <div class="wd-row">${command('json', 'Download', 'Wall JSON', 'class="box"')}${command('otio', 'Download', 'OTIO', 'class="box"')}${command('edl', 'Download', 'EDL', 'class="box"')}</div>
@@ -403,6 +405,11 @@ export function openWallDesk(show: Show, config: Options) {
     el('import').textContent = note;
     button('save').disabled =
       (!!saved || (!!config.incoming && !validImport)) && JSON.stringify(score) === JSON.stringify(baseline);
+    const render = button('fseq');
+    render.hidden = !config.render || !show.fixtures.some((f) => f.enabled && f.kind === 'matrix');
+    const label = dirty() || config.attach || provisional ? 'Apply & review LED channels…' : 'Review LED channels…';
+    render.setAttribute('aria-label', label);
+    render.textContent = render.title = label;
     button('undo').disabled = !past.length;
     button('redo').disabled = !future.length;
     pressed('original', original);
@@ -675,6 +682,15 @@ export function openWallDesk(show: Show, config: Options) {
   click('remove', () => {
     if (!confirm(show.wallScore?.mapping?.length ? 'Remove the track, pinned shots and cabinet crops? Undo restores them.' : 'Remove the saved track including its pins? Undo restores it.')) return;
     config.save(dropWall(show));
+    dialog.close();
+  });
+  click('fseq', () => {
+    if (!config.render) return;
+    if (reading || task) throw Error('Finish the file or wall suggestion before reviewing LED channels.');
+    if (dirty() || config.attach || provisional) config.save({ ...show, wallScore: bindWall(show, score) }, at);
+    else config.verify();
+    const position = at;
+    dialog.addEventListener('close', () => config.render?.(position), { once: true });
     dialog.close();
   });
   click('save', () => {

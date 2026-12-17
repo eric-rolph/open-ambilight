@@ -56,7 +56,7 @@ export function openFileExchange(
   s: Show,
   apply: (next: Show, whole?: 'reference' | 'stack', holdCue?: number) => void,
   next: OpenNext,
-  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native' | { search: string } | { native: string },
+  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native' | { search: string } | { native: string } | { wallAt: number },
   desk?: Omit<PoseDesk, 'show'> & {
     unlink: () => void;
     music?: import('./outputPanel').TraceMusic;
@@ -102,7 +102,7 @@ export function openFileExchange(
     advance();
     native = undefined;
   }, { once: true });
-  async function openFrames(input?: File) {
+  async function openFrames(input?: File,wallAt?:number) {
     const id = advance();
     selectTab(3);
     notify();
@@ -111,6 +111,7 @@ export function openFileExchange(
       const { fseqPanel } = await import('./fseqPanel');
       if (id !== generation || !active()) return;
       closeFrames = fseqPanel(body, s, input, {
+        wallAt,
         back: () => render(3),
         reset: () => void openFrames(),
         pick: () => pick('.fseq'),
@@ -915,6 +916,7 @@ export function openFileExchange(
     acceptFiles(Array.from(e.dataTransfer?.files ?? []));
   };
   if (initial === 'native') void openProjects([]);
+  else if (initial && typeof initial === 'object' && 'wallAt' in initial) void openFrames(undefined,initial.wallAt);
   else if (initial && typeof initial === 'object' && 'native' in initial)
     void openProjects([], projectKindFor(initial.native));
   else if (initial && typeof initial === 'object' && 'search' in initial) {

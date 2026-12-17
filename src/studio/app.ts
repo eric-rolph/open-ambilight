@@ -3064,6 +3064,7 @@ async function wallEditor(shot?:number, incoming?:File) {
   const at=follow ? trackTime() : cue().time;
   const matching=source.beatSha256===audio.recordingHash || matchesRecording(source,audio);
   previewDesk(openWallDesk(source,{
+    render:wallAt=>void exchangeFiles({wallAt}).catch(error=>toast(String(error))),
     at, shot, incoming, verify, save, attach:source!==base,
     temporary:graphics.canEditWall() ? graphics.wallEdit : undefined,
     muted:graphics.wall==='off' || blackout, buffer:()=>matching ? audio.fileBuffer : undefined,

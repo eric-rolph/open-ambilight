@@ -5,10 +5,14 @@ import { cueAt, type Show } from './model';
 import { mapSequence, stripFrame, type Packing } from './fseqPatch';
 import type { Fseq } from './fseq';
 import { esc, icon } from './ui';
+import { cabinetMonitor } from './fseqWallView';
 
 export const viewport = `<div class="fq-view">
 <canvas id="fq-stage" aria-label="Isolated stage preview"></canvas>
 <canvas hidden id="fq-strip" aria-label="File pixels in row order"></canvas>
+<canvas hidden id="fq-wall-preview" aria-label="Decoded LED cabinets. Choose a cell to see its red channel or use Inspect fixture."></canvas>
+<button hidden type="button" id="fq-wall-inspect" aria-pressed="false" class="box">LED wall</button>
+<span hidden id="fq-wall-hint">Pick an LED to inspect its channels</span>
 <div class="fq-overlay"><span id="fq-badge">Studio · Cue preview</span><span id="fq-point"></span></div></div>`;
 
 export const mappingControls = `<div class="fq-line">
@@ -60,12 +64,38 @@ export function sequenceView(
     });
   };
   const stage = new Stage(canvas, schedule);
+  const front = get<HTMLCanvasElement>('wall-preview'),
+    toggle = get<HTMLButtonElement>('wall-inspect');
+  let mask: Uint8Array | undefined,
+    frameIndex = 0;
+  const monitor = cabinetMonitor(show, front, (no, slot) => {
+    select(no, slot);
+    changed();
+    schedule();
+  });
+  function badge() {
+    const mode = pixels ? 'Raw pixels' : front.hidden ? 'Decoded rig' : 'LED wall';
+    get('badge').textContent =
+      mode + (mask && !pixels ? (mask[frameIndex] ? ' · Wall picture' : ' · Lighting only') : '');
+  }
+  function overlay(on: boolean) {
+    front.hidden = !on;
+    get('wall-hint').hidden = !on;
+    toggle.setAttribute('aria-pressed', String(on));
+    toggle.textContent = on ? 'Stage view' : 'LED wall';
+    badge();
+  }
+  toggle.onclick = () => {
+    overlay(!!front.hidden);
+    schedule();
+  };
   stage.gpu.layer.id = 'fq-gl';
   stage.gpu.marker.id = 'fq-selection';
   stage.prepare(show.fixtures);
   const size = new ResizeObserver(schedule);
   size.observe(canvas.parentElement!);
   function draw() {
+    if (!front.hidden && last) return monitor.draw(last, selected, index);
     if (pixels && bytes) {
       const rgb = stripFrame(
         bytes,
@@ -145,6 +175,7 @@ export function sequenceView(
       button.onclick = () => {
         index = j;
         meters();
+        if (!front.hidden) schedule();
       };
       buttons.push(button);
       bank.append(button);
@@ -185,6 +216,7 @@ export function sequenceView(
       bytes = source.frame(frame);
     } catch (e) {
       get('point').textContent = 'Unreadable frame';
+      front.width = front.width;
       get('status').textContent = 'Frame ' + (frame + 1) + ' could not be read.';
       stage.gpu.fallback();
       strip.width = strip.width;
@@ -196,6 +228,8 @@ export function sequenceView(
       throw e;
     }
     time = frame * source.stepMs;
+    frameIndex = frame;
+    badge();
     const status = get('status');
     if (mapping) {
       last = mapping.decode(bytes);
@@ -228,17 +262,21 @@ export function sequenceView(
     stage.gpu.fallback();
     canvas.width = canvas.width;
     strip.width = strip.width;
-    get('badge').textContent = pixels ? 'Raw pixels' : 'Decoded rig';
+    overlay(false);
+    toggle.hidden = true;
     const max = Math.min(250000, Math.floor((source.channels - base + 1) / input('order').value.length));
     const count = input('count');
     count.max = String(max);
     if (autoCount) count.value = String(Math.max(1, max));
     if (pixels) return;
     mapping = mapSequence(show, source, layout as Packing, base);
+    monitor.cover(mapping.complete.map((entry) => entry.fixture));
+    toggle.hidden = !monitor.available;
     shot = mapping.rig;
     if (mapping.entries.length) bank();
   }
-  function load(file: Fseq, imported: boolean) {
+  function load(file: Fseq, imported: boolean, applied?: Uint8Array) {
+    mask = applied;
     source = file;
     input('fixture').innerHTML = show.fixtures
       .map(
@@ -270,6 +308,7 @@ export function sequenceView(
     index = slot;
     input('fixture').value = String(no);
     bank();
+    if (!front.hidden) schedule();
   }
   function locate(ch: number) {
     for (const e of mapping?.entries ?? []) {
@@ -287,10 +326,12 @@ export function sequenceView(
   input('prev').onclick = () => {
     index -= (index % 8) + 8;
     bank();
+    if (!front.hidden) schedule();
   };
   input('next').onclick = () => {
     index += 8 - (index % 8);
     bank();
+    if (!front.hidden) schedule();
   };
   return {
     preview,

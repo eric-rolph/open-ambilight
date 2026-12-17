@@ -88,6 +88,7 @@ dialog.file-exchange:has(.fq) {
       background: #08090d;
     }
     & .fq-overlay {
+      z-index: 4;
       position: absolute;
       inset: 10px 12px auto;
       display: flex;
@@ -243,6 +244,100 @@ dialog.file-exchange:has(.fq) {
       gap: 8px;
       align-items: center;
       margin-left: auto;
+    }
+    & #fq-wall-preview {
+      z-index: 3;
+      pointer-events: auto;
+      cursor: crosshair;
+      background: #08090e;
+    }
+    & #fq-wall-inspect {
+      position: absolute;
+      z-index: 5;
+      top: 7px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #ddd5ff;
+      background: #131620ec;
+      border: 1px solid #51466d;
+      min-height: 26px;
+      padding: 4px 10px;
+      font-size: 12px;
+    }
+    & .fq-view {
+      container-type: inline-size;
+    }
+    @container (max-width: 500px) {
+      & #fq-wall-inspect {
+        left: auto;
+        right: 8px;
+        transform: none;
+      }
+      & .fq-view:has(#fq-wall-inspect:not([hidden])) #fq-point {
+        display: none;
+      }
+    }
+    & #fq-wall-hint {
+      position: absolute;
+      z-index: 4;
+      pointer-events: none;
+      bottom: 5px;
+      text-align: center;
+      width: 100%;
+      color: #bec0cf;
+      font-size: 11px;
+    }
+    & #fq-wall-inspect[aria-pressed='true'] {
+      border-color: #589a9e;
+      color: var(--ice);
+    }
+    & #fq-wall-box {
+      padding: 10px 12px;
+      border: 1px solid #373949;
+      border-radius: 7px;
+    }
+    & #fq-wall-box:has(:checked) {
+      border-color: #67588c;
+      background: #211e315e;
+    }
+    & .fq-check {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-weight: 600;
+      color: #eeeafa;
+      cursor: pointer;
+    }
+    & .fq-check input {
+      margin: 0;
+      accent-color: var(--ice);
+    }
+    & #fq-wall-help {
+      margin: 6px 0 0;
+    }
+    & #fq-wall-options {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    & #fq-wall-options label {
+      flex: 0 0 76px;
+    }
+    & #fq-wall-plan {
+      white-space: pre-line;
+    }
+    & #fq-wall-plan:not(.fq-warning) {
+      color: var(--ice);
+    }
+    & #fq-compare-option,
+    & #fq-compare-trim {
+      margin-left: 0;
+    }
+    & #fq-compare-level {
+      width: 68px;
     }
     & #fq-offset {
       width: 96px;

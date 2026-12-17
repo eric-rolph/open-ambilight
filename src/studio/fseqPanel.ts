@@ -9,6 +9,8 @@ import { productionZip } from './bundle';
 import { markReview } from './markReview';
 import { viewport, mappingControls, sequenceView } from './fseqView';
 import './fseqPanel.css';
+import { wallProducer, wallSettings } from './fseqWall';
+import { wallBakePlan } from './wallBakePolicy';
 
 type Host = {
   back: () => void;
@@ -18,6 +20,7 @@ type Host = {
   send?: (steps: string) => void;
   music?: TraceMusic;
   at: number;
+  wallAt?: number;
   cue: number;
 };
 const count = (n: number) => n.toLocaleString('en-US');
@@ -46,8 +49,13 @@ function editor(s: Show) {
  <div class="fq-line">${btn('whole', 'Full show')}${btn('cue', 'Current cue')}${btn('test', '5 s sample')}</div>
  <div class="fq-line">${num('start', 'Start · s', 0)}${num('end', 'End · s', s.duration)}</div>
  <label>Frame interval<select id="fq-step"><option value="20">20 ms · 50 fps</option><option value="25" selected>25 ms · 40 fps</option><option value="40">40 ms · 25 fps</option><option value="50">50 ms · 20 fps</option><option value="100">100 ms · 10 fps</option></select></label>
+ <div id="fq-wall-box"${s.fixtures.some((f) => f.kind === 'matrix') ? '' : ' hidden'}>
+ <label class="fq-check"><input type="checkbox" id="fq-wall"> Render wall to LED channels</label>
+ <div id="fq-wall-options" hidden><label>LED trim · %<input type="number" id="fq-wall-level" min="1" max="100" step="1" value="100"></label>
+ <div id="fq-wall-plan" role="status"></div></div>
+ <p id="fq-wall-help">Use programmed lighting on the cabinets.</p></div>
  <div id="fq-estimate"></div>
- <p>FSEQ v2 · Uncompressed. Starts at universe 1, channel 1. Includes address gaps. Audio, video and simulation effects stay in Studio.</p>
+ <p>FSEQ v2 · Uncompressed from U1/1, including gaps. No media, wall flashes or simulated stage effects.</p>
  ${btn('render', 'Render &amp; review', 'Play', true)}
  </div>`;
 }
@@ -72,9 +80,11 @@ function markup(s: Show) {
  <div hidden id="fq-inspect">${mappingControls}</div></fieldset></div>
  <fieldset hidden id="fq-actions">
  <div class="fq-row fq-tools">${btn('save', 'Save FSEQ', 'Download', true)}${btn('trim', 'Export range')}${btn('capture', 'Capture look')}
- ${num('offset', 'Start in show · s', 0)}${btn('compare', 'Compare with show', 'Activity')}</div>
+ ${num('offset', 'Start in show · s', 0)}<label class="fq-check" id="fq-compare-option"><input id="fq-compare-wall" type="checkbox"> Wall</label>
+ <label id="fq-compare-trim" hidden>Trim %<input id="fq-compare-level" type="number" min="1" max="100" step="1" value="100"></label>
+ ${btn('compare', 'Compare with show', 'Activity')}</div>
  <div id="fq-result" role="status" hidden></div>
- <div id="fq-cut" hidden><div class="fq-line">${num('in', 'First frame', 1, '1', 1)}${btn('markIn', 'Set in')}${num('out', 'Last frame', 1, '1', 1)}${btn('markOut', 'Set out')}${btn('clip', 'Save range', 'Download')}</div><p>Inclusive frames · Original file channels, independent of the preview layout. Dense v2 with zero-filled gaps, no metadata.</p></div>
+ <div id="fq-cut" hidden><div class="fq-line">${num('in', 'First frame', 1, '1', 1)}${btn('markIn', 'Set in')}${num('out', 'Last frame', 1, '1', 1)}${btn('markOut', 'Set out')}${btn('clip', 'Save range', 'Download')}</div><p>Inclusive frames · Original channels with zero-filled gaps. Only recognized wall settings travel with the clip.</p></div>
  ${capture(s)}</fieldset>
  <div id="fq-busy" class="fq-row" hidden><span id="fq-task"></span><progress max="1"></progress>${btn('cancel', 'Cancel')}</div>
  <div id="fq-alert" role="alert" hidden></div>
@@ -110,7 +120,8 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
     fileName = '',
     frame = 0,
     decoded = false;
-  const anchor = cueAt(show.cues, host.at) === host.cue ? host.at : show.cues[host.cue].time;
+  const anchor = host.wallAt ?? (cueAt(show.cues, host.at) === host.cue ? host.at : show.cues[host.cue].time);
+  const cueIndex = host.wallAt === undefined ? host.cue : cueAt(show.cues, anchor);
   const view = sequenceView(root, show, anchor, invalidate, issue);
   function alert(e?: unknown) {
     if (disposed) return;
@@ -163,22 +174,53 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
     end: number,
     stepMs: number,
     signal: AbortSignal,
+    wallLevel?: number,
   ): Promise<FseqRequest> {
-    fseqSize(show, start, end, stepMs);
+    fseqSize(show, start, end, stepMs, wallLevel);
     const music = host.music
       ? await host.music(signal, (n) => report('Analyzing audio', n))
       : { audio: 'clock' as const, sensitivity: 1 };
     signal.throwIfAborted();
-    return { show, start, end, stepMs, ...music };
+    return { show, start, end, stepMs, ...music, wallLevel };
   }
   function estimate() {
     const el = get('estimate');
+    const led = input('wall').checked,
+      note = get('wall-plan');
+    get('wall-options').hidden = !led;
+    get('wall-help').textContent = led
+      ? 'Replaces matrix colors with the generated picture. Protected cues and recorded cells keep their lighting.'
+      : 'Use programmed lighting on the cabinets.';
+    note.classList.remove('fq-warning');
+    note.textContent = '';
     try {
-      const m = fseqSize(show, val('start'), val('end'), +input('step').value);
+      const start = val('start'),
+        end = val('end'),
+        step = +input('step').value;
+      const m = fseqSize(show, start, end, step, led ? val('wall-level') : undefined);
+      if (led) {
+        const plan = wallBakePlan(show, start, end, step);
+        const list = (a: number[]) =>
+          a
+            .slice(0, 8)
+            .map((i) => 'Cue ' + (i + 1))
+            .join(', ') + (a.length > 8 ? ' …' : '');
+        note.textContent =
+          quantity(plan.panels.length, 'cabinet') +
+          ' · ' +
+          count(plan.emitters) +
+          ' LEDs' +
+          (plan.heldCues.length ? '\nLighting only · ' + list(plan.heldCues) : '') +
+          (plan.partialCues.length ? '\nPartial holds · ' + list(plan.partialCues) : '');
+      }
       el.innerHTML = `<b>${mib(m.bytes)}</b>${quantity(m.frames, 'frame')} × ${quantity(m.channels, 'channel')}<br>${m.enabled} enabled · ${quantity(m.universes.length, 'universe')}`;
       button('render').disabled = false;
     } catch (e) {
-      el.textContent = fmt(e);
+      el.textContent = led ? '' : fmt(e);
+      if (led) {
+        note.classList.add('fq-warning');
+        note.textContent = fmt(e);
+      }
       button('render').disabled = true;
     }
   }
@@ -234,10 +276,21 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
     };
     anim = requestAnimationFrame(tick);
   }
-  function open(bytes: Uint8Array, name: string, offset = 0, origin?: FseqRequest['audio']) {
+  function open(
+    bytes: Uint8Array,
+    name: string,
+    offset = 0,
+    origin?: FseqRequest['audio'],
+    applied?: Uint8Array,
+  ) {
     const seq = readFseq(bytes);
     seq.frame(0);
-    view.load(seq, !origin);
+    const settings = wallSettings(seq.producer);
+    input('compare-wall').checked = !!settings;
+    get('compare-option').hidden = !settings && get('wall-box').hidden;
+    get('compare-trim').hidden = !settings;
+    set('compare-level', settings?.level ?? 100);
+    view.load(seq, !origin, applied);
     original = origin ? undefined : initial;
     raw = bytes;
     file = seq;
@@ -251,12 +304,15 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
       count(seq.storedChannels) + (seq.ranges.length ? ' of ' + count(seq.channels) : '') + ' channels',
       seq.stepMs + ' ms',
       ((seq.frames * seq.stepMs) / 1000).toFixed(3) + ' s',
-      origin ? sourceName[origin] : seq.producer,
+      origin ? sourceName[origin] : !settings ? seq.producer : undefined,
+      settings && 'Wall ' + settings.level + '%',
+      applied &&
+        count(applied.reduce((sum, n) => sum + n, 0)) + ' / ' + count(applied.length) + ' wall frames',
       seq.media,
     ]
       .filter(Boolean)
       .join(' · ');
-    set('offset', offset);
+    set('offset', settings?.start ?? offset);
     set('out', seq.frames);
     for (const id of ['frame', 'in', 'out']) input(id).max = String(seq.frames);
     if (!origin) button('save').innerHTML = icon('Download', 14) + 'Save original';
@@ -286,10 +342,36 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
   }
   function startRender() {
     void work('Rendering', async (signal) => {
-      const req = await request(val('start'), val('end'), +input('step').value, signal);
-      const bytes = await renderFseqWorker(req, signal, (n) => report('Rendering', n));
+      const req = await request(
+        val('start'),
+        val('end'),
+        +input('step').value,
+        signal,
+        input('wall').checked ? val('wall-level') : undefined,
+      );
+      let applied: Uint8Array | undefined;
+      const bytes = await renderFseqWorker(
+        req,
+        signal,
+        (n) => report('Rendering', n),
+        (mask) => {
+          applied = mask;
+        },
+      );
       signal.throwIfAborted();
-      open(bytes, show.name + ' · ' + req.start + '–' + req.end + '.fseq', req.start, req.audio);
+      open(
+        bytes,
+        show.name +
+          (req.wallLevel ? ' · Wall ' + req.wallLevel + '%' : '') +
+          ' · ' +
+          req.start +
+          '–' +
+          req.end +
+          '.fseq',
+        req.start,
+        req.audio,
+        applied,
+      );
     });
   }
   function downloadFile(name: string, bytes: Uint8Array) {
@@ -304,7 +386,12 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
       throw Error('Choose a valid range inside the file.');
     void work('Expanding frames', async (signal) => {
       const frames = last - first + 1;
-      const out = allocFseq({ frames, stepMs: seq.stepMs, channels: seq.channels });
+      const settings = wallSettings(seq.producer);
+      const start = settings ? (settings.start * 1000 + (first - 1) * seq.stepMs) / 1000 : 0;
+      const out = allocFseq(
+        { frames, stepMs: seq.stepMs, channels: seq.channels },
+        settings && start <= 86400 ? wallProducer(start, settings.level) : undefined,
+      );
       let tick = performance.now();
       for (let i = 0; i < frames; i++) {
         out.data.set(seq.frame(i + first - 1), i * seq.channels);
@@ -332,6 +419,7 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
         Math.min(show.duration, start + (seq.frames * seq.stepMs) / 1000),
         seq.stepMs,
         signal,
+        input('compare-wall').checked ? val('compare-level') : undefined,
       );
       const reportData = await compareFseqWorker(
         req,
@@ -345,7 +433,9 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
       if (first) {
         seek(first.frame);
         view.locate(first.channel);
-        el.textContent = `First difference · frame ${first.frame + 1} · channel ${first.channel} · file ${first.file}, show ${first.studio}. ${quantity(changedValues, 'difference')} across ${quantity(mismatchedFrames, 'frame')} and ${quantity(mismatchedChannels, 'channel')} · max Δ ${maxDelta}.`;
+        el.textContent =
+          `First difference · frame ${first.frame + 1} · channel ${first.channel} · file ${first.file}, show ${first.studio}. ${quantity(changedValues, 'difference')} across ${quantity(mismatchedFrames, 'frame')} and ${quantity(mismatchedChannels, 'channel')} · max Δ ${maxDelta}.` +
+          (req.wallLevel ? ' GPU rendering can vary. Check the score, trim and original renderer.' : '');
       } else
         el.textContent = `Exact match · ${count(seq.frames * seq.channels)} channel values · ${sourceName[req.audio]} · ${seq.stepMs} ms`;
       el.classList.toggle('fq-warning', !!first);
@@ -415,7 +505,7 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
   on('cancel', () => controller?.abort());
   on('whole', () => range(0, show.duration));
   on('cue', () => {
-    const n = host.cue;
+    const n = cueIndex;
     range(show.cues[n].time, show.cues[n + 1]?.time ?? show.duration);
   });
   on('test', () => {
@@ -442,11 +532,15 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
     }
   };
   for (const key of ['layout', 'base', 'order', 'count']) input(key).onchange = configure;
-  for (const key of ['start', 'end', 'step']) input(key).oninput = estimate;
+  for (const key of ['start', 'end', 'step', 'wall', 'wall-level']) input(key).oninput = estimate;
   for (const key of ['mode', 'scope', 'scale', 'target', 'verified']) input(key).oninput = invalidate;
-  input('offset').oninput = () => (get('result').hidden = true);
+  for (const key of ['offset', 'compare-wall', 'compare-level'])
+    input(key).oninput = () => {
+      get('result').hidden = true;
+      get('compare-trim').hidden = !input('compare-wall').checked;
+    };
   input('scale').max = '100';
-  set('target', host.cue);
+  set('target', cueIndex);
   on('compare', compare);
   on('save', () => {
     if (raw) downloadFile(fileName, raw);
@@ -469,7 +563,11 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
   });
   on('review', review);
   get('reset').hidden = true;
-  estimate();
+  if (host.wallAt !== undefined && !get('wall-box').hidden) {
+    input('wall').checked = true;
+    const start = Math.round(Math.max(0, Math.min(anchor - 2.5, show.duration - 5)) * 1000) / 1000;
+    range(start, Math.min(show.duration, start + 5));
+  } else estimate();
   if (initial)
     void work('Reading FSEQ', async (signal) => {
       const bytes = new Uint8Array(await initial.arrayBuffer());
