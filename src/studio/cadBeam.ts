@@ -13,6 +13,8 @@ import { beamEnvelope, fixtureGate } from './optics';
 import { buildPatch } from './patch';
 import { activePhotometry, beamTangent, photometryIssue, stagePhotometry } from './photometry';
 import { activeFit, prismOptics, splitSlopes } from './prismPreview';
+import { scenicIndex, type ScenicHit } from './scenicRay';
+import type { Point3 } from './scenic';
 import { touringChart } from './touring';
 import { trackingIssue } from './tracking';
 
@@ -30,6 +32,9 @@ export type BeamSpot = {
   clipped?: boolean;
   calibrated?: boolean;
   note?: string;
+  /** A blocked hit is the intended deck mark, not a visible pool. */
+  strike?: ScenicHit;
+  shadow?: { hits: (Mark & { name: string })[]; tested: number };
 };
 
 type Head = {
@@ -51,7 +56,7 @@ export function beamRig(show: Show) {
       if (head) head.mount = { body, base: bodyFrame(fixture, body, show.venue, stock) };
     }
   }
-  return { show, heads, slopes: new Float64Array(40), rgb: new Float32Array(3) };
+  return { show, heads, scenery: scenicIndex(show), slopes: new Float64Array(40), rgb: new Float32Array(3) };
 }
 
 type Rig = ReturnType<typeof beamRig>;
@@ -148,8 +153,47 @@ function section(
   return { s, range, r, c, u, q, calibrated: !!fit, issue };
 }
 
-/** A virtual flat receiver, before scenery occlusion, texture, exposure or
- * gobo cutouts. Only a lit single axis that reaches this deck gets a mark. */
+function emission(v: Venue, { origin }: ReturnType<typeof pupil>): Point3 {
+  return [origin[0], v.height - origin[1], origin[2]];
+}
+
+export class BeamObstruction extends Error {
+  constructor(readonly strike: ScenicHit) {
+    super(
+      'Blocked by ' +
+        strike.name +
+        ' at ' +
+        strike.point[1].toFixed(2) +
+        ' m above the deck. Choose another mark.',
+    );
+  }
+}
+
+// Equal-area sunflower samples over the unmasked ellipse. Do not infer
+// transmitted flux or clearance between discrete rays from this sample.
+const disc = Array.from({ length: 64 }, (_, i) => {
+  const theta = i * Math.PI * (3 - Math.sqrt(5));
+  const r = 0.5 * Math.sqrt((i + 0.5) / 64);
+  return [Math.cos(theta) * r, Math.sin(theta) * r];
+});
+function shadowSamples(rig: Rig, start: Point3, e: NonNullable<BeamSpot['ellipse']>) {
+  if (!rig.scenery.triangles) return;
+  const shadow: NonNullable<BeamSpot['shadow']> = { hits: [], tested: 0 };
+  const c = Math.cos(e.angle),
+    s = Math.sin(e.angle);
+  for (const [u, v] of disc) {
+    const x = e.x + u * e.length * c - v * e.width * s;
+    const depth = e.depth + u * e.length * s + v * e.width * c;
+    if (!inside(rig.show.venue, { x, depth })) continue;
+    shadow.tested++;
+    const strike = rig.scenery.cast(start, [x, 0, depth]);
+    if (strike) shadow.hits.push({ x, depth, name: strike.name });
+  }
+  return shadow;
+}
+
+/** A virtual flat receiver. Keep the intended position available to
+ * compare and retarget even if the centre ray meets scenery first. */
 export function beamSpot(rig: Rig, id: string, frame: Frame): BeamSpot {
   const head = rig.heads.get(id);
   if (!head) return { state: 'No beam', lit: false };
@@ -200,7 +244,12 @@ export function beamSpot(rig: Rig, id: string, frame: Frame): BeamSpot {
   const edgeCut = x - dx < 0 || depth - dz < 0 || x + dx > v.width || depth + dz > v.depth;
   const far = t + (r * s * u * u) / q + (u * length) / 2;
   const rangeCut = far > range || far - u * length <= 0.04;
+  const start = emission(v, aperture);
+  const strike = rig.scenery.cast(start, [hit.x, 0, hit.depth]);
+  const ellipse = { x, depth, length, width, angle };
+  const shadow = shadowSamples(rig, start, ellipse);
   const note = [
+    strike && 'Axis intercepted by ' + strike.name + '. Deck mark extrapolated.',
     edgeCut && 'Envelope clipped by the deck edge.',
     rangeCut && 'Envelope clipped by preview range.',
     gate && 'Framing crops the envelope.',
@@ -209,12 +258,14 @@ export function beamSpot(rig: Rig, id: string, frame: Frame): BeamSpot {
     .filter(Boolean)
     .join(' ');
   return {
-    state: 'On deck',
+    state: strike ? 'Blocked' : 'On deck',
+    strike,
+    shadow,
     lit: true,
     hit,
     throwM: t,
     diameter: 2 * r,
-    ellipse: { x, depth, length, width, angle },
+    ellipse,
     calibrated,
     clipped: edgeCut || rangeCut || !!gate,
     note: note || undefined,
@@ -226,6 +277,32 @@ export function beamSpot(rig: Rig, id: string, frame: Frame): BeamSpot {
 export function deckAim(rig: Rig, id: string, point: Mark): { pan: number; tilt: number } {
   const { aim } = aimSolution(rig, id, point);
   return { pan: aim.pan, tilt: aim.tilt };
+}
+
+/** Search several directions at each distance, staying on the deck and
+ * re-solving the complete mark including the lens for each candidate. */
+export function nearbyMark(rig: Rig, id: string, point: Mark, accept: (mark: Mark) => void) {
+  const { venue: v } = rig.show;
+  if (!inside(v, point)) return;
+  // Start along the cardinal axes. Keep the position exactly as shown
+  // in the editor, even if rounding would put it back behind an edge.
+  for (let ring = 1; ring <= 20; ring++) {
+    for (let i = 0; i < 24; i++) {
+      const theta = ((i % 4) * Math.PI) / 2 + (Math.floor(i / 4) * Math.PI) / 12;
+      const p = {
+        x: +(point.x + (ring / 10) * Math.cos(theta)).toFixed(5),
+        depth: +(point.depth + (ring / 10) * Math.sin(theta)).toFixed(5),
+      };
+      if (!inside(v, p)) continue;
+      try {
+        deckAim(rig, id, p);
+        accept(p);
+        return p;
+      } catch {
+        /* unreachable position or diameter at this offset */
+      }
+    }
+  }
 }
 
 function aimSolution(rig: Rig, id: string, point: Mark) {
@@ -259,6 +336,8 @@ function aimSolution(rig: Rig, id: string, point: Mark) {
     Math.hypot(check.hit.x - point.x, check.hit.depth - point.depth) > 0.001
   )
     throw Error('Cannot verify this mark from the fixture lens. Check the body and aim manually.');
+  const strike = rig.scenery.cast(emission(v, aperture), [check.hit.x, 0, check.hit.depth]);
+  if (strike) throw new BeamObstruction(strike);
   return { head, aim, aperture, t: check.t };
 }
 
