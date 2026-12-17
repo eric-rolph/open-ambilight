@@ -5,7 +5,7 @@ import {
   cellAttribute, editTrackingBatch, trackingIssue, instruction, trackLabel, validAttribute, type Edit, type Instruction,
 } from './tracking';
 
-type RangeEdit = Omit<Edit, 'owner' | 'id'> & {
+type RangeEdit = Omit<Edit, 'owner' | 'id' | 'keys'> & {
   owner?: Edit['owner'];
   fixture: number; // zero-based editor focus
   fixtures: string; // one-based patch numbers in explicit fan order
@@ -32,8 +32,16 @@ function numbers(text: string, limit: number, label: string) {
   return [...values];
 }
 
+/** Equal entry values alone do not mean the two paths have the same output. */
+export function sameTrackedValue(a?: Instruction, b?: Instruction) {
+  return a === b || !!a && !!b && a.value === b.value && (
+    a.keys === b.keys || !!a.keys && !!b.keys && a.keys.length === b.keys.length &&
+    a.keys.every((k, i) => k.time === b.keys![i].time && k.value === b.keys![i].value)
+  );
+}
+
 export function sameInstruction(a?: Instruction, b?: Instruction) {
-  return a === b || !!a && !!b && a.value === b.value && a.kind === b.kind &&
+  return a === b || !!a && !!b && sameTrackedValue(a, b) && a.kind === b.kind &&
     a.owner === b.owner && a.protected === b.protected &&
     (a.transfers === b.transfers || transferSignature(a) === transferSignature(b));
 }
@@ -41,6 +49,7 @@ export function sameInstruction(a?: Instruction, b?: Instruction) {
 /** Build an atomic draft. Expansion produces ordinary sparse moves so
  * tracking, AI protection, export and playback use the same source of truth. */
 export function editTrackingRange(cues: Cue[], fixtures: Fixture[], request: RangeEdit) {
+  if (Object.hasOwn(request, 'keys')) throw Error('Edit keyframes on a single fixture before applying a range.');
   const { index, attr, value, operation, protect, end } = request;
   if (!validAttribute(attr)) throw Error('Choose a valid tracking attribute or one-based cell.');
   if (request.cells !== undefined && !attr.startsWith('cell:'))

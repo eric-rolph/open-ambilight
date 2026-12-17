@@ -192,7 +192,13 @@ export function pathFor(layer: Layer, f: Fixture) {
 const pathPriority = 16;
 // Keep tracking intent out of saved aims. A cue fade, mark or live pickup
 // that replaces the target loses the association and uses normal damping.
-const tracking = new WeakMap<Aim, NonNullable<Layer['focusPath']>>();
+const panTracking = new WeakMap<Aim, object>();
+const tiltTracking = new WeakMap<Aim, object>();
+/** Only the motors on a continuous path receive velocity feedforward. */
+export function followAxes(aim: Aim, pan?: object, tilt?: object) {
+  if (pan) panTracking.set(aim, pan);
+  if (tilt) tiltTracking.set(aim, tilt);
+}
 export function movementPriority(l: Layer, canFollow = true) {
   if (canFollow && l.focusPath?.active && !isHousePath(l.movement)) return pathPriority;
   const explicit = l.point || (l.movement && l.movement !== 'auto');
@@ -263,7 +269,7 @@ export function targetPose(
       const aim = solve(f, v);
       if (aim) {
         Object.assign(out, aim);
-        tracking.set(out, l.focusPath!);
+        followAxes(out, l.focusPath, l.focusPath);
       }
     }
     return out;
@@ -568,7 +574,8 @@ export class HeadDrive {
   private panRate = 0;
   private tiltRate = 0;
   private clock?: number;
-  private priorPath?: Layer['focusPath'];
+  private priorPanPath?: object;
+  private priorTiltPath?: object;
   private priorPan = 0;
   private priorTilt = 0;
   constructor(private position: Aim) {}
@@ -579,16 +586,18 @@ export class HeadDrive {
     // Follow the velocity of a continuous recorded move. Damping against
     // zero velocity trails a walking performer even at constant speed.
     // A seek, hard cut, new path or paused frame starts without a lead.
-    const path = tracking.get(goal);
+    const panPath = panTracking.get(goal);
+    const tiltPath = tiltTracking.get(goal);
     const elapsed = (now ?? 0) - (prior ?? 0);
-    const continuous = path && path === this.priorPath && elapsed > 1e-5 && elapsed <= 0.1;
+    const continuous = elapsed > 1e-5 && elapsed <= 0.1;
     const { pan: targetPan, tilt: targetTilt } = goal;
-    const vp = continuous ? (targetPan - this.priorPan) / elapsed : 0;
-    const vt = continuous ? (targetTilt - this.priorTilt) / elapsed : 0;
-    const follow = continuous && Math.abs(vp) <= panSpeed && Math.abs(vt) <= 115;
+    const vp = continuous && panPath && panPath === this.priorPanPath ? (targetPan - this.priorPan) / elapsed : 0;
+    const vt = continuous && tiltPath && tiltPath === this.priorTiltPath ? (targetTilt - this.priorTilt) / elapsed : 0;
+    const follow = Math.abs(vp) <= panSpeed && Math.abs(vt) <= 115;
     this.priorPan = targetPan;
     this.priorTilt = targetTilt;
-    this.priorPath = path;
+    this.priorPanPath = panPath;
+    this.priorTiltPath = tiltPath;
     if (prior === undefined || now === undefined) {
       this.panRate = this.tiltRate = 0;
       return (this.position = goal);

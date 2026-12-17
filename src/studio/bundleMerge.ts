@@ -8,7 +8,7 @@ import { reviewBalance } from './bundleBalance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
 import { cueDuration } from './transition';
 import { reviewMarks } from './markReports';
-import { rowAttributes, trackedSources, type TrackingRow } from './tracking';
+import { rowAttributes, trackedSources, settledInstruction, type TrackingRow } from './tracking';
 
 export interface BundleOptions {
   mode?: 'append' | 'replace';
@@ -140,7 +140,10 @@ function isolateTracking(existing: Cue[], added: Cue[], warnings: string[]) {
       const row = { ...rows.get(id) };
       for (const attr of new Set([...rowAttributes(prior), ...rowAttributes(next)])) {
         if (row[attr]) continue;
-        Object.assign(row, { [attr]: { ...(next?.[attr] ?? release), kind: 'restore' } });
+        const previousMove = next?.[attr];
+        Object.assign(row, { [attr]: previousMove
+          ? { ...settledInstruction(previousMove), kind: 'restore' }
+          : release });
         changes++;
       }
       rows.set(id, row);

@@ -9,7 +9,7 @@ import { pixelLooks } from './pixelLook';
 import { cuePreserves, layerPreserves } from './programming';
 import { peakIn } from './stemStudy';
 import { atCode } from './syncClock';
-import { preserveTrackingInterval, rowAttributes, trackingBounds, type Attribute } from './tracking';
+import { preserveTrackingInterval, rowAttributes, settledInstruction, trackingBounds, type Attribute, type Instruction } from './tracking';
 import { cueDuration } from './transition';
 
 // Read a validated, expanded Studio show. Never spread the project, operator notes,
@@ -186,13 +186,23 @@ function layerDetail(show: Show, l: Layer, layer: number) {
   };
 }
 
+type TrackingExample = Pick<Instruction, 'kind' | 'owner' | 'value'> & {
+  fixture: number;
+  attribute: Attribute;
+  originCue: number;
+  protectedOnRegeneration: boolean;
+  keys?: { key: number; time: number; value: number }[];
+  keyCount?: number;
+  omittedKeys?: number;
+};
+
 // Count each lane's last instruction once. Explicit releases must end old
 // holds, while a protected release still belongs to its operator.
 function tracking(show: Show, index: number) {
   const visited = new Map<string, Set<Attribute>>();
   const numbers = new Map(show.fixtures.map((f, j) => [f.id, j + 1]));
-  const examples = [];
-  let editsHere = 0, inherited = 0, operator = 0, protectedCount = 0;
+  const examples: TrackingExample[] = [], paths: TrackingExample[] = [];
+  let editsHere = 0, inherited = 0, operator = 0, protectedCount = 0, movingLanes = 0;
   for (let i = index; i >= 0; i--) {
     for (const [id, row] of Object.entries(show.cues[i].tracking ?? {})) {
       const seen = visited.get(id) ?? new Set<Attribute>();
@@ -206,14 +216,32 @@ function tracking(show: Show, index: number) {
         if (edit.owner === 'operator') operator++;
         const protectedOnRegeneration = preserveTrackingInterval(edit, true);
         if (protectedOnRegeneration) protectedCount++;
-        if (examples.length < 8) examples.push({
-          fixture: numbers.get(id), attribute: key, originCue: i + 1, owner: edit.owner,
-          kind: edit.kind, value: edit.value, protectedOnRegeneration,
+        const keys = i === index ? edit.keys : undefined;
+        if (keys) movingLanes++;
+        const list = keys ? paths : examples;
+        if (list.length >= 8) continue;
+        // A dense bank of static looks must not hide an active path. Keep
+        // true key numbers and the endpoint when sampling a long recording.
+        const count = Math.min(keys?.length ?? 0, 8);
+        list.push({
+          fixture: numbers.get(id)!, attribute: key, originCue: i + 1, owner: edit.owner,
+          kind: edit.kind, value: i === index ? edit.value : settledInstruction(edit).value,
+          protectedOnRegeneration,
+          ...(keys ? {
+            keyCount: keys.length, omittedKeys: keys.length - count,
+            keys: Array.from({ length: count }, (_, j) => {
+              const n = Math.round(j * (keys.length - 1) / (count - 1));
+              return { key: n + 1, time: keys[n].time, value: keys[n].value };
+            }),
+          } : {}),
         });
       }
     }
   }
-  return { fixtures: visited.size, editsHere, inherited, operator, protectedOnRegeneration: protectedCount, examples };
+  return {
+    fixtures: visited.size, editsHere, inherited, operator, protectedOnRegeneration: protectedCount,
+    movingLanes, examples: [...paths, ...examples].slice(0, 8),
+  };
 }
 
 export function agentCue(show: Show, cue: number, layer?: number) {
@@ -227,7 +255,7 @@ export function agentCue(show: Show, cue: number, layer?: number) {
   const transition = c.transition;
   const fx = (show.effects ?? []).filter(f => f.start < end && f.start + f.duration > c.time);
   return {
-    scope: 'Times are seconds. Choreography uses cue-relative beats, focus paths use cue-relative seconds. Rig limits precede tracking, fades and other layers.',
+    scope: 'Times are seconds. Choreography uses cue-relative beats. Focus paths and tracked motion use cue-relative seconds. Tracked angles are degrees and hold their endpoint in later cues. Rig limits precede tracking, fades and other layers.',
     cue, id: label(c.id, 128), name: label(c.name), callNumber: callNumber(c, i),
     time: c.time, end, fade: c.fade, transitionSeconds: cueDuration(c), trigger: c.trigger && { ...c.trigger },
     transition: transition && {

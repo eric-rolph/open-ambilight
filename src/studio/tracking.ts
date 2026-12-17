@@ -5,6 +5,7 @@ import { panLimit, tiltLimit } from './focusPath';
 import { isWheel, catalogGobo, goboSlots, wheelNames, splitWheel, driveWidth } from './goboSlots';
 import { validateTransfers, type TransferStep } from './transferHistory';
 
+import { sampleTrackingKeys, trackingKeyIssue, type TrackingKey } from './trackingKeys';
 import { attributes } from './attributeList';
 export { attributes };
 type CellField = 'level' | 'color';
@@ -13,6 +14,7 @@ export type Attribute = (typeof attributes)[number] | CellAttribute;
 type Gobo = NonNullable<Fixture['gobo']>;
 type Move<T> = {
   value: T | null;
+  keys?: TrackingKey[];
   owner: 'operator' | 'assistant';
   kind: 'move' | 'restore' | 'block';
   protected?: true;
@@ -145,10 +147,29 @@ function checkValue(attr: Attribute, v: unknown) {
   if (issue) throw Error(issue);
 }
 
+function keyIssue(
+  attr: Attribute,
+  move: { value?: unknown; keys?: unknown; kind?: unknown },
+  f?: Fixture,
+  duration?: number,
+) {
+  if (!Object.hasOwn(move, 'keys')) return;
+  if ((attr !== 'pan' && attr !== 'tilt' && attr !== 'zoom') || move.kind !== 'move' || move.value == null)
+    return 'Only pan, tilt and zoom moves can have keyframes.';
+  return trackingKeyIssue(move.keys, move.value, attr, f ? trackingBounds(f, attr) : limits[attr], duration);
+}
+
+/** Check every point against the mapped fixture, including on tour substitutions. */
+export function instructionIssue(f: Fixture, attr: Attribute, move: Instruction): string | undefined {
+  return trackingIssue(f, attr, move.value) ?? keyIssue(attr, move, f);
+}
+
 export function validateTracking(
   data: unknown,
   ids: ReadonlySet<string>,
   patch?: ReadonlyMap<string, Fixture>,
+  playback = false,
+  duration = Infinity,
 ) {
   if (!record(data) || !Object.keys(data).length) throw Error('Expected fixture tracking instructions.');
   for (const [id, row] of Object.entries(data)) {
@@ -160,13 +181,18 @@ export function validateTracking(
       const v = row[attr];
       if (
         !record(v) ||
-        Object.keys(v).some((k) => !['value', 'kind', 'owner', 'protected', 'transfers'].includes(k)) ||
+        Object.keys(v).some((k) => !['value', 'kind', 'owner', 'protected', 'transfers', 'keys'].includes(k)) ||
         (v.owner !== 'operator' && v.owner !== 'assistant') ||
         (v.kind !== 'move' && v.kind !== 'restore' && v.kind !== 'block') ||
         (Object.hasOwn(v, 'protected') && v.protected !== true)
       )
         throw Error('Invalid tracking instruction.');
       if (v.value !== null) checkValue(attr, v.value);
+      if (Object.hasOwn(v, 'keys')) {
+        if (playback) throw Error('Move keyframes from the playback step to a main cue.');
+        const issue = keyIssue(attr, v, fixture, duration);
+        if (issue) throw Error((fixture ? fixture.name + ' · ' : '') + attributeLabel(attr) + ' · ' + issue);
+      }
       if (Object.hasOwn(v, 'transfers')) validateTransfers(v.transfers, attr, checkValue);
       if (fixture) {
         const issue = trackingIssue(fixture, attr, v.value);
@@ -180,11 +206,19 @@ export function instruction(cue: Cue | undefined, id: string, attr: Attribute): 
   return cue?.tracking && Object.hasOwn(cue.tracking, id) ? cue.tracking[id][attr] : undefined;
 }
 
+/** A path runs once at its source cue. Later cues inherit a static endpoint
+ * with the same provenance, protection and transfer history. */
+export function settledInstruction(move: Instruction): Instruction {
+  if (!move.keys) return move;
+  const { keys, ...rest } = move;
+  return { ...rest, value: keys.at(-1)!.value } as Instruction;
+}
+
 /** The sparse instruction still in force here, including an explicit release. */
 export function trackedSource(cues: readonly Cue[], index: number, id: string, attr: Attribute): Trace | undefined {
   for (let i = index; i >= 0; i--) {
     const move = instruction(cues[i], id, attr);
-    if (move) return { ...move, index: i };
+    if (move) return { ...(i === index ? move : settledInstruction(move)), index: i };
   }
 }
 
@@ -204,6 +238,7 @@ export function traceFixture(cues: readonly Cue[], id: string, attr: Attribute) 
   return cues.map((cue, index) => {
     const move = instruction(cue, id, attr);
     if (move) active = { ...move, index };
+    else if (active?.keys) active = { ...settledInstruction(active), index: active.index };
     return active;
   });
 }
@@ -307,7 +342,14 @@ export function trackedSources(cues: readonly Cue[], index: number): Map<string,
     const data = cues[i]?.tracking;
     if (data)
       for (const [id, row] of Object.entries(data)) {
-        rows.set(id, { ...rows.get(id), ...row });
+        const merged = { ...rows.get(id), ...row };
+        if (i !== index) {
+          for (const axis of ['pan', 'tilt', 'zoom'] as const) {
+            const move = row[axis];
+            if (move?.keys) merged[axis] = settledInstruction(move) as Move<number>;
+          }
+        }
+        rows.set(id, merged);
       }
   }
   return rows;
@@ -315,13 +357,19 @@ export function trackedSources(cues: readonly Cue[], index: number): Map<string,
 
 // Playback can seek or recall out of order. Cache only a handful of complete
 // endpoints per stack. Track edits replace their sparse object, as do imports.
+type Path = { id: string; attr: Angle; keys: TrackingKey[] };
+type Endpoint = { look: Map<string, TrackedLook>; paths: Path[] };
 type Cached = {
   ids: string[];
   refs: Cue['tracking'][];
-  endpoints: Map<number, Map<string, TrackedLook> | undefined>;
+  endpoints: Map<number, Endpoint | undefined>;
 };
 const states = new WeakMap<readonly Cue[], Cached>();
-export function trackingAt(cues: readonly Cue[], cue: Cue): ReadonlyMap<string, TrackedLook> | undefined {
+export function trackingAt(
+  cues: readonly Cue[],
+  cue: Cue,
+  age = 0,
+): ReadonlyMap<string, TrackedLook> | undefined {
   let cache = states.get(cues);
   if (
     !cache ||
@@ -333,14 +381,35 @@ export function trackingAt(cues: readonly Cue[], cue: Cue): ReadonlyMap<string, 
   }
   const i = cache.ids.indexOf(cue.id);
   if (i < 0) return;
-  if (cache.endpoints.has(i)) return cache.endpoints.get(i);
+  if (!cache.endpoints.has(i)) {
+    if (cache.endpoints.size >= 6) cache.endpoints.delete(cache.endpoints.keys().next().value!);
+    cache.endpoints.set(i, endpoint(cues, i));
+  }
+  const state = cache.endpoints.get(i);
+  if (!state || !state.paths.length || !(age > 0)) return state?.look;
+  // Copy only rows with changing axes. A subsequent seek or outgoing fade
+  // can sample a different time without changing already-issued frames.
+  const result = new Map(state.look);
+  for (const { id, attr, keys } of state.paths) {
+    let row = result.get(id)!;
+    if (row === state.look.get(id)) result.set(id, (row = { ...row }));
+    row[attr] = sampleTrackingKeys(keys, age);
+  }
+  return result;
+}
+
+function endpoint(cues: readonly Cue[], i: number): Endpoint | undefined {
   const look = new Map<string, TrackedLook>();
+  const paths: Path[] = [];
   for (const [id, row] of trackedSources(cues, i)) {
     const resolved: TrackedLook = {};
     let cells: Map<number, CellLook> | undefined;
     for (const attr of rowAttributes(row)) {
-      const value = row[attr]?.value;
+      const move = row[attr];
+      const value = move?.value;
       if (value == null) continue;
+      if (move?.keys && (attr === 'pan' || attr === 'tilt' || attr === 'zoom'))
+        paths.push({ id, attr, keys: move.keys });
       const cell = cellOf(attr);
       if (!cell) Object.assign(resolved, { [attr]: value });
       else {
@@ -351,10 +420,7 @@ export function trackingAt(cues: readonly Cue[], cue: Cue): ReadonlyMap<string, 
     if (cells) resolved.cells = cells;
     if (Object.keys(resolved).length) look.set(id, resolved);
   }
-  if (cache.endpoints.size >= 6) cache.endpoints.delete(cache.endpoints.keys().next().value!);
-  const result = look.size ? look : undefined;
-  cache.endpoints.set(i, result);
-  return result;
+  return look.size ? { look, paths } : undefined;
 }
 
 // A single fixture can have thousands of emitters. Copy its row only once,
@@ -394,6 +460,7 @@ export type Edit = {
   attr: Attribute;
   operation: Operation;
   value?: number | string;
+  keys?: TrackingKey[];
   owner: Instruction['owner'];
   protect?: boolean;
 };
@@ -434,7 +501,13 @@ function applyEdit({ cues, put }: ReturnType<typeof writer>, edit: Edit) {
   if (owner !== 'operator' && owner !== 'assistant') throw Error('Choose a valid tracking owner.');
   if (!validAttribute(attr)) throw Error('Invalid fixture tracking attribute.');
   if (!Number.isInteger(index) || !cues[index] || !id) throw Error('Select a fixture and cue.');
+  if (edit.keys !== undefined) {
+    if (operation !== 'track' && operation !== 'only') throw Error('Use Track or Only for keyframes.');
+    const issue = keyIssue(attr, { kind: 'move', value: edit.value, keys: edit.keys });
+    if (issue) throw Error(issue);
+  }
   const prior = trackedSource(cues, index, id, attr);
+  const settled = prior && settledInstruction(prior);
   // Clearing a later unlocked change can silently extend a protected hold
   // (or protected release). Replacing that boundary explicitly is still valid.
   const lock = operation === 'clear' && prior?.index === index && !prior.protected
@@ -462,7 +535,8 @@ function applyEdit({ cues, put }: ReturnType<typeof writer>, edit: Edit) {
   const move = {
     kind: operation === 'block' ? 'block' : 'move',
     owner,
-    value: operation === 'release' ? null : operation === 'block' ? prior!.value : value,
+    value: operation === 'release' ? null : operation === 'block' ? settled!.value : value,
+    ...(edit.keys ? { keys: edit.keys.map(({ time, value }) => ({ time, value })) } : {}),
     // Editing a stored instruction preserves its route. A new cue starts
     // fresh unless it explicitly snapshots the carried instruction.
     ...(prior?.transfers && (operation === 'block' || index === prior.index)
@@ -476,7 +550,7 @@ function applyEdit({ cues, put }: ReturnType<typeof writer>, edit: Edit) {
     const restore = {
       kind: 'restore',
       owner: prior?.owner ?? owner,
-      value: prior?.value ?? null,
+      value: settled?.value ?? null,
       ...(prior?.transfers ? { transfers: structuredClone(prior.transfers) } : {}),
       ...(prior?.protected ? { protected: true } : {}),
     } as Instruction;
@@ -507,7 +581,14 @@ export function trackLabel(move?: Instruction, attr?: Attribute) {
   if (isWheel(attr))
     return move?.value == null ? 'Patch' : (catalogGobo(attr, move.value)?.label ?? 'Unknown slot');
   if (move?.value == null) return 'Layers';
-  if (attr === 'pan' || attr === 'tilt' || attr === 'zoom') return move.value + '°';
+  if (attr === 'pan' || attr === 'tilt' || attr === 'zoom') {
+    if (move.keys) {
+      const last = move.keys.at(-1)!;
+      return +move.keys[0].value.toFixed(2) + '° → ' + +last.value.toFixed(2) + '° · ' +
+        move.keys.length + ' keys / ' + +last.time.toFixed(3) + 's';
+    }
+    return move.value + '°';
+  }
   if (attr === 'gobo') return patterns[move.value as Gobo];
   return typeof move.value === 'number'
     ? +(move.value * 100).toFixed(4) + '%'

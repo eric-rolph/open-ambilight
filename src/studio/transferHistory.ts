@@ -5,6 +5,7 @@ import { isNative, nativeLanes, nativeMap } from './nativeFrame';
 import type { Personality } from './personalities';
 import { touringModes, zoomRange } from './touring';
 import type { Attribute, Instruction } from './tracking';
+import { trackingKeyIssue, type TrackingKey } from './trackingKeys';
 
 /** A snapshot, never a live patch reference. A later tour, fixture copy or
  * cue import may reuse an ID or remove the original fixture altogether. */
@@ -27,6 +28,7 @@ export type TransferStep = {
   kind: Instruction['kind'];
   owner: Instruction['owner'];
   value: Instruction['value'];
+  keys?: TrackingKey[];
   protected?: true;
   toValue?: string;
   /** A guard written to end a span, distinct from an authored release. */
@@ -104,14 +106,19 @@ export function withTransfer(
     from: snapshot(from, attribute), to: snapshot(to, attribute), attribute, cue: cue.id, first: index + 1,
     ...(playback !== undefined ? { playback } : cue.callNumber !== undefined ? { callNumber: cue.callNumber } : {}),
     kind: move.kind, owner: move.owner, value: move.value,
+    ...(move.keys ? { keys: structuredClone(move.keys) } : {}),
     ...(move.protected ? { protected: true } : {}),
     ...(typeof value === 'string' && value !== move.value ? { toValue: value } : {}),
     ...(generated ? { generated } : {}),
   };
-  return {
+  // The two automatic guards close a span. Only the destination runs the
+  // path, and later editing must never rewrite its historical snapshot.
+  const result = {
     ...move, value: generated ? null : value, kind: generated ? 'restore' : move.kind,
     transfers: [...prior, step],
   } as Instruction;
+  if (generated) delete result.keys;
+  return result;
 }
 
 /** Record the next receiver mode only when the instruction already has
@@ -132,10 +139,10 @@ export function remapTransfer(
 
 const stepKeys = new Set([
   'from', 'to', 'attribute', 'cue', 'first', 'callNumber', 'playback', 'kind', 'owner',
-  'value', 'protected', 'toValue', 'generated',
+  'value', 'keys', 'protected', 'toValue', 'generated',
 ]);
 const endKeys = new Set(['id', 'name', 'mode', 'universe', 'start', 'channel']);
-const signatureKeys = [...stepKeys, ...endKeys];
+const signatureKeys = [...stepKeys, ...endKeys, 'time'];
 // JSON property order can change in an external editor. Route order cannot.
 export function transferSignature(move: Instruction) {
   return move.transfers && JSON.stringify(move.transfers, signatureKeys);
@@ -194,6 +201,15 @@ export function validateTransfers(
     if (s.value !== null) checkValue(attr, s.value);
     const p = catalog!.get(s.from.mode)!, q = catalog!.get(s.to.mode)!;
     if (!supportsValue(p, attr, s.value) || !supportsValue(q, attr, s.value)) throw invalid();
+    if (Object.hasOwn(s, 'keys')) {
+      if (s.playback !== undefined || s.kind !== 'move' ||
+          (attr !== 'pan' && attr !== 'tilt' && attr !== 'zoom') ||
+          trackingKeyIssue(s.keys, s.value, attr, [-Infinity, Infinity])) throw invalid();
+      for (const key of s.keys as TrackingKey[]) {
+        checkValue(attr, key.value);
+        if (!supportsValue(p, attr, key.value) || !supportsValue(q, attr, key.value)) throw invalid();
+      }
+    }
     if (apertureTransferIssue(p, q, attr, s.value)) throw invalid();
     if (isNative(attr) && (p.manufacturer !== q.manufacturer || p.name !== q.name)) throw invalid();
     if (isWheel(attr)) {
@@ -223,7 +239,8 @@ export function transferSteps(move?: Instruction, name = (s: string) => s): { ro
     detail: [
       s.playback === undefined ? 'Cue ' + (s.callNumber ?? s.first) : 'Playback ' + s.playback + ' · Step ' + s.first,
       s.kind === 'restore' ? 'Restore' : s.kind === 'block' ? 'Block' : '',
-      valueLabel(s), s.owner === 'assistant' ? 'Assistant' : 'Operator',
+      valueLabel(s), s.keys && s.keys.length + ' keyframes to ' + s.keys.at(-1)!.value + '°',
+      s.owner === 'assistant' ? 'Assistant' : 'Operator',
       s.protected ? 'Protected at transfer' : 'Unlocked at transfer',
       s.from.mode === s.to.mode ? s.from.mode : s.from.mode + ' → ' + s.to.mode,
       s.generated ? 'Auto restore at ' + s.generated : '',

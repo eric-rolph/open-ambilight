@@ -12,7 +12,7 @@ import { applyPersonality, validatePersonality, type Personality } from './perso
 import { activePhotometry } from './photometry';
 import { activeFit } from './prismPreview';
 import { cook, pointKey } from './recipeDesk';
-import { attributeLabel, rowAttributes, trackingBounds, trackingIssue, type Attribute } from './tracking';
+import { attributeLabel, rowAttributes, trackingBounds, trackingIssue, instructionIssue, type Attribute, type Instruction } from './tracking';
 import { touringChart } from './touring';
 import { serializeTourShow } from './tourShow';
 import { apertureTransferIssue, remapTransfer, withTransfer } from './transferHistory';
@@ -197,10 +197,10 @@ export function cadRecipeChanged(prior: CookedMembers, current: CookedMembers) {
  * token once and defer the writes until all dependencies pass. */
 function reviewProgram(show: Show, before: Rig, after: Rig) {
   const changes: { stack: Cue[]; index: number; cue: Cue }[] = [];
-  function checkAttribute(id: string, where: string, attr: Attribute, value?: unknown) {
+  function checkAttribute(id: string, where: string, attr: Attribute, value?: unknown, move?: Instruction) {
     const to = after.get(id)!;
     if (to === before.get(id)) return;
-    const issue = trackingIssue(to, attr, value) ??
+    const issue = (move ? instructionIssue(to, attr, move) : trackingIssue(to, attr, value)) ??
       apertureTransferIssue(before.get(id)!.personality, to.personality, attr, value);
     if (issue) throw Error(where + ' · ' + to.name + ' · ' + attributeLabel(attr) + ' · ' + issue);
   }
@@ -230,7 +230,7 @@ function reviewProgram(show: Show, before: Rig, after: Rig) {
       }
       for (const attr of rowAttributes(mapped)) {
         const original = row[attr]!, value = mapped[attr]!.value;
-        checkAttribute(id, where, attr, value);
+        checkAttribute(id, where, attr, value, mapped[attr]);
         const remap = remapTransfer(original, from, to, attr, cue, index, playback, value);
         if (remap) Object.assign(mapped, { [attr]: remap });
         if (original !== mapped[attr]) {

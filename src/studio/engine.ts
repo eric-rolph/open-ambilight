@@ -11,7 +11,7 @@ import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
 import { localEffect, motionTable, project, samples, type Maps, type Motion } from './motion';
 import { activeLyrics, tintLyric } from './lyrics';
 import { overlayPickup, type Pickup } from './followRoute';
-import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
+import { blendPose, followAxes, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
 import { beamDefaults, fitBeam } from './beamControl';
 import { equipment, matchedPose, type Equipment } from './equipment';
 import { trackedAxis, motorPose, battenSign } from './fixtureAxis';
@@ -21,7 +21,7 @@ import { mixClaims, playbackClaims } from './playbackTracking';
 import { sampleCell, samplePose, type RenderProbe } from './renderProbe';
 import { mixExecutor } from './executorMix';
 import { applyTracking, BalanceImage, neutralGrade, type CueBalance } from './balance';
-import { trackingAt, type TrackedLook } from './tracking';
+import { instruction, trackingAt, type TrackedLook } from './tracking';
 import { resolveChoreography, sampleChoreography } from './choreography';
 import { arcColors, arcLevel } from './arcLook';
 import { arcLayerColors } from './arcColor';
@@ -50,6 +50,8 @@ type Projection = PixelMaps & { runs?: ReturnType<typeof repeatedSamples> };
 type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number; stepBeats?: number };
 type CompiledLook = { rows: RenderLayer[]; balance?: CueBalance; aperture?: Float32Array;
   tracking?: ReadonlyMap<string, Look>;
+  /** Before recipe ownership and live overrides. */
+  baseTracking?: ReadonlyMap<string, TrackedLook>;
   times?:import('./transition').RecipeTime[];
   pixels?: Map<PixelTarget, { brush: PixelBrush; maps: Map<string, PixelMap> }> };
 type CompiledExecutor = {
@@ -767,11 +769,12 @@ export class ShowEngine {
         pixels.set(target, { brush: pixelBrush(cue, track, beat, audio), maps: this.surfaces.get(target)! });
       }
     }
+    const baseTracking = executor ? undefined : trackingAt(show.cues, cue, age);
     return {
-      rows, pixels,
+      rows, pixels, baseTracking,
       balance: arcBalance(show, cue, age, bpm, executor, p),
       aperture: arc && aperture(arc.width),
-      ...this.recipes.sample(show,cue,age,bpm,this.speedMasters,executor ? undefined : trackingAt(show.cues, cue)),
+      ...this.recipes.sample(show, cue, age, bpm, this.speedMasters, baseTracking),
     };
   }
 
@@ -883,13 +886,16 @@ export class ShowEngine {
     const parts = transition && compilePartClocks(transition, mix, cue.fade,layers.times,cueDuration(cue));
     // A prepositioned path holds the incoming yoke at its arrival phase
     // until the base fade ends. Light, gobo and zoom keep their own clocks.
-    const landAt = transition?.landPosition
-      ? time + Math.max(0, cue.fade - (p.cueAge ?? Math.max(0, time - cue.time)))
-      : time;
+    const cueAge = p.cueAge ?? Math.max(0, time - cue.time);
+    const landAt = transition?.landPosition ? time + Math.max(0, cue.fade - cueAge) : time;
+    const arrival = landAt > time && cue.tracking ? trackingAt(show.cues, cue, cue.fade) : layers.baseTracking;
     const landing =
-      landAt > time && layers.rows.some((row) => row.pathAim)
+      landAt > time && (arrival !== layers.baseTracking || layers.rows.some((row) => row.pathAim))
         ? {
             ...layers,
+            tracking: arrival === layers.baseTracking
+              ? layers.tracking
+              : this.recipes.sample(show, cue, cueAge, bpm, this.speedMasters, arrival).tracking,
             rows: layers.rows.map((row) =>
               row.pathAim ? { ...row, pathAim: focusPathFrame(row.layer.focusPath!, cue.fade) } : row,
             ),
@@ -1111,8 +1117,21 @@ export class ShowEngine {
           fitBeam(f.personality, physical);
         }
         if (show.equipmentPreview || f.matchedPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!, time);
+        const goal = motorPose(f, physical);
+        // Follow only axes whose final motor targets still match the
+        // keyframes. A color override cannot make a walking target lag.
+        // A rotated batten's tilt drives world pan.
+        const base = cue.tracking && !fading && !pickup && layers.baseTracking?.get(f.id);
+        if (base) {
+          const pan = goal.pan === base.pan ? instruction(cue, f.id, 'pan')?.keys : undefined;
+          const tilt = goal.tilt === base.tilt ? instruction(cue, f.id, 'tilt')?.keys : undefined;
+          if (pan || tilt) {
+            if (battenSign(f)) followAxes(preview, tilt);
+            else followAxes(preview, pan, tilt);
+            followAxes(goal, pan, tilt);
+          }
+        }
         const visual = this.drives.get(f.id)!.update(preview, p.motionTime);
-        const goal = motorPose(f,physical);
         if (probe) {
           probe.goal = samplePose(goal);
           probe.pickup = !!pickup;

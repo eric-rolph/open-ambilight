@@ -136,6 +136,11 @@ export function reviewTrackingRebuild(
         conflict('order', i, to, id, attr, 'The order of tracked cues changed.');
       else if (!sameInstruction(move, instruction(after[to], id, attr)))
         conflict('instruction', i, to, id, attr, 'The instruction would change or disappear.');
+      // A new untracked boundary can end a path early without changing
+      // either the stored move or the next explicit instruction on its lane.
+      else if (move.keys && after[to].time + move.keys.at(-1)!.time >
+          (after[to + 1]?.time ?? afterDuration ?? Infinity) + 1e-8)
+        conflict('interval', i, to, id, attr, 'The new boundary would cut off the recorded motion.');
       else result.carried++;
     });
     if (to >= 0) {

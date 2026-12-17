@@ -220,6 +220,8 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
       const selected = cues.slice(first - 1, last).map((c) => ({ ...c, time: c.time - origin }));
       // The source of an inherited value can be outside this export. Capture
       // the state at entry once, leaving every subsequent cue sparse.
+      // trackedSources settles earlier trajectories and retains the paths
+      // authored on this first cue, even when other axes are inherited.
       if (first > 1) {
         const entry = trackedSources(cues, first - 1);
         if (entry.size) selected[0].tracking = structuredClone(Object.fromEntries(entry));

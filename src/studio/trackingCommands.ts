@@ -16,6 +16,7 @@ import {
   emitterCoverageConflict,
   instruction,
   rowAttributes,
+  settledInstruction,
   trackedSources,
   validAttribute,
   trackingBounds,
@@ -239,7 +240,10 @@ export function trackingContext(show: Show, index: number, fixture: number) {
     if (!data || !Object.hasOwn(data, f.id)) continue;
     const row = data[f.id];
     for (const attr of rowAttributes(row)) {
-      if (!sources.has(attr)) sources.set(attr, { ...row[attr]!, index: i });
+      if (!sources.has(attr)) {
+        const move = row[attr]!;
+        sources.set(attr, { ...(i === index ? move : settledInstruction(move)), index: i });
+      }
     }
   }
   if (cells > 1) {
@@ -320,6 +324,7 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor, rep
               at,
               ends.get(lane) ?? duration,
               value,
+              move.keys?.map(k => [k.time, k.value]),
               move.kind,
               move.owner,
               transferSignature(remap ?? move),

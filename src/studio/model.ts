@@ -15,7 +15,7 @@ import { validateMarks, type Mark } from './marks';
 import { validateCallNumbers } from './callNumbers';
 import { validateDesk, type Desk, type Recipe } from './recipeDesk';
 import { protectRecipeClocks, remapDesk } from './deskRig';
-import { validateTracking, type TrackingRow } from './tracking';
+import { validateTracking, rowAttributes, type TrackingRow } from './tracking';
 import { validateAssertion, type Assertion } from './playbackRules';
 import { validateProjection, type ProjectionDesign } from './projection';
 import { validateRecords, type AudienceRecords } from './audienceRecords';
@@ -520,7 +520,8 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (c.transition !== undefined) validateTransition(c.transition, fixtureIds);
     if (c.marks !== undefined) validateMarks(c.marks, fixtureIds);
-    if (c.tracking !== undefined) validateTracking(c.tracking, fixtureIds, patch);
+    if (c.tracking !== undefined)
+      validateTracking(c.tracking, fixtureIds, patch, playback, (s.cues[i + 1]?.time ?? s.duration) - c.time);
     if (c.assert !== undefined) {
       if (!playback) throw Error('Stored Assert requires an independent tracked playback.');
       validateAssertion(c, fixtureIds, patch);
@@ -653,6 +654,24 @@ export function resolveMask(text: string, fixtures: Fixture[]) {
   }
   return [...ids];
 }
+/** Retime the active trajectory only. Transferred snapshots are historical
+ * records, and shared instructions may still belong to an undo checkpoint. */
+export function scaleCueMotions(cue: Cue, scale: number): Cue {
+  if (!cue.tracking || scale === 1) return cue;
+  let copy: Cue | undefined;
+  for (const [id, row] of Object.entries(cue.tracking)) {
+    for (const attr of rowAttributes(row)) {
+      const move = row[attr];
+      if (!move?.keys) continue;
+      copy ??= { ...cue, tracking: { ...cue.tracking } };
+      if (copy.tracking![id] === row) copy.tracking![id] = { ...row };
+      const keys = move.keys.map(k => ({ ...k, time: k.time * scale }));
+      Object.assign(copy.tracking![id], { [attr]: { ...move, keys } });
+    }
+  }
+  return copy ?? cue;
+}
+
 export function fitToTrack(show: Show, duration: number) {
   if (!numberIn(duration, 1, 86400)) return;
   const scale = duration / show.duration;
@@ -661,7 +680,11 @@ export function fitToTrack(show: Show, duration: number) {
   if (show.lyrics) show.lyrics = scaleLyrics(show.lyrics, scale);
   if (show.effects) show.effects = scaleEffects(show.effects, scale);
   if (show.take) show.take = scaleTake(show.take, scale, duration);
-  for (const c of show.cues) c.time = Math.min(duration - 1e-8, c.time * scale);
+  for (const [i, c] of show.cues.entries()) {
+    const next = scaleCueMotions(c, scale);
+    next.time = Math.min(duration - 1e-8, c.time * scale);
+    show.cues[i] = next;
+  }
   show.duration = duration;
 }
 

@@ -13,6 +13,7 @@ import {
   preserveTrackingInterval,
   rowAttributes,
   trackingIssue,
+  instructionIssue,
   type Attribute,
   type Instruction,
 } from './tracking';
@@ -50,7 +51,9 @@ type Claim = { stack: Stack; first: number };
 type Binding = { attr?: string; lanes?: string[]; reason: string };
 type Decision = { span: Span; need: CadRouteNeed; values: Map<string, Instruction['value']> };
 
-function mapped(from: Fixture, to: Fixture, attr: Attribute, value: Instruction['value']) {
+function mapped(from: Fixture, to: Fixture, attr: Attribute, move?: Instruction) {
+  const value = move?.value ?? null;
+  if (move?.keys) return instructionIssue(to, attr, move) ? undefined : value;
   if ((attr === 'iris' || attr === 'frost') && (!from.personality || !to.personality ||
     apertureTransferIssue(from.personality, to.personality, attr, value))) return;
   if (
@@ -65,7 +68,8 @@ function mapped(from: Fixture, to: Fixture, attr: Attribute, value: Instruction[
 
 // An equivalent destination must retain the actual drive, not just be able to
 // display a preview of the pattern. A stationary detent needs no motor.
-function equivalent(from: Fixture, to: Fixture, attr: Attribute, value: Instruction['value']) {
+function equivalent(from: Fixture, to: Fixture, attr: Attribute, move: Instruction) {
+  const value = move.value;
   if (!to.personality?.catalog || to.kind !== from.kind || to.ledCount !== from.ledCount) return;
   if (attr === 'pan' || attr === 'tilt' || attr === 'zoom') {
     const fine = attr + 'Fine';
@@ -87,7 +91,7 @@ function equivalent(from: Fixture, to: Fixture, attr: Attribute, value: Instruct
   if (isNative(attr) && (nativeMap(from.personality)?.stride ?? 0) > (nativeMap(to.personality)?.stride ?? 0))
     return;
   if ((attr === 'color' || attr.endsWith(':color')) && equipment(from).color !== equipment(to).color) return;
-  return mapped(from, to, attr, value);
+  return mapped(from, to, attr, move);
 }
 
 function family(attr: Attribute): DetailLane[] {
@@ -176,19 +180,19 @@ function decisions(show: Show, id: string, candidate: Fixture, excluded: Readonl
   const spans: Span[] = [];
   for (const [attr, byStack] of sources) {
     const shared = byStack.size > 1;
-    const lost = mapped(from, candidate, attr, null) === undefined;
+    const lost = mapped(from, candidate, attr) === undefined;
     const mixed =
       shared &&
       !lost &&
       [...byStack.values()].some((rows) =>
-        rows.some((e) => e.move.value !== null && mapped(from, candidate, attr, e.move.value) !== undefined),
+        rows.some((e) => e.move.value !== null && mapped(from, candidate, attr, e.move) !== undefined),
       );
     for (const [stack, rows] of byStack) {
       let carrying = false;
       for (let i = 0; i < rows.length; i++) {
         const entry = rows[i],
           next = rows[i + 1];
-        if (mapped(from, candidate, attr, entry.move.value) !== undefined) {
+        if (mapped(from, candidate, attr, entry.move) !== undefined) {
           carrying = entry.move.value !== null;
           continue;
         }
@@ -248,7 +252,7 @@ function decisions(show: Show, id: string, candidate: Fixture, excluded: Readonl
             continue scan;
           }
         }
-        const value = equivalent(from, f, attr, entry.move.value);
+        const value = equivalent(from, f, attr, entry.move);
         if (value !== undefined) values.set(f.id, value);
         else blocked.incompatible++;
       }

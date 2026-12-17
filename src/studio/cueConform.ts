@@ -1,4 +1,4 @@
-import { validateCueStack, type Show } from './model';
+import { scaleCueMotions, validateCueStack, type Show } from './model';
 import { validateEffects } from './fx';
 import { validateLyrics } from './lyrics';
 import { validateClock } from './syncClock';
@@ -35,6 +35,14 @@ export function conformCues(source: Show, starts: Start[], lanes: Lane[] = []) {
   for (let i = 1; i < cues.length; i++) {
     if (cues[i].time <= cues[i - 1].time)
       throw Error(`Cue ${i + 1} must start after cue ${i}. Adjust the time or restore both cues.`);
+  }
+  // Key times are relative to each cue, so a changed boundary affects
+  // both neighboring motions, including any in the preceding fixed cue.
+  if (count) for (const [i, c] of cues.entries()) {
+    if (!c.tracking) continue;
+    const prior = (source.cues[i + 1]?.time ?? source.duration) - source.cues[i].time;
+    const span = (cues[i + 1]?.time ?? source.duration) - c.time;
+    if (Math.abs(prior - span) > 1e-10) cues[i] = scaleCueMotions(c, span / prior);
   }
   const next = { ...source, cues };
   validateCueStack(next);

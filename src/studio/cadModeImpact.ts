@@ -33,6 +33,7 @@ import { touringChart } from './touring';
 import { apertureTransferIssue, transferSteps } from './transferHistory';
 import {
   attributeLabel,
+  instructionIssue,
   preserveTrackingInterval,
   rowAttributes,
   trackLabel,
@@ -306,7 +307,7 @@ export function cadModeImpact(
               : 'No matching pattern or rotation control could be verified.'
             : isNative(attr) && !same
               ? 'Blade travel requires the same product.'
-              : trackingIssue(to, attr, mapped) ??
+              : (move.keys ? instructionIssue(to, attr, move) : trackingIssue(to, attr, mapped)) ??
                 apertureTransferIssue(f!.personality, to.personality, attr, mapped);
         const slot = isWheel(attr) && catalogGobo(attr, mapped);
         const cell = value === null && attr.startsWith('cell:');

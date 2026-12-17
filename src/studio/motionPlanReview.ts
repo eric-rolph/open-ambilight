@@ -8,7 +8,7 @@ const title = (s: string) => s[0].toUpperCase() + s.slice(1);
 // A key has no persistent ID. Edits that retain the count can retime a whole
 // phrase. On insertion/removal match by timestamp so unchanged keys after the
 // edit don't look like a cascade of retiming and value changes.
-function compareKeys<T>(
+export function compareKeys<T>(
   left: T[], right: T[], time: (key: T) => number,
   visit: (index: number, before?: T, after?: T) => void,
 ) {

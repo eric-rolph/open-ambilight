@@ -18,7 +18,7 @@ import { remapTake } from './executors';
 import { serializeNative } from './fixtureStorage';
 import { reviewMarks } from './markReports';
 import { goboWheels, isWheel, matchingDetent, wheelNames } from './goboSlots';
-import { attributeLabel, rowAttributes, trackingIssue } from './tracking';
+import { attributeLabel, rowAttributes, instructionIssue } from './tracking';
 import { laneBounds } from './timingDesk';
 import { lanes, type Transition } from './transition';
 import { leafLanes, partOwners } from './partClocks';
@@ -324,7 +324,7 @@ export function applyTour(
         if (isWheel(attr)) continue;
         for (const target of targets) {
           const to = dst.get(target)!;
-          const issue = trackingIssue(to, attr, move.value);
+          const issue = instructionIssue(to, attr, move);
           if (issue)
             throw Error(
               label + ' · ' + from.name + ' → ' + to.name + ' · ' + what + '. ' + issue +

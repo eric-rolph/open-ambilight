@@ -1,7 +1,7 @@
 import { scoreLabel } from './scoreOrigin';
 import { v5 as uuidV5 } from 'uuid';
 import { remapCue } from './bundleMerge';
-import { motionChanges } from './motionPlanReview';
+import { compareKeys, motionChanges } from './motionPlanReview';
 import { motionContext } from './motionPlan';
 import { fxCommand } from './fxScore';
 import { addRecipe, recipeContext, recipeLine, recipeSummary } from './recipeAssist';
@@ -13,6 +13,7 @@ import { isPositionRequest, setFocus, suggestSet } from './setDirection';
 import { conformCommand } from './cueConform';
 import { maxCommand, planSteps } from './planSteps';
 import { attributeLabel, rowAttributes, describeMove, instruction } from './tracking';
+import type { TrackingKey } from './trackingKeys';
 import { guardProtectedTracking, trackingCommand, trackingContext } from './trackingCommands';
 import { levelCommand, levelContext } from './levelCommand';
 import { equipmentBrief, inventory } from './equipment';
@@ -409,8 +410,23 @@ export function changes(base: Show, next: Show) {
     for (const id of units) {
       const keys = new Set([...rowAttributes(before?.tracking?.[id]), ...rowAttributes(after?.tracking?.[id])]);
       for (const attr of keys) {
-        add(entry, prefix + 'Fixture ' + timingNumbers.get(id) + ' · tracked ' + attributeLabel(attr).toLowerCase(),
-          describeMove(instruction(before, id, attr), attr), describeMove(instruction(after, id, attr), attr));
+        const name = prefix + 'Fixture ' + timingNumbers.get(id) + ' · tracked ' + attributeLabel(attr).toLowerCase();
+        const a = instruction(before, id, attr), b = instruction(after, id, attr);
+        add(entry, name, describeMove(a, attr), describeMove(b, attr));
+        if (!a?.keys && !b?.keys) continue;
+        // Identical first and last positions can hide a different route.
+        // Bound the diff for large rigs without rounding away small changes.
+        const point = (k?: TrackingKey) => k && k.value + '° at ' + k.time + ' s';
+        let changed = 0;
+        compareKeys(a?.keys ?? [], b?.keys ?? [], k => k.time, (i, from, to) => {
+          if (from?.time === to?.time && from?.value === to?.value) return;
+          if (++changed <= 8) add(entry, name + ' · Key ' + (i + 1), point(from), point(to));
+          if (after && entry.cue !== undefined) {
+            const duration = (next.cues[entry.cue + 1]?.time ?? next.duration) - after.time;
+            entry.previewTime ??= after.time + Math.max(0, Math.min((to ?? from)!.time, duration - 0.001));
+          }
+        });
+        if (changed > 8) add(entry, name + ' · Additional key changes', 0, changed - 8);
       }
     }
   }
@@ -1157,7 +1173,13 @@ export function planContext(show: Show, pos: PlanPosition, draft = '', brief = '
   if (/\b(?:paths?|phrases?|choreography|keyframes?|motion keys?|focus marks?)\b/i.test(intent)) {
     // Motion has its own constrained grammar. Avoid enumerating unrelated
     // fixture groups, other cues and editor notes on a single-track request.
-    const compact = [...rows.slice(1), ...motionContext(show, pos, intent)].join('\n') + previous;
+    const paths = focus ? (['pan', 'tilt', 'zoom'] as const).flatMap(axis => {
+      const move = instruction(first, focus.id, axis);
+      if (!move?.keys) return [];
+      return ['Fixture ' + (pos.fixture + 1) + ' tracked ' + axis + ' · ' + describeMove(move, axis)];
+    }) : [];
+    if (paths.length) paths.push('Fixture key times are cue-relative seconds. Scalar tracking replaces an entire path.');
+    const compact = [...rows.slice(1), ...paths, ...motionContext(show, pos, intent)].join('\n') + previous;
     if (compact.length > 6000)
       throw Error('Select fewer motion tracks or apply the previous steps first.');
     return compact;

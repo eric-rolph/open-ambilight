@@ -1,5 +1,6 @@
 import type { Cue, Layer, Show, Fixture } from './model';
-import { rowAttributes, trackedSource, type TrackingRow, type Attribute } from './tracking';
+import { rowAttributes, trackedSource, settledInstruction, instruction, type TrackingRow, type Attribute } from './tracking';
+import { sameTrackedValue } from './trackingRange';
 import { isWheel } from './goboSlots';
 import { isNative } from './nativeFrame';
 import { neutralArc } from './arcLook';
@@ -336,7 +337,7 @@ function guardOverrides(before: Cue[], after: Cue[], fixtures: Fixture[]) {
       const values=active.get(id) ?? {};
       for (const attr of rowAttributes(row)) {
         if (row[attr]?.value == null) delete values[attr];
-        else Object.assign(values,{[attr]:row[attr]});
+        else Object.assign(values,{[attr]:settledInstruction(row[attr]!)});
       }
       if (rowAttributes(values).length) active.set(id,values);
       else active.delete(id);
@@ -351,7 +352,8 @@ function guardOverrides(before: Cue[], after: Cue[], fixtures: Fixture[]) {
       if (!unit) continue;
       for (const attr of rowAttributes(row)) {
         const key=protectedInput(old,unit.f,attr,covers);
-        if (key && trackedSource(before,i,id,attr)?.value!==row[attr]?.value)
+        // A path plays only in its own cue. Subsequent holds keep its last sample.
+        if (key && !sameTrackedValue(trackedSource(before,i,id,attr), instruction(cue,id,attr) ?? row[attr]))
           throw Error('Protected '+key+' in cue '+(i+1)+' would be overridden by '+attr+
             ' on fixture '+unit.n+'. Use a cue-only move or release the field in Sources.');
       }
