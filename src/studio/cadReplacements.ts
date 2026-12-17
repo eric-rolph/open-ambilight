@@ -1,14 +1,18 @@
 import { activeBlades } from './bladeCalibration';
+import { callNumber } from './callNumbers';
 import { capabilities, capabilityNames, equipment } from './equipment';
+import { battenSign } from './fixtureAxis';
+import { rateAxes } from './fixtureRates';
 import { goboSlots, goboWheels, matchingDetent, wheelNames } from './goboSlots';
 import { validateShow, type Cue, type Fixture, type Show } from './model';
 import { nativeMap } from './nativeFrame';
 import { buildPatch } from './patch';
 import { factory } from './patchCommands';
-import { applyPersonality, type Personality } from './personalities';
+import { applyPersonality, validatePersonality, type Personality } from './personalities';
 import { activePhotometry } from './photometry';
 import { activeFit } from './prismPreview';
 import { cook, pointKey } from './recipeDesk';
+import { attributeLabel, rowAttributes, trackingBounds, trackingIssue, type Attribute } from './tracking';
 import { touringChart } from './touring';
 import { serializeTourShow } from './tourShow';
 
@@ -39,10 +43,45 @@ function carrySettings(f: Fixture, target: Personality) {
   }
 }
 
+type MotorAxis = 'pan' | 'tilt';
+
+/** Home and recorded focus are in world space. A rolled batten instead uses
+ * its tilt motor to drive world pan. Check the unclipped request so a motor
+ * stop cannot silently become the new focus point. */
+export function cadPoseIssue(from: Fixture, to: Fixture, axis: MotorAxis, value: number): string | undefined {
+  function motor(f: Fixture) {
+    const sign = battenSign(f);
+    if (sign && axis === 'tilt') return;
+    const key = sign ? 'tilt' : axis;
+    if (rateAxes(f)[key]) return key;
+  }
+  const key = motor(to);
+  if (!key) return motor(from) ? attributeLabel(axis) + ' control would be lost.' : undefined;
+  const [, limit] = trackingBounds(to, key);
+  if (Math.abs(value) > limit)
+    return attributeLabel(axis) + ' at ' + value + '° exceeds the ' + key + ' motor limit of ±' + limit + '°.';
+}
+
+function checkPose(from: Fixture, to: Fixture, pose: Pick<Fixture, MotorAxis>, where: string) {
+  for (const axis of ['pan', 'tilt'] as const) {
+    const issue = cadPoseIssue(from, to, axis, pose[axis]);
+    if (issue) throw Error(where + ' · ' + from.name + ' · ' + issue + ' Review focus or keep this mode.');
+  }
+}
+
 function candidate(f: Fixture, p: Personality): Fixture {
   const fail = (reason: string) => Error(f.name + ' · ' + reason + ' Choose a compatible mode in Patch.');
   if (f.personality && !modes.has(f.personality.catalog!))
     throw fail('A custom channel map requires individual review.');
+  // Only the replacement survives in the proposed patch. Verify the source
+  // independently before trusting its catalog key, detents or home bytes.
+  if (f.personality) {
+    try {
+      validatePersonality(f.personality);
+    } catch (e) {
+      throw fail(e instanceof Error ? e.message : 'Review the source channel map.');
+    }
+  }
   if (p.cells !== f.ledCount) throw fail('Keep the same number of cells.');
   const next = applyPersonality(f, p);
   if (next.kind !== f.kind || (f.optic && next.optic !== f.optic))
@@ -59,6 +98,7 @@ function candidate(f: Fixture, p: Personality): Fixture {
   if (!sameProduct(f, p) && goboWheels.some((wheel) => goboSlots(f, wheel).length))
     throw fail('Wheel detents require the same product.');
   if (a.color === 'RGBW' && b.color !== 'RGBW') throw fail('The white emitter would be lost.');
+  checkPose(f, next, f, 'Home');
   carrySettings(f, next.personality!);
   return next;
 }
@@ -94,36 +134,70 @@ export function cadAlternatives(f: Fixture, ignoreAddress = false): { key: strin
     .map(({ key, label }) => ({ key, label }));
 }
 
-/** Operate on an isolated proposal. Keep even muted units in the patch and
- * never repack another fixture to accommodate a larger footprint. */
-export function cadReplacements(source: Show, choices: ReadonlyMap<string, string>): Show {
-  const next = validateShow(structuredClone(source));
-  const before = new Map(next.fixtures.map((f) => [f.id, f]));
-  const after = new Map(before);
-  for (const [id, key] of choices) {
-    const f = before.get(id);
-    if (!f) throw Error('Unknown fixture ID ' + id + '. Refresh the CAD revision.');
-    const p = modes.get(key);
-    if (!p) throw Error(f.name + ' · Unknown factory mode ' + key + '. Select a listed mode.');
-    if (key !== f.personality?.catalog) after.set(id, candidate(f, p));
+/** For diagnostics only. A blocked mode still needs a geometry and channel
+ * map to explain losses. Never transfer measured motor data to this model. */
+export function projectCadModes(show: Show, id: string, key: string, choices: ReadonlyMap<string, string>) {
+  const patch = new Map(show.fixtures.map((f) => [f.id, f]));
+  for (const [unit, mode] of new Map(choices).set(id, key)) {
+    const f = patch.get(unit), p = modes.get(mode);
+    if (f && p && mode !== f.personality?.catalog)
+      patch.set(unit, applyPersonality({ ...f, panRate: undefined, tiltRate: undefined, settleSeconds: undefined }, p));
   }
-  next.fixtures = Array.from(after.values());
-  const patch = buildPatch(next.fixtures);
+  return patch;
+}
+
+type Rig = Map<string, Fixture>;
+
+function replace(after: Rig, id: string, key: string) {
+  const f = after.get(id);
+  if (!f) throw Error('Unknown fixture ID ' + id + '. Refresh the CAD revision.');
+  const p = modes.get(key);
+  if (!p) throw Error(f.name + ' · Unknown factory mode ' + key + '. Select a listed mode.');
+  if (key !== f.personality?.catalog) after.set(id, candidate(f, p));
+}
+
+function checkPatch(after: Rig) {
+  const patch = buildPatch(Array.from(after.values()));
   if (!patch.valid)
     throw Error(
       'CAD replacement patch conflict · ' + patch.errors[0] +
         ' Review the address in Patch or use a smaller mode.',
     );
-  if (!choices.size) return next;
+  return patch;
+}
 
+type CookedMembers = ReturnType<typeof cook>['members'];
+export function cadRecipeChanged(prior: CookedMembers, current: CookedMembers) {
+  return prior.length !== current.length || prior.some((m, i) => {
+    const next = current[i];
+    return pointKey(m) !== pointKey(next) || m.delay !== next.delay || m.fade !== next.fade || m.phase !== next.phase;
+  });
+}
+
+/** No writes, even to the source cue. A detached playback may still share
+ * a cue or instruction with the main stack. Translate from the original
+ * token once and defer the writes until all dependencies pass. */
+function reviewProgram(show: Show, before: Rig, after: Rig) {
+  const changes = new Map<Cue, NonNullable<Cue['tracking']>>();
+  function checkAttribute(id: string, where: string, attr: Attribute, value?: unknown) {
+    const to = after.get(id)!;
+    if (to === before.get(id)) return;
+    const issue = trackingIssue(to, attr, value);
+    if (issue) throw Error(where + ' · ' + to.name + ' · ' + attributeLabel(attr) + ' · ' + issue);
+  }
   function review(cue: Cue, where: string) {
-    // Detached playbacks may still share identical instruction objects in
-    // memory. Translate each from its source token exactly once.
-    const tracking = { ...cue.tracking };
-    for (const [id, row] of Object.entries(tracking)) {
+    for (const [id, pose] of Object.entries(cue.focus)) {
+      const from = before.get(id)!, to = after.get(id)!;
+      if (from !== to) checkPose(from, to, pose, where + ' focus');
+    }
+    if (cue.assert && cue.assert !== 'all')
+      for (const [id, attrs] of Object.entries(cue.assert.fixtures ?? {}))
+        if (attrs !== 'all')
+          for (const attr of attrs) checkAttribute(id, where + ' Assert', attr);
+    for (const [id, row] of Object.entries(cue.tracking ?? {})) {
       const from = before.get(id)!, to = after.get(id)!;
       if (from === to) continue;
-      tracking[id] = { ...row };
+      const mapped = { ...row };
       for (const wheel of goboWheels) {
         const move = row[wheel];
         if (!move) continue;
@@ -131,29 +205,90 @@ export function cadReplacements(source: Show, choices: ReadonlyMap<string, strin
         if (value === undefined)
           throw Error(where + ' · ' + from.name + ' · ' + wheelNames[wheel] +
             ' has no verified equivalent. Keep the source mode or review Cue tracking.');
-        tracking[id][wheel] = { ...move, value };
+        mapped[wheel] = { ...move, value };
+        if (!changes.has(cue)) changes.set(cue, { ...cue.tracking });
+        changes.get(cue)![id] = mapped;
       }
+      for (const attr of rowAttributes(mapped)) checkAttribute(id, where, attr, mapped[attr]!.value);
     }
-    if (cue.tracking) cue.tracking = tracking;
-    // A recipe can still validate after silently losing one member, or gain
-    // a new one and redistribute timing to the rest of its selection.
+    // Losing just one member can silently redistribute timing, even when
+    // both the old and the new recipe still validate.
     for (const recipe of cue.recipes ?? []) {
-      const prior = cook(next.desk!, recipe, before).members;
+      const { members: prior, p } = cook(show.desk!, recipe, before);
       const message = where + ' · Review group ' + recipe.group + ' and preset ' + recipe.preset +
-        ' before changing which fixtures receive this recipe.';
+        ' (' + p.attr + ') before changing which fixtures receive this recipe.';
       let current: typeof prior;
       try {
-        current = cook(next.desk!, recipe, after).members;
+        current = cook(show.desk!, recipe, after).members;
       } catch {
         throw Error(message);
       }
-      if (prior.length !== current.length || prior.some((m, i) => pointKey(m) !== pointKey(current[i])))
-        throw Error(message);
+      if (cadRecipeChanged(prior, current)) throw Error(message);
     }
   }
-  next.cues.forEach((cue, i) => review(cue, 'Cue ' + (i + 1)));
-  for (const x of next.executors ?? [])
+  show.cues.forEach((cue, i) => review(cue, 'Cue ' + callNumber(cue, i)));
+  for (const x of show.executors ?? [])
     x.steps.forEach((cue, i) => review(cue, 'Playback ' + x.slot + ' step ' + (i + 1)));
+  show.take?.forEach(({ target, action }, i) => {
+    if (target && target.attr !== 'all')
+      checkAttribute(target.fixture, 'Take event ' + (i + 1) + ' ' + action, target.attr);
+  });
+  return changes;
+}
+
+/** Scoped to one open selector. Validate the staged patch lazily. Once a
+ * mode fits, another factory mode with the same start and cell count can
+ * use every slot up to the next occupied span without rebuilding all peers.
+ * Programming is still checked for each individual mode. */
+export function cadProgramReviewer(show: Show, id: string, choices: ReadonlyMap<string, string>) {
+  const before = new Map(show.fixtures.map((f) => [f.id, f]));
+  const staged = new Map(before);
+  let ready = false, capacity = 0;
+  return (key: string): string => {
+    try {
+      if (!ready) {
+        if (before.size !== show.fixtures.length) throw Error('Duplicate fixture ID. Review the patch before replacing modes.');
+        for (const [unit, mode] of choices) if (unit !== id) replace(staged, unit, mode);
+        ready = true;
+      }
+      const after = new Map(staged);
+      replace(after, id, key);
+      const f = after.get(id)!;
+      if (f.personality!.channels.length > capacity) {
+        const patch = checkPatch(after);
+        let end = 513;
+        for (const row of patch.rows) {
+          if (row.id === id) continue;
+          for (const span of row.spans)
+            if (span.universe === f.dmxUniverse && span.channel > f.dmxChannel)
+              end = Math.min(end, span.channel);
+        }
+        capacity = end - f.dmxChannel;
+      }
+      reviewProgram(show, before, after);
+      return '';
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Review the mode and its programming in Patch.';
+    }
+  };
+}
+
+export function cadProgramPreflight(show: Show, id: string, key: string, choices: ReadonlyMap<string, string>) {
+  return cadProgramReviewer(show, id, choices)(key);
+}
+
+/** Operate on an isolated proposal. Keep even muted units in the patch and
+ * never repack another fixture to accommodate a larger footprint. */
+export function cadReplacements(source: Show, choices: ReadonlyMap<string, string>): Show {
+  const next = validateShow(structuredClone(source));
+  const before = new Map(next.fixtures.map((f) => [f.id, f]));
+  const after = new Map(before);
+  for (const [id, key] of choices) replace(after, id, key);
+  checkPatch(after);
+  if (!choices.size) return next;
+  const changes = reviewProgram(next, before, after);
+  next.fixtures = Array.from(after.values());
+  for (const [cue, tracking] of changes) cue.tracking = tracking;
   validateShow(next);
   serializeTourShow(next);
   return next;

@@ -1,4 +1,4 @@
-import { cadCandidate } from './cadReplacements';
+import { cadCandidate, cadProgramReviewer } from './cadReplacements';
 import { wireRoles } from './controlPatch';
 import { compareFixtureModes, describeFixtureMode, type ModeSummary } from './modeReview';
 import type { Fixture, Show } from './model';
@@ -81,6 +81,7 @@ export function reviewCadModes(show: Show, id: string, choices: ReadonlyMap<stri
     intervals
       .filter((span) => span.start <= end && span.end >= start)
       .map((span) => ({ ...span, start: Math.max(span.start, start), end: Math.min(span.end, end) }));
+  const check = cadProgramReviewer(show, id, choices);
   const rows = factory
     .filter((p) => p.catalog !== source.key)
     .map((p) => {
@@ -101,6 +102,7 @@ export function reviewCadModes(show: Show, id: string, choices: ReadonlyMap<stri
         );
       }
       const diff = compareFixtureModes(f, sample, summary, source);
+      if (!reason && !overflow && !overlaps.length && !stale) reason = check(key);
       const fit = !reason && !overflow && !overlaps.length && !stale;
       const travelLoss = (['pan', 'tilt'] as const).filter(
         (k) => source[k] !== null && summary[k] !== null && source[k]! > summary[k]!,
