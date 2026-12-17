@@ -11,7 +11,9 @@ export function replayTime(anchor: number, time: number, cueStart: number, end: 
   const last = Math.ceil((end - anchor) * PLAYER_RATE - 1e-9) - 1;
   if (last < first) return undefined;
   const n = Math.max(first, Math.min(last, Math.round((time - anchor) * PLAYER_RATE)));
-  return (anchor * 1000 + n * (1000 / PLAYER_RATE)) / 1000;
+  // At GO, multiplying and dividing by 1000 can round just below the
+  // cue boundary, selecting the previous look or even rejecting the seek.
+  return n === 0 ? anchor : (anchor * 1000 + n * (1000 / PLAYER_RATE)) / 1000;
 }
 
 /** Only the requested snapshot crosses back to Studio. The soundtrack analysis

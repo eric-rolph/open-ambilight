@@ -1,3 +1,4 @@
+import { SYNTH_STUDY } from './nightfall';
 import type { Show } from './model';
 import { recordingAnalysis } from './nightfallRecording';
 import type { TraceMusic } from './outputPanel';
@@ -13,8 +14,11 @@ export function rehearsalInput(original: Show, left: Show, draft: Show, input: A
     return { sample: (t: number) => recordingAnalysis(t, sensitivity), audio: 'Nightfall analysis' };
   }
   if (kind === 'recording' || kind === 'nightfall') {
-    const sample = playerSignal({ show: original, mode: 'timeline', audio: kind, sensitivity }, bins ?? new Uint8Array());
-    return { sample, audio: kind === 'nightfall' ? 'Demo score' : 'Local recording' };
+    const prepare = () => playerSignal({ show: original, mode: 'timeline', audio: kind, sensitivity }, bins ?? new Uint8Array());
+    // Any path to a score still (including DMX inspection) must reconstruct
+    // the same short AGC history, independent of the preceding scrub.
+    const seek = kind === 'recording' ? (t: number) => prepare()(t) : prepare();
+    return { sample: seek, audio: kind === 'nightfall' ? SYNTH_STUDY : 'Local recording' };
   }
   return { sample: undefined, audio: commonRecording(left,draft) ? 'Nightfall analysis' : 'Neutral input' };
 }

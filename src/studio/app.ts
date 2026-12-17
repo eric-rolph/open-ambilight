@@ -93,7 +93,7 @@ import { PreviewPanel } from './gpu/panel';
 import { Stage, type View } from './stage';
 import { StudioAudio, isLauncher, type StudioSource } from './audio';
 import { aimAtPoint, isLamp } from './heads';
-import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
+import { Nightfall, NIGHTFALL_LENGTH, SYNTH_STUDY } from './nightfall';
 import recordingUrl from './nightfall-extended.mp3?url';
 import {
   nightfallAtRedRocks, recordingAnalysis, recordingGrid, recordingHash, recordingLength, recordingPeaks, recordingMap,
@@ -1564,7 +1564,8 @@ function load(type: string, accept: string, supplied?: File, revisionOnly = fals
 }
 function exchangeMusic(show: Show, live=false): import('./outputPanel').TraceMusic {
   let cached: { file: AudioBuffer; bins: Uint8Array } | undefined;
-  return async (signal, progress) => {
+  const deck = audio;
+  const music: import('./outputPanel').TraceMusic = async (signal, progress) => {
     const sensitivity = audio.sensitivity;
     const source = rehearsalMusic(show, audio, live);
     if (source.audio !== 'recording') return { audio: source.audio, sensitivity };
@@ -1573,6 +1574,13 @@ function exchangeMusic(show: Show, live=false): import('./outputPanel').TraceMus
     if (cached?.file !== file) cached = { file, bins: await preparePlayerAudio(file, signal, progress) };
     return { audio: 'recording', bins: cached.bins, sensitivity };
   };
+  music.monitor = () => {
+    if (deck !== audio || live || (deck.playing && !deck.muted)) return;
+    const match = rehearsalMusic(show, deck);
+    if (match.audio === 'measured' && deck.recordingHash === recordingHash) return deck.fileBuffer;
+    if (match.audio === 'recording' && match.file && match.file === cached?.file) return match.file;
+  };
+  return music;
 }
 
 async function exchangeFiles(initial?: Parameters<typeof import('./fileExchangePanel').openFileExchange>[3]) {
@@ -3634,7 +3642,7 @@ async function act(action: string, reviewed?: Director) {
         return location.assign('./?show=stack' + (v === 'sandstone' ? '' : '&rig=' + v));
       return open(
         'Curtain call',
-        `<p>Rehearse 20 cues across a two-minute Nightfall score. Each rig has its own autosave. Choose GO + play to start.</p>
+        `<p>Rehearse 20 cues in the two-minute Synth study. Each rig has its own autosave. Choose GO + play to start.</p>
       <div class="cs-demos">${btn('stackDemo:strip', 'Waves', 'Home · 120 LED strip', 'Single addressable strip', 'box')}
       ${btn('stackDemo:sandstone', 'Spotlight', 'Canyon · 88 fixtures', 'Sandstone amphitheatre', 'box')}
       ${btn('stackDemo:festival', 'Radio', 'Festival · 400 fixtures', 'Touring rig', 'box')}</div>`,
@@ -4244,10 +4252,12 @@ async function act(action: string, reviewed?: Director) {
       return;
     case 'source':
       if (chase) return chase instanceof LtcInput ? ltc() : midi();
-      return v ? changeSource(v as StudioSource | 'nightfall') : menus.music(audio);
+      return v ? changeSource(v as StudioSource | 'nightfall') : menus.music(audio,
+        audio.recordingHash === recordingHash && s.beatSha256 === recordingHash);
     case 'nightfallGuide':
       notLive();
       return nightfallGuide(audio.recordingHash === recordingHash ? audio.time : undefined, !audio.playing,
+        () => audio.recordingHash === recordingHash && (audio.muted || !audio.playing) ? audio.fileBuffer : undefined,
         command => safe(() => act(command)));
     case 'concert':
       notLive();
@@ -5576,7 +5586,7 @@ function tick(now: number) {
                 ? audio.title + ' · Silent'
                 : audio.recordingHash
                   ? songTitle()
-                  : audio.title + ' · ' + (audio.source === 'demo' ? 'Demo' : audio.source);
+                  : audio.title + ' · ' + (audio.source === 'demo' ? '2:00' : audio.source);
   }
 }
 if (concertExample) {
@@ -5770,7 +5780,7 @@ if (!autoBenchmark && !dialog.open && s.venue.backdrop === 'rock' && scene.view 
 if ((nightfallExample || originalExample || (home && audio.recordingHash)) && !autoBenchmark)
   toast(festivalDemo() && cameraAvailable()
     ? 'Flashing lights · Play from start for the full song, or use the speaker to join now.'
-    : 'Flashing lights · Use the speaker button to hear Nightfall. GPU settings control wall flashes.', 6000);
+    : 'Flashing lights · Use the speaker button to hear ' + (audio.source === 'demo' ? SYNTH_STUDY : 'Nightfall') + '. GPU settings control wall flashes.', 6000);
 if (autoBenchmark) graphics.start(audio.playing);
 requestAnimationFrame(tick);
 document.addEventListener('visibilitychange', () => {

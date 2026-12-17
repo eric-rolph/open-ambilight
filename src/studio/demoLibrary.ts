@@ -1,6 +1,11 @@
 import { festivalNightfall } from '../walls/rig';
 import { counterpoint, threeVoices } from './counterpoint';
-import { nightfallAtRedRocks, nightfallRecordingShow, recordingLength } from './nightfallRecording';
+import {
+  nightfallAtRedRocks,
+  nightfallRecordingShow,
+  recordingGrid,
+  recordingLength,
+} from './nightfallRecording';
 import { nightfallShowcase } from './nightfallShowcase';
 import { productionNightfall } from './nightfallRig';
 import type { Command } from './toolSearch';
@@ -55,6 +60,7 @@ type Comparison = {
   label: string;
   create: typeof nightfallShowcase;
   camera?: 'pixels';
+  passage: { label: string; start: number; end: number };
 };
 type Lesson = {
   mix: Mix;
@@ -65,6 +71,12 @@ type Lesson = {
   comparison?: Comparison;
   panel?: 'modes' | 'seat';
 };
+// Mark phrases on the measured grid, including the pickup. The paused
+// comparison can land on a revealing frame partway through the phrase.
+function passage(label: string, from: number, to: number) {
+  const at = (beat: number) => Math.round((recordingGrid.offset + beat * recordingGrid.beat) * 1000) / 1000;
+  return { label, start: at(from), end: at(to) };
+}
 export const lessons: Lesson[] = [
   {
     mix: 'showcase',
@@ -72,7 +84,11 @@ export const lessons: Lesson[] = [
     title: 'Shape the first drop',
     at: 31,
     hint: 'Look above the screen. Showcase opens the beams into a fan and lights up the front edge of the stage.',
-    comparison: { label: 'Touring', create: mixes.touring.create },
+    comparison: {
+      label: 'Touring',
+      create: mixes.touring.create,
+      passage: passage('Loop the first drop', 60, 72),
+    },
   },
   {
     mix: 'counterpoint',
@@ -80,7 +96,11 @@ export const lessons: Lesson[] = [
     title: 'Program the LED wall',
     at: 141,
     hint: 'Look at the screen. Counterpoint replaces warm diamonds with teal ripples programmed across 8,192 LEDs.',
-    comparison: { label: 'Video backdrop', create: festivalNightfall },
+    comparison: {
+      label: 'Video backdrop',
+      create: festivalNightfall,
+      passage: passage('Loop the wall', 296, 304),
+    },
   },
   {
     mix: 'voices',
@@ -88,15 +108,24 @@ export const lessons: Lesson[] = [
     title: 'Separate the pixel tracks',
     at: 31,
     hint: 'Look at the bottom rows. The wall stays the same while the backline and ambient strips run separate patterns.',
-    comparison: { label: 'Counterpoint', create: counterpoint, camera: 'pixels' },
+    comparison: {
+      label: 'Counterpoint',
+      create: counterpoint,
+      camera: 'pixels',
+      passage: passage('Loop the strips', 64, 76),
+    },
   },
   {
     mix: 'stems',
     icon: 'AudioLines',
     title: 'Build tension before a drop',
     at: 119,
-    hint: 'The stem mix follows individual instruments and dims the wash before Firebreak. Scrub forward two seconds to the drop.',
-    comparison: { label: 'Encore', create: mixes.concert.create },
+    hint: 'Watch the wash pull back as the instruments drop out, then return on the first kick of Firebreak.',
+    comparison: {
+      label: 'Encore',
+      create: mixes.concert.create,
+      passage: passage('Loop the build and drop', 248, 264),
+    },
   },
   {
     mix: 'redrocks',
@@ -120,7 +149,7 @@ export const archive: Command[] = [
   ['concert:base', 'Layers', mixes.base.name, 'Basic score without concert accents'],
   ['concert:concert', 'AudioLines', mixes.concert.name, 'Adds bass accents and alternating beams'],
   ['concert:generic', 'Cable', mixes.generic.name, 'Red Rocks with generic fixtures · 58 universes'],
-  ['concert:nightfall-original', 'History', 'Original synth show', 'Separate two-minute score and recording'],
+  ['concert:nightfall-original', 'History', 'Synth study', 'Original two-minute score and recording'],
   [
     'concert:nightfall',
     'History',

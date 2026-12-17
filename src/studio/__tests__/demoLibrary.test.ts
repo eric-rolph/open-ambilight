@@ -43,6 +43,11 @@ describe('Nightfall demo library', () => {
     'demonstrates a real change in the selected %s cue on the same recording and timeline',
     mix => {
       const { comparison, at } = lessons.find(l => l.mix === mix)!;
+      const { start, end } = comparison!.passage;
+      expect(start).toBeLessThan(at);
+      expect(end).toBeGreaterThan(at);
+      expect(end - start).toBeGreaterThan(3);
+      expect(end - start).toBeLessThan(8);
       const left = comparison!.create();
       const right = mixes[mix].create();
       expect([left.beatSha256, right.beatSha256]).toEqual([recordingHash, recordingHash]);

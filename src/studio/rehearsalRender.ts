@@ -10,7 +10,7 @@ import { Renderer, type LightReference } from './gpu/renderer';
 import { isLamp } from './heads';
 import type { Show } from './model';
 import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
-import { seatAt } from './redBowl';
+import { seatAt, type HouseView } from './redBowl';
 import type { PlaybackPair } from './replayFrames';
 import { renderScoreSample } from './scoreSample';
 
@@ -20,7 +20,7 @@ type Source = CadStageSource | 'demo + matrix' | 'RGB rows';
 type Stage = { renderer: Renderer; walls: PairedWalls; display?: Display };
 const settings: Settings = { ...defaults, quality: 'high' };
 
-function position(before: Show, after: Show, camera: RehearsalCamera): Viewpoint | undefined {
+export function rehearsalPosition(before: Show, after: Show, camera: RehearsalCamera, seat?: HouseView): Viewpoint | undefined {
   if (camera === 'pixels') return;
   const v = before.venue, w = after.venue;
   if (v.width !== w.width || v.depth !== w.depth || v.height !== w.height)
@@ -33,7 +33,7 @@ function position(before: Show, after: Show, camera: RehearsalCamera): Viewpoint
     case 'rear':
       if (v.backdrop !== 'rock' || w.backdrop !== 'rock')
         throw Error('Rear view needs a Red Rocks venue on both sides.');
-      return comparisonPose('seat', { ...seatAt(69), standing: true, crowd: 'seated' });
+      return comparisonPose('seat', seat ?? { ...seatAt(69), standing: true, crowd: 'seated' });
     default: throw Error('Choose a rehearsal camera.');
   }
 }
@@ -66,6 +66,7 @@ function newStage(): Stage {
 export class RehearsalRenderer {
   private stage?: Stage;
   private disposed = false;
+  seat?: HouseView;
 
   constructor(private readonly width: number, private readonly height: number) {
     if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 4096))
@@ -87,18 +88,12 @@ export class RehearsalRenderer {
     if (this.disposed) throw Error('Rehearsal renderer was disposed.');
     if (playback && playback.time !== time) throw Error('Playback and stage timestamps must match.');
     const after = proposal ?? before;
-    const pose = position(before, after, camera);
+    const pose = rehearsalPosition(before, after, camera, this.seat);
     const input = audio ?? (!playback && measured && nightfall(before) && nightfall(after)
       ? recordingAnalysis(time, 1) : EMPTY_AUDIO_ANALYSIS);
     const a = playback?.before ?? sample(before, time, input);
     const b = playback?.after ?? (proposal ? sample(after, time, input) : a);
-    if (!pose) {
-      const rows = new Map<string, number>();
-      for (const f of [...before.fixtures, ...after.fixtures])
-        rows.set(f.id, Math.max(rows.get(f.id) ?? 0, f.ledCount));
-      const left = this.pixels(a, rows);
-      return { before: left, after: proposal ? this.pixels(b, rows) : left, source: 'RGB rows' as const };
-    }
+    if (!pose) return this.pixelPair(before, proposal, a, b);
     const stage = this.stage ??= newStage();
     // Use the player's exact tick at a cue boundary. A decimal request can be
     // just to either side of it after conversion to the 40 Hz time base.
@@ -111,6 +106,15 @@ export class RehearsalRenderer {
     const left = this.draw(stage, before, a, pose, at, reference, wall?.original);
     const right = proposal ? this.draw(stage, after, b, pose, at, reference, wall?.proposed) : left;
     return { before: left, after: right, source };
+  }
+
+  pixelPair(before: Show, proposal: Show | undefined, a: Frame, b: Frame) {
+    const after = proposal ?? before;
+    const rows = new Map<string, number>();
+    for (const f of [...before.fixtures, ...after.fixtures])
+      rows.set(f.id, Math.max(rows.get(f.id) ?? 0, f.ledCount));
+    const left = this.pixels(a, rows);
+    return { before: left, after: proposal ? this.pixels(b, rows) : left, source: 'RGB rows' as const };
   }
 
   private target() {

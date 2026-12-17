@@ -94,7 +94,7 @@ export function guide() {
     <p><a href="./third-party-notices.txt" target="_blank" rel="noopener">Software licenses and notices</a> · <a href="https://www.etcconnect.com/IP/" target="_blank" rel="noopener noreferrer">ETC trademark and patent information</a></p>`,
   );
 }
-export function music(a: StudioAudio) {
+export function music(a: StudioAudio, matchedNightfall: boolean) {
   open(
     'Audio source',
     `<p>${esc(a.inputStatus)} · ${a.playing ? 'Running' : 'Paused'}</p>
@@ -115,8 +115,8 @@ export function music(a: StudioAudio) {
     ${item(guideCommand[0], guideCommand[1], guideCommand[2], guideCommand[3])}
     <p>Opening a show switches rigs. Edits save separately.</p>
     <h3>Keep this rig</h3>
-    ${item('source:nightfall', 'Music2', 'Fit cues to Nightfall', 'Use just the recording · 3:02')}
-    ${item('source:demo', 'Music2', 'Fit cues to the synth track', 'Use just the recording · 2:00')}
+    ${matchedNightfall ? '' : item('source:nightfall', 'Music2', 'Fit cues to Nightfall', 'Change music only · 3:02')}
+    ${a.source === 'demo' ? '' : item('source:demo', 'Music2', 'Fit cues to Synth study', 'Change music only · 2:00')}
     </div></div>`,
   );
   dialog.className = 'audio-menu';

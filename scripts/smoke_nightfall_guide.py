@@ -32,6 +32,8 @@ def check(page):
     initial = export()
     q("#transport .audio").click()
     expect(q(".concert-choices button")).to_have_count(2)
+    expect(q('[data-act="source:nightfall"]')).to_have_count(0)
+    expect(q('[data-act="source:demo"]')).to_contain_text("Synth study")
     expect(q('#dialog [data-act^="concert:"]')).to_have_count(2)
     fits()
     shot("picker")
@@ -60,6 +62,17 @@ def check(page):
         assert float(change.split("%")[0].lstrip("<")) > 5, (mix, change)
         expect(q(".fr-guidance")).to_contain_text(q(f'[data-compare="{mix}"]').locator("xpath=../..").locator("p").inner_text())
         print(mix, change, flush=True)
+        expect(q("#fr-go")).to_have_text("Open B here")
+        q("#fr-passage").click()
+        expect(q("#fr-loop")).to_have_attribute("aria-pressed", "true")
+        expect(q("#fr-play")).to_have_attribute("aria-pressed", "true")
+        page.wait_for_function('''([a,b]) => {
+            const t = Number(document.getElementById("fr-scrub").value)
+            return t >= a && t < b
+        }''', arg={"showcase": (28.33,29.99), "counterpoint": (138.93,140.6),
+                   "voices": (30.20,30.95), "stems": (116.44,118.9)}[mix])
+        q("#fr-play").click()
+        expect(q("#fr-go")).to_be_enabled(timeout=20000)
         if mix == "counterpoint":
             q("#fr-scrub").fill("121")
             expect(q("#fr-images")).to_have_attribute("data-time", "02:01.000")
@@ -109,9 +122,16 @@ def check(page):
     q('[data-key="template"]').select_option("arena")
     q('[data-act="create"]').click()
     expect(q("#top .project")).to_have_text("Arena stage")
+    # An arena created with the Nightfall recording keeps its audio, without a mix label.
     expect(q("#transport .audio")).to_have_text("Nightfall")
     q("#undo").click()
     expect(q("#transport .audio")).to_contain_text("Nightfall · Three Voices")
+    page.goto(base + "?show=nightfall-original", wait_until="domcontentloaded")
+    expect(q("#transport .audio")).to_have_text("Synth study", timeout=20000)
+    expect(q("#wave")).to_have_attribute("data-duration", "120")
+    q("#transport .audio").click()
+    expect(q('[data-act="source:demo"]')).to_have_count(0)
+    expect(q('[data-act="source:nightfall"]')).to_be_visible()
     assert not errors, errors
     print("Two performances, four synchronized comparisons, unchanged show, patch and seat studies passed.")
 

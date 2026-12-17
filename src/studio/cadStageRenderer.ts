@@ -149,7 +149,7 @@ export class CadStageRenderer {
   }
 
   draw(before: Show, after: Show, a: Frame, b: Frame, pose: Viewpoint, at: number, haze: boolean,
-    effects = true, demoWall = false): CadStageSource {
+    effects = true, demoWall: boolean | 'show' | 'patch' = false): CadStageSource | 'demo + matrix' {
     const [left, right] = this.sides;
     if (!left || !right || left.renderer.gl.isContextLost() || right.renderer.gl.isContextLost())
       throw Error(contextLost);
@@ -170,13 +170,17 @@ export class CadStageRenderer {
     // FX clock still needs a nonzero draw timestamp for deterministic haze.
     const now = Math.max(0.001, at * 1000);
     const fxTime = effects && a.fxTime !== -1 && b.fxTime !== -1 ? at : -1;
-    const wallPair = demoWall && fxTime >= 0 ? this.walls.sample(before, after, a, b, at) : undefined;
+    // Frame review compares each authored screen, while CAD inspection can
+    // require both views to use the actual fixture raster.
+    const review = typeof demoWall === 'string';
+    const wallPair = !demoWall || fxTime < 0 ? undefined : demoWall === 'show'
+      ? this.walls.show(before, after, a, b, at) : this.walls.sample(before, after, a, b, at, demoWall === 'patch');
     const render = (side: Side, show: Show, frame: Frame, wall?: WallFrame) => {
       const sampled = frame.fxTime === fxTime ? frame : { ...frame, fxTime };
-      side.renderer.draw(show, sampled, !show.master, pose, settings, 640, 400, 1, haze, now,
+      side.renderer.draw(show, sampled, !show.master, pose, settings, 640, review ? 360 : 400, 1, haze, now,
         wall ? (gl, camera, w, h) => {
           const display = side.display ??= new Display(gl, true);
-          display.draw(wall, camera, w, h, show.venue);
+          display.draw(wall, camera, w, h, show.venue, review && show.fixtures.length === 48);
         } : undefined, this.reference);
     };
     render(left, before, a, wallPair?.original);

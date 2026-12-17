@@ -14,7 +14,7 @@ function saved(id: string) {
   }
 }
 
-export function nightfallGuide(time: number | undefined, paused: boolean, launch: (action: string) => void) {
+export function nightfallGuide(time: number | undefined, paused: boolean, monitor: () => AudioBuffer | undefined, launch: (action: string) => void) {
   const canResume = time !== undefined && time > 0 && time < recordingLength;
   const badge = (id: string) => (saved(id) ? '<small class="ng-save">Saved here</small>' : '');
   const row = ({ mix, icon: glyph, title, hint, at, comparison }: (typeof lessons)[number]) => {
@@ -44,7 +44,7 @@ export function nightfallGuide(time: number | undefined, paused: boolean, launch
     'Inside Nightfall',
     `
     <p class="ng-intro">One recording · 32 cues · 400 fixtures</p>
-    <p>Compare the original designs on the same beat. Open a version to edit it or resume its saved changes.</p>
+    <p>Choose Compare to see both designs and loop a passage. Open restores your saved edits.</p>
     ${canResume ? `<label class="ng-here"><input type="checkbox" id="ng-here" ${paused ? 'checked' : ''}>Keep my position at ${clock(time)} when opening a study</label>` : ''}
     <div class="ng-list">${lessons
       .filter((l) => l.comparison)
@@ -81,9 +81,10 @@ export function nightfallGuide(time: number | undefined, paused: boolean, launch
         initialLayout: 'pair',
         name: mix.name,
         guidance: lesson.hint,
+        passage: comparison.passage,
         versions: [],
-        music: async () => ({ audio: 'measured', sensitivity: 1 }),
-        seekLabel: 'Open here',
+        music: Object.assign(async () => ({ audio: 'measured' as const, sensitivity: 1 }), { monitor }),
+        seekLabel: 'Open B here',
         seek: (at) => launch('concert:' + lesson.mix + ':study:' + at),
       });
     };

@@ -6,8 +6,11 @@ import type { ShowPlan } from './showPlan';
 import { download, esc, icon, opts } from './ui';
 import './outputPanel.css';
 
-export type TraceMusic = (signal: AbortSignal, progress: (n: number) => void) =>
-  Promise<Pick<TraceRequest,'audio'|'bins'|'sensitivity'>>;
+export type TraceMusic = {
+  (signal: AbortSignal, progress: (n: number) => void): Promise<Pick<TraceRequest,'audio'|'bins'|'sensitivity'>>;
+  // Only the local reviewer can request a monitor. No buffer enters workers or exports.
+  monitor?(): AudioBuffer | undefined;
+};
 type Host = {
   show: Show; panel: HTMLElement; control: HTMLButtonElement; music: TraceMusic;
   plan(): ShowPlan | undefined; now(): number; seek(at: number): void;

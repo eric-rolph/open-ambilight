@@ -67,6 +67,28 @@ def run(page, url, shots):
     assert pair() == [original, edited]
     expect(q("#fr-history")).to_contain_text("81 frames at 40 Hz")
     layout("take")
+    # Compare on either side of an executor OFF, then seek the exact held time.
+    q("#fr-in").click()
+    q("#fr-scrub").fill("3.35")
+    ready()
+    q("#fr-out").click()
+    q("#fr-play").click()
+    expect(q("#fr-dmx")).to_be_disabled()
+    page.wait_for_function("document.getElementById('fr-time').textContent >= '00:03.000' && document.getElementById('fr-time').textContent < '00:03.350'")
+    q("#fr-play").click()
+    held = pair()
+    stamp = float(q("#fr-scrub").input_value())
+    assert 2 <= stamp < 3.35
+    q("#fr-dmx").click()
+    expect(q("#fc-channel-status")).to_contain_text(str(round(40 * stamp) + 1) + " frames at 40 Hz")
+    q("#fc-close").click()
+    q("#fr-scrub").fill("0")
+    ready()
+    q("#fr-scrub").fill(f"{stamp:g}")
+    assert pair() == held
+    q("#fr-reset").click()
+    q("#fr-event").select_option("2")
+    assert pair() == [original, edited]
     q("#fr-next").click()
     ready()
     expect(q("#fr-history")).to_contain_text("82 frames")
@@ -86,6 +108,12 @@ def run(page, url, shots):
     q("#fr-camera").select_option("pixels")
     a, b = pair()
     assert a != b
+    expect(q("#fr-history")).to_contain_text("40 Hz")
+    q("#fr-play").click()
+    expect(q("#fr-change")).to_have_text("Pause to inspect")
+    q("#fr-play").click()
+    ready()
+    expect(q("#fr-playback")).to_have_value("report")
     expect(q("#fr-history")).to_contain_text("40 Hz")
     page.set_viewport_size(dict(width=390, height=844))
     layout("take-mobile")

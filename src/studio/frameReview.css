@@ -47,7 +47,10 @@ dialog.frame-review {
   padding: 10px 18px;
 }
 .fr-tools, .fr-stats { background: #1a1b23 }
-.fr-guidance { padding: 9px 18px; color: #d7ccf5; background: #262237; line-height: 1.45; font-size: 12px }
+.fr-guidance { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 9px 18px; color: #d7ccf5; background: #262237; line-height: 1.45; font-size: 12px }
+.fr-guidance p { flex: 1 1 340px; margin: 0; color: inherit }
+#fr-passage { background: #393051; color: #e4d8ff; border-color: #67577e; padding: 0 10px }
+#fr-passage:hover { background: #4c406d }
 .fr-tools #fr-base:disabled { opacity: 1; appearance: none; background-image: none; color: var(--a); cursor: default }
 .fr-tools b { color: var(--a); font-weight: 700 }
 .fr-tools label { color: var(--a); margin: 0 }
@@ -111,6 +114,7 @@ dialog.frame-review {
 .fr-track { grid-column: 1 / -1; position: relative; height: 20px }
 #fr-scrub { position: absolute; margin: 0; width: 100%; padding: 0; inset: 0; height: 20px }
 #fr-ticks { position: absolute; inset: 3px 7px; pointer-events: none }
+#fr-region { position: absolute; top: 1px; bottom: 0; background: #60d6cd26; border-inline: 2px solid #60d6cd; pointer-events: none }
 #fr-ticks i { position: absolute; background: #525364; height: 100%; width: 1px }
 #fr-cue { justify-self: start; max-width: min(270px,100%) }
 .fr-steps { gap: 4px }
@@ -156,3 +160,44 @@ dialog.frame-review {
 .fr-stats > .fr-reading { flex-direction: column; justify-content: center; gap: 1px; line-height: 1.35; text-align: center }
 #fr-color { color: #91dcce; font-size: 11px }
 @media (max-width: 480px) { #fr-color { max-width: 98px } }
+
+.fr-motion, .fr-loop, #fr-seats, #fr-seats label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fr-motion { grid-column: 1/-1; flex-wrap: wrap }
+.fr-motion button { padding: 0 10px; font-weight: 550; background: #22252e }
+.fr-motion #fr-play { background: var(--b); color: #13141d; border: none; width: 40px }
+.fr-motion #fr-play:hover { background: #deceff }
+.fr-motion button:hover, .fr-loop button:hover { background: #343847 }
+.fr-motion button[aria-pressed=true]:not(#fr-play) { background: #184042; color: var(--a); border-color: #478782 }
+.fr-motion button[aria-disabled=true] { color: #808594 }
+.fr-loop { margin-left: 6px; border-left: 1px solid #393c49; padding-left:12px; gap: 4px }
+#fr-range { color:#b7b8c9; margin-left:5px; font-size:12px; line-height:1.45 }
+#fr-seats { padding: 6px 18px; flex-wrap: wrap; font-size:12px; gap:10px; color:#c7cada; background:#12131a }
+#fr-seats[hidden] { display: none }
+#fr-seats span { margin-right:auto }
+#fr-seats input { width:66px; height:30px; padding:0 3px 0 6px }
+#fr-seats label { margin:0 }
+#fr-seats select { height:30px }
+.frame-review[data-playing] .fr-stats #fr-change { color: var(--a); font-weight: 600 }
+.fr-stats .fr-reading { text-align:center }
+@media(max-width:870px) {
+  #fr-range { font-size:11px; margin:0; flex-basis:100% }
+  .fr-motion { justify-content:center; text-align:center; gap:4px }
+  .fr-loop { gap:3px; padding-left:7px; margin-left:3px }
+  .fr-motion :is(button,select) { padding-inline:7px }
+  .fr-motion #fr-rate { width:54px }
+  #fr-seats { padding:6px 10px; justify-content:center; gap:5px }
+  #fr-seats span { display:none }
+  .fr-guidance { padding:6px 10px }
+}
+@media(max-width:430px) {
+  .frame-review .fr-motion { gap:3px }
+  .fr-motion button, .fr-motion button:has(>svg:only-child) {width:auto; min-width:28px; padding:0 5px}
+  .fr-motion #fr-play { width:32px }
+  .fr-motion #fr-rate { width:44px; padding:0 1px }
+  .fr-head h2 { font-size:13px }
+  #fr-seats select { max-width:43% }
+}
