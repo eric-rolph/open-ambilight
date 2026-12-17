@@ -1,8 +1,9 @@
-"""Scoped fixture selection for a pending CAD review. The model never writes a cue."""
+"""Scoped fixture and beam proposals for CAD review. The model never writes a cue."""
 import json
 import re
+import sys
 
-CONTROLS = re.compile(r'(level|color|pan|tilt|zoom|gobo|fixedGobo|indexedGobo|secondGobo|prism[12]|'
+CONTROLS = re.compile(r'(level|color|pan|tilt|zoom|iris|frost|gobo|fixedGobo|indexedGobo|secondGobo|prism[12]|'
                       r'blade[1-4][ab]|moduleturn|cell:[1-9][0-9]{0,5}:(level|color))')
 GUIDE = """Choose receiving lighting fixtures for a change of equipment.
 Follow the user's brief where compatible. Give every non-fixed key one fixture number from its
@@ -11,6 +12,7 @@ A passage can link multiple playbacks. Main cues are playback 0. Cue numbers are
 Spans show the entry section and strength (0 to 100, measured analysis or cue levels).
 Positions are offsets in metres [X,height,depth] from the source. Default to small moves.
 Keep continuous looks together unless the brief or musical contrast calls for a change.
+Iris controls the aperture and frost controls diffusion. Keep them with the same beam where possible.
 If a direction specifies one starting cue it only applies to the passage starting there.
 Do not extend it to later entries on the same control. Check exceptions before returning JSON."""
 
@@ -22,6 +24,57 @@ def check(ok):
 
 def number(n, low=0, high=100000):
     return type(n) in (int, float) and low <= n <= high
+
+
+BEAM_GUIDE = """Propose one editable light position on a flat stage deck.
+Return only x, depth and diameter as absolute numbers in metres. Never output a command.
+The origin is the front corner on the audience's left. X increases towards audience right.
+Depth increases upstage towards the back. Downstage means towards the audience.
+Use current for relative changes and keep unspecified values exactly. Original is the source
+beam before equipment transfer. Match it only where requested. Diameter is the full beam
+width across its axis. A diameter of 0 follows the animated cue. Keep 0 for a position-only
+change if current is 0. For a relative size change from 0, use the original diameter as base.
+If canSize is false, always return diameter 0. Stay inside the deck bounds."""
+
+
+def _beam_point(point, width, depth):
+    return (isinstance(point, dict) and set(point) == {"x", "depth", "diameter"}
+            and number(point["x"], 0, width) and number(point["depth"], 0, depth)
+            and number(point["diameter"], 0, sys.float_info.max))
+
+
+def suggest_beam_target(data, model, complete, model_error):
+    """Limit disclosure to two marks and the deck. Studio verifies the resulting motor pose."""
+    if (not isinstance(data, dict) or data.get("task") != "beam_target"
+            or set(data) != {"task", "brief", "width", "depth", "canSize", "original", "current"}):
+        raise ValueError("Reopen the beam comparison to draft a target.")
+    brief = data["brief"].strip() if isinstance(data["brief"], str) else ""
+    if not 1 <= len(brief) <= 600:
+        raise ValueError("Describe the beam target in 1–600 characters.")
+    width, depth, can_size = data["width"], data["depth"], data["canSize"]
+    if (type(can_size) is not bool
+            or not all(number(n, 0, sys.float_info.max) and n > 0 for n in (width, depth))
+            or not _beam_point(data["current"], width, depth)
+            or not _beam_point(data["original"], width, depth) or data["original"]["diameter"] == 0):
+        raise ValueError("Check both deck positions, the original diameter and the stage dimensions.")
+    fields = {
+        "x": {"type": "number", "minimum": 0, "maximum": width},
+        "depth": {"type": "number", "minimum": 0, "maximum": depth},
+        "diameter": {"type": "number", "minimum": 0} if can_size else {"type": "number", "enum": [0]},
+    }
+    schema = {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+    context = {"width": width, "depth": depth, "canSize": can_size, "original": data["original"],
+               "current": data["current"], "brief": brief}
+    result = complete({
+        "model": model, "messages": [{"role": "system", "content": BEAM_GUIDE},
+                                     {"role": "user", "content": json.dumps(context, allow_nan=False)}],
+        "response_format": {"type": "json_schema", "json_schema": {
+            "name": "beam_target", "strict": True, "schema": schema}},
+        "temperature": 0, "reasoning_effort": "none", "stream": False, "max_tokens": 192,
+    })
+    if not _beam_point(result, width, depth) or (not can_size and result["diameter"] != 0):
+        raise model_error("The proposed beam target is outside the allowed controls. The draft is unchanged.")
+    return {**result, "model": model}
 
 
 def choices(data):

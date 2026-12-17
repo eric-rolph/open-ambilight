@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -17,7 +18,102 @@ def brief():
                                       dict(playback=7, start=1, end=3)])])
 
 
+def beam():
+    return dict(task="beam_target", brief="  Aim at centre stage. Keep the original width.  ",
+                width=18, depth=12.5, canSize=True,
+                original=dict(x=4.2, depth=3, diameter=2.25),
+                current=dict(x=0, depth=12.5, diameter=0))
+
+
+class BeamTargetTest(unittest.TestCase):
+    def test_model_receives_only_trimmed_brief_and_geometry(self):
+        data = beam()
+        target = dict(x=9, depth=6.25, diameter=2.25)
+        complete = Mock(return_value=target)
+        result = ai.direct(data, complete=complete, override="local/test")
+        self.assertEqual(result, {**target, "model": "local/test"})
+        self.assertEqual(data, beam())
+        self.assertNotIn("model", target)
+        payload = complete.call_args.args[0]
+        self.assertEqual(payload["model"], "local/test")
+        context = json.loads(payload["messages"][-1]["content"])
+        self.assertEqual(context, {**{k: v for k, v in data.items() if k != "task"},
+                                   "brief": data["brief"].strip()})
+        spec = payload["response_format"]["json_schema"]
+        self.assertTrue(spec["strict"])
+        schema = spec["schema"]
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(schema["required"], ["x", "depth", "diameter"])
+        self.assertEqual(schema["properties"], {
+            "x": {"type": "number", "minimum": 0, "maximum": 18},
+            "depth": {"type": "number", "minimum": 0, "maximum": 12.5},
+            "diameter": {"type": "number", "minimum": 0},
+        })
+
+    def test_position_only_mode_forces_follow_cue_even_on_a_prior_width_hold(self):
+        data = {**beam(), "canSize": False, "current": beam()["original"], "brief": "x" * 600}
+        edge = dict(x=18, depth=0, diameter=0)
+        complete = Mock(return_value=edge)
+        self.assertEqual(ai.direct(data, complete=complete), {**edge, "model": ai.MODEL})
+        schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]
+        self.assertEqual(schema["properties"]["diameter"]["enum"], [0])
+        for n in [0.00001, 2, False, None]:
+            with self.subTest(diameter=n), self.assertRaises(ai.ModelError):
+                ai.direct(data, complete=Mock(return_value={**edge, "diameter": n}))
+
+    def test_bad_geometry_or_scope_stops_before_model_call(self):
+        data = beam()
+        bad = [{k: v for k, v in data.items() if k != omit} for omit in data if omit != "task"]
+        bad.extend({**data, k: v} for k, v in [
+            ("brief", " \n"), ("brief", "x" * 601), ("brief", 1), ("width", 0),
+            ("depth", -1), ("canSize", 1), ("width", True), ("depth", float("inf")),
+            ("width", float("nan")), ("show", "private"), ("model", "override"),
+            ("original", {}), ("current", None),
+            ("original", {**data["original"], "diameter": 0}),
+        ])
+        for key in ("original", "current"):
+            bad.extend({**data, key: {**data[key], k: v}} for k, v in [
+                ("x", -0.01), ("x", 19), ("depth", 12.51), ("depth", False),
+                ("x", "4"), ("depth", float("nan")), ("diameter", float("inf")),
+                ("diameter", -1), ("diameter", True), ("fixture", "private"),
+            ])
+        complete = Mock()
+        for item in bad:
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                ai.direct(item, complete=complete)
+        complete.assert_not_called()
+
+    def test_response_is_rechecked_even_when_provider_ignores_schema(self):
+        target = beam()["current"]
+        bad = [None, [], {}, {"x": 2, "depth": 0}, {**target, "model": "untrusted"},
+               {**target, "commands": ["go"]}]
+        bad.extend({**target, k: v} for k, v in [
+            ("x", -1), ("x", 19), ("depth", 12.51), ("depth", False),
+            ("x", "3"), ("depth", float("nan")), ("diameter", -1),
+            ("diameter", float("inf")), ("diameter", True),
+        ])
+        for reply in bad:
+            with self.subTest(reply=reply), self.assertRaises(ai.ModelError):
+                ai.direct(beam(), complete=Mock(return_value=reply))
+
+
 class TransferTest(unittest.TestCase):
+    def test_aperture_and_diffusion_transfers_only_offer_named_receivers(self):
+        data = brief()
+        data["passages"][0]["control"] = "iris"
+        data["passages"][1]["control"] = "frost"
+        complete = Mock(return_value={"r2": 2})
+        self.assertEqual(ai.direct(data, complete=complete), {"r2": 2})
+        payload = complete.call_args.args[0]
+        self.assertIn("r1 iris", payload["messages"][-1]["content"])
+        self.assertIn("r2 frost", payload["messages"][-1]["content"])
+        self.assertEqual(payload["response_format"]["json_schema"]["schema"]["required"], ["r2"])
+        for control in ("iris 80%", "cell:1:frost", "zoom\niris", "frost1"):
+            data["passages"][1]["control"] = control
+            with self.subTest(control=control), self.assertRaises(ValueError):
+                ai.direct(data, complete=complete)
+        complete.assert_called_once()
+
     def test_constrained_request(self):
         complete = Mock(return_value={"r2": 3})
         self.assertEqual(ai.direct(brief(), complete=complete, override="local"), {"r2": 3})

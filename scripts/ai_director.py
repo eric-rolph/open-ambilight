@@ -498,12 +498,13 @@ def direct(data, *, complete=None, override=None):
         else:
             from pixel_plan import suggest_feeds
         return suggest_feeds(data, quick_model, complete, ModelError)
-    if isinstance(data, dict) and data.get("task") == "transfers":
+    if isinstance(data, dict) and data.get("task") in ("transfers", "beam_target"):
         if __package__:
-            from .transfer_plan import suggest_transfers
+            from .transfer_plan import suggest_beam_target, suggest_transfers
         else:
-            from transfer_plan import suggest_transfers
-        return suggest_transfers(data, quick_model, complete, ModelError)
+            from transfer_plan import suggest_beam_target, suggest_transfers
+        suggest_task = suggest_transfers if data["task"] == "transfers" else suggest_beam_target
+        return suggest_task(data, quick_model, complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "wheel":
         if __package__:
             from .optic_direction import suggest_wheel

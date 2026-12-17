@@ -154,6 +154,21 @@ dialog.mi-panel #mi-beam {
   & .bm-fields:has([aria-invalid="true"]) + small {
     color: #ffb9ab;
   }
+  & #mi-beam-director {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid #353b4e;
+    & summary { color: #c4acff; }
+    & .bm-brief { display: grid; gap: 7px; margin-block: 8px 0; }
+    & textarea {
+      display: block; box-sizing: border-box; min-width: 0;
+      margin: 3px 0; width: 100%; resize: vertical;
+      padding: 6px; border-radius: 5px; border: 1px solid #515673;
+      background: #10121b; color: #efeffa; font: inherit;
+    }
+    & textarea::placeholder { color: #abb0c9; }
+    & #mi-beam-feedback { color: #ffda97; }
+  }
   & #mi-beam-note {
     display: block;
     margin-top: 10px;

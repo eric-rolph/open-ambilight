@@ -1,3 +1,4 @@
+import { beamDirection, directionMarkup } from './beamDirection';
 import { activeBeamTransfers, aimHoldIssue, holdOptics, widthHoldIssue } from './cadAimHold';
 import { beamRig, beamSpot, deckAim, deckZoom, type BeamSpot } from './cadBeam';
 import type { CadAdaptation } from './cadAdapt';
@@ -46,6 +47,7 @@ const template = `<summary>Beam positions <span id="mi-beam-summary"></span></su
 <div class="bm-actions">
 <button type="button" id="mi-beam-hold">Hold for this cue</button>
 <button type="button" id="mi-beam-remove" class="box">Release target</button></div>
+${directionMarkup}
 </div>
 </div>
 </div>
@@ -86,6 +88,7 @@ function drawPlan(
   a: BeamSpot,
   b: BeamSpot,
   mark?: Point,
+  draft?: BeamSpot,
 ) {
   const g = canvas.getContext('2d')!;
   const w = canvas.width,
@@ -124,6 +127,12 @@ function drawPlan(
   }
   envelope(a, violet);
   envelope(b, mint);
+  if (draft) {
+    g.save();
+    g.setLineDash([12, 9]);
+    envelope(draft, gold);
+    g.restore();
+  }
   if (a.hit && b.hit) {
     g.setLineDash([8, 6]);
     g.strokeStyle = '#f0f0fb';
@@ -178,7 +187,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     chosen: Pair | undefined,
     priorKey = '';
   let previous: ReturnType<typeof beamRig> | undefined, next: ReturnType<typeof beamRig> | undefined;
-  let data: { a: BeamSpot; b: BeamSpot; motor: boolean } | undefined;
+  let data: { a: BeamSpot; b: BeamSpot; motor: boolean; frame: Frame } | undefined;
   let locked = false,
     eligible = false,
     issue: string | undefined;
@@ -202,6 +211,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       : undefined;
   }
   function choose() {
+    director.reset();
     chosen = pairs[pick.selectedIndex];
     if (!chosen || !view?.transfer) return;
     priorKey = key(chosen);
@@ -242,6 +252,49 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     el('size').textContent = `${+width.toFixed(2)} × ${+d.toFixed(2)} m`;
     choose();
   }
+  function projected(p: Point & { diameter: number }) {
+    if (!view?.transfer || !chosen || !next || issueSize)
+      throw Error(issueSize ?? 'Choose a receiving beam.');
+    optics ??= holdOptics(view.transfer.routed, view.row.index, chosen.to);
+    return deckZoom(next, chosen.to, p, p.diameter, optics);
+  }
+  const director = beamDirection(
+    root,
+    () => {
+      if (!eligible || !view || !chosen || !data?.a.hit || !data.b.hit || !data.a.diameter || locked)
+        throw Error('Pause on a lit frame of the transfer.');
+      const { width, depth: d } = view.after.venue;
+      const p = point();
+      if ([x, depth, size].some((input) => !input.validity.valid) || p.diameter === 0)
+        throw Error('Check the current values or clear them first.');
+      const round = (n: number) => +n.toFixed(5);
+      return {
+        width,
+        depth: d,
+        canSize: !issueSize,
+        original: {
+          x: round(data.a.hit.x),
+          depth: round(data.a.hit.depth),
+          diameter: round(data.a.diameter),
+        },
+        current: {
+          x: x.value ? p.x : round(data.b.hit.x),
+          depth: depth.value ? p.depth : round(data.b.hit.depth),
+          diameter: p.diameter ?? 0,
+        },
+      };
+    },
+    (proposal) => {
+      if (!next || !chosen) throw Error('Choose a receiver first.');
+      deckAim(next, chosen.to, proposal);
+      if (proposal.diameter > 0) projected(proposal);
+      x.value = String(proposal.x);
+      depth.value = String(proposal.depth);
+      size.value = proposal.diameter ? String(proposal.diameter) : '';
+      paint();
+      if (!eligible) throw Error('The comparison changed. Ask again.');
+    },
+  );
   function paint() {
     if (!data || !view || !chosen || !next || root.hidden || !root.open) return;
     const { a, b, motor } = data;
@@ -283,6 +336,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
               : `Cue ${number} · Pick a point on the deck or match the original. Tracking resumes at the next cue.`));
     el('status').textContent = message;
     eligible = !locked && rehearse && !issue && !!both;
+    director.available(eligible && !!a.diameter);
     el('editor').hidden = !rehearse || (!target && (!both || !!issue));
     x.disabled = depth.disabled = button('match').disabled = !eligible;
     size.disabled = !eligible || !!issueSize;
@@ -291,6 +345,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     button('remove').hidden = !target;
     button('remove').disabled = locked;
     button('hold').textContent = target ? 'Update target' : 'Hold for this cue';
+    let draft: BeamSpot | undefined;
     let mark: Point | undefined,
       hint = '';
     const p = point();
@@ -315,8 +370,11 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
         try {
           if (!Number.isFinite(p.diameter) || p.diameter <= 0)
             throw Error('Enter a positive diameter in metres.');
-          optics ??= holdOptics(view.transfer.routed, view.row.index, chosen.to);
-          const result = deckZoom(next, chosen.to, p, p.diameter, optics);
+          const result = projected({ ...p, diameter: p.diameter });
+          if (!same) {
+            const preview = { ...optics, ...deckAim(next, chosen.to, p), zoom: result.zoom };
+            draft = beamSpot(next, chosen.to, { ...data.frame, aim: new Map([[chosen.to, preview]]) });
+          }
           sizeNote = `Zoom ${result.zoom.toFixed(2)}° · ${result.bits}-bit · Ø ${result.diameter.toFixed(3)} m. Holds iris and frost at cue start settings until the next cue.`;
           validSize = true;
         } catch (e) {
@@ -339,7 +397,10 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       ? `Origin  ${area.left.toFixed(2)}, ${area.front.toFixed(2)} m`
       : 'Front left · 0, 0';
     el('size').textContent = `${+area.width.toFixed(2)} × ${+area.depth.toFixed(2)} m`;
-    drawPlan(canvas, area, a, b, same ? undefined : mark);
+    el('note').textContent =
+      (draft?.ellipse ? 'Gold dashes preview the new width. ' : '') +
+      'Estimated beams on a flat deck. Check fades, obstructions and actual focus on site.';
+    drawPlan(canvas, area, a, b, same ? undefined : mark, draft);
   }
   function commit(remove: boolean) {
     if (
@@ -353,6 +414,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     )
       return;
     try {
+      director.reset();
       view.transfer.edit(chosen.source, view.row.index, chosen.to, remove ? undefined : point());
     } catch (e) {
       el('status').textContent = e instanceof Error ? e.message : 'Prepare the revision again.';
@@ -362,6 +424,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     if (!eligible || !view || !canvas.hasPointerCapture(e.pointerId)) return;
     const r = canvas.getBoundingClientRect();
     const clip = (n: number) => Math.max(0, Math.min(1, n));
+    director.reset();
     setMark({
       x: area.left + clip((e.clientX - r.left) / r.width) * area.width,
       depth: area.front + clip((r.bottom - e.clientY) / r.height) * area.depth,
@@ -384,17 +447,28 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
   };
   button('match').onclick = () => {
     if (eligible) {
+      director.reset();
       setMark(data?.a.hit);
       paint();
     }
   };
   button('match-size').onclick = () => {
     if (!eligible || issueSize || !data?.a.diameter) return;
+    director.reset();
     if (!x.value && !depth.value) setMark(data.a.hit);
-    size.value = String(+data.a.diameter.toFixed(5));
+    const rounded = +data.a.diameter.toFixed(5);
+    size.value = String(rounded);
+    // Never round an exact endpoint outside the reachable zoom range.
+    const target = point();
+    try {
+      projected({ ...target, diameter: rounded });
+    } catch {
+      size.value = String(data.a.diameter);
+    }
     paint();
   };
   button('clear-size').onclick = () => {
+    director.reset();
     size.value = '';
     paint();
   };
@@ -408,10 +482,22 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       virtual.dispatchEvent(new Event('change'));
     }
   };
-  x.oninput = depth.oninput = size.oninput = paint;
-  root.ontoggle = redraw;
+  x.oninput =
+    depth.oninput =
+    size.oninput =
+      () => {
+        director.reset();
+        paint();
+      };
+  root.ontoggle = (e) => {
+    if (e.target === root) {
+      director.reset();
+      redraw();
+    }
+  };
   return {
     clear() {
+      director.reset();
       data = undefined;
       eligible = false;
       root.hidden = true;
@@ -429,10 +515,23 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
     },
     draw(v: Comparison, a: Frame, b: Frame, motor: boolean, busy: boolean) {
       if (!v.transfer) {
+        director.reset();
+        view = undefined;
+        eligible = false;
         root.hidden = true;
         return;
       }
-      if (view !== v) initialize(v);
+      // Resizing the plot recreates the drawing callback. Keep an unsaved
+      // operator edit until its cue, rehearsal or routing really changes.
+      if (
+        !view ||
+        view.after !== v.after ||
+        view.row !== v.row ||
+        view.transfer?.plans !== v.transfer.plans ||
+        view.transfer?.routed !== v.transfer.routed
+      )
+        initialize(v);
+      else view = v;
       root.hidden = !chosen;
       if (chosen && root.open && root.hasAttribute('data-jump')) {
         root.removeAttribute('data-jump');
@@ -442,7 +541,7 @@ export function beamPanel(host: HTMLElement, before: Show, redraw: () => void) {
       if (!chosen || !root.open) return;
       previous ??= beamRig(before);
       if (!next || next.show !== v.after) next = beamRig(v.after);
-      data = { a: beamSpot(previous, chosen.source, a), b: beamSpot(next, chosen.to, b), motor };
+      data = { a: beamSpot(previous, chosen.source, a), b: beamSpot(next, chosen.to, b), motor, frame: b };
       paint();
       return { before: chosen.source, after: chosen.to };
     },
