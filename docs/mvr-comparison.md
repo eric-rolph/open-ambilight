@@ -155,7 +155,20 @@ The violet ring marks the original axis, the mint diamond marks the receiver and
 
 Run `python scripts/smoke_beam_direction.py path/to/folder/tour` using the evidence folder generated below. It starts a loopback server for the built app and simulates a successful suggestion, a late reply, invalid handoffs and a manual adjustment. Add `--local-model` for the first suggestion to use the configured LM Studio model.
 
-A point requires a visible, single on-deck beam from each fixture, an eligible level overhead receiver and free position controls. Playback steps are read-only here. The preview uses simulated motor angles before DMX rounding. It does not resolve scenery occlusion or establish physical accuracy. Verify focus and movement on site.
+A point requires a single lit axis directed at the deck from each fixture, an eligible level overhead receiver and free position controls. Playback steps are read-only here. The preview uses simulated motor angles before DMX rounding. Verify focus and movement on site.
+
+### Find a blocked mark
+
+A red × means the beam center meets authored scenery before reaching the intended floor mark. The coordinates, distance and diameter still refer to the projected deck position. A blocked center prevents a new deck hold, including a suggestion from a model. This applies to the floor-target tool. You can still aim at a set piece in the regular programmer.
+
+1. Read the obstacle name and height. Select **Find nearby mark** to look for a reachable alternative. Studio tests 24 directions at 10 cm intervals out to 2 m and checks the requested diameter if supplied. The result stays editable.
+2. Select **Scan whole cue** to rehearse the current transfer from cue entry. A draft is excluded until you choose **Hold for this cue**. The scan runs independently of the paused frame. Stop it at any time.
+3. Compare the original and receiver tracks. Red marks blocked centers. Amber means some cone samples hit scenery. Purple flags different lit states. Mint indicates a pair of unblocked deck centers. Gray indicates no comparable pair. Intervals combine frames and prioritize blocks.
+4. Click an interval or use the arrow keys to review it. The event button jumps to the first block when present. Each jump reconstructs movement from cue entry. Use **Save report** for a JSON record including event times, object names, missing geometry, center distance, diameter and RGB drive differences. Changing the target invalidates the old scan when you hold it.
+
+The scan checks the segment from the modeled lens to the mark against authored triangles, then tests up to 64 points inside the projected ellipse on the deck. It excludes the segment endpoints and treats the set surfaces as opaque. Outer samples ignore gobo holes, framing and intensity. Gaps between samples, unmodeled obstacles and other times can still matter. The 3D preview has a smaller shadow budget of six axis-aligned solids plus six oriented or stepped solids. Neither view measures light levels or qualifies equipment or audience safety.
+
+Run `python scripts/smoke_scenic_beam.py http://127.0.0.1:5264/ --evidence path/to/folder` against a local build to repeat the riser and camera dolly comparison. It generates both rehearsal rigs and reads the exported channel values independently.
 
 Run `python scripts/smoke_cad_aim.py http://127.0.0.1:5264/ --evidence path/to/folder` against a local build. It reconstructs the opening position and beam diameter from the exported pan, tilt, zoom, iris and frost values, checks a later frame and compares cue 2 against the version without a width hold.
 
