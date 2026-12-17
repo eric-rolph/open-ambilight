@@ -140,6 +140,15 @@ class ScoreTests(unittest.TestCase):
                 ai.evidence(dict(REQUEST, equipment=[dict(rows[0], **invalid), rows[1]]))
 
     @patch.object(ai, "HTTPConnection")
+    def test_joint_offline_score_can_finish_inside_the_director_review_window(self, connect):
+        result = {"styles": ["chrome"], "wall": ["crown"]}
+        conn = connect.return_value
+        conn.getresponse.return_value = SimpleNamespace(status=200, read=lambda n: completion(result))
+        self.assertEqual(ai.direct({"task": "plan", "brief": "Chrome lighting, Crown wall",
+                                    "context": "Production sections v2\nSections 1\n1 | drop | wall available"}), result)
+        connect.assert_called_once_with("127.0.0.1", 1234, timeout=135)
+
+    @patch.object(ai, "HTTPConnection")
     def test_local_structured_completion_and_exact_cue_order(self, connect):
         conn = connect.return_value
         conn.getresponse.return_value = SimpleNamespace(status=200, read=lambda n: completion(sample_score()))

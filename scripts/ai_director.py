@@ -335,7 +335,11 @@ def _complete(payload):
     else:
         from model_providers import _unique_fields
     model = payload["model"]
-    conn = HTTPConnection(HOST, 1234, timeout=60)
+    # A local, offline section draft can include 16 passages of stem evidence
+    # and two independent choices per passage. Leave room inside Studio's
+    # 150-second review window. Do not relax live or fallback-route deadlines.
+    schema = payload.get("response_format", {}).get("json_schema", {})
+    conn = HTTPConnection(HOST, 1234, timeout=135 if schema.get("name") == "production_with_wall" else 60)
     try:
         conn.request("POST", "/v1/chat/completions", json.dumps(payload), {"Content-Type": "application/json"})
         response = conn.getresponse()

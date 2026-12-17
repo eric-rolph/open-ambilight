@@ -1887,7 +1887,7 @@ def _select_section_styles(data, model, complete, model_error):
             order.append(number + " " + label)
     schedule = "\nOrder: " + ", ".join(order) if len(order) == count else ""
     target = f"{count} styles" + (f" and {count} wall choices" if joint else "")
-    request = (data["context"] + "\n\n" + guide + schedule +
+    request = (data["context"] + ("\n" if joint else "\n\n" + guide) + schedule +
                f"\nChoose {target} in row order for this brief.\n" + data["brief"])
     response = complete({
         "model": model,
