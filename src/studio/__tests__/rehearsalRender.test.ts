@@ -1,13 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
+import { arrange } from '../../walls/score';
+import { cueLoop } from '../cadLoop';
+import { FrameMotion } from '../frameMotion';
 import { cameraAngles } from '../gpu/camera';
 import { cueAt } from '../model';
 import { nightfallRecordingShow, recordingAnalysis } from '../nightfallRecording';
 import { productionNightfall } from '../nightfallRig';
 import { pixelDefaults } from '../pixelLook';
 import { createShow, fixture } from '../presets';
+import { bindWall } from '../projectWall';
+import { assistantRecording } from '../rehearsalInput';
+import { tracePlayer, traceSignal } from '../outputTrace';
 import { RehearsalRenderer } from '../rehearsalRender';
 import { replaySamples } from '../replayFrames';
+import { replayMotion, type MotionRequest } from '../replayMotion';
+import { rehearsalSignal } from '../replayMusic';
+import type { ScoreRequest } from '../scoreMotion.worker';
 import * as score from '../scoreSample';
 
 vi.mock('../gpu/renderer', () => ({
@@ -39,7 +48,7 @@ function setup(available = true) {
   const contexts: { drawImage: ReturnType<typeof vi.fn>; fillRect: ReturnType<typeof vi.fn> }[] = [];
   vi.stubGlobal('document', {
     createElement: () => {
-      const canvas = { getContext: (type: string) => {
+      const canvas = { addEventListener: vi.fn(), removeEventListener: vi.fn(), getContext: (type: string) => {
         if (type === 'webgl2') {
           webgl();
           gl.canvas = canvas;
@@ -58,6 +67,110 @@ function setup(available = true) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('linked recording previews', () => {
+  function linked() {
+    const s = createShow('blank');
+    s.fixtures = [fixture('matrix', 'center')];
+    s.duration = 8;
+    s.cues = [s.cues[0]];
+    s.beatSha256 = 'c'.repeat(64);
+    s.beatOffset = 0;
+    s.wallScore = bindWall(s, { format: 'open-ambilight/walls-1',
+      mask: 0, mesh: false, mix: 0, scenes: [arrange()[0]] });
+    const draft = structuredClone(s);
+    draft.wallScore!.score.scenes[0].look = 9;
+    const input = { audio: 'recording' as const, sensitivity: .85,
+      bins: new Uint8Array(256 * 40 * s.duration).fill(115) };
+    return { s, draft, input };
+  }
+
+  it('rejects truncated analysis and stops waiting comparisons when the Assistant closes', async () => {
+    const { s, input } = linked();
+    const fail = vi.fn(), abort = new AbortController();
+    const preview = assistantRecording(s, async () => ({ ...input, bins: input.bins.slice(0, 256) }), abort.signal, fail);
+    await expect(preview.music(abort.signal, vi.fn())).rejects.toThrow(/Recording analysis unavailable/);
+    expect(fail).toHaveBeenCalledTimes(1);
+    expect(preview.sample(s, 0)).toBeUndefined();
+    const waiting = assistantRecording(s, async () => input, abort.signal, fail);
+    const comparison = waiting.music(new AbortController().signal, vi.fn());
+    abort.abort();
+    await expect(comparison).rejects.toMatchObject({ name: 'AbortError' });
+    expect(waiting.sample(s, 0)).toBeUndefined();
+    expect(fail).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['score', 'take', 'start'] as const)('presents the %s motion sample to both GPU walls', mode => {
+    const { renderer, gl } = setup();
+    const { s, draft, input } = linked();
+    const sample = vi.fn(traceSignal(s, input));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
+    vi.stubGlobal('Worker', class {
+      onmessage!: (e: { data: unknown }) => void;
+      terminate() {}
+      postMessage(request: ScoreRequest | Extract<MotionRequest, { kind: 'start' }>) {
+        const time = request.time;
+        if ('kind' in request) this.onmessage({ data: { pair: replayMotion(request)(time) } });
+        else this.onmessage({ data: { time, before: score.scoreSampler(s)(time, request.audio),
+          after: score.scoreSampler(draft)(time, request.audio) } });
+      }
+    });
+    const motion = new FrameMotion(), pause = vi.fn(), paint = vi.fn();
+    motion.play({ left: s, draft, source: s, input, sample, renderer, camera: 'front', wall: 'show',
+      mode, time: 1, loop: cueLoop(0, s.duration), speed: 1, layout: () => 'pair',
+      progress: vi.fn(), pause, paint });
+    expect(pause).not.toHaveBeenCalled();
+    expect(paint).toHaveBeenCalledTimes(1);
+    expect(sample).toHaveBeenCalledTimes(mode === 'score' ? 1 : 0);
+    const signal = traceSignal(s, input)(1);
+    const bands = [signal.kickOnset, signal.bass, Math.max(signal.mid, signal.treble)];
+    expect(gl.wall.mock.calls.map(([f]) => f.stems)).toEqual([bands, bands]);
+    motion.dispose();
+    renderer.dispose();
+  });
+
+  it('keeps linked Assistant, score and player wall samples synchronized on both GPU passes', async () => {
+    const { renderer, gl } = setup();
+    const { s, draft, input } = linked();
+    const at = 6;
+    input.bins.fill(230, 256 * 240, 256 * 241);
+    const abort = new AbortController(), fail = vi.fn();
+    const load = vi.fn(async () => input);
+    const assistant = assistantRecording(s, load, abort.signal, fail);
+    expect(await assistant.music(abort.signal, vi.fn())).toBe(input);
+    expect(load).toHaveBeenCalledTimes(1);
+    const retimed = { ...s, duration: s.duration - .0005 };
+    expect(rehearsalSignal(s, retimed, retimed, input).audio).toBe('clock');
+    const sample = assistant.sample(s, at)!;
+    expect(sample).toEqual(traceSignal(s, input)(at));
+    expect(sample.active).toBe(true);
+    expect(sample.bass).toBeGreaterThan(0);
+    expect(assistant.sample(draft, at)).toBe(sample);
+    expect(assistant.sample({ ...s, duration: 7 }, at)).toBeUndefined();
+    expect(assistant.sample({ ...s, beatSha256: 'a'.repeat(64) }, at)).toBeUndefined();
+    expect(fail).not.toHaveBeenCalled();
+    const both = (frame?: typeof sample) => {
+      const stems = frame ? [frame.kickOnset, frame.bass, Math.max(frame.mid, frame.treble)] : [0, 0, 0];
+      expect(gl.wall.mock.calls.map(([f]) => f.stems)).toEqual([stems, stems]);
+      gl.wall.mockClear();
+    };
+    renderer.pair(s, draft, at, 'front', false, sample, 'show', undefined, input.audio);
+    both(sample);
+    renderer.pair(s, draft, at, 'front', false, sample, 'show', undefined, 'nightfall');
+    both();
+    const trace = tracePlayer(s, input, 0);
+    for (let i = 0; i <= 240; i++) trace.player.tick(i * 25);
+    replaySamples(s, draft, [at], { start: 0, music: input }, pair => {
+      expect(pair.wallMusic).toEqual(trace.analysis);
+      renderer.pair(s, draft, at, 'front', false, EMPTY_AUDIO_ANALYSIS, 'show', pair);
+      both(trace.analysis);
+    });
+    abort.abort();
+    expect(assistant.sample(s, at)).toBeUndefined();
+    renderer.dispose();
+  });
 });
 
 describe('isolated rehearsal stills', () => {

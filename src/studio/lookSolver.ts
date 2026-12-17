@@ -2,6 +2,7 @@ import type { AudioAnalysisFrame } from '../types';
 import { arcPalettes, type ArcPalette } from './arcLook';
 import { alterArc, arcEnd, arcOf } from './arcPlan';
 import type { Show } from './model';
+import type { TraceSource } from './outputTrace';
 import { frameViews, pairedLuma } from './pairedFrames';
 import { fieldKept } from './programFields';
 import type { RehearsalCamera, RehearsalRenderer, RehearsalWallMode } from './rehearsalRender';
@@ -19,6 +20,7 @@ export type LookGoal = {
 type LookOptions = {
   signal?: AbortSignal;
   audio?: (time: number) => AudioAnalysisFrame;
+  audioSource?: TraceSource;
   progress?: (completed: number, total: number) => void;
   /** Reference before any earlier cues in this batch were revised. */
   baseline?: Show;
@@ -122,7 +124,7 @@ export function lookTimes(show: Show, cue: number): number[] {
 /** Search an isolated immutable draft. Only the caller can turn the
  * measured command into a validated, editable proposal. No desk output. */
 export async function solveLook(renderer: RehearsalRenderer, show: Show, goal: LookGoal,
-  { signal, audio, progress, baseline = show }: LookOptions = {}): Promise<LookSolution> {
+  { signal, audio, audioSource, progress, baseline = show }: LookOptions = {}): Promise<LookSolution> {
   signal?.throwIfAborted();
   validate(show, goal, baseline);
   const i = goal.cue - 1, cue = show.cues[i], original = arcOf(cue);
@@ -176,7 +178,7 @@ export async function solveLook(renderer: RehearsalRenderer, show: Show, goal: L
         // First measure the incoming fade against the batch's original.
         // Later pairs isolate the new change from that fade, while each
         // luma delta still uses the original camera and instant as zero.
-        const { metrics: m } = pairedLuma(renderer, reference ? show : baseline, next, input.time, camera, input.audio, wall);
+        const { metrics: m } = pairedLuma(renderer, reference ? show : baseline, next, input.time, camera, input.audio, wall, undefined, audioSource);
         if (m.beforeCue !== cueNumber || m.afterCue !== cueNumber) throw Error('Cue changed during the comparison.');
         const before = reference?.samples[samples.length].before ?? m.before.lumaPct;
         samples.push({ camera, time: input.time, before, after: m.after.lumaPct, source: m.source });

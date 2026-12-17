@@ -11,7 +11,7 @@ import {
   type RehearsalRenderer,
   type RehearsalWallMode,
 } from './rehearsalRender';
-import { rehearsalSignal } from './replayMusic';
+import { recordedWall, rehearsalSignal } from './replayMusic';
 import type { MotionRequest, MotionResponse } from './replayMotion';
 import type { ScoreRequest, ScoreResponse } from './scoreMotion.worker';
 import type { TraceMusicData } from './outputTrace';
@@ -122,6 +122,9 @@ export class FrameMotion {
       requested = -1,
       done = false;
     let sound: AudioContext | undefined;
+    // Only one request is in flight. Keep the same score sample we sent
+    // to the worker until both sides have been presented.
+    let scoreMusic: AudioAnalysisFrame | undefined;
     const now = () => (sound ? sound.currentTime : performance.now() / 1000);
     const request = () => {
       if (!current()) return;
@@ -145,6 +148,7 @@ export class FrameMotion {
       if (mode === 'score') {
         const audio =
           p.sample?.(requested) ?? (measured ? recordingAnalysis(requested, 1) : EMPTY_AUDIO_ANALYSIS);
+        scoreMusic = recordedWall(left, draft, music.audio) ? audio : undefined;
         worker.postMessage({
           time: requested,
           audio,
@@ -197,6 +201,7 @@ export class FrameMotion {
           true,
           true,
           p.wall,
+          playback ? playback.wallMusic : scoreMusic,
         );
       } else {
         const pixels = renderer.pixelPair(left, draft, before, after);

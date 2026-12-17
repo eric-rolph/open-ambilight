@@ -12,6 +12,8 @@ import type { Show } from './model';
 import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
 import { seatAt, type HouseView } from './redBowl';
 import type { PlaybackPair } from './replayFrames';
+import type { TraceSource } from './outputTrace';
+import { recordedWall } from './replayMusic';
 import { renderScoreSample } from './scoreSample';
 
 export type RehearsalCamera = 'front' | 'wide' | 'side' | 'audience' | 'rear' | 'pixels';
@@ -74,17 +76,18 @@ export class RehearsalRenderer {
   }
 
   render(show: Show, time: number, camera: RehearsalCamera, measured: boolean,
-    audio?: AudioAnalysisFrame, wallMode: RehearsalWallMode = 'show') {
-    return this.capture(show, undefined, time, camera, measured, audio, wallMode).before;
+    audio?: AudioAnalysisFrame, wallMode: RehearsalWallMode = 'show', source?: TraceSource) {
+    return this.capture(show, undefined, time, camera, measured, audio, wallMode, undefined, source).before;
   }
 
   pair(before: Show, after: Show, time: number, camera: RehearsalCamera, measured: boolean,
-    audio?: AudioAnalysisFrame, wallMode: RehearsalWallMode = 'show', playback?: PlaybackPair) {
-    return this.capture(before, after, time, camera, measured, audio, wallMode, playback);
+    audio?: AudioAnalysisFrame, wallMode: RehearsalWallMode = 'show', playback?: PlaybackPair, source?: TraceSource) {
+    return this.capture(before, after, time, camera, measured, audio, wallMode, playback, source);
   }
 
   private capture(before: Show, proposal: Show | undefined, time: number, camera: RehearsalCamera,
-    measured: boolean, audio: AudioAnalysisFrame | undefined, wallMode: RehearsalWallMode, playback?: PlaybackPair) {
+    measured: boolean, audio: AudioAnalysisFrame | undefined, wallMode: RehearsalWallMode, playback?: PlaybackPair,
+    audioSource?: TraceSource) {
     if (this.disposed) throw Error('Rehearsal renderer was disposed.');
     if (playback && playback.time !== time) throw Error('Playback and stage timestamps must match.');
     const after = proposal ?? before;
@@ -98,8 +101,11 @@ export class RehearsalRenderer {
     // Use the player's exact tick at a cue boundary. A decimal request can be
     // just to either side of it after conversion to the 40 Hz time base.
     const at = playback?.before.fxTime ?? time;
+    const wallMusic = recordedWall(before, after, playback?.history.audio ?? audioSource)
+      ? playback ? playback.wallMusic : audio
+      : undefined;
     const wall = wallMode === 'show'
-      ? stage.walls.show(before, after, a, b, at)
+      ? stage.walls.show(before, after, a, b, at, wallMusic)
       : stage.walls.sample(before, after, a, b, at, true);
     const source: Source = wall?.source ?? 'fixture pixels';
     const reference = { fixtures: before.fixtures.length, lamps: before.fixtures.filter(isLamp).length };

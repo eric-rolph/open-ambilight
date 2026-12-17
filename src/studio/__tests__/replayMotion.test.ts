@@ -18,6 +18,8 @@ function setup(mode: Start['mode']): Start {
     fixture('strip', 'center', .5, .5, .5, { id: 'strip', dmxChannel: 9 }),
   ];
   left.duration = 3;
+  left.beatSha256 = 'a'.repeat(64);
+  left.beatOffset = 0;
   left.master = left.levels.center = 1;
   left.cues = [0, 1.025, 2].map((time, i): Cue => ({
     time, id: 'q' + i, name: 'Cue ' + i, notes: '', fade: .1, focus: {},
@@ -53,10 +55,12 @@ it.each(['take', 'cue', 'start', 'report'] as const)(
       let point: PlaybackPair;
       replaySamples(left, right, [time], { start, music }, pair => point = pair);
       expect(actual).toEqual(point!);
-      const player = tracePlayer(right, music, start ?? time).player;
+      const trace = tracePlayer(right, music, start ?? time);
+      const player = trace.player;
       const steps = start === undefined ? 0 : Math.round((time - start) * 40);
       for (let i = 0; i <= steps; i++) player.tick(25 * i);
       expect(actual.after).toEqual(player.preview);
+      expect(actual.wallMusic).toEqual(trace.analysis);
       expect(actual.history.frames).toBe(steps + 1);
       expect(actual.history.start).toBe(start ?? time);
       expect([...actual.before.rgb.get('strip')!.slice(12, 15)]).toEqual([255, 0, 0]);
@@ -65,6 +69,20 @@ it.each(['take', 'cue', 'start', 'report'] as const)(
     }
   },
 );
+
+it('keeps generated, unlinked, retimed and mismatched spectra out of both walls', () => {
+  const req = setup('take');
+  for (const audio of ['clock', 'nightfall'] as const)
+    expect(replayMotion({ ...req, music: { audio, sensitivity: 1 } })(1)).not.toHaveProperty('wallMusic');
+  req.right.beatSha256 = 'b'.repeat(64);
+  expect(replayMotion(req)(1)).not.toHaveProperty('wallMusic');
+  req.right.beatSha256 = req.left.beatSha256;
+  req.right.duration += .01;
+  expect(replayMotion(req)(1)).not.toHaveProperty('wallMusic');
+  req.right.duration = req.left.duration;
+  req.left.beatSha256 = req.right.beatSha256 = undefined;
+  expect(replayMotion(req)(1)).not.toHaveProperty('wallMusic');
+});
 
 it('rebuilds prepositioning, motion and concert effects without carrying previous seek history', () => {
   const show = markStudy(createStackDemo());

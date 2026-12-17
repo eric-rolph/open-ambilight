@@ -100,7 +100,7 @@ export function openCueBalance({ original, base, selection, meters, music, ai, v
     const k = frameKey(n,camera,i);
     if (!frames.has(k)) {
       const time = lookTimes(base,n)[i];
-      const before = renderer.render(base,time,camera,commonRecording(base,base),sample?.(time));
+      const before = renderer.render(base,time,camera,commonRecording(base,base),sample?.(time),'show',input?.audio);
       const { data, width, height } = readPixels(before);
       frames.set(k, { before, level: measure(data,width,height).level * 100 });
     }
@@ -167,7 +167,7 @@ export function openCueBalance({ original, base, selection, meters, music, ai, v
           if (proposal) {
             const draft = proposal.show;
             try {
-              f.after ??= renderer.render(draft,time,active,commonRecording(base,draft),sample?.(time));
+              f.after ??= renderer.render(draft,time,active,commonRecording(base,draft),sample?.(time),'show',input?.audio);
             } catch (error) {
               clearFailed();
               status((error as Error).message,true);
@@ -287,7 +287,7 @@ export function openCueBalance({ original, base, selection, meters, music, ai, v
       let staged = base;
       for (const t of rows) {
         const result = await solveLook(renderer,staged,{cue:t.n,delta:t.delta,palette:t.palette,cameras:views,wall:'show'},
-          { baseline:base, audio:sample, signal, progress: (i,total) => status('Measuring cue '+t.n+' · '+i+' of up to '+total+' pairs') });
+          { baseline:base, audio:sample, audioSource:input.audio, signal, progress: (i,total) => status('Measuring cue '+t.n+' · '+i+' of up to '+total+' pairs') });
         signal.throwIfAborted();
         tested.push(result);
         if (result.line) staged = alterArc(staged,[t.n-1],{level:result.level,palette:result.palette});

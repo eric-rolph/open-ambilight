@@ -22,7 +22,9 @@ import './colorDesk.css';
 type Host = {
   original: Show; base: Show; cue: number; music: TraceMusic; meters: ArcEvidence[];
   ai?: { brief: string; style: ArcStyle; enabled: boolean };
-  check(cue: number, palette: ArcPalette, line: string): { show: Show; stage(time: number, frame: import('./engine').Frame): void };
+  check(cue: number, palette: ArcPalette, line: string): {
+    show: Show; stage(time: number, frame: import('./engine').Frame, wallMusic?: import('../types').AudioAnalysisFrame): void;
+  };
 };
 
 const signed = (x: number) => (x >= .05 ? '+' : '') + (Math.abs(x) < .05 ? '0' : x.toFixed(1));
@@ -354,7 +356,7 @@ export function openColorDesk({original, base, cue, music, meters, ai, check}: H
       const [pair]=await loadPlaybackSamples(base,choice.show,[time],{music:input,start:report.start},job.signal);
       job.signal.throwIfAborted();
       if (prepared!==choice || auditionTime!==time || !view.open) return;
-      choice.stage(time,pair.after);
+      choice.stage(time,pair.after,pair.wallMusic);
       view.close();
     } catch (e) {
       if (!job.signal.aborted) tell((e as Error).message);

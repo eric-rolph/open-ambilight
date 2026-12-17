@@ -255,7 +255,7 @@ export function openFrameReview({ original, draft, at, music, name, camera, vers
       }
       const playback = capture?.key === moment ? capture.frames : undefined;
       pair = recent.get(key) ?? pairedFrame(renderer, left, draft, time, lens.value as RehearsalCamera,
-        playback ? undefined : sample?.(time), wall.value as RehearsalWallMode, playback);
+        playback ? undefined : sample?.(time), wall.value as RehearsalWallMode, playback, signal.audio);
       recent.delete(key);
       recent.set(key, pair);
       if (recent.size > 4) recent.delete(recent.keys().next().value!);

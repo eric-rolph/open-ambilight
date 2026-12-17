@@ -121,6 +121,8 @@ import { scaleTake, resolveSequence } from './executors';
 import { PlaybackRack, auditionExecutor, isolatedBackground, isolatedExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
 import { rehearsalMusic } from './rehearsalMusic';
+import { assistantRecording } from './rehearsalInput';
+import { recordedWall } from './replayMusic';
 import { songGrid, snapBeat, restoreSongGrid, savedTiming, matchesRecording } from './songTiming';
 import { openTiming } from './timingPanel';
 import { timingStudy } from './timingDesk';
@@ -2372,12 +2374,12 @@ function assistantStage(now: number, t: number) {
   // Drafts can add or remove the first wall. Resolve each side against
   // its own snapshot, independent of any temporary GPU preset on the desk.
   const previewWall = (wallDesk || (assistant && (nightfallPreview || linkedWall(show)))) &&
-    !executor && !replayTake && !director && fixture < 0;
+    !executor && (!replayTake || !!inspectedFrame) && !director && fixture < 0;
   if ((previewWall || (dialog.classList.contains('fx-editor') && graphics.hasWall())) &&
     graphics.wall !== 'off' && !isolatedStep && !blackout && !previewHeads && !media.active &&
     !dmx.connected && !strip.connected)
-    demoWall.attach(show, at, !wallDesk && graphics.wall === 'full', undefined, f, undefined,
-      wallDesk ? previewMusic : undefined);
+    demoWall.attach(show, inspectedFrame?.fxTime ?? at, !wallDesk && graphics.wall === 'full', undefined, f, undefined,
+      wallDesk || assistant ? previewMusic : undefined);
   try {
     scene.render(demoWall.renderShow(show), f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0, inspectedCell);
   } finally {
@@ -3113,7 +3115,12 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
   const scoreMap = source?.map;
   const scoreMoments = scoreMap?.moments;
   const sameAnalysis = () => source?.map === scoreMap && source?.map?.moments === scoreMoments;
-  auditionPlan = openAssistant({
+  const music = exchangeMusic(show, !!source?.live);
+  const preview = new AbortController();
+  const recording = recordedWall(show, show, rehearsalMusic(show, audio, !!source?.live).audio)
+    ? assistantRecording(show, music, preview.signal, () => toast('Recording analysis unavailable. Relink the song to preview its wall response.'))
+    : undefined;
+  const assistant = openAssistant({
     show,
     outputGuide: guide && !loadedProject,
     sourceCurrent: () => !history.changedElsewhere && !chase && source === director &&
@@ -3129,19 +3136,23 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
     pos,
     map: scoreMap && structuredClone(scoreMap),
     isDirector: !!source,
-    music: exchangeMusic(show,!!source?.live),
+    music: recording?.music ?? music,
     frozen: !!source?.live && !source.synced,
     input:
       source?.live && !source.synced
         ? 'Live snapshot through ' + clock(show.duration, true) + '. Apply keeps only this recorded interval.'
-        : audio.playerTrack?.bins
-          ? 'Choose Follow to preview against the saved recording analysis. Relink the song to hear it.'
-          : audio.recordingHash === recordingHash && demoTrack(show) === 'recording'
-            ? 'Nightfall uses the recorded beat and instrument levels at the preview position. Follow returns to the song clock.'
-            : audio.source === 'demo'
-              ? 'Demo cues use their own beat and energy. The song transport stays in place.'
-              : 'Loop uses the current audio input. Choose Follow to synchronize with playback.',
+        : recording
+          ? 'Loops and stills use recording analysis at the preview position. ' +
+            (audio.playerTrack?.bins ? 'Relink the song to hear it.' : 'Follow returns to the song clock.')
+          : show.beatSha256 && show.beatSha256 !== recordingHash && !source?.live
+            ? 'Relink the matching recording for music response. The wall follows its timeline without audio.'
+            : audio.recordingHash === recordingHash && demoTrack(show) === 'recording'
+              ? 'Nightfall uses the recorded beat and instrument levels at the preview position. Follow returns to the song clock.'
+              : audio.source === 'demo'
+                ? 'Demo cues use their own beat and energy. The song transport stays in place.'
+                : 'Loop uses the current audio input. Choose Follow to synchronize with playback.',
     close() {
+      preview.abort();
       auditionPlan = undefined;
       rehearsal = undefined;
       Object.assign(scene, originalCamera);
@@ -3212,6 +3223,14 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
       return true;
     },
   });
+  auditionPlan = (now, track) => {
+    const frame = assistant(now, track);
+    // An inspected frame owns its original detector history. A point seek
+    // would overwrite that history even if the timeline time is identical.
+    if (!frame.inspectedFrame && !source?.live && frame.show.beatSha256 && frame.show.beatSha256 !== recordingHash)
+      frame.music = recording?.sample(frame.show, frame.at) ?? EMPTY_AUDIO_ANALYSIS;
+    return frame;
+  };
 }
 
 let comparison: Cue | undefined;

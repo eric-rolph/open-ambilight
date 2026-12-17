@@ -1,13 +1,16 @@
 import type { Frame } from './engine';
+import type { AudioAnalysisFrame } from '../types';
 import type { Show } from './model';
 import { PlayerCore } from './playerCore';
 import { tracePlayer, traceSignal, type TraceMusicData, type TraceSource } from './outputTrace';
 import { PLAYER_RATE } from './playerPackage';
 import { checkReplayInput, EvidenceError } from './replayInput';
+import { recordedWall } from './replayMusic';
 
 export type Replay = { start?: number; music: TraceMusicData };
 export type PlaybackPair = {
   time: number; before: Frame; after: Frame; beforeCue: number; afterCue: number;
+  wallMusic?: AudioAnalysisFrame;
   history: {
     start: number; frames: number; rate: number; audio: TraceSource; sensitivity: number;
     beforeTake: boolean; afterTake: boolean;
@@ -34,20 +37,24 @@ function replayStep(time: number, start: number | undefined, end: number) {
  * Copy the borrowed frame buffers before advancing this cursor. */
 export function replayCursor(left: Show, right: Show, music: TraceMusicData) {
   checkReplayInput(music, left, right);
+  const shared = recordedWall(left, right, music.audio);
   const end = Math.min(left.duration, right.duration);
   function pairAt(origin: number) {
-    const a = tracePlayer(left, music, origin).player;
-    return { a, b: right === left ? a : tracePlayer(right, music, origin).player, origin, tick: -1 };
+    const trace = tracePlayer(left, music, origin);
+    return { trace, b: right === left ? trace.player : tracePlayer(right, music, origin).player, origin, tick: -1 };
   }
   let players: ReturnType<typeof pairAt> | undefined;
   function pointShow(show: Show) {
     // The recording probe reconstructs its own AGC/onset history on a fresh seek.
-    return PlayerCore.pointPreview(show, time => traceSignal(show, music)(time));
+    let analysis: AudioAnalysisFrame | undefined;
+    const seek = PlayerCore.pointPreview(show, time => analysis = traceSignal(show, music)(time));
+    return (time: number) => ({ ...seek(time), analysis });
   }
   let pointA: ReturnType<typeof pointShow> | undefined, pointB: typeof pointA;
   return (time: number, start?: number, progress?: (done: number, total: number) => void): PlaybackPair => {
     const step = replayStep(time, start, end);
     let before: Frame, after: Frame, beforeCue: number, afterCue: number;
+    let wallMusic: AudioAnalysisFrame | undefined;
     if (start === undefined) {
       const a = (pointA ??= pointShow(left))(time);
       const b = left === right ? a : (pointB ??= pointShow(right))(time);
@@ -55,10 +62,12 @@ export function replayCursor(left: Show, right: Show, music: TraceMusicData) {
       after = b.preview;
       beforeCue = a.cue;
       afterCue = b.cue;
+      wallMusic = a.analysis;
       progress?.(1, 1);
     } else {
       if (!players || players.origin !== start || players.tick > step) players = pairAt(start);
-      const { a, b } = players;
+      const { trace, b } = players;
+      const a = trace.player;
       for (let tick = players.tick + 1; tick <= step; tick++) {
         const ms = tick * (1000 / PLAYER_RATE);
         // Same tick as tracePlayer.read(), without encoding its unused DMX packet.
@@ -71,9 +80,13 @@ export function replayCursor(left: Show, right: Show, music: TraceMusicData) {
       after = b.preview;
       beforeCue = a.status().cue;
       afterCue = b.status().cue;
+      // Keep the exact envelope after every intervening tick, even on
+      // repeated samples. A new point seek has a shorter detector history.
+      wallMusic = trace.analysis;
     }
     return {
       time, before, after, beforeCue, afterCue,
+      ...(shared && { wallMusic }),
       history: {
         start: start ?? time, frames: step + 1, rate: PLAYER_RATE,
         audio: music.audio, sensitivity: music.sensitivity,
