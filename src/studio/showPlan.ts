@@ -1,4 +1,6 @@
 import { scoreLabel } from './scoreOrigin';
+import { guardWall, wallCommand, wallReview, wallStatus, wantsWall } from './wallCommands';
+import { suggestWall, wallContext } from './wallDirection';
 import { v5 as uuidV5 } from 'uuid';
 import { remapCue } from './bundleMerge';
 import { compareKeys, motionChanges } from './motionPlanReview';
@@ -233,7 +235,7 @@ type Change = {
   fields: Row[];
   cue?: number;
   fixture?: number;
-  type: 'cue' | 'fixture' | 'show' | 'fx' | 'set' | 'executor' | 'palette';
+  type: 'cue' | 'fixture' | 'show' | 'fx' | 'set' | 'executor' | 'palette' | 'wall';
 };
 const showValue = (v: unknown) =>
   v == null
@@ -400,7 +402,9 @@ export function changes(base: Show, next: Show) {
   times('Clock marker', base.timecode?.markers.map(m => m.at) ?? [], next.timecode?.markers.map(m => m.at) ?? []);
   times('Lyric', base.lyrics?.map(l => l.time) ?? [], next.lyrics?.map(l => l.time) ?? []);
   times('Take event', base.take?.map(e => e.at) ?? [], next.take?.map(e => e.at) ?? []);
+  add(show, 'Wall score', wallStatus(base), wallStatus(next));
   if (show.fields.length) entries.push(show);
+  entries.push(...wallReview(base, next));
   const beforeNumbers = new Map(base.fixtures.map((f, i) => [f.id, i + 1]));
   const afterNumbers = new Map(next.fixtures.map((f, i) => [f.id, i + 1]));
   const timingNumbers = new Map([...beforeNumbers, ...afterNumbers]);
@@ -1036,6 +1040,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
         levelCommand(show, line, cue) ??
         trackingCommand(show, line, cue, selected) ??
         applyBalanceCommand(show, line, cue) ??
+        wallCommand(show, cue, line) ??
         conformCommand(show, line) ??
         showCommand(show, line, replaces ? undefined : map) ??
         productionCommand(show, line, cue) ??
@@ -1076,6 +1081,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
   // previews, the rehearsal shelf and set lists as well as the main editor.
   if (!batch) recordEdits(replaces ? { cues: [] } : original, show, 'assistant');
   validateShow(show);
+  guardWall(original, show);
   if (!replaces) {
     guardProtectedTracking(original, show, substitutions);
     guardProgram(original, show);
@@ -1143,6 +1149,8 @@ const clean = (s: string, len = 48) => s.replace(/[\x00-\x1f\u007f\u0085\u2028\u
 // Deliberately omit IDs, fixture addresses, notes, circuit data, media, and filenames.
 export function planContext(show: Show, pos: PlanPosition, draft = '', brief = '') {
   checkSelection(show, pos);
+  if (wantsWall(brief))
+    return wallContext(draft.trim() ? buildPlan(show, pos, draft).show : show, pos.cue, brief);
   const first = show.cues[pos.cue],
     focus = show.fixtures[pos.fixture];
   const previous = draft.trim() ? '\nPrevious draft:\n' + planSteps(draft).join('\n') : '';
@@ -1423,6 +1431,14 @@ export async function suggestPlan(
   const request = paletteBrief(brief.trim(), show);
   if (!request || request.length > 1600) throw Error('Describe the changes in 1 to 1,600 characters.');
   signal.throwIfAborted();
+  if (wantsWall(request) || (draft.trim() && planSteps(draft).every(line => /^wall\s/i.test(line)))) {
+    checkSelection(show, pos);
+    const current = draft.trim() ? buildPlan(show, pos, draft) : undefined;
+    const priorShot = current?.steps.at(-1)?.line.match(/^wall\s+(\d+)\s/i);
+    const steps = await suggestWall(current?.show ?? show, current?.position.cue ?? pos.cue, request, signal,
+      priorShot ? Number(priorShot[1]) - 1 : undefined);
+    return planSteps([draft, steps].join('\n')).join('\n');
+  }
   if (
     isPositionRequest(request) ||
     (/^set \S+ (?:hang|link|member|detach)\b/im.test(draft) &&

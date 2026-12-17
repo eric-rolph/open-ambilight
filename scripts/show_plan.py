@@ -2137,6 +2137,12 @@ def suggest_plan(data, model, complete, model_error):
         return _select_score_style(data, model, complete, model_error)
     if data["context"].startswith(PRODUCTION_SECTIONS):
         return _select_section_styles(data, model, complete, model_error)
+    if data["context"].startswith("Wall shots v1\n"):
+        if __package__:
+            from .wall_plan import suggest_wall
+        else:
+            from wall_plan import suggest_wall
+        return suggest_wall(data, model, complete, model_error)
     if data["context"].startswith("Video deck "):
         if __package__:
             from .video_plan import suggest_video

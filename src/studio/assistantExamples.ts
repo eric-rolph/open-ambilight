@@ -1,4 +1,5 @@
 import { studyRecipes } from './nightfallStudies';
+import { wallExamples } from './wallCommands';
 import { isVl } from './vlOptics';
 import { balanceZones, inZone, type BalanceZone } from './balance';
 import { type PlanPosition } from './showPlan';
@@ -13,6 +14,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
   const last = Math.min(show.fixtures.length, first + 7);
   const selection = 'fixtures ' + first + (last > first ? '-' + last : '');
   const layer = 'cue current layer current ';
+  const wall = wallExamples(show, pos.cue);
   const next = show.cues[pos.cue + 1]?.time ?? show.duration;
   const part = show.cues[pos.cue].transition?.parts?.[0];
   const marks: string[][] = [];
@@ -169,6 +171,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
           ' fade 0.2',
       ],
     ],
+    ...(wall.length ? { 'Video wall': wall } : {}),
     ...(balance.length ? { Balance: balance } : {}),
     Palettes: [
       ...studyRecipes(show),

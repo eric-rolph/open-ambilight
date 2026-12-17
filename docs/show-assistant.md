@@ -27,6 +27,36 @@ The [local launcher](ai-connections.md) adds **Draft with AI** for open-ended li
 
 AI requests use up to 16 unlocked targets per batch. The assistant previews a result only after all batches pass validation. On long drafts, a numbered range may contain a separate look for each cue. For example, `cue 3-5 arc gold | moon | prism` sets three looks in order. Edit each one by hand. A locked cue retains its position in that list. If 24 steps cannot hold the result, use a smaller target or the Song arc editor.
 
+## Direct the video wall
+
+Open [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase&at=31.05&paused=1). In **Assistant → Direct the lights**, type `Make the video wall at the first drop teal and amber`. Choose **Preview**, then **Review**. Choose **Preview wall shot** to revisit the change. The first drop arrives at 30.205 seconds. It is lighting cue 7 and wall shot 3. A single shot can span several cues.
+
+Use **Examples → Video wall** or enter these editable steps together. They change the wall at the first drop, hold that image against later drafts, then slow the next two shots. The lighting stays on its own cue clock.
+
+```text
+wall 3 look crown colors #465b87 #f4f9ff gain 80 speed 125 transition hit pin
+wall 4-5 speed 45 response 20
+```
+
+| Control | What it edits |
+| --- | --- |
+| `wall 3`, `wall 4-5`, `wall current` | A shot number, inclusive range or the shot playing at the selected lighting cue's start. Numbers start at 1. |
+| `look`, `colors` | Use a generator name such as `vault`, `umbra` or `gold-dust`. Follow `colors` with two color names or six-digit hex colors. |
+| `speed`, `forward`, `reverse` | Motion from 0 to 200 percent and source direction. At 100 percent the image follows the musical clock. |
+| `gain`, `detail`, `response` | Brightness, pattern detail and music response from 0 to 100 percent. Set speed and response to zero for a still generator. |
+| `transition` | `cut` switches immediately. `hit` fades the previous image and opens this one immediately. `dip` also fades this image in. `auto` restores the score default. A transition can change the preceding shot's ending. |
+| `pin` | Protect the shot, including its exit. Release a pin by hand in **Video wall**. An explicit range containing a pinned shot rejects the entire step. |
+
+On the first wall edit Nightfall starts with its nine built-in shots. For a different recording, first save a score in **Video wall**. A mismatched recording or duration leaves that score offline. Programmed matrix images take priority. A media slot uses the generator behind it until you relink media in [Wall Studio](wall-studio.md). These are edits to the saved 3D rehearsal. They send no video or lighting output to devices.
+
+With the [launcher](ai-connections.md), try **Draft with AI** on `Make the video wall at the first drop a silver Crown with 125% speed and 80% gain`. The model can propose a generator, palette, gain, motion speed and transition. Studio selects the shots and compiles editable steps. You can revise any step before applying. The shot list, timings, media, flash and simulated laser selections stay in place. The model cannot unpin anything. Broad model passes skip pinned shots and preserve their outgoing fades.
+
+For the full edit, try `Direct the video wall for the whole song. Open with a warm horizon. Blue Vault on the drops. Finish with gold.` Studio enforces simple affirmative opening, ending and section choices like those examples on eligible shots. More complex instructions depend on the model. Check the actual colors and motion before accepting. A partial phrase can begin between wall cuts. To separate it, split the shot first.
+
+Studio sends the brief and a compact list of timings, musical sections, current generator settings, pin context and lead lighting colors to the selected model. Nightfall also includes kick, bass, vocal and other stem peaks. Custom recordings use cue-based section estimates here. No media, recording fingerprint, device addresses or clip names accompany this request. The Assistant accepts up to 24 steps. The **Video wall** editor accepts up to 512 shots, drafts up to 24 unpinned shots per request and carries the previous treatment into the next group. A failed or canceled request discards the entire proposal.
+
+For a local model rehearsal with project dependencies installed, run `python scripts/check_wall_direction.py --model qwen2.5-3b-instruct` with your installed LM Studio model ID. It checks targeted and whole-song suggestions, a protected shot, a manual override and saved-show reload on a 400-fixture virtual rig. Review the printed commands for artistic quality.
+
 ## Score by section
 
 Try this on [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase&at=31.3&paused=1). Choose **Score by section** in the Assistant. Select **Keep all**, click the first drop at 00:30.20 and choose **Chrome**. Choose **Compare stage** to inspect both versions at one instant, loop the passage or inspect the simulated DMX channels. Return to the editor and choose **Add to preview**. Reopen **Edit sections** to change the proposed step before you approve it.
@@ -143,7 +173,7 @@ Surface names use `matrix` or `strip`. Add the patch group suffix `-truss`, `-wi
 
 Speed ranges from −200 to 200. At 100 the motion clock advances a cycle in four beats. At zero the spatial phase holds, and music response can still animate it. Set response to zero for a still frame. Detail runs from 1 to 8. Level and music response run from 0 to 100%.
 
-The pattern replaces the selected surface's base RGB before fades, gains, master and blackout. Programmed matrix cues take priority over the Nightfall demo wall. [Wall Studio](wall-studio.md) video edits remain separate. A pattern is a light cue at the rig's LED resolution. It does not export an HD media file.
+The pattern replaces the selected surface's base RGB before fades, gains, master and blackout. Programmed matrix cues take priority over the [saved video wall](#direct-the-video-wall). A pattern is a light cue at the rig's LED resolution. It does not export an HD media file.
 
 ## Explain output
 
