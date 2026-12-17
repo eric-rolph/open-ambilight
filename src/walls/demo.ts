@@ -11,7 +11,7 @@ import { effectsFor } from './playback';
 import { endOf } from './edl';
 import { arrange, lookPresets, wallFlashes, wallFrame, sceneAt, type Scene, type Score } from './score';
 import { Display, type Frame } from './display';
-import { panelPlot } from './panelPlot';
+import { festivalScreen, panelPlot } from './panelPlot';
 
 type Track = 'recording' | 'original' | 'tell';
 type Cut = [seconds: number, preset: number, level: number];
@@ -40,21 +40,6 @@ export function projectWallFrame(show: Show, score: Score, t: number, music?: Au
 function arenaScreen(show: Show) {
   return show.fixtures.length === 48 && show.fixtures[0]?.id === 'night-arena-1' &&
     !show.fixtures.some(f => f.kind === 'matrix');
-}
-
-function festivalScreen(show: Show, output?: DeskFrame) {
-  let n = 0;
-  for (const f of show.fixtures) {
-    if (f.kind !== 'matrix') continue;
-    if (!f.enabled || f.ledCount !== 64 || f.width !== .027 || f.height !== .059 ||
-        f.rotation || ('projection' in f && f.projection) || (output && output.rgb.get(f.id)?.length !== 192) ||
-        f.group !== 'center' || Math.abs(f.depth - 0.96) > 0.001 ||
-        Math.abs(f.x - (0.285 + ((n % 16) * 0.43) / 15)) > 0.001 ||
-        Math.abs(f.y - (0.35 + Math.floor(n / 16) * 0.064)) > 0.001)
-      return false;
-    n++;
-  }
-  return n === 128;
 }
 
 export function demoTrack(s: Show): Track | undefined {
@@ -181,8 +166,11 @@ export class DemoWallSource {
     if ((native || requireMatrix) && arena) return;
     // A custom surface requires an explicit saved score. If a matrix
     // program owns the frame, leave it with the real LED renderer.
-    const custom = !arena && !festivalScreen(show, output);
-    const plot = custom && saved && list ? panelPlot(show, output, cue.balance) : undefined;
+    const festival = !arena && festivalScreen(show, output);
+    const custom = !arena && !festival;
+    // Native matrix frames use the real patch order regardless of image pins.
+    const mapped = festival && saved && list && !!show.wallScore?.mapping?.length;
+    const plot = (custom && saved && list) || mapped ? panelPlot(show, output, cue.balance, festival) : undefined;
     if (custom ? !plot : !show.levels.center || cue.balance?.center?.gain === 0) return;
     const key = track + ':' + show.bpm;
     if (track && !list && (!this.frame || key !== this.key)) {
@@ -230,7 +218,7 @@ export class DemoWallSource {
       frame.gain *= screen.level;
     }
     // Custom panels have independent faders applied by the vertex pass.
-    const power = show.master * (plot ? 1 : show.levels.center);
+    const power = show.master * (custom ? 1 : show.levels.center);
     frame.gain *= power * (arena ? 0.72 : 0.85);
     if (native) {
       // 64 RGB points per cabinet, wired in alternating rows. Mirror the

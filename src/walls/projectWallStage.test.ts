@@ -12,7 +12,7 @@ import { createShow, fixture } from '../studio/presets';
 import { whoElseShow } from '../studio/whoElse';
 import { bindWall } from '../studio/projectWall';
 import { DemoWall, DemoWallSource, projectWallFrame } from './demo';
-import { panelPlot } from './panelPlot';
+import { panelPlot, panelStride, wallLayout } from './panelPlot';
 import { arrange, lookPresets, stockPalette, wallFrame, type Score } from './score';
 
 const edit = (): Score => ({
@@ -122,7 +122,7 @@ describe('wall score on the stage', () => {
 
   it('maps a single image over rotated screens, gaps and depth, retaining crop through fader changes', () => {
     const show = sideScreens(), plot = panelPlot(show)!;
-    expect(plot.instances).toHaveLength(16);
+    expect(plot.instances).toHaveLength(2 * panelStride);
     const [x, y, z, fader, ux, uy, vx, vy] = plot.instances;
     expect([x, y, fader]).toEqual([.25, .5, .5]);
     expect(z).toBeCloseTo(.8);
@@ -139,15 +139,72 @@ describe('wall score on the stage', () => {
     const dim = panelPlot(show)!;
     expect(dim.crop).toEqual(plot.crop);
     expect(dim.instances[3]).toBe(0);
-    expect(dim.instances[11]).toBeCloseTo(.85);
+    expect(dim.instances[panelStride + 3]).toBeCloseTo(.85);
     show.levels.wings = 0;
     expect(panelPlot(show)).toBeUndefined();
+  });
+
+  it('uploads the same signed image axes as the drawing review despite cabinet moves, roll and patch order', () => {
+    const original = sideScreens(), saved = wallLayout(original);
+    expect(saved).toHaveLength(2);
+    const [u, v, xu, xv, yu, yv] = saved[0].uv;
+    expect(u).toBeCloseTo(.5 - .25 * 30 / 21);
+    expect(v).toBeCloseTo(.5);
+    expect(xu).toBeCloseTo(0);
+    expect(xv).toBeCloseTo(.6 * 20 / 21);
+    expect(yu).toBeCloseTo(-.2 * 30 / 21);
+    expect(yv).toBeCloseTo(0);
+    const revised = structuredClone(original);
+    Object.assign(revised.fixtures[0], { x: .1, rotation: -45, depth: .6 });
+    revised.fixtures.reverse();
+    revised.wallScore!.mapping = [saved[0]];
+    const layout = wallLayout(revised);
+    expect(layout[0].uv).not.toEqual(saved[1].uv);
+    expect(layout[1]).toEqual(saved[0]);
+    expect(layout[1].uv).not.toBe(saved[0].uv);
+    const source = new DemoWallSource(), output = frame(revised);
+    const plot = source.sample(revised, 1, false, undefined, output)!.frame.plot!;
+    expect(plot.festival).toBe(false);
+    expect(plot.instances[panelStride]).toBeCloseTo(.1);
+    expect(plot.instances[panelStride + 2]).toBeCloseTo(.6);
+    for (const [i, entry] of layout.entries())
+      expect(plot.instances.slice(i * panelStride + 8, (i + 1) * panelStride)).toEqual(Float32Array.from(entry.uv));
+    revised.master = revised.levels.wings = revised.levels.truss = 0;
+    expect(wallLayout(revised)).toEqual(layout);
+    expect(source.sample(revised, 1, false, undefined, output)).toBeUndefined();
+  });
+
+  it('pins just one festival tile without changing the seamless surface, fader or native pixels', () => {
+    const show = nightfallRecordingShow(), source = new DemoWallSource();
+    show.wallScore = bindWall(show, edit());
+    show.levels.center = .6;
+    const output = frame(show);
+    const read = () => source.sample(show, 32, false, undefined, output)!.frame;
+    const prior = read(), auto = wallLayout(show);
+    expect(prior.plot).toBeUndefined();
+    expect(auto).toHaveLength(128);
+    expect(auto[0].uv).toEqual([.5 / 16, .5 / 8, 1 / 16, 0, 0, 1 / 8]);
+    expect(auto[127].uv).toEqual([15.5 / 16, 7.5 / 8, 1 / 16, 0, 0, 1 / 8]);
+    show.wallScore.mapping = [{ id: auto[0].id, uv: auto[127].uv }];
+    const next = read(), plot = next.plot!;
+    expect(plot.festival).toBe(true);
+    expect(plot.instances).toHaveLength(panelStride * 128);
+    expect(plot.instances[3]).toBe(1);
+    expect(next.gain).toBe(prior.gain);
+    expect(wallLayout(show).slice(1)).toEqual(auto.slice(1));
+    expect(plot.instances.slice(8, panelStride)).toEqual(Float32Array.from(auto[127].uv));
+    expect(plot.instances.slice(8 + panelStride, 2 * panelStride)).toEqual(Float32Array.from(auto[1].uv));
+    output.matrixImage = true;
+    output.rgb.get(auto[0].id)![0] = 73;
+    const native = read();
+    expect(native.rgb!.data[0]).toBe(73);
+    expect(native.plot).toBeUndefined();
   });
 
   it('skips nonrectangular projections, mismatched frame buffers and unsupported rigs', () => {
     const s = sideScreens(), pixels = frame(s), source = new DemoWallSource();
     Object.assign(s.fixtures[0], { projection: [{ x: .1, y: .2 }] });
-    expect(source.sample(s, 1, false, undefined, pixels)?.frame.plot?.instances).toHaveLength(8);
+    expect(source.sample(s, 1, false, undefined, pixels)?.frame.plot?.instances).toHaveLength(panelStride);
     pixels.rgb.set(s.fixtures[1].id, new Uint8Array(3));
     expect(source.sample(s, 1, true, undefined, pixels)).toBeUndefined();
     const strip = createShow('strip120');
@@ -171,7 +228,7 @@ describe('wall score on the stage', () => {
     const mute = { ...neutralGrade, gain: 0 };
     q.balance = { truss: mute };
     expect(read()?.plot?.instances[3]).toBe(0);
-    expect(read()?.plot?.instances[11]).toBeCloseTo(.85);
+    expect(read()?.plot?.instances[panelStride + 3]).toBeCloseTo(.85);
     q.balance.matrix = mute;
     expect(read()).toBeUndefined();
     delete q.balance;

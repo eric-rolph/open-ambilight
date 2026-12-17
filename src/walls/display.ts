@@ -1,5 +1,5 @@
 import { attributes, Pass } from '../studio/gpu/gl';
-import type { PanelPlot } from './panelPlot';
+import { panelStride, type PanelPlot } from './panelPlot';
 import type { Venue } from '../studio/model';
 import type { Camera } from '../studio/gpu/camera';
 import { stockPalette, type wallFrame } from './score';
@@ -92,6 +92,7 @@ export class Display {
     if (camera) {
       p.camera(camera, venue ?? study, w, h);
       p.int('usePlot', f.plot ? 1 : 0);
+      p.int('festivalPlot', f.plot?.festival ? 1 : 0);
       const width = venue ? venue.width * (arena ? .60 : festivalFace.width) / wall.columns : wall.cabinet;
       const height = venue ? venue.height * (arena ? .61 : festivalFace.height) / wall.rows : wall.cabinet;
       gl.uniform4f(p.u('wallSize'), wall.columns, wall.rows, width, wall.thickness);
@@ -105,13 +106,12 @@ export class Display {
         if (!this.panels) {
           const buffer = gl.createBuffer();
           if (!buffer) throw Error('Could not allocate a wall preview.');
-          this.panels = { buffer, vao: attributes(gl, buffer, [4, 4], 1) };
+          this.panels = { buffer, vao: attributes(gl, buffer, [4, 4, 2, 4], 1) };
         }
-        gl.uniform4fv(p.u('plotCrop'), f.plot.crop);
         gl.bindVertexArray(this.panels.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.panels.buffer);
         gl.bufferData(gl.ARRAY_BUFFER, f.plot.instances, gl.STREAM_DRAW);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, f.plot.instances.length / 8);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, f.plot.instances.length / panelStride);
         gl.bindVertexArray(null);
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
       } else {
