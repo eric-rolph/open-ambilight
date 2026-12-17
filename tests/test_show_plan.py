@@ -334,6 +334,113 @@ class ProductionSectionsTests(unittest.TestCase):
                 book.request(envelope, ai.direct, ai.ModelError)
 
 
+class ProductionSectionsWithWallTests(unittest.TestCase):
+    prefix = "Production sections v2\n"
+    context = (prefix + "Sections 3\n128 BPM\n"
+               "1 | intro | fixed style velvet | cues 1-2 | fixed wall gold-dust\n"
+               "2 | build+suspense | cues 3-6 | wall unavailable\n"
+               "3 | drop | fully locked | cues 7-8 | wall available")
+    brief = "Build tension with cinematic light, then bring a ring of petals onto the screen at the drop."
+    result = {"styles": ["velvet", "nocturne", "keep"], "wall": ["gold-dust", "keep", "crown"]}
+
+    @patch.object(ai, "HTTPConnection")
+    def test_two_strict_arrays_share_one_musical_pass(self, connect):
+        conn = connect.return_value
+        msg = {"content": json.dumps(dict(reversed(list(self.result.items()))))}
+        packet = {"choices": [{"message": msg}]}
+        conn.getresponse.return_value = SimpleNamespace(status=200, read=lambda n: json.dumps(packet).encode())
+        reply = ai.direct(request(self.brief, self.context), override="joint-test")
+        self.assertEqual(reply, self.result)
+        self.assertEqual(list(reply), ["styles", "wall"])
+        conn.request.assert_called_once()
+        sent = json.loads(conn.request.call_args.args[2])
+        self.assertEqual(sent["model"], "joint-test")
+        system, user = (m["content"] for m in sent["messages"])
+        self.assertNotIn(self.context, system)
+        self.assertNotIn(self.brief, system)
+        self.assertIn(self.context, user)
+        self.assertTrue(user.endswith(self.brief))
+        self.assertIn("Order: 1 intro fixed style velvet fixed wall gold-dust, "
+                      "2 build+suspense fixed wall keep, 3 drop fixed style keep", user)
+        self.assertIn("existing flash events remain", system)
+        fmt = sent["response_format"]["json_schema"]
+        schema = fmt["schema"]
+        self.assertTrue(fmt["strict"])
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(schema["required"], ["styles", "wall"])
+        self.assertEqual(set(schema["properties"]), {"styles", "wall"})
+        for key, choices in (
+            ("styles", "prism nocturne inferno chrome lagoon candy velvet ice keep"),
+            ("wall", "keep follow contrast rest eclipse arcade gold-dust gravity skyline aurora silk battens "
+                     "slipstream rotor blades prism umbra vault duplex crown"),
+        ):
+            array = schema["properties"][key]
+            self.assertEqual((array["minItems"], array["maxItems"]), (3, 3))
+            self.assertCountEqual(array["items"]["enum"], choices.split())
+            for token in choices.split():
+                self.assertIn(token + " = ", system)
+        msg["content"] = '{"wall":[],"wall":["rest","keep","crown"],"styles":["keep","keep","keep"]}'
+        with self.assertRaises(ai.ModelError):
+            ai.direct(request(self.brief, self.context))
+
+    @patch.object(ai, "_complete")
+    def test_single_lane_changes_and_full_schedule(self, complete):
+        for n in (1, 16):
+            context = self.prefix + f"Sections {n}\n" + "\n".join(
+                f"{i} | groove | cue {i} | wall available" for i in range(1, n + 1))
+            for style, wall in (("keep", "contrast"), ("keep", "rest"), ("prism", "keep"), ("chrome", "follow")):
+                with self.subTest(n=n, style=style, wall=wall):
+                    complete.return_value = {"styles": [style] * n, "wall": [wall] * n}
+                    self.assertEqual(ai.direct(request(self.brief, context)), complete.return_value)
+
+    @patch.object(ai, "_complete")
+    def test_old_clients_and_malformed_or_partial_drafts(self, complete):
+        # A single-lane answer can never silently bypass cross-track review.
+        bad = [None, [], {}, {"styles": self.result["styles"]}, {"wall": self.result["wall"]},
+               {**self.result, "commands": ["master 100%"]}]
+        for key, tokens in self.result.items():
+            for malformed in (None, "keep", [], tokens[:-1], tokens + ["keep"]):
+                bad.append({**self.result, key: malformed})
+            other = "velvet" if key == "wall" else "follow"
+            for invalid in (None, True, 4, [], {}, "Crown", "keep\n", other, "laser", "executor 1 go"):
+                bad.append({**self.result, key: [*tokens[:2], invalid]})
+        for value in bad:
+            complete.return_value = value
+            with self.subTest(value=value), self.assertRaises(ai.ModelError):
+                ai.direct(request(self.brief, self.context))
+        complete.return_value = self.result
+        with self.assertRaises(ai.ModelError):
+            ai.direct(request(self.brief, self.context.replace("v2", "v1")))
+
+    @patch.object(ai, "_complete")
+    def test_misaligned_sections_and_live_actions_never_reach_a_provider(self, complete):
+        for context in (self.context.replace("Sections 3", "Sections 17"),
+                        self.context.replace("Sections 3", "Sections 2"), self.context.replace("2 |", "1 |"),
+                        self.context.replace("Sections 3", "Sections 03")):
+            with self.subTest(context=context), self.assertRaises(ValueError):
+                ai.direct(request(self.brief, context))
+        with self.assertRaises(ValueError):
+            ai.direct(request("Trigger executor 3", self.context))
+        complete.assert_not_called()
+
+    def test_fallback_cannot_mix_partial_answers(self):
+        import model_routes as routes
+
+        book = routes.RouteBook()
+        choices = [{"provider": "lmstudio", "model": name} for name in ("key", "cover")]
+        route = book.configure({"action": "select", "choices": choices})["route"]
+        envelope = {"route": route, "input": request(self.brief, self.context)}
+        with patch.object(routes.api, "complete") as complete:
+            partial = {"styles": ["keep"] * 3, "wall": ["keep"]}
+            complete.side_effect = [partial, self.result]
+            reply = book.request(envelope, ai.direct, ai.ModelError)
+            self.assertTrue(reply["fallback"])
+            self.assertEqual(reply["result"], self.result)
+            complete.side_effect = [partial, {"wall": self.result["wall"]}]
+            with self.assertRaisesRegex(ai.ModelError, "Primary and fallback failed"):
+                book.request(envelope, ai.direct, ai.ModelError)
+
+
 @patch.object(ai, "_complete")
 class TestIndividualTiming(unittest.TestCase):
     def test_cue_scope_and_exact_overrides(self, complete):
