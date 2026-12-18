@@ -11,12 +11,12 @@ import type { WallSurface } from './wallSurfaces';
 // Look up real cue identities, since an edit can move, retime or remove a cue.
 // The touring and other Nightfall mixes share cue IDs but do not have these layers.
 const featured = [
-  [1, 'Act I · Golden hour sandstone & shadowed steel', '#f9b881', '#899bff'],
-  [7, 'Act II · FOH crowd lasers, V8T blow-through & split pods', '#7effdc', '#229bff'],
+  [1, 'Act I · Golden hour sandstone & grounded steel', '#f9b881', '#899bff'],
+  [7, 'Act II · Night falls · upstage wave lasers & split pods', '#7effdc', '#229bff'],
   [12, 'Act III · Kinetic truss wave, canopy tunnel & strobes', '#fd65bc', '#a264ff'],
-  [17, 'Act IV · Piano sanctuary · lowered kinetic canopy & negative space', '#ffeacc', '#91b6ff'],
-  [23, 'Act V · Towers laser curtain, molten pyro & thunder', '#ff4e60', '#ffbf4d'],
-  [28, 'Act VI · 360° orbital ring lasers, beam spin & spectrum', '#53ffce', '#ff58d9'],
+  [17, 'Act IV · Piano sanctuary · lowered chain-hoist canopy', '#ffeacc', '#91b6ff'],
+  [23, 'Act V · Flanking tower lasers, molten pyro & thunder', '#ff4e60', '#ffbf4d'],
+  [28, 'Act VI · Full-spectrum arc starburst & 360° beam spin', '#53ffce', '#ff58d9'],
 ] as const;
 
 export function showcaseMoments(show: Show) {
@@ -338,11 +338,15 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
     c.twilight = skyArc[i] ?? 0;
   });
 
-  // Commercial headline scenic & kinetic rigging: 4 articulated robotic truss pods
-  // positioned cleanly above their exact Row-2/Row-3 overhead moving-head clusters
-  // (16 real Rivale profiles rigidly bolted underneath), flanking vertical torm
-  // ladders, and an upstage polygonal portal frame well clear of kinetic travel.
-  // (The dedicated Motorized Halo Ring + HOLO gauze lives cleanly in Festival · Halo + HOLO.)
+  // Physically grounded real-world concert rigging:
+  // - 4 CyberHoist kinetic truss pods permanently suspended on dual vertical steel hoist
+  //   chains from the overhead roof grid, carrying 16 bolted Rivale moving heads & 4 slim
+  //   bolted LED fascia bars (vertical hoist + architectural tilt only; zero horizontal sliding
+  //   or constant bobbing).
+  // - 2 deck-standing flanking vertical torm towers with heavy steel baseplates on y = 0.
+  // - 2 roof-hung portrait IMAG screens suspended from dedicated aluminum header trusses +
+  //   steel hoist chains & bottom ballast bumper bars.
+  // - 1 curved artist booth LED fascia mounted flush on the stage deck (y = 0).
   const { width: w, height: h, depth: d } = show.venue;
   const podIds = ['showcase-pod-1', 'showcase-pod-2', 'showcase-pod-3', 'showcase-pod-4'] as const;
   const podXs = [0.195, 0.345, 0.655, 0.805];
@@ -360,10 +364,18 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
     avail(row3.slice(15, 19)),
     avail(row2.slice(20, 24)),
   ];
+  const imagW = +(w * 0.095).toFixed(3);
+  const imagH = +(h * 0.44).toFixed(3);
+  const imagY = +(h * 0.44).toFixed(3);
+  const imagTop = +(imagY + imagH * 0.5).toFixed(3);
+  const imagBot = +(imagY - imagH * 0.5).toFixed(3);
+  const imagZ = +(d * 0.58).toFixed(3);
+  const tormH = +(h * 0.62).toFixed(3);
+
   const headlineSet: SetPiece[] = [
     ...podIds.map((pid, idx): SetPiece => ({
       id: pid,
-      name: `Kinetic Truss Pod ${idx + 1}`,
+      name: `CyberHoist Truss Pod ${idx + 1}`,
       kind: 'truss',
       color: '#bac8e2',
       x: +(w * podXs[idx]).toFixed(3),
@@ -377,66 +389,145 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       roll: 0,
       ...(podHung[idx].length ? { hung: podHung[idx] } : {}),
       kinetic: {
-        motion: 'wave',
-        liftRange: 0.35,
-        tiltRange: 6,
-        speed: 0.38,
-        phase: idx / 4,
-        maxHoistSpeed: 1.25,
+        // Cue-driven CyberHoist trim only (zero unmotivated perpetual bobbing)
+        motion: 'static',
+        liftRange: 0,
+        tiltRange: 0,
+        speed: 0.35,
+        phase: 0,
+        maxHoistSpeed: 1.0,
         simulatedOnly: true,
       },
     })),
+    // Ground-supported stage-left & stage-right torm towers resting squarely on steel deck baseplates
     {
       id: 'showcase-ladder-l',
-      name: 'Stage-Left Vertical Torm Ladder',
+      name: 'Stage-Left Vertical Torm Tower',
       kind: 'ladder',
       color: '#9aa8c4',
       x: +(w * 0.065).toFixed(3),
-      y: +(h * 0.50).toFixed(3),
+      y: +(tormH * 0.5 + 0.14).toFixed(3),
       z: +(d * 0.38).toFixed(3),
       width: 0.78,
-      height: +(h * 0.62).toFixed(3),
+      height: tormH,
       depth: 0.36,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+    },
+    {
+      id: 'showcase-ladder-base-l',
+      name: 'Stage-Left Torm Baseplate',
+      kind: 'box',
+      color: '#4f586b',
+      x: +(w * 0.065).toFixed(3),
+      y: 0.07,
+      z: +(d * 0.38).toFixed(3),
+      width: 1.4,
+      height: 0.14,
+      depth: 1.1,
       yaw: 0,
       pitch: 0,
       roll: 0,
     },
     {
       id: 'showcase-ladder-r',
-      name: 'Stage-Right Vertical Torm Ladder',
+      name: 'Stage-Right Vertical Torm Tower',
       kind: 'ladder',
       color: '#9aa8c4',
       x: +(w * 0.935).toFixed(3),
-      y: +(h * 0.50).toFixed(3),
+      y: +(tormH * 0.5 + 0.14).toFixed(3),
       z: +(d * 0.38).toFixed(3),
       width: 0.78,
-      height: +(h * 0.62).toFixed(3),
+      height: tormH,
       depth: 0.36,
       yaw: 0,
       pitch: 0,
       roll: 0,
     },
     {
-      id: 'showcase-portal',
-      name: 'Upstage Polygonal Portal Frame',
-      kind: 'polyFrame',
-      color: '#c8d6f0',
-      x: +(w * 0.5).toFixed(3),
-      y: +(h * 0.49).toFixed(3),
-      z: +(d * 0.88).toFixed(3),
-      width: +(w * 0.36).toFixed(3),
-      height: +(h * 0.62).toFixed(3),
-      depth: 0.34,
+      id: 'showcase-ladder-base-r',
+      name: 'Stage-Right Torm Baseplate',
+      kind: 'box',
+      color: '#4f586b',
+      x: +(w * 0.935).toFixed(3),
+      y: 0.07,
+      z: +(d * 0.38).toFixed(3),
+      width: 1.4,
+      height: 0.14,
+      depth: 1.1,
       yaw: 0,
+      pitch: 0,
+      roll: 0,
+    },
+    // Roof-hung aluminum header trusses (auto-suspended by vertical steel hoist chains in scenery.ts) + bottom bumper bars for both IMAG screens
+    {
+      id: 'showcase-imag-header-l',
+      name: 'IMAG Left Header Truss',
+      kind: 'truss',
+      color: '#a8b6cf',
+      x: +(w * 0.092).toFixed(3),
+      y: +(imagTop + 0.22).toFixed(3),
+      z: imagZ,
+      width: +(imagW + 0.35).toFixed(3),
+      height: 0.36,
+      depth: 0.36,
+      yaw: 20,
+      pitch: 0,
+      roll: 0,
+    },
+    {
+      id: 'showcase-imag-bumper-l',
+      name: 'IMAG Left Bumper Bar',
+      kind: 'box',
+      color: '#495264',
+      x: +(w * 0.092).toFixed(3),
+      y: +(imagBot - 0.1).toFixed(3),
+      z: imagZ,
+      width: +(imagW + 0.16).toFixed(3),
+      height: 0.18,
+      depth: 0.24,
+      yaw: 20,
+      pitch: 0,
+      roll: 0,
+    },
+    {
+      id: 'showcase-imag-header-r',
+      name: 'IMAG Right Header Truss',
+      kind: 'truss',
+      color: '#a8b6cf',
+      x: +(w * 0.908).toFixed(3),
+      y: +(imagTop + 0.22).toFixed(3),
+      z: imagZ,
+      width: +(imagW + 0.35).toFixed(3),
+      height: 0.36,
+      depth: 0.36,
+      yaw: -20,
+      pitch: 0,
+      roll: 0,
+    },
+    {
+      id: 'showcase-imag-bumper-r',
+      name: 'IMAG Right Bumper Bar',
+      kind: 'box',
+      color: '#495264',
+      x: +(w * 0.908).toFixed(3),
+      y: +(imagBot - 0.1).toFixed(3),
+      z: imagZ,
+      width: +(imagW + 0.16).toFixed(3),
+      height: 0.18,
+      depth: 0.24,
+      yaw: -20,
       pitch: 0,
       roll: 0,
     },
   ];
   show.set = [...(show.set ?? []), ...headlineSet];
 
-  // Choreograph collision-free per-cue 3D Kinetic Hoist poses across every act
-  // (liftY stays <= 0 so pods descend cleanly below the static overhead bridge
-  // with > 5m Z-separation from the upstage portal and > 2m pod-to-pod clearance).
+  // Choreograph realistic dual-point CyberHoist trim & tilt poses across all 32 cues.
+  // Vertical chain-hoist lift + differential-chain roll/pitch ONLY (zero impossible mid-air
+  // horizontal slideX); smooth >= 3.2s physical hoist glides in renderer.ts keep the rig
+  // continuously present, cohesive, and grounded in physical reality.
   const kineticScene = (podFn: (idx: number) => KineticPose): Record<string, KineticPose> => ({
     [podIds[0]]: podFn(0),
     [podIds[1]]: podFn(1),
@@ -445,189 +536,154 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
   });
   show.cues.forEach((c, idx) => {
     const n = idx + 1;
-    // 1. Per-cue kinetic hoist choreography (16 bolted Rivale movers + 4 monolith faces riding the pods)
+    // 1. Per-cue CyberHoist vertical trim & differential-chain tilt (16 bolted Rivale movers + 4 monolith bars)
     if (n <= 2 || n >= 30) {
-      c.kinetic = kineticScene(() => ({ liftY: -0.25, pitch: 0, roll: 0 }));
+      c.kinetic = kineticScene(() => ({ liftY: -0.35, pitch: 0, roll: 0 }));
     } else if (n <= 6) {
       const step = (n - 2) / 4;
       c.kinetic = kineticScene((i) => ({
-        liftY: +((-0.45 - (i === 1 || i === 2 ? 1.45 : 0.45)) * step).toFixed(2),
-        pitch: Math.round(12 * step),
-        roll: (i < 2 ? 1 : -1) * Math.round(14 * step),
+        liftY: +((-0.35 - (i === 1 || i === 2 ? 1.35 : 0.45) * step)).toFixed(2),
+        pitch: Math.round(8 * step),
+        roll: (i < 2 ? 1 : -1) * Math.round(10 * step),
       }));
     } else if (n <= 11) {
       c.kinetic = kineticScene((i) => ({
-        liftY: i === 1 || i === 2 ? -2.2 : -0.5,
-        slideX: i < 2 ? -0.8 : 0.8,
-        pitch: 18,
-        roll: i < 2 ? -18 : 18,
+        liftY: i === 1 || i === 2 ? -1.85 : -0.55,
+        pitch: 10,
+        roll: i < 2 ? -12 : 12,
       }));
     } else if (n <= 16) {
       const flip = n % 2 === 0 ? 1 : -1;
       c.kinetic = kineticScene((i) => ({
-        liftY: (i % 2 === 0 ? -0.45 : -2.65) + (flip > 0 ? 0 : i % 2 === 0 ? -1.8 : 1.8),
-        pitch: (i % 2 === 0 ? -16 : 18) * flip,
-        roll: (i < 2 ? 15 : -15) * flip,
+        liftY: (i % 2 === 0 ? -0.65 : -2.15) + (flip > 0 ? 0 : i % 2 === 0 ? -1.1 : 1.1),
+        pitch: (i % 2 === 0 ? -8 : 10) * flip,
+        roll: (i < 2 ? 11 : -11) * flip,
       }));
     } else if (n <= 18) {
       c.kinetic = kineticScene((i) => ({
-        liftY: i === 1 || i === 2 ? -3.1 : -2.6,
+        liftY: i === 1 || i === 2 ? -2.75 : -2.35,
         pitch: 4,
-        roll: i < 2 ? 6 : -6,
+        roll: i < 2 ? 5 : -5,
       }));
     } else if (n <= 22) {
       const step = (n - 18) / 4;
       c.kinetic = kineticScene((i) => ({
-        liftY: +((-2.9 + (i === 1 || i === 2 ? 2.1 : 1.4) * step)).toFixed(2),
-        pitch: Math.round(-14 * step),
-        roll: (i < 2 ? -12 : 12) * Math.round(step * 10) / 10,
+        liftY: +((-2.6 + (i === 1 || i === 2 ? 1.7 : 1.2) * step)).toFixed(2),
+        pitch: Math.round(-8 * step),
+        roll: Math.round((i < 2 ? -8 : 8) * step),
       }));
     } else if (n <= 27) {
       c.kinetic = kineticScene((i) => ({
-        liftY: i === 1 || i === 2 ? -2.6 : -0.45,
-        slideX: i < 2 ? -0.9 : 0.9,
-        pitch: 20,
-        roll: i < 2 ? -22 : 22,
+        liftY: i === 1 || i === 2 ? -2.2 : -0.55,
+        pitch: 12,
+        roll: i < 2 ? -14 : 14,
       }));
     } else {
       c.kinetic = kineticScene((i) => ({
-        liftY: i === 1 || i === 2 ? -1.8 : -0.65,
-        pitch: 16,
-        roll: i < 2 ? 18 : -18,
+        liftY: i === 1 || i === 2 ? -1.55 : -0.65,
+        pitch: 10,
+        roll: i < 2 ? 12 : -12,
       }));
     }
 
-    // 2. Per-cue LED wall restraint & reveal (dark powered-down cabinets in quiet acts -> full reveal on drops)
+    // 2. Per-cue LED wall restraint & reveal (dark powered-down cabinets in quiet acts -> cohesive reveal on drops)
     if (n <= 2) {
-      c.wallMix = { program: 0, accent: 0, imag: 0, fascia: 0.24 };
+      c.wallMix = { accent: 0, imag: 0, fascia: 0.24 };
     } else if (n === 3) {
-      c.wallMix = { program: 0.08, accent: 0.22, imag: 0.14, fascia: 0.48 };
+      c.wallMix = { accent: 0.22, imag: 0.14, fascia: 0.48 };
     } else if (n === 4) {
-      c.wallMix = { program: 0.18, accent: 0.42, imag: 0.28, fascia: 0.68 };
+      c.wallMix = { accent: 0.42, imag: 0.28, fascia: 0.68 };
     } else if (n === 5) {
-      c.wallMix = { program: 0.30, accent: 0.65, imag: 0.44, fascia: 0.84 };
+      c.wallMix = { accent: 0.65, imag: 0.44, fascia: 0.84 };
     } else if (n === 6 || n === 22) {
-      c.wallMix = { program: 0, accent: 0, imag: 0, fascia: 0 };
+      c.wallMix = { accent: 0, imag: 0, fascia: 0 };
     } else if (n <= 9) {
-      c.wallMix = { program: 0.58, accent: 0.88, imag: 0.78, fascia: 0.95 };
+      c.wallMix = { accent: 0.88, imag: 0.78, fascia: 0.95 };
     } else if (n <= 11) {
-      c.wallMix = { program: 0.44, accent: 0.66, imag: 0.52, fascia: 0.80 };
+      c.wallMix = { accent: 0.66, imag: 0.52, fascia: 0.80 };
     } else if (n <= 15) {
-      c.wallMix = { program: 0.94, accent: 1.0, imag: 0.86, fascia: 1.0 };
+      c.wallMix = { accent: 1.0, imag: 0.86, fascia: 1.0 };
     } else if (n === 16) {
-      c.wallMix = { program: 0.32, accent: 0.40, imag: 0.28, fascia: 0.52 };
+      c.wallMix = { accent: 0.40, imag: 0.28, fascia: 0.52 };
     } else if (n <= 18) {
-      c.wallMix = { program: 0, accent: 0, imag: 0, fascia: 0.14 };
+      c.wallMix = { accent: 0, imag: 0, fascia: 0.14 };
     } else if (n <= 21) {
       const ramp = (n - 18) / 3;
-      c.wallMix = { program: +(0.12 + 0.28 * ramp).toFixed(2), accent: +(0.25 + 0.47 * ramp).toFixed(2), imag: +(0.18 + 0.34 * ramp).toFixed(2), fascia: +(0.48 + 0.40 * ramp).toFixed(2) };
+      c.wallMix = { accent: +(0.25 + 0.47 * ramp).toFixed(2), imag: +(0.18 + 0.34 * ramp).toFixed(2), fascia: +(0.48 + 0.40 * ramp).toFixed(2) };
     } else if (n <= 26) {
-      c.wallMix = { program: 0.90, accent: 1.0, imag: 0.92, fascia: 1.0 };
+      c.wallMix = { accent: 1.0, imag: 0.92, fascia: 1.0 };
     } else if (n === 27) {
-      c.wallMix = { program: 0.25, accent: 0.35, imag: 0.20, fascia: 0.50 };
+      c.wallMix = { accent: 0.35, imag: 0.20, fascia: 0.50 };
     } else if (n <= 29) {
-      c.wallMix = { program: 1.0, accent: 1.0, imag: 1.0, fascia: 1.0 };
+      c.wallMix = { accent: 1.0, imag: 1.0, fascia: 1.0 };
     } else if (n === 30) {
-      c.wallMix = { program: 0.36, accent: 0.30, imag: 0.20, fascia: 0.54 };
+      c.wallMix = { accent: 0.30, imag: 0.20, fascia: 0.54 };
     } else if (n === 31) {
-      c.wallMix = { program: 0.10, accent: 0.08, imag: 0, fascia: 0.24 };
+      c.wallMix = { accent: 0.08, imag: 0, fascia: 0.24 };
     } else {
-      c.wallMix = { program: 0, accent: 0, imag: 0, fascia: 0 };
+      c.wallMix = { accent: 0, imag: 0, fascia: 0 };
     }
 
-    // 3. Per-cue 3D laser formation & motif progression (held dark in quiet acts -> 4 distinct chapters)
+    // 3. Per-cue rig-mounted 3D laser chapters (held dark in quiet acts -> 4 distinct truss/tower formations)
     if (n <= 6 || (n >= 17 && n <= 22) || n >= 30) {
       c.projection = { enabled: false };
     } else if (n <= 11) {
-      c.projection = { formation: 'foh', motif: 'wave', count: 8, depth: 0.54, radius: 0.38, beats: 12, enabled: true };
+      c.projection = { formation: 'line', motif: 'wave', count: 8, depth: 0.18, radius: 0.34, beats: 12, enabled: true };
     } else if (n <= 16) {
-      c.projection = { formation: 'canopy', motif: 'tunnelRing', count: 10, depth: 0.16, radius: 0.24, beats: 8, enabled: true };
+      c.projection = { formation: 'canopy', motif: 'tunnelRing', count: 8, depth: 0.16, radius: 0.24, beats: 8, enabled: true };
     } else if (n <= 27) {
       c.projection = { formation: 'towers', motif: 'curtain', count: 8, depth: 0.22, radius: 0.30, beats: 8, enabled: true };
     } else {
-      c.projection = { formation: 'ring', motif: 'star', count: 12, depth: 0.12, radius: 0.28, beats: 16, enabled: true };
+      c.projection = { formation: 'arc', motif: 'star', count: 10, depth: 0.14, radius: 0.28, beats: 16, enabled: true };
     }
 
-    // 4. Concise AI Artistic Direction story notes for live Stage Director overlay
+    // 4. Concise AI Artistic Direction notes for live Stage Director chyron
     const story =
-      n <= 2 ? 'Act I · First Light — Golden-hour sandstone & mirrored strings; LED walls held dark'
-      : n <= 5 ? 'Act I · Gathering Dusk — Sunset cools to violet twilight as trusses fold into a chevron'
+      n <= 2 ? 'Act I · First Light — Golden-hour sandstone & mirrored strings; IMAGs held dark'
+      : n <= 5 ? 'Act I · Gathering Dusk — Sunset cools to violet twilight as chain hoists lower softly'
       : n === 6 ? 'Act I · Held Breath — Pure negative space before the first drop'
-      : n <= 11 ? 'Act II · Open Water — FOH crowd lasers, split kinetic cathedral & V8T ignite as one'
-      : n <= 16 ? 'Act III · Ultraviolet — Kinetic truss wave, canopy tunnelRing lasers & strobes'
-      : n <= 18 ? 'Act IV · Weightless — Walls & lasers dark; 4 kinetic pods & 16 bolted movers form a piano canopy'
-      : n <= 21 ? 'Act V · Rising Ember — Inverted-arch kinetic climb as amber tension pulses build'
+      : n <= 11 ? 'Act II · Open Water — Upstage wave lasers, split truss pods & IMAGs ignite together'
+      : n <= 16 ? 'Act III · Ultraviolet — Kinetic hoist wave, canopy tunnelRing lasers & strobes'
+      : n <= 18 ? 'Act IV · Weightless — Walls & lasers dark; 4 chain-hoist pods form a piano canopy'
+      : n <= 21 ? 'Act V · Rising Ember — Hoists glide upward as amber tension pulses build'
       : n === 22 ? 'Act V · Held Breath II — One beat of dark stillness before fire'
       : n <= 27 ? 'Act V · Firebreak — Flanking tower laser curtains, twin pyro plumes & thunder'
-      : n <= 29 ? 'Act VI · Full Spectrum — 360° orbital starburst, continuous beam spin & kinetic diamond'
-      : 'Coda · Silver Horizon — Walls exhale to dark steel as trusses lift into pre-dawn starlight';
+      : n <= 29 ? 'Act VI · Full Spectrum — Truss-arc starburst lasers, 360° beam spin & full stage'
+      : 'Coda · Silver Horizon — IMAGs exhale to dark cabinets as hoists trim back to rest';
     c.notes = c.notes ? `${c.notes}\n${story}` : story;
   });
 
-  // Multi-surface & transparent blow-through LED wall architecture:
-  // 68% ROE Vanish V8T front scrim (well clear of kinetic pods), 4 slim monolith LED faces
-  // bolted directly to the downstage faces of kinetic pods 1–4, 6 flanking chevron diamond pods,
-  // 2 angled portrait IMAG towers & curved DJ fascia.
+  // 100% physically rigged LED surfaces:
+  // - 4 slim monolith LED fascia bars bolted directly to the downstage chords of pods 1–4
+  // - 2 portrait IMAG towers hung beneath steel header trusses & roof hoist chains
+  // - 1 curved artist booth fascia resting flush on the stage deck (y = 0)
   const wallSurfaces: WallSurface[] = [
-    {
-      id: 'showcase-wall-v8t',
-      name: 'ROE Vanish V8T Scrim (68% Transparent)',
-      shape: 'flat',
-      role: 'program',
-      x: +(w * 0.5).toFixed(3),
-      y: +(h * 0.44).toFixed(3),
-      z: +(d * 0.84).toFixed(3),
-      width: +(w * 0.48).toFixed(3),
-      height: +(h * 0.52).toFixed(3),
-      depth: 0.12,
-      transparency: 0.68,
-      brightness: 0.95,
-      pattern: 'grid',
-    },
     ...podIds.map((pid, idx): WallSurface => ({
       id: `showcase-wall-pod-${idx + 1}`,
-      name: `Kinetic Pod ${idx + 1} LED Face`,
+      name: `CyberHoist Pod ${idx + 1} LED Bar`,
       shape: 'flat',
       role: 'accent',
       x: +(w * podXs[idx]).toFixed(3),
       y: podElevs[idx],
       z: +(d * podZs[idx] - 0.28).toFixed(3),
       width: 4.9,
-      height: 0.54,
+      height: 0.52,
       depth: 0.08,
       transparency: 0,
       brightness: 1.05,
       parentPieceId: pid,
       pattern: 'monolith',
     })),
-    ...([-1, 1] as const).flatMap((side) =>
-      [0, 1, 2].map((k): WallSurface => ({
-        id: `showcase-wall-diamond-${side < 0 ? 'l' : 'r'}${k + 1}`,
-        name: `Diamond Pod ${side < 0 ? 'L' : 'R'}${k + 1}`,
-        shape: 'diamond',
-        role: 'accent',
-        x: +(w * (0.5 + side * (0.225 + k * 0.052))).toFixed(3),
-        y: +(h * (0.64 - k * 0.125)).toFixed(3),
-        z: +(d * (0.72 - k * 0.04)).toFixed(3),
-        width: +(w * 0.046).toFixed(3),
-        height: +(w * 0.046).toFixed(3),
-        depth: 0.14,
-        yaw: -side * 16,
-        transparency: 0,
-        brightness: 1.05,
-        pattern: 'strobeBars',
-      })),
-    ),
     {
       id: 'showcase-wall-imag-l',
       name: 'IMAG Tower Left',
       shape: 'flat',
       role: 'imag',
-      x: +(w * 0.085).toFixed(3),
-      y: +(h * 0.44).toFixed(3),
-      z: +(d * 0.58).toFixed(3),
-      width: +(w * 0.095).toFixed(3),
-      height: +(h * 0.44).toFixed(3),
+      x: +(w * 0.092).toFixed(3),
+      y: imagY,
+      z: imagZ,
+      width: imagW,
+      height: imagH,
       depth: 0.16,
       yaw: 20,
       transparency: 0,
@@ -639,11 +695,11 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       name: 'IMAG Tower Right',
       shape: 'flat',
       role: 'imag',
-      x: +(w * 0.915).toFixed(3),
-      y: +(h * 0.44).toFixed(3),
-      z: +(d * 0.58).toFixed(3),
-      width: +(w * 0.095).toFixed(3),
-      height: +(h * 0.44).toFixed(3),
+      x: +(w * 0.908).toFixed(3),
+      y: imagY,
+      z: imagZ,
+      width: imagW,
+      height: imagH,
       depth: 0.16,
       yaw: -20,
       transparency: 0,
@@ -656,10 +712,10 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       shape: 'curved',
       role: 'fascia',
       x: +(w * 0.5).toFixed(3),
-      y: 0.82,
+      y: 0.72,
       z: +(d * 0.32).toFixed(3),
       width: +(w * 0.14).toFixed(3),
-      height: 1.45,
+      height: 1.44,
       depth: 0.14,
       curveDegrees: -68,
       transparency: 0,
@@ -669,26 +725,26 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
   ];
   show.wallSurfaces = wallSurfaces;
 
-  // 360° Orbital Ring Laser Projection Array synced to Nightfall's 4 peak arrival laser clips
-  const hex = makeMotif('hexagon');
+  // Upstage truss-mounted 8-projector laser array synced to Nightfall's 4 peak arrival laser clips
+  const wave = makeMotif('wave');
   show.projection = {
-    projectors: makeFormation('ring', 12),
+    projectors: makeFormation('line', 8),
     zones: [
       { name: 'Audience bowl', kind: 'audience', x: 0.08, y: 0.62, z: -0.5, w: 0.84, h: 0.36, d: 0.48 },
     ],
     clipIds: ['night-fx-3', 'night-fx-5', 'night-fx-9', 'night-fx-11'].filter((id) =>
       show.effects?.some((e) => e.id === id),
     ),
-    art: hex.art,
-    closed: hex.closed,
+    art: wave.art,
+    closed: wave.closed,
     path: [
       { x: 0.5, y: 0.34 },
       { x: 0.64, y: 0.42 },
       { x: 0.36, y: 0.42 },
     ],
-    depth: 0.12,
-    radius: 0.25,
-    beats: 16,
+    depth: 0.18,
+    radius: 0.30,
+    beats: 12,
   };
 
   // Keep the three numbered release banks first. Operators and stored

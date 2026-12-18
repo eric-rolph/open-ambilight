@@ -327,12 +327,13 @@ const saveName = nightfallExample ? demoSlot(mix ?? 'nightfall') +
   : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
   exampleType, options.has('reopen') || location.hash === '#director',
-  // Earlier homepage Nightfall demos lacked the clean 4-pod zero-collision
-  // commercial showcase. Preserve prior workspaces under "Resume saved show".
+  // Earlier homepage Nightfall demos lacked the grounded real-life rigging
+  // Showcase. Preserve any prior workspace cleanly under "Resume saved show".
   saved => saved.beatSha256 === recordingHash && saved.fixtures.length === 400 &&
     saved.cues.some(c => c.id === 'night-q1') &&
     (!showcaseMoments(saved).length || !saved.cues[0]?.wallMix || !saved.cues[6]?.projection ||
-      !!saved.set?.some(p => p.id === 'showcase-halo')),
+      !!saved.set?.some(p => p.id === 'showcase-halo' || p.id === 'showcase-portal') ||
+      !saved.set?.some(p => p.id === 'showcase-imag-header-l')),
 );
 const projectKey = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
@@ -371,7 +372,8 @@ function boot(study = false) {
         loaded.cues.length === 32 &&
         loaded.name === 'Nightfall' &&
         (!loaded.wallSurfaces?.length || !loaded.cues[0]?.wallMix || !loaded.cues[6]?.projection ||
-          !!loaded.set?.some((p) => p.id === 'showcase-halo')) &&
+          !!loaded.set?.some((p) => p.id === 'showcase-halo' || p.id === 'showcase-portal') ||
+          !loaded.set?.some((p) => p.id === 'showcase-imag-header-l')) &&
         !loaded.cues.some((c) => hasOperatorEdit(c.program) || c.layers.some((l) => hasOperatorEdit(l.program)));
       if (uneditedLegacyShowcase) {
         try { localStorage.removeItem(projectKey); } catch { /* Ignore read-only storage. */ }
@@ -1032,7 +1034,6 @@ function stageViews() {
     <div class="row tools">${deskInput.active ? '' : btn('fx', 'Waves', 'FX', 'Effects timeline (E)', 'fx-launch') + btn('buildSet', 'PencilRuler', 'Set', 'Set designer', 'fx-launch') + btn('packages', 'FolderOpen', '', 'Production exchange')}${scene.view === 'stage' ? btn('fog', 'Wind', '', 'Toggle haze', scene.fog ? 'active' : '') + btn('resetCamera', 'Scan', '', 'Reset camera') : ''}${deskInput.active ? '' : btn('expand', 'Expand', '', 'Expand stage (F)')}</div>`;
   byId('camera').innerHTML =
     `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', cameraName, 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}
-    ${scene.view === 'stage' && cameraAvailable() ? btn('toggleCinema', 'Clapperboard', 'Cinema', 'Toggle choreographed concert camera', concertCamera ? 'active' : '') : ''}
     ${hasSeats ? btn('seats','Eye','Seats','Red Rocks audience views',seats.active?'active':'',`aria-expanded="${seats.active}" aria-controls="house-view"`) : ''}</div>
     ${audio.streaming ? '<button type="button" popovertarget="concert-player">SoundCloud</button>' : ''}
     ${offerFullSong() || highlights || olderHome ? `<div class="show-transport">
@@ -4548,7 +4549,7 @@ async function act(action: string, reviewed?: Director) {
       const rigs = (Object.entries(headlineTemplates) as [keyof typeof headlineTemplates, string][])
         .map(([id, label]) => btn('headline:' + id, 'Sparkles', label, 'Open ' + label, 'box'))
         .join('');
-      open('Nightfall · Showcase', `<p>Six emotional chapters combining sky twilight, kinetic trusses, transparent V8T/HOLO walls &amp; 4 laser formations. Choose a chapter to hear its lead-in, or inspect paused. Includes flashing lights.</p>
+      open('Nightfall · Showcase', `<p>Six cohesive acts from Golden Hour through Starry Night with physically rigged chain-hoist pods, roof-hung IMAGs &amp; 4 laser chapters. Choose an act to hear its lead-in, or inspect paused. Includes flashing lights.</p>
         <div class="show-highlights">${moments.map(m => `<div style="--start:${m.from};--end:${m.to}">
           <button type="button" data-act="hearMoment:${m.number}" aria-label="Play ${esc(m.cue.name)} with sound">
             ${icon('Play',14)}<span>${esc(m.cue.name)}<small>${m.description}</small></span>
@@ -4556,7 +4557,7 @@ async function act(action: string, reviewed?: Director) {
           </button>
           ${btn('inspectMoment:'+m.number,null,'Inspect','Inspect '+m.cue.name+' paused','box')}
         </div>`).join('')}</div>
-        ${btn('hearMoment:0','Volume2','Play full song with Cinema camera','Play the full song from the start with choreographed camera','primary')}
+        ${btn('hearMoment:0','Volume2','Play full song','Play the full song from the start','primary')}
         <div class="sh-rigs"><small>Explore 5 Commercial Headline Stage Philosophies</small><div class="choices">${rigs}</div></div>`);
       return;
     }
@@ -4577,16 +4578,9 @@ async function act(action: string, reviewed?: Director) {
           Object.assign(scene, cameraAngles[0]);
         }
         playAt(time);
-      } else {
-        if (!await audio.playRecordingAt(time / s.duration * audio.duration,
-          () => project === s && canPreviewSong() && (a === 'fullSong' ? !dialog.open :
-            (dialog.open && !!dialog.querySelector('.show-highlights'))))) return;
-        if (!reducedMotion.matches && cameraAvailable()) {
-          seats.hide();
-          scene.reset();
-          concertCamera = true;
-        }
-      }
+      } else if (!await audio.playRecordingAt(time / s.duration * audio.duration,
+        () => project === s && canPreviewSong() && (a === 'fullSong' ? !dialog.open :
+          (dialog.open && !!dialog.querySelector('.show-highlights'))))) return;
       if (dialog.open) dialog.close();
       follow = true;
       previous = undefined;
@@ -5895,19 +5889,6 @@ refreshPatch();
 if (example || audio.recordingHash) {
   if (productionExample || trackingExample || ((home || festivalMix) && cameraAvailable())) {
     Object.assign(scene, cameraAngles[0]);
-    const atParam = Number(options.get('at'));
-    const inspectMode = nightfallExample && (options.get('paused') === '1' || options.get('panel') === 'guide');
-    if (
-      home &&
-      !home.saved &&
-      !loadedProject &&
-      !reducedMotion.matches &&
-      !inspectMode &&
-      !(atParam > 0) &&
-      cameraAvailable()
-    ) {
-      concertCamera = true;
-    }
   }
   else if (isStudy(exampleType) || festival) {
     const { yaw, elevation, zoom } = cameraAngles[concertExample || nightfallExample ? 6 : exampleType === 'waves' ? 0 : 5];

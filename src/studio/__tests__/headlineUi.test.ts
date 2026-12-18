@@ -122,34 +122,40 @@ describe('Set Designer Kinetic Hoist & 3D LED Wall Studio helpers', () => {
     expect(show.cues[6].twilight).toBeLessThan(0.1);
     expect(show.cues.every((c) => typeof c.twilight === 'number')).toBe(true);
 
-    // Commercial scenic & 4-pod kinetic rig with verified zero collisions (Halo Ring lives in Festival · Halo + HOLO)
-    expect(show.set?.some((p) => p.id === 'showcase-halo')).toBe(false);
-    expect(show.set?.filter((p) => p.id.startsWith('showcase-pod-') && p.kinetic?.motion === 'wave')).toHaveLength(4);
+    // Physically grounded real-world rigging: 4 CyberHoist pods (cue-driven vertical + tilt only),
+    // 2 deck-standing torm towers with baseplates, 2 roof-hung IMAG header trusses + bumper bars, zero unrigged floating pieces
+    expect(show.set?.some((p) => p.id === 'showcase-halo' || p.id === 'showcase-portal')).toBe(false);
+    expect(show.set?.filter((p) => p.id.startsWith('showcase-pod-') && p.kinetic?.motion === 'static')).toHaveLength(4);
     expect(show.set?.filter((p) => p.kind === 'ladder')).toHaveLength(2);
-    expect(show.set?.some((p) => p.kind === 'polyFrame')).toBe(true);
+    expect(show.set?.filter((p) => p.id.startsWith('showcase-ladder-base-'))).toHaveLength(2);
+    expect(show.set?.filter((p) => p.id.startsWith('showcase-imag-header-'))).toHaveLength(2);
     expect(show.cues.every((c) => !!c.kinetic?.['showcase-pod-1'])).toBe(true);
+    // Real dual-point chain hoists never slide horizontally mid-air without a trolley track
+    expect(show.cues.every((c) => Object.values(c.kinetic ?? {}).every((p) => !p.slideX && !p.slideZ))).toBe(true);
 
-    // Multi-surface & transparent blow-through LED walls (V8T scrim, 4 bolted kinetic monolith faces, 6 diamonds, 2 IMAGs, curved fascia)
-    expect(show.wallSurfaces).toHaveLength(14);
-    expect(show.wallSurfaces?.some((w) => w.id === 'showcase-wall-v8t' && w.transparency >= 0.5)).toBe(true);
+    // Every LED surface is physically rigged (4 bolted pod LED bars, 2 header-truss IMAGs, 1 deck-mounted fascia)
+    expect(show.wallSurfaces).toHaveLength(7);
     expect(show.wallSurfaces?.filter((w) => w.parentPieceId?.startsWith('showcase-pod-'))).toHaveLength(4);
-    expect(show.wallSurfaces?.filter((w) => w.shape === 'diamond')).toHaveLength(6);
     expect(show.wallSurfaces?.filter((w) => w.role === 'imag')).toHaveLength(2);
     expect(show.wallSurfaces?.some((w) => w.shape === 'curved' && w.role === 'fascia')).toBe(true);
-    expect(wallSurfacesMarkup(show)).toContain('14 surfaces');
+    expect(wallSurfacesMarkup(show)).toContain('7 surfaces');
 
-    // 360° orbital ring laser projection + per-cue laser chapters, LED wall restraint/reveal & 16 bolted kinetic movers
-    expect(show.projection?.projectors).toHaveLength(12);
+    // Upstage truss-mounted 8-projector laser array + 4 cohesive per-cue chapters & 16 bolted kinetic movers
+    expect(show.projection?.projectors).toHaveLength(8);
     expect(show.projection?.clipIds?.length).toBeGreaterThanOrEqual(4);
     const pods = (show.set ?? []).filter((p) => p.id.startsWith('showcase-pod-'));
     const hungCount = pods.reduce((n, p) => n + (p.hung?.length ?? 0), 0);
     expect(hungCount).toBe(16);
 
-    // 3D Collision & Rigging Integrity Audit across ALL 32 cues:
-    // - Zero pod-to-pod overlaps, > 4m clearance ahead of V8T/portal, below ceiling, above deck
-    // - Every bolted moving head stays rigidly attached beneath its pod truss
-    const portal = show.set!.find((p) => p.id === 'showcase-portal')!;
-    const v8t = show.wallSurfaces!.find((w) => w.id === 'showcase-wall-v8t')!;
+    // 3D Collision & Real-World Rigging Audit across ALL 32 cues:
+    // - Zero pod-to-pod overlaps, below roof bridge, well above deck, well clear of back wall
+    // - Every bolted moving head stays physically clamped beneath its pod truss
+    // - Ground torms & curved fascia rest on y = 0 deck; IMAG header trusses sit directly above IMAG screens
+    for (const ladder of show.set!.filter((p) => p.kind === 'ladder')) {
+      expect(ladder.y - ladder.height * 0.5).toBeCloseTo(0.14, 2);
+    }
+    const fascia = show.wallSurfaces!.find((w) => w.id === 'showcase-wall-fascia')!;
+    expect(fascia.y - fascia.height * 0.5).toBeCloseTo(0, 2);
     for (const cue of show.cues) {
       const ev = evaluateKineticSet(show, cue.time + 0.5, cue, undefined, 1);
       const livePods = ev.set.filter((p) => p.id.startsWith('showcase-pod-'));
@@ -158,15 +164,13 @@ describe('Set Designer Kinetic Hoist & 3D LED Wall Studio helpers', () => {
         const pa = livePods[a];
         expect(pa.y).toBeGreaterThan(8);
         expect(pa.y).toBeLessThan(show.venue.height - 1.2);
-        expect(pa.z).toBeLessThan(v8t.z - 5);
-        expect(pa.z).toBeLessThan(portal.z - 6);
+        expect(pa.z).toBeLessThan(show.venue.depth - 8);
         for (let b = a + 1; b < livePods.length; b++) {
           const pb = livePods[b];
           const sepX = Math.abs(pa.x - pb.x) - (pa.width + pb.width) * 0.5;
           const sepZ = Math.abs(pa.z - pb.z) - 1.5;
           expect(Math.max(sepX, sepZ)).toBeGreaterThan(1.5);
         }
-        // Verify hung moving heads stay physically bolted to their truss pod
         for (const fid of pa.hung ?? []) {
           const fx = liveById.get(fid)!;
           const fxX = fx.x * show.venue.width;
@@ -177,17 +181,16 @@ describe('Set Designer Kinetic Hoist & 3D LED Wall Studio helpers', () => {
       }
     }
 
-    // Restraint & reveal: Act I Golden Hour & Act IV Piano hold secondary walls & lasers off; Acts II/III/V/VI reveal 4 laser formations
+    // Restraint & reveal: Act I Golden Hour & Act IV Piano hold secondary walls & lasers off; Acts II/III/V/VI reveal 4 laser chapters
     expect(show.cues[0].wallMix?.accent).toBe(0);
     expect(show.cues[0].wallMix?.imag).toBe(0);
     expect(show.cues[0].projection?.enabled).toBe(false);
-    expect(show.cues[6].projection?.formation).toBe('foh');
+    expect(show.cues[6].projection?.formation).toBe('line');
     expect(show.cues[11].projection?.formation).toBe('canopy');
     expect(show.cues[16].wallMix?.accent).toBe(0);
     expect(show.cues[16].projection?.enabled).toBe(false);
     expect(show.cues[22].projection?.formation).toBe('towers');
-    expect(show.cues[27].projection?.formation).toBe('ring');
-    expect(resolveCueProjection(show.projection, show.cues[6].projection)?.projectors[0].z).toBeLessThan(0);
+    expect(show.cues[27].projection?.formation).toBe('arc');
     expect(resolveCueProjection(show.projection, show.cues[16].projection)).toBeUndefined();
 
     expect(show.cues.some((c) => c.layers.some((l) => !!l.strobe && l.strobe.mode !== 'open'))).toBe(true);

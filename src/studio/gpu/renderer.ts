@@ -446,7 +446,9 @@ export class Renderer {
       const idx = cueAt(show.cues, airTime);
       const curr = show.cues[idx];
       const prev = idx > 0 ? show.cues[idx - 1] : undefined;
-      const mix = curr && curr.fade > 0 ? clamp((airTime - curr.time) / curr.fade) : 1;
+      // Physical chain hoists never teleport on 0s lighting snap cues: enforce realistic >= 3.2s S-curve glide
+      const hoistDuration = Math.max(curr?.fade ?? 0, 3.2);
+      const mix = curr ? clamp((airTime - curr.time) / hoistDuration) : 1;
       kinetic = evaluateKineticSet(show, airTime, curr, prev, mix);
       liveShow = { ...show, set: kinetic.set, fixtures: kinetic.fixtures };
       activeLamps = kinetic.fixtures.filter(isLamp);

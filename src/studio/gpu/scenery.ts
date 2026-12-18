@@ -1063,6 +1063,37 @@ export function buildScenery(show: Show, bowl = false) {
         top = Math.max(top, a[1], b[1], c[1]);
         mesh.facet(world(a), world(c), world(b), mul(color, tint), Surface.Hardware);
       });
+      // Real-world overhead chain-hoist suspension cables & chain-motor housings:
+      // every suspended kinetic truss or overhead IMAG header truss hangs physically
+      // from taut vertical steel hoist lines anchored to the roof bridge grid.
+      const isSuspendedTruss =
+        (piece.kind === 'truss' || piece.kind === 'arcTruss' || piece.kind === 'ringTruss') &&
+        (!!piece.kinetic || piece.id.includes('header'));
+      if (isSuspendedTruss) {
+        const toWorld = transform(piece, center);
+        const roofY = Math.min(h * 0.04, h - top - 0.15);
+        const picks: V[] =
+          piece.kind === 'ringTruss'
+            ? [
+                [piece.width * 0.48, piece.height * 0.5, 0],
+                [-piece.width * 0.48, piece.height * 0.5, 0],
+                [0, piece.height * 0.5, piece.depth * 0.48],
+                [0, piece.height * 0.5, -piece.depth * 0.48],
+              ]
+            : [
+                [-piece.width * 0.36, piece.height * 0.5, 0],
+                [piece.width * 0.36, piece.height * 0.5, 0],
+              ];
+        for (const [lx, ly, lz] of picks) {
+          const anchor = world(toWorld(lx, ly, lz));
+          if (anchor[1] > roofY + 0.12) {
+            // Chain-motor housing + chain bag mounted on top chord pick point
+            mesh.box([anchor[0], anchor[1] - 0.14, anchor[2]], [0.18, 0.28, 0.18], dark);
+            // Taut vertical steel hoist chain straight up to the overhead roof bridge
+            mesh.rod([anchor[0], anchor[1] - 0.24, anchor[2]], [anchor[0], roofY, anchor[2]], 0.022, edge, Surface.Hardware, 4);
+          }
+        }
+      }
       // Only exact primitive solids. A truss or an open mesh must never
       // shadow the entire space inside its bounding box.
       if (top <= 0 || piece.mesh || !['box', 'panel', 'stairs'].includes(piece.kind)) continue;
