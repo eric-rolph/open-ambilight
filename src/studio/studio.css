@@ -2111,3 +2111,134 @@ code {
   .tracks > .wt-open {font-size:0;gap:0!important;margin-right:0;height:18px}
   #lanes:has(.wall-ribbon) {grid-template-rows:21px 28% 16% minmax(0,1fr)}
 }
+
+/* Ultra-sleek live AI Artistic Direction cinema chyron over the dark crowd silhouette */
+#director-caption {
+  position: absolute;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: min(820px, calc(100% - 28px));
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(176, 196, 238, 0.22);
+  background: rgba(10, 11, 18, 0.58);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #e6ebf8;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
+  transition: opacity 0.25s ease;
+}
+#director-caption .dc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.25;
+}
+#director-caption .dc-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8ce7ff;
+  flex-shrink: 0;
+}
+#director-caption .dc-title {
+  font-weight: 600;
+  color: #fff;
+  flex-shrink: 0;
+}
+#director-caption .dc-sep {
+  color: rgba(185, 200, 235, 0.42);
+  flex-shrink: 0;
+}
+#director-caption .dc-body {
+  color: rgba(226, 232, 248, 0.86);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+#director-caption .dc-tags {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+#director-caption .dc-tags i {
+  font-style: normal;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(125, 160, 255, 0.16);
+  border: 1px solid rgba(145, 180, 255, 0.24);
+  color: #cfe0ff;
+}
+#director-caption .dc-close {
+  pointer-events: auto;
+  border: 0;
+  background: transparent;
+  color: rgba(210, 220, 245, 0.62);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+#director-caption .dc-close:hover {
+  color: #fff;
+}
+#camera button[data-act='toggleCinema'].active {
+  color: #b5fff4;
+  background: #17413de8;
+  border-color: #61d6ce70;
+}
+.sh-rigs {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.sh-rigs small {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.sh-rigs .choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sh-rigs .choices button.box {
+  flex: 1 1 46%;
+  flex-direction: row;
+  justify-content: flex-start;
+  padding: 6px 9px;
+  min-height: 0;
+  font-size: 11px;
+  gap: 6px;
+  text-align: left;
+}
+@media (max-width: 960px) {
+  #director-caption .dc-tags {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  #director-caption {
+    bottom: 46px;
+    padding: 4px 9px;
+  }
+  #director-caption .dc-body,
+  #director-caption .dc-sep {
+    display: none;
+  }
+}

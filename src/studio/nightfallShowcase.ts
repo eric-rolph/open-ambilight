@@ -11,12 +11,12 @@ import type { WallSurface } from './wallSurfaces';
 // Look up real cue identities, since an edit can move, retime or remove a cue.
 // The touring and other Nightfall mixes share cue IDs but do not have these layers.
 const featured = [
-  [1, 'Golden hour · Mirrored strings', '#f9b881', '#899bff'],
-  [7, 'Halo drop · V8T blow-through & lasers', '#7effdc', '#229bff'],
-  [12, 'Kinetic wave · Crossing banks & strobes', '#fd65bc', '#a264ff'],
-  [17, 'Intimate canopy · Piano & narrow beams', '#ffeacc', '#91b6ff'],
-  [23, 'Split cathedral · Ember thunder & pyro', '#ff4e60', '#ffbf4d'],
-  [28, 'Orbital finale · 360° spin & spectrum', '#53ffce', '#ff58d9'],
+  [1, 'Act I · Golden hour sandstone & shadowed steel', '#f9b881', '#899bff'],
+  [7, 'Act II · FOH crowd lasers, V8T blow-through & split Halo', '#7effdc', '#229bff'],
+  [12, 'Act III · Kinetic truss wave, canopy tunnel & strobes', '#fd65bc', '#a264ff'],
+  [17, 'Act IV · Piano sanctuary · lowered Halo canopy & negative space', '#ffeacc', '#91b6ff'],
+  [23, 'Act V · Towers laser curtain, molten pyro & thunder', '#ff4e60', '#ffbf4d'],
+  [28, 'Act VI · 360° orbital ring starburst, beam spin & spectrum', '#53ffce', '#ff58d9'],
 ] as const;
 
 export function showcaseMoments(show: Show) {
@@ -319,34 +319,48 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
     strobe: { mode: 'pulse', rate: 12, duty: .42, tube: 1.0 },
   });
 
-  // Per-cue Red Rocks outdoor sky arc: open in Golden Hour, sink smoothly through
-  // Sunset and Blue-Hour Dusk into pitch starry canyon night for the main drops,
-  // then return to a faint silver horizon on the closing piano pluck.
-  show.venue = { ...show.venue, sky: 'golden', twilight: 0.78 };
+  // Per-cue Red Rocks outdoor sky arc: open in luminous Golden Hour, sink smoothly
+  // through Sunset and Blue-Hour Dusk into pitch starry canyon night for the drops,
+  // then exhale to a silver pre-dawn horizon on the closing piano pluck.
+  show.venue = { ...show.venue, sky: 'golden', twilight: 0.86 };
   const skyArc = [
-    0.78, 0.64,                         // 1–2: Opening strings · Golden hour
-    0.50, 0.36, 0.22, 0.10,             // 3–6: First build · Canyon sunset -> dusk
-    0.06, 0.02, 0, 0, 0,                // 7–11: Drop 1 · Blue-hour into starry night
-    0, 0, 0, 0, 0,                      // 12–16: Drop 2 · Full canyon night
-    0, 0,                               // 17–18: Piano break · Deep night sky
-    0, 0, 0, 0,                         // 19–22: Second build
-    0, 0, 0, 0, 0,                      // 23–27: Drop 3 · Ember cathedral
-    0, 0,                               // 28–29: Spectrum finale
-    0.08, 0.16, 0.12,                   // 30–32: Closing return · Silver horizon
+    0.86, 0.70,                         // 1–2: Act I · Opening strings · Golden hour
+    0.54, 0.38, 0.22, 0.08,             // 3–6: First build · Canyon sunset -> dusk
+    0.04, 0.01, 0, 0, 0,                // 7–11: Act II · Drop 1 · Blue-hour into starry night
+    0, 0, 0, 0, 0,                      // 12–16: Act III · Drop 2 · Full canyon night
+    0, 0,                               // 17–18: Act IV · Piano sanctuary · Deep starry night
+    0, 0, 0, 0,                         // 19–22: Second build · Gathering ember
+    0, 0, 0, 0, 0,                      // 23–27: Act V · Drop 3 · Ember cathedral
+    0, 0,                               // 28–29: Act VI · Spectrum finale
+    0.10, 0.20, 0.14,                   // 30–32: Coda · Pre-dawn silver horizon
   ];
   show.cues.forEach((c, i) => {
     c.twilight = skyArc[i] ?? 0;
   });
 
   // Commercial headline scenic & kinetic rigging: motorized Orbital Halo Ring,
-  // sweeping curved proscenium arc truss, 4 articulated robotic truss pods,
-  // flanking vertical torm ladders, and upstage polygonal portal frame.
+  // sweeping curved proscenium arc truss, 4 articulated robotic truss pods
+  // carrying 22 real overhead moving-head profiles (`hung`), flanking vertical
+  // torm ladders, and upstage polygonal portal frame.
   const { width: w, height: h, depth: d } = show.venue;
   const haloId = 'showcase-halo';
   const arcId = 'showcase-arc';
   const podIds = ['showcase-pod-1', 'showcase-pod-2', 'showcase-pod-3', 'showcase-pod-4'] as const;
-  const podXs = [0.22, 0.37, 0.63, 0.78];
-  const podZs = [0.30, 0.50, 0.50, 0.30];
+  const podXs = [0.21, 0.36, 0.64, 0.79];
+  const podZs = [0.37, 0.56, 0.56, 0.37];
+  const podYs = [0.85, 0.80, 0.80, 0.85];
+  // Partition up to 22 overhead profiles onto the kinetic Halo & 4 pods without duplicating any existing set hangs
+  const existingHung = new Set((show.set ?? []).flatMap((p) => p.hung ?? []));
+  const avail = (xs: typeof overhead) => xs.map((f) => f.id).filter((id) => !existingHung.has(id));
+  const row2 = overhead.slice(24, 48);
+  const row3 = overhead.slice(48, 72);
+  const haloHung = avail(row2.slice(9, 15));
+  const podHung: string[][] = [
+    avail(row2.slice(0, 4)),
+    avail(row3.slice(5, 9)),
+    avail(row3.slice(15, 19)),
+    avail(row2.slice(20, 24)),
+  ];
   const headlineSet: SetPiece[] = [
     {
       id: haloId,
@@ -354,19 +368,20 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       kind: 'ringTruss',
       color: '#cfdcf5',
       x: +(w * 0.5).toFixed(3),
-      y: +(h * 0.80).toFixed(3),
+      y: +(h * 0.84).toFixed(3),
       z: +(d * 0.44).toFixed(3),
-      width: +(w * 0.31).toFixed(3),
-      height: 0.48,
-      depth: +(w * 0.31).toFixed(3),
+      width: +(w * 0.30).toFixed(3),
+      height: 0.46,
+      depth: +(w * 0.30).toFixed(3),
       yaw: 0,
       pitch: 0,
       roll: 0,
+      ...(haloHung.length ? { hung: haloHung } : {}),
       kinetic: {
         motion: 'orbit',
-        liftRange: 1.25,
-        tiltRange: 16,
-        speed: 0.48,
+        liftRange: 1.15,
+        tiltRange: 15,
+        speed: 0.44,
         phase: 0,
         maxHoistSpeed: 1.25,
         simulatedOnly: true,
@@ -378,7 +393,7 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       kind: 'arcTruss',
       color: '#9eacc9',
       x: +(w * 0.5).toFixed(3),
-      y: +(h * 0.88).toFixed(3),
+      y: +(h * 0.89).toFixed(3),
       z: +(d * 0.30).toFixed(3),
       width: +(w * 0.64).toFixed(3),
       height: 0.44,
@@ -388,9 +403,9 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       roll: 0,
       kinetic: {
         motion: 'breathe',
-        liftRange: 0.75,
-        tiltRange: 8,
-        speed: 0.38,
+        liftRange: 0.65,
+        tiltRange: 7,
+        speed: 0.36,
         phase: 0.25,
         maxHoistSpeed: 1.0,
         simulatedOnly: true,
@@ -402,7 +417,7 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       kind: 'truss',
       color: '#bac8e2',
       x: +(w * podXs[idx]).toFixed(3),
-      y: +(h * 0.78).toFixed(3),
+      y: +(h * podYs[idx]).toFixed(3),
       z: +(d * podZs[idx]).toFixed(3),
       width: +(w * 0.115).toFixed(3),
       height: 0.4,
@@ -410,11 +425,12 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       yaw: 0,
       pitch: 0,
       roll: 0,
+      ...(podHung[idx].length ? { hung: podHung[idx] } : {}),
       kinetic: {
         motion: 'wave',
-        liftRange: 1.0,
-        tiltRange: 14,
-        speed: 0.45,
+        liftRange: 0.9,
+        tiltRange: 13,
+        speed: 0.42,
         phase: idx / 4,
         maxHoistSpeed: 1.25,
         simulatedOnly: true,
@@ -481,54 +497,114 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
   });
   show.cues.forEach((c, idx) => {
     const n = idx + 1;
+    // 1. Per-cue kinetic hoist choreography (with 22 hung moving heads riding Halo & pods)
     if (n <= 2 || n >= 30) {
       c.kinetic = kineticScene({ liftY: 0.4, pitch: 4, roll: 0 }, () => ({ liftY: 0.3, pitch: 0, roll: 0 }));
     } else if (n <= 6) {
-      // Build 1: V-chevron closing in
       const step = (n - 2) / 4;
       c.kinetic = kineticScene(
         { liftY: +(-1.8 * step).toFixed(2), pitch: Math.round(16 * step), roll: 0 },
         (i) => ({ liftY: +((-0.5 - (i === 1 || i === 2 ? 1.1 : 0.3)) * step).toFixed(2), pitch: Math.round(14 * step), roll: (i < 2 ? 1 : -1) * Math.round(16 * step) }),
       );
     } else if (n <= 11) {
-      // Drop 1: Split-open Halo Cathedral
       c.kinetic = kineticScene(
         { liftY: -2.4, pitch: 26, roll: n % 2 ? 12 : -12 },
         (i) => ({ liftY: i === 1 || i === 2 ? -2.2 : 0.6, slideX: i < 2 ? -1.4 : 1.4, pitch: 24, roll: (i < 2 ? -22 : 22) }),
       );
     } else if (n <= 16) {
-      // Drop 2: Asymmetric robotic wave
       const flip = n % 2 === 0 ? 1 : -1;
       c.kinetic = kineticScene(
         { liftY: -1.6, pitch: -18 * flip, roll: 20 * flip },
         (i) => ({ liftY: (i % 2 === 0 ? 0.9 : -2.5) * flip, pitch: (i % 2 === 0 ? -22 : 24) * flip, roll: (i < 2 ? 16 : -16) * flip }),
       );
     } else if (n <= 18) {
-      // Piano Break: Intimate low hovering canopy
       c.kinetic = kineticScene(
-        { liftY: -3.2, pitch: 6, roll: 0 },
-        () => ({ liftY: -3.0, pitch: 6, roll: 0 }),
+        { liftY: -3.4, pitch: 5, roll: 0 },
+        () => ({ liftY: -3.2, pitch: 5, roll: 0 }),
       );
     } else if (n <= 22) {
-      // Build 2: Inverted arch rise
       const step = (n - 18) / 4;
       c.kinetic = kineticScene(
-        { liftY: +(-2.8 + 2.2 * step).toFixed(2), pitch: Math.round(-20 * step), roll: 0 },
+        { liftY: +(-3.0 + 2.4 * step).toFixed(2), pitch: Math.round(-20 * step), roll: 0 },
         (i) => ({ liftY: +((i === 1 || i === 2 ? 0.6 : -1.8) * step).toFixed(2), pitch: Math.round(-18 * step), roll: (i < 2 ? -14 : 14) }),
       );
     } else if (n <= 27) {
-      // Drop 3: Brutalist Ember Chevron
       c.kinetic = kineticScene(
         { liftY: -2.8, pitch: 30, roll: n % 2 ? -16 : 16 },
         (i) => ({ liftY: i === 1 || i === 2 ? -2.9 : 0.8, slideX: i < 2 ? -1.6 : 1.6, pitch: 28, roll: (i < 2 ? -26 : 26) }),
       );
     } else {
-      // Finale (28–29): Full Orbital Diamond Symphony
       c.kinetic = kineticScene(
         { liftY: -1.8, pitch: 24, roll: 18 },
         (i) => ({ liftY: i === 1 || i === 2 ? -1.4 : -0.4, pitch: 20, roll: (i < 2 ? 22 : -22) }),
       );
     }
+
+    // 2. Per-cue LED wall restraint & reveal (dark powered-down cabinets in quiet acts -> full reveal on drops)
+    if (n <= 2) {
+      c.wallMix = { program: 0, accent: 0, imag: 0, fascia: 0.24 };
+    } else if (n === 3) {
+      c.wallMix = { program: 0.08, accent: 0.22, imag: 0.14, fascia: 0.48 };
+    } else if (n === 4) {
+      c.wallMix = { program: 0.18, accent: 0.42, imag: 0.28, fascia: 0.68 };
+    } else if (n === 5) {
+      c.wallMix = { program: 0.30, accent: 0.65, imag: 0.44, fascia: 0.84 };
+    } else if (n === 6 || n === 22) {
+      c.wallMix = { program: 0, accent: 0, imag: 0, fascia: 0 };
+    } else if (n <= 9) {
+      c.wallMix = { program: 0.58, accent: 0.88, imag: 0.78, fascia: 0.95 };
+    } else if (n <= 11) {
+      c.wallMix = { program: 0.44, accent: 0.66, imag: 0.52, fascia: 0.80 };
+    } else if (n <= 15) {
+      c.wallMix = { program: 0.94, accent: 1.0, imag: 0.86, fascia: 1.0 };
+    } else if (n === 16) {
+      c.wallMix = { program: 0.32, accent: 0.40, imag: 0.28, fascia: 0.52 };
+    } else if (n <= 18) {
+      c.wallMix = { program: 0, accent: 0, imag: 0, fascia: 0.14 };
+    } else if (n <= 21) {
+      const ramp = (n - 18) / 3;
+      c.wallMix = { program: +(0.12 + 0.28 * ramp).toFixed(2), accent: +(0.25 + 0.47 * ramp).toFixed(2), imag: +(0.18 + 0.34 * ramp).toFixed(2), fascia: +(0.48 + 0.40 * ramp).toFixed(2) };
+    } else if (n <= 26) {
+      c.wallMix = { program: 0.90, accent: 1.0, imag: 0.92, fascia: 1.0 };
+    } else if (n === 27) {
+      c.wallMix = { program: 0.25, accent: 0.35, imag: 0.20, fascia: 0.50 };
+    } else if (n <= 29) {
+      c.wallMix = { program: 1.0, accent: 1.0, imag: 1.0, fascia: 1.0 };
+    } else if (n === 30) {
+      c.wallMix = { program: 0.36, accent: 0.30, imag: 0.20, fascia: 0.54 };
+    } else if (n === 31) {
+      c.wallMix = { program: 0.10, accent: 0.08, imag: 0, fascia: 0.24 };
+    } else {
+      c.wallMix = { program: 0, accent: 0, imag: 0, fascia: 0 };
+    }
+
+    // 3. Per-cue 3D laser formation & motif progression (held dark in quiet acts -> 4 distinct chapters)
+    if (n <= 6 || (n >= 17 && n <= 22) || n >= 30) {
+      c.projection = { enabled: false };
+    } else if (n <= 11) {
+      c.projection = { formation: 'foh', motif: 'wave', count: 8, depth: 0.54, radius: 0.38, beats: 12, enabled: true };
+    } else if (n <= 16) {
+      c.projection = { formation: 'canopy', motif: 'tunnelRing', count: 10, depth: 0.16, radius: 0.24, beats: 8, enabled: true };
+    } else if (n <= 27) {
+      c.projection = { formation: 'towers', motif: 'curtain', count: 8, depth: 0.22, radius: 0.30, beats: 8, enabled: true };
+    } else {
+      c.projection = { formation: 'ring', motif: 'star', count: 12, depth: 0.12, radius: 0.28, beats: 16, enabled: true };
+    }
+
+    // 4. Concise AI Artistic Direction story notes for live Stage Director overlay
+    const story =
+      n <= 2 ? 'Act I · First Light — Golden-hour sandstone & mirrored strings; LED walls held dark'
+      : n <= 5 ? 'Act I · Gathering Dusk — Sunset cools to violet twilight as trusses fold into a chevron'
+      : n === 6 ? 'Act I · Held Breath — Pure negative space before the first drop'
+      : n <= 11 ? 'Act II · Open Water — FOH crowd lasers, split kinetic cathedral & V8T ignite as one'
+      : n <= 16 ? 'Act III · Ultraviolet — Kinetic truss wave, canopy tunnelRing lasers & strobes'
+      : n <= 18 ? 'Act IV · Weightless — Walls & lasers dark; Halo & 22 hung movers form a piano canopy'
+      : n <= 21 ? 'Act V · Rising Ember — Inverted-arch kinetic climb as amber tension pulses build'
+      : n === 22 ? 'Act V · Held Breath II — One beat of dark stillness before fire'
+      : n <= 27 ? 'Act V · Firebreak — Flanking tower laser curtains, twin pyro plumes & thunder'
+      : n <= 29 ? 'Act VI · Full Spectrum — 360° orbital starburst, continuous beam spin & kinetic diamond'
+      : 'Coda · Silver Horizon — Walls exhale to dark steel as trusses lift into pre-dawn starlight';
+    c.notes = c.notes ? `${c.notes}\n${story}` : story;
   });
 
   // Multi-surface & transparent blow-through LED wall architecture:
@@ -572,13 +648,13 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       shape: 'flat',
       role: 'accent',
       x: +(w * podXs[idx]).toFixed(3),
-      y: +(h * 0.78).toFixed(3),
+      y: +(h * podYs[idx]).toFixed(3),
       z: +(d * podZs[idx] - 0.45).toFixed(3),
       width: +(w * 0.112).toFixed(3),
-      height: 0.95,
+      height: 0.92,
       depth: 0.1,
       transparency: 0,
-      brightness: 1.1,
+      brightness: 1.05,
       parentPieceId: pid,
       pattern: 'monolith',
     })),

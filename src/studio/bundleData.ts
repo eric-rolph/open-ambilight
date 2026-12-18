@@ -353,7 +353,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
   for (const c of cues) {
     fields(
       c,
-      'id name time fade notes layers focus trigger transition marks tracking assert balance phraseFamily scoreOrigin arc live pixels pixelTracks videoCall program callNumber recipes kinetic twilight',
+      'id name time fade notes layers focus trigger transition marks tracking assert balance phraseFamily scoreOrigin arc live pixels pixelTracks videoCall program callNumber recipes kinetic twilight wallMix projection',
     );
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))

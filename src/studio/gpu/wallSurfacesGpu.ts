@@ -10,7 +10,7 @@
  */
 import type { Show } from '../model';
 import type { KineticEvaluation } from '../kineticRig';
-import { tessellateWallSurface, type WallSurface, type WallSurfacePattern } from '../wallSurfaces';
+import { tessellateWallSurface, type WallFeedRole, type WallSurface, type WallSurfacePattern } from '../wallSurfaces';
 import type { Camera } from './camera';
 import { attributes, Pass } from './gl';
 
@@ -56,20 +56,21 @@ vec3 wallPattern(int pat, vec2 uv, float t, vec3 c0, vec3 c1, vec3 c2, float ene
     return col * (0.45 + 0.55 * energy);
   }
   if (pat == 2) {
-    // Radial hypnotic portal (LSZEE / REZZ / Martin Garrix)
-    float rings = 0.5 + 0.5 * cos(r * 16. - t * 3.4);
-    float spokes = 0.5 + 0.5 * cos(a * 6. + t * 0.8);
-    float core = exp(-r * r * 2.2);
-    vec3 col = mix(c0, c1, rings * 0.7 + spokes * 0.3) + c2 * core * 0.8;
-    return col * (0.28 + 0.82 * energy) * smoothstep(1.35, 0.15, r);
+    // Ethereal holographic portal (Eric Prydz HOLO / orbital gauze) — open airy core + luminous rings
+    float ring1 = exp(-pow((r - 0.62 - 0.05 * sin(t * 1.4)) * 18., 2.));
+    float ring2 = exp(-pow((r - 0.38 + 0.04 * cos(t * 1.9)) * 22., 2.));
+    float arc = pow(0.5 + 0.5 * cos(a * 6. - t * 1.1), 4.) * exp(-pow((r - 0.50) * 10., 2.));
+    float mist = exp(-pow((r - 0.52) * 3.8, 2.)) * 0.22;
+    vec3 col = c0 * mist + c1 * (ring1 * 0.9 + arc * 0.85) + c2 * (ring2 * 1.15);
+    return col * (0.35 + 0.75 * energy) * smoothstep(1.08, 0.72, r);
   }
   if (pat == 3) {
     // V8T architectural grid / transparent echo frame (Martin Garrix / Anyma / Dom Dolla)
     vec2 g = abs(fract(uv * vec2(16., 8.)) - 0.5);
-    float line = smoothstep(0.455, 0.495, max(g.x, g.y));
-    float frame = smoothstep(0.93, 0.99, max(abs(p.x), abs(p.y)));
-    float pulse = 0.5 + 0.5 * sin(t * 2.4 - r * 4.5);
-    return mix(c0 * 0.03, c1 * 0.72, line * (0.45 + 0.55 * pulse)) + c2 * frame * 1.15;
+    float line = smoothstep(0.472, 0.496, max(g.x, g.y));
+    float frame = smoothstep(0.955, 0.996, max(abs(p.x), abs(p.y)));
+    float pulse = 0.5 + 0.5 * sin(t * 2.2 - r * 4.2);
+    return mix(c0 * 0.008, c1 * 0.46, line * (0.32 + 0.52 * pulse)) + c2 * frame * 0.92;
   }
   if (pat == 4) {
     // Canyon horizon / sunset sky gradient (Lane 8 / GRiZ / Of The Trees)
@@ -78,32 +79,31 @@ vec3 wallPattern(int pat, vec2 uv, float t, vec3 c0, vec3 c1, vec3 c2, float ene
     return mix(c0, c1, h) * 0.65 + c2 * crest * (0.6 + 0.6 * energy);
   }
   if (pat == 5) {
-    // Monolith brutalist light wings & horizontal architectural ribs (Justice / Anyma / Afterlife)
-    float vWing = exp(-pow(abs(abs(p.x) - (0.16 + 0.55 * max(0., -p.y + 0.5))) * 6.5, 2.));
-    float bars = 0.5 + 0.5 * cos(p.x * 18. - t * 3.2);
-    float border = smoothstep(0.76, 0.96, max(abs(p.x), abs(p.y)));
-    return mix(c0 * 0.42, c1, bars * 0.65) + c2 * (vWing * 0.9 + border * 0.95) * (0.6 + 0.5 * energy);
+    // Sculpted monolith light blades (Justice / Anyma) — dark anodized core + razor neon wings & rim
+    float blade = exp(-pow(p.y * 5.2, 2.)) * (0.55 + 0.45 * cos(p.x * 10. - t * 2.4));
+    float chev = exp(-pow((abs(p.x) - 0.42 - 0.28 * p.y) * 9.5, 2.));
+    float border = smoothstep(0.84, 0.97, max(abs(p.x), abs(p.y)));
+    return c0 * 0.06 + c1 * (blade * 0.72 + chev * 0.55) + c2 * (border * 0.95 + blade * 0.35) * (0.55 + 0.55 * energy);
   }
   if (pat == 6) {
-    // Atmospheric live IMAG concert camera feed: soft stage backlighting, bokeh flares & vignette
-    float vig = smoothstep(1.38, 0.22, r);
-    float rays = 0.5 + 0.5 * sin(a * 5. + t * 0.6) * smoothstep(1.2, 0.1, r);
-    float bokeh1 = exp(-pow(length(p - vec2(-0.35, -0.32)) * 4.5, 2.));
-    float bokeh2 = exp(-pow(length(p - vec2(0.38, -0.26)) * 4.2, 2.));
-    float bokeh3 = exp(-pow(length(p - vec2(0.02, -0.45)) * 3.8, 2.));
-    float horizon = smoothstep(0.45, -0.55, p.y);
-    vec3 wash = mix(c0 * 0.45, c1 * 0.85, horizon) * (0.55 + 0.55 * energy);
-    vec3 flares = c2 * (bokeh1 * 0.65 + bokeh2 * 0.55 + bokeh3 * 0.8 + rays * 0.22);
-    float deckGlow = smoothstep(0.25, 0.95, p.y) * 0.35;
-    return (wash + flares + c1 * deckGlow) * vig;
+    // Moody cinematic concert IMAG feed — letterboxed dark frame, horizon silhouette & anamorphic lens streak
+    float letterbox = smoothstep(0.96, 0.80, abs(p.y)) * smoothstep(0.97, 0.84, abs(p.x));
+    float horizon = exp(-pow((p.y + 0.08) * 3.2, 2.));
+    float streak = exp(-pow((p.y + 0.08 - 0.06 * sin(t * 0.7)) * 16., 2.)) * exp(-p.x * p.x * 1.8);
+    float stageGlow = smoothstep(0.65, -0.35, p.y) * exp(-p.x * p.x * 1.4);
+    float bokeh1 = exp(-pow(length(p - vec2(-0.28, -0.26)) * 5.5, 2.));
+    float bokeh2 = exp(-pow(length(p - vec2(0.32, -0.20)) * 5.2, 2.));
+    float rim = smoothstep(0.90, 0.98, max(abs(p.x), abs(p.y))) * 0.35;
+    vec3 feed = (c0 * 0.14 * stageGlow + c1 * horizon * 0.58 + c2 * (streak * 0.72 + (bokeh1 + bokeh2) * 0.42)) * (0.45 + 0.65 * energy);
+    return feed * letterbox + c1 * rim * 0.45;
   }
   if (pat == 7) {
-    // High-contrast strobe bars (Subtronics / Excision / Skrillex)
-    float colIdx = floor(uv.x * 12.);
-    float beat = fract(t * 2.5 + colIdx * 0.13);
-    float hit = step(beat, 0.38 + 0.35 * energy);
-    float border = smoothstep(0.84, 0.98, max(abs(p.x), abs(p.y)));
-    return mix(c0 * 0.35, mix(c1, c2, hit), hit) + c2 * border * 0.65;
+    // Sculpted jewel diamond pods — obsidian negative-space core + luminous crystal bezel & beat pulse
+    float edgeDist = max(abs(p.x), abs(p.y));
+    float bezel = smoothstep(0.76, 0.96, edgeDist);
+    float innerDiamond = exp(-pow((r - 0.42) * 14., 2.));
+    float beat = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 3.1 + p.x * 2.5), 2.);
+    return c0 * 0.05 + c1 * innerDiamond * beat * 0.72 + c2 * bezel * (0.55 + 0.55 * energy);
   }
   if (pat == 8) {
     // Symmetrical generative fractal geometry (Tipper / Fractaled Visions)
@@ -128,19 +128,26 @@ in vec2 vUV;
 in vec3 vWorld;
 uniform sampler2D uMedia;
 uniform int uHasMedia;
-uniform float uTime, uEnergy, uBrightness;
+uniform float uTime, uEnergy, uBrightness, uMix;
 uniform int uPattern;
 uniform vec3 uC0, uC1, uC2;
 layout(location=0) out vec4 base;
 layout(location=1) out vec4 geometry;
 ${COMMON_PATTERN}
 void main() {
-  vec3 raw = uHasMedia == 1
-    ? pow(texture(uMedia, vUV).rgb, vec3(2.0)) * uBrightness * 1.15
-    : wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 0.88;
   // Subtle LED cabinet seam micro-grid
   vec2 tile = abs(fract(vUV * vec2(16., 8.)) - 0.5);
   float seam = 1. - 0.08 * smoothstep(0.47, 0.5, max(tile.x, tile.y));
+  if (uMix <= 0.015) {
+    // Powered-down brushed gunmetal LED cabinet matching trusses & line-array hardware
+    float rim = smoothstep(0.88, 0.99, max(abs(vUV.x * 2. - 1.), abs(vUV.y * 2. - 1.)));
+    base = vec4((vec3(0.082, 0.088, 0.106) + vec3(0.045) * rim) * seam, 1.);
+    geometry = vec4(normalize(vNormal) * 0.5 + 0.5, 3. / 255.);
+    return;
+  }
+  vec3 raw = (uHasMedia == 1
+    ? pow(texture(uMedia, vUV).rgb, vec3(2.0)) * uBrightness * 1.15
+    : wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 0.88) * uMix;
   base = vec4(clamp(sqrt(max(raw * seam, 0.)), 0., 1.), 1.);
   geometry = vec4(normalize(vNormal) * 0.5 + 0.5, 10. / 255.);
 }
@@ -153,7 +160,7 @@ in vec3 vWorld;
 uniform sampler2D uDepth;
 uniform sampler2D uMedia;
 uniform int uHasMedia;
-uniform float uTime, uEnergy, uBrightness, uTransparency, uExposure;
+uniform float uTime, uEnergy, uBrightness, uTransparency, uExposure, uMix;
 uniform int uPattern;
 uniform vec3 uC0, uC1, uC2;
 out vec4 pixel;
@@ -167,10 +174,10 @@ void main() {
     : wallPattern(uPattern, vUV, uTime, uC0, uC1, uC2, uEnergy) * uBrightness * 0.95;
   // Physical V8T / HOLO blow-through LED pitch louvers (horizontal scan bars + open gaps)
   float louver = 0.72 + 0.28 * smoothstep(0.15, 0.45, abs(fract(vUV.y * 96.) - 0.5));
-  float opacity = (1. - uTransparency) * louver;
+  float opacity = (1. - uTransparency) * louver * uMix;
   float luma = max(col.r, max(col.g, col.b));
   // Transparent LEDs glow brightly where lit and stay near-invisible where dark (true blow-through!)
-  float floorAlpha = uHasMedia == 1 ? 0.04 : 0.14;
+  float floorAlpha = uHasMedia == 1 ? 0.03 : 0.08;
   float alpha = clamp(opacity * (floorAlpha + (1. - floorAlpha) * smoothstep(0.02, 0.42, luma)), 0., 0.94);
   vec3 lit = sqrt(clamp(col * exp2(uExposure) * 0.55, 0., 1.));
   pixel = vec4(lit * alpha, alpha);
@@ -269,6 +276,7 @@ export class WallSurfacesRenderer {
     colors: [number[], number[], number[]],
     energy: number,
     exposure: number,
+    roleMix?: Partial<Record<WallFeedRole, number>>,
     depthTex?: WebGLTexture,
   ) {
     const items = this.meshes.filter((m) => (m.surface.transparency >= 0.05) === transparent);
@@ -289,9 +297,12 @@ export class WallSurfacesRenderer {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
     for (const m of items) {
+      const mix = roleMix?.[m.surface.role] ?? 1;
+      if (transparent && mix <= 0.008) continue;
       const useMedia = this.hasMedia && (m.surface.role === 'program' || m.surface.role === 'fascia');
       pass.int('uHasMedia', useMedia ? 1 : 0);
       pass.float('uBrightness', m.surface.brightness ?? 1.0);
+      pass.float('uMix', mix);
       pass.int('uPattern', PATTERN_ID[m.surface.pattern ?? 'inherit']);
       if (transparent) pass.float('uTransparency', m.surface.transparency);
       gl.bindVertexArray(m.vao);
@@ -311,8 +322,9 @@ export class WallSurfacesRenderer {
     time: number,
     colors: [number[], number[], number[]],
     energy: number,
+    roleMix?: Partial<Record<WallFeedRole, number>>,
   ) {
-    this.drawFiltered(this.opaquePass, false, show, camera, w, h, time, colors, energy, 0);
+    this.drawFiltered(this.opaquePass, false, show, camera, w, h, time, colors, energy, 0, roleMix);
   }
 
   drawTransparent(
@@ -325,8 +337,9 @@ export class WallSurfacesRenderer {
     energy: number,
     exposure: number,
     depthTex: WebGLTexture,
+    roleMix?: Partial<Record<WallFeedRole, number>>,
   ) {
-    this.drawFiltered(this.transparentPass, true, show, camera, w, h, time, colors, energy, exposure, depthTex);
+    this.drawFiltered(this.transparentPass, true, show, camera, w, h, time, colors, energy, exposure, roleMix, depthTex);
   }
 
   destroy() {

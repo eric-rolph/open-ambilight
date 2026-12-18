@@ -5,6 +5,7 @@ import { cueDuration } from './transition';
 import { carryTracking } from './trackingRebuild';
 import { paletteRole, rebuildProgram } from './programming';
 import { fitGenerated, inventory, type Inventory } from './equipment';
+import { directCommercialStage } from './commercialDirection';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
 import { arrangeMap } from './motif';
 import { playerMap } from './playerMap';
@@ -697,6 +698,7 @@ export class Director {
     // overrides the playback grid, without touching the measured source map.
     const clock = map.hits?.length && this.audio.manualTempo ? { ...map, bpm: this.bpm } : map;
     const cues = stageMap(clock, concept, this.direction, this.available, this.show.fixtures);
+    directCommercialStage(cues, clock.moments, this.show, this.direction);
     fitGenerated(cues, this.rig);
     cues.forEach((cue, i) => this.identifyDraft(map.moments[i], cue));
     if (!this.freshWheels) carryTracking(this.show.cues, cues);
@@ -850,6 +852,7 @@ export class Director {
       if (reading) copy.live = reading;
       return copy;
     });
+    directCommercialStage(cues, moments, this.show, this.direction);
     fitGenerated(cues,this.rig);
     if (!this.freshWheels) carryTracking(this.show.cues, cues);
     return { cues: rebuildProgram(this.originalCues, cues), duration };

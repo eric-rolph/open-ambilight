@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { exportBundle, validateBundle } from '../bundleData';
 import { createHeadlineShow } from '../headlineRigs';
+import { directCommercialStage } from '../commercialDirection';
 import { validateShow } from '../model';
 import { nightfallShowcase, showcaseMoments } from '../nightfallShowcase';
+import { resolveCueProjection } from '../projection';
+import { demoMap, builtIn, initialDirection, stageMap } from '../score';
 import { makeLayer } from '../presets';
 import { createPiece } from '../scenic';
 import { createSetItem, emptySet, parseSet, serializeSet } from '../setlist';
@@ -135,11 +138,59 @@ describe('Set Designer Kinetic Hoist & 3D LED Wall Studio helpers', () => {
     expect(show.wallSurfaces?.some((w) => w.shape === 'curved' && w.role === 'fascia')).toBe(true);
     expect(wallSurfacesMarkup(show)).toContain('15 surfaces');
 
-    // 360° orbital ring laser projection + commercial strobe / continuous 360° spin layers
+    // 360° orbital ring laser projection + per-cue laser chapters, LED wall restraint/reveal & 22 hung kinetic movers
     expect(show.projection?.projectors).toHaveLength(12);
     expect(show.projection?.clipIds?.length).toBeGreaterThanOrEqual(4);
+    const hungCount = (show.set ?? [])
+      .filter((p) => p.id === 'showcase-halo' || p.id.startsWith('showcase-pod-'))
+      .reduce((n, p) => n + (p.hung?.length ?? 0), 0);
+    expect(hungCount).toBe(22);
+
+    // Restraint & reveal: Act I Golden Hour & Act IV Piano hold secondary walls & lasers off; Acts II/III/V/VI reveal 4 laser formations
+    expect(show.cues[0].wallMix?.accent).toBe(0);
+    expect(show.cues[0].wallMix?.imag).toBe(0);
+    expect(show.cues[0].projection?.enabled).toBe(false);
+    expect(show.cues[6].projection?.formation).toBe('foh');
+    expect(show.cues[11].projection?.formation).toBe('canopy');
+    expect(show.cues[16].wallMix?.accent).toBe(0);
+    expect(show.cues[16].projection?.enabled).toBe(false);
+    expect(show.cues[22].projection?.formation).toBe('towers');
+    expect(show.cues[27].projection?.formation).toBe('ring');
+    expect(resolveCueProjection(show.projection, show.cues[6].projection)?.projectors[0].z).toBeLessThan(0);
+    expect(resolveCueProjection(show.projection, show.cues[16].projection)).toBeUndefined();
+
     expect(show.cues.some((c) => c.layers.some((l) => !!l.strobe && l.strobe.mode !== 'open'))).toBe(true);
     expect(show.cues.some((c) => c.layers.some((l) => (l.panSpin ?? 0) !== 0))).toBe(true);
     expect(showcaseMoments(show)).toHaveLength(6);
+  });
+
+  it('equips the AI Show Director to choreograph sky twilight, kinetic hoists, wall restraint, and multi-formation lasers', () => {
+    const template = createHeadlineShow('festival_halo_holo');
+    const map = demoMap(120, 128);
+    const cues = stageMap(map, builtIn('prism'), {
+      ...initialDirection,
+      style: 'prism',
+      rule: 'auto',
+      motion: 0.85,
+      contrast: 0.8,
+      accents: 'concert',
+    }, ['center', 'wings', 'truss', 'ambient', 'rim'], template.fixtures);
+    directCommercialStage(cues, map.moments, template, { contrast: 0.8, motion: 0.85 });
+
+    // Intro/breakdown hold walls dark & lasers off; drops reveal walls, rotate laser formations, and choreograph Halo kinetic poses
+    const intro = cues[0];
+    const drop = cues[map.moments.findIndex((m) => m.scene === 'drop')];
+    const breakdown = cues[map.moments.findIndex((m) => m.scene === 'breakdown')];
+    const finale = cues[map.moments.findIndex((m) => m.scene === 'finale')];
+    expect(intro.wallMix?.accent).toBe(0);
+    expect(intro.projection?.enabled).toBe(false);
+    expect(drop.wallMix?.accent).toBeGreaterThan(0.8);
+    expect(drop.projection?.enabled).toBe(true);
+    expect(drop.projection?.formation).toBe('foh');
+    expect(breakdown.wallMix?.accent).toBe(0);
+    expect(breakdown.projection?.enabled).toBe(false);
+    expect(finale.projection?.formation).toBe('ring');
+    expect(finale.kinetic && Object.keys(finale.kinetic).length).toBeGreaterThan(0);
+    expect(drop.notes).toContain('AI Stage Direction');
   });
 });

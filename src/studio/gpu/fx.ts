@@ -1,5 +1,5 @@
-import type { Show } from '../model';
-import { projectionFor, projectionCenter, projectionLimits } from '../projection';
+import { cueAt, type Show } from '../model';
+import { projectionFor, projectionCenter, projectionLimits, resolveCueProjection, type ProjectionDesign } from '../projection';
 import { fxLevel, fxSourcePosition, laserControls, laserPreviewLimit, type EffectClip } from '../fx';
 import type { Camera } from './camera';
 import { attributes, Pass, type Shadows, type Target } from './gl';
@@ -65,15 +65,28 @@ export class FxPlan {
     if (group === 2) return 49; // 24 curved sectors, 24 individual rays and the aperture
     return Math.min(maxQuads, Math.floor(budget[tier] / Math.max(1, this.counts[3])));
   }
+  private projCacheKey = '';
+  private projCacheVal?: ProjectionDesign;
+  private activeProjection(show: Show, time: number): ProjectionDesign | undefined {
+    const cue = show.cues.length ? show.cues[cueAt(show.cues, time)] : undefined;
+    if (!cue?.projection) return show.projection;
+    const key = cue.id + ':' + JSON.stringify(cue.projection) + ':' + (show.projection?.projectors.length ?? 0);
+    if (key !== this.projCacheKey) {
+      this.projCacheKey = key;
+      this.projCacheVal = resolveCueProjection(show.projection, cue.projection);
+    }
+    return this.projCacheVal;
+  }
   populate(show: Show, time: number | undefined, black: boolean) {
     const { effects, venue, master } = show;
     this.counts.fill(0);
     this.artLength = 0;
     if (black || !(master > 0) || !effects?.length || time === undefined || !Number.isFinite(time)) return 0;
+    const effectiveProjection = this.activeProjection(show, time);
     this.demand.fill(0);
     this.seen.fill(0);
     for (const f of effects) {
-      if (fxLevel(f, time) > 0) this.demand[lane(kind[f.kind])] += projectionFor(show.projection, f)?.projectors.length ?? f.count;
+      if (fxLevel(f, time) > 0) this.demand[lane(kind[f.kind])] += projectionFor(effectiveProjection, f)?.projectors.length ?? f.count;
     }
     let total = 0;
     for (const f of effects) {
@@ -84,7 +97,7 @@ export class FxPlan {
       // Thin overloaded families proportionally across the whole plot. In
       // particular, don't lose all the sources on one side of a wide row.
       const demand = this.demand[group];
-      const design = projectionFor(show.projection, f);
+      const design = projectionFor(effectiveProjection, f);
       const sources = design?.projectors.length ?? f.count;
       const end = Math.round((this.seen[group] += sources) * Math.min(1, limits[group] / demand));
       const count = end - this.counts[group];

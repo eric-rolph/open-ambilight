@@ -4,6 +4,7 @@ import type { Frame } from '../engine';
 import { clamp, cueAt, type Show, type Fixture } from '../model';
 import { evaluateKineticSet, hasKineticRig, type KineticEvaluation } from '../kineticRig';
 import { WallSurfacesRenderer } from './wallSurfacesGpu';
+import type { WallFeedRole } from '../wallSurfaces';
 import { hexToRgb } from '../../engine/math';
 import { isLamp, axes, lens } from '../heads';
 import { beamEnvelope, fixtureGate, writeFramePlanes, extraTransmission } from '../optics';
@@ -536,8 +537,21 @@ export class Renderer {
     const hasSurfaces = !black && !!liveShow.wallSurfaces?.length;
     let wallColors: [number[], number[], number[]] = [[0.18, 0.45, 1], [0.65, 0.25, 1], [1, 0.42, 0.72]];
     let wallEnergy = 0.6;
+    let wallRoleMix: Partial<Record<WallFeedRole, number>> | undefined;
     if (hasSurfaces) {
-      const activeCue = liveShow.cues[cueAt(liveShow.cues, airTime)];
+      const cueIdx = cueAt(liveShow.cues, airTime);
+      const activeCue = liveShow.cues[cueIdx];
+      const prevCue = cueIdx > 0 ? liveShow.cues[cueIdx - 1] : undefined;
+      if (activeCue?.wallMix || prevCue?.wallMix) {
+        const fadeMix = activeCue && activeCue.fade > 0 ? clamp((airTime - activeCue.time) / activeCue.fade) : 1;
+        const roles: WallFeedRole[] = ['program', 'imag', 'fascia', 'accent', 'ambient'];
+        wallRoleMix = {};
+        for (const role of roles) {
+          const toVal = activeCue?.wallMix?.[role] ?? 1;
+          const fromVal = prevCue?.wallMix?.[role] ?? 1;
+          wallRoleMix[role] = prevCue ? fromVal + (toVal - fromVal) * fadeMix : toVal;
+        }
+      }
       const picked: string[] = [];
       if (activeCue) {
         for (const layer of activeCue.layers) {
@@ -563,7 +577,7 @@ export class Renderer {
       wallEnergy = avgFixture < 0.002 ? 0.04 : clamp(avgFixture * 2.6 + 0.34, 0.34, 1);
       (this.wallSurfaces ??= new WallSurfacesRenderer(gl)).prepare(liveShow, kinetic);
       this.wallSurfaces.uploadMedia(wallMedia);
-      this.wallSurfaces.drawOpaque(liveShow, c, w, h, airTime, wallColors, wallEnergy);
+      this.wallSurfaces.drawOpaque(liveShow, c, w, h, airTime, wallColors, wallEnergy, wallRoleMix);
     }
     if (!black && surface) surface(gl, c, w, h);
     gl.disable(gl.DEPTH_TEST);
@@ -657,7 +671,7 @@ export class Renderer {
     gl.uniform3f(resolve.u('uSpillRight'), rr * spill, rg * spill, rb * spill);
     resolve.draw();
     if (hasSurfaces) {
-      this.wallSurfaces!.drawTransparent(liveShow, c, w, h, airTime, wallColors, wallEnergy, settings.exposure, gb.textures[2]);
+      this.wallSurfaces!.drawTransparent(liveShow, c, w, h, airTime, wallColors, wallEnergy, settings.exposure, gb.textures[2], wallRoleMix);
     }
     fx?.draw(true, show, c, gb, this.noise, tier, 0.5 * 2 ** (settings.exposure * 0.5), mist, ambient, this.shadows);
     if (settings.bloom && !black) {

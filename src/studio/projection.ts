@@ -20,6 +20,40 @@ export type ProjectionDesign = {
 };
 export type Formation = 'line' | 'arc' | 'wings' | 'ring' | 'foh' | 'towers' | 'floor' | 'canopy';
 export type Motif = 'diamond' | 'wave' | 'star' | 'hexagon' | 'tunnelRing' | 'curtain' | 'grid';
+export interface CueProjection {
+  formation?: Formation;
+  motif?: Motif;
+  count?: number;
+  depth?: number;
+  radius?: number;
+  beats?: number;
+  enabled?: boolean;
+}
+const VALID_FORMATIONS = new Set<string>(['line', 'arc', 'wings', 'ring', 'foh', 'towers', 'floor', 'canopy']);
+const VALID_MOTIFS = new Set<string>(['diamond', 'wave', 'star', 'hexagon', 'tunnelRing', 'curtain', 'grid']);
+export function validateCueProjection(p: unknown): asserts p is CueProjection {
+  if (!p || typeof p !== 'object' || Array.isArray(p) || Object.getPrototypeOf(p) !== Object.prototype) {
+    throw Error('Choose a valid per-cue laser projection override.');
+  }
+  const r = p as Record<string, unknown>;
+  if (!keys(r, ['formation', 'motif', 'count', 'depth', 'radius', 'beats', 'enabled'])) {
+    throw Error('Unexpected per-cue projection field.');
+  }
+  if (r.formation !== undefined && (typeof r.formation !== 'string' || !VALID_FORMATIONS.has(r.formation)))
+    throw Error('Choose a valid laser formation.');
+  if (r.motif !== undefined && (typeof r.motif !== 'string' || !VALID_MOTIFS.has(r.motif)))
+    throw Error('Choose a valid laser motif.');
+  if (r.count !== undefined && (typeof r.count !== 'number' || !Number.isInteger(r.count) || r.count < 1 || r.count > projectionLimits.sources))
+    throw Error('Set per-cue laser projector count between 1 and 32.');
+  if (r.depth !== undefined && (typeof r.depth !== 'number' || !valid(r.depth, -1, 1)))
+    throw Error('Set per-cue laser depth between -1 and 1.');
+  if (r.radius !== undefined && (typeof r.radius !== 'number' || !valid(r.radius, 0.01, 0.5)))
+    throw Error('Set per-cue laser radius between 0.01 and 0.5.');
+  if (r.beats !== undefined && (typeof r.beats !== 'number' || !valid(r.beats, 1, 128)))
+    throw Error('Set per-cue laser period between 1 and 128 beats.');
+  if (r.enabled !== undefined && typeof r.enabled !== 'boolean')
+    throw Error('Set per-cue laser enabled flag to true or false.');
+}
 export const projectionLimits = { sources: 32, zones: 24, points: 24 };
 const valid = (v: number, lo = 0, hi = 1) => Number.isFinite(v) && v >= lo && v <= hi;
 const label = (v: string) => typeof v === 'string' && v.trim() && v.length <= 128 && !/[\x00-\x1f]/.test(v);
@@ -76,6 +110,37 @@ export function validateProjection(d: ProjectionDesign) {
 
 export function projectionFor(d: ProjectionDesign | undefined, c: EffectClip) {
   return d && c.kind === 'laser' && (!d.clipIds.length || d.clipIds.includes(c.id)) ? d : undefined;
+}
+/** Resolve the effective 3D laser projection design at a cue's override (if any). */
+export function resolveCueProjection(
+  base: ProjectionDesign | undefined,
+  override: CueProjection | undefined,
+): ProjectionDesign | undefined {
+  if (!override) return base;
+  if (override.enabled === false) return undefined;
+  const count = override.count ?? base?.projectors.length ?? 8;
+  const projectors = override.formation
+    ? makeFormation(override.formation, count)
+    : base?.projectors ?? makeFormation('ring', count);
+  const motif = override.motif ? makeMotif(override.motif) : undefined;
+  return {
+    projectors,
+    zones: base?.zones ?? [
+      { kind: 'audience', name: 'Audience', x: 0.04, y: 0.68, z: -1, w: 0.92, h: 0.32, d: 0.96 },
+    ],
+    clipIds: base?.clipIds ?? [],
+    art: motif?.art ?? base?.art ?? makeMotif('hexagon').art,
+    closed: motif?.closed ?? base?.closed ?? true,
+    path: base?.path ?? [
+      { x: 0.32, y: 0.32 },
+      { x: 0.5, y: 0.19 },
+      { x: 0.68, y: 0.32 },
+      { x: 0.5, y: 0.48 },
+    ],
+    depth: override.depth ?? base?.depth ?? 0.12,
+    radius: override.radius ?? base?.radius ?? 0.24,
+    beats: override.beats ?? base?.beats ?? 16,
+  };
 }
 export function makeFormation(form: Formation, n: number): Projector[] {
   return Array.from({ length: n }, (_, i) => {

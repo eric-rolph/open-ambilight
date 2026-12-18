@@ -19,7 +19,7 @@ export const layerKeys = [
 export const arcKeys = ['arc.level','arc.motion','arc.width','arc.palette','arc.shape','arc.locked'] as const;
 export const cueKeys = [
   'name', 'notes', 'time', 'fade', 'focus', 'transition', 'trigger', 'marks', 'balance', 'pixels',
-  'pixelTracks', 'videoCall', 'callNumber', 'recipes', 'assert', 'kinetic', 'twilight', 'layers', ...arcKeys,
+  'pixelTracks', 'videoCall', 'callNumber', 'recipes', 'assert', 'kinetic', 'twilight', 'wallMix', 'projection', 'layers', ...arcKeys,
 ] as const;
 
 type Item = Pick<Cue, 'program'>;

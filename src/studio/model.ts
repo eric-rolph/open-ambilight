@@ -18,7 +18,7 @@ import { validateDesk, type Desk, type Recipe } from './recipeDesk';
 import { protectRecipeClocks, remapDesk } from './deskRig';
 import { validateTracking, rowAttributes, type TrackingRow } from './tracking';
 import { validateAssertion, type Assertion } from './playbackRules';
-import { validateProjection, type ProjectionDesign } from './projection';
+import { validateProjection, validateCueProjection, type ProjectionDesign, type CueProjection } from './projection';
 import { validateRecords, type AudienceRecords } from './audienceRecords';
 import { trimFixtureTiming } from './fixtureTimingRefs';
 import { validateExecutors, scaleTake, remapTake, type Executor, type TakeEvent } from './executors';
@@ -31,7 +31,7 @@ import { validateLyrics, scaleLyrics, type LyricLine } from './lyrics';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
 import { type SetPiece, validateSet } from './scenic';
 import { validateCueKinetic, type KineticPose } from './kineticRig';
-import { validateWallSurfaces, type WallSurface } from './wallSurfaces';
+import { validateWallSurfaces, validateWallMix, type WallSurface, type WallSurfaceMix } from './wallSurfaces';
 import { housePaths } from './aerial';
 import { validateClock, scaleClock, type ClockSettings } from './syncClock';
 import { scaledPickup } from './songTiming';
@@ -303,6 +303,10 @@ export interface Cue {
   kinetic?: Record<string, KineticPose>;
   /** Optional per-cue outdoor sky twilight override (0 = pitch night, 1 = golden hour). */
   twilight?: number;
+  /** Optional per-cue LED wall role brightness/reveal mix (0 = powered-down cabinet / invisible scrim, 1 = full). */
+  wallMix?: WallSurfaceMix;
+  /** Optional per-cue 3D laser projection formation/motif override. */
+  projection?: CueProjection;
   id: string;
   name: string;
   time: number;
@@ -570,6 +574,8 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.kinetic !== undefined) validateCueKinetic(c.kinetic, pieceIds);
     if (c.twilight !== undefined && !numberIn(c.twilight, 0, 1))
       throw Error('Set cue sky twilight from 0 to 1 on cue ' + (i + 1) + '.');
+    if (c.wallMix !== undefined) validateWallMix(c.wallMix);
+    if (c.projection !== undefined) validateCueProjection(c.projection);
     if (
       c.phraseFamily !== undefined &&
       (!Number.isSafeInteger(c.phraseFamily) || c.phraseFamily < 0 || c.phraseFamily > 65535)

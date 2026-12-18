@@ -40,7 +40,7 @@ import nightfallShots from '../../scripts/nightfall-extended.cameras.json';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
 import { isVenueStudy } from './venueStudies';
-import { isHeadlineRig } from './headlineRigs';
+import { headlineTemplates, isHeadlineRig } from './headlineRigs';
 import { housePanel } from './housePanel';
 import { houseFromQuery, houseLabel, seatAt } from './redBowl';
 import { harmony, type Rule } from './harmony';
@@ -368,8 +368,7 @@ function boot(study = false) {
         loaded.cues.length === 32 &&
         loaded.name === 'Nightfall' &&
         showcaseMoments(loaded).length === 6 &&
-        !loaded.wallSurfaces?.length &&
-        !loaded.set?.some((p) => p.id === 'showcase-halo') &&
+        (!loaded.wallSurfaces?.length || !loaded.cues[0]?.wallMix || !loaded.cues[6]?.projection) &&
         !loaded.cues.some((c) => hasOperatorEdit(c.program) || c.layers.some((l) => hasOperatorEdit(l.program)));
       if (uneditedLegacyShowcase) {
         return mixes.showcase.create();
@@ -520,6 +519,68 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const cameraAvailable = () => graphics.canEditWall() && s.fixtures.length === 400 &&
   audio.recordingHash === recordingHash && mode === 'design' && !deskInput.active;
 let concertCamera = false;
+let showDirectorCaption = true;
+let lastCaptionKey = '';
+const directorCaptionEl = document.createElement('div');
+directorCaptionEl.id = 'director-caption';
+directorCaptionEl.setAttribute('aria-live', 'polite');
+directorCaptionEl.hidden = true;
+byId('stage').append(directorCaptionEl);
+
+function cueStoryText(c: Cue): { title: string; body: string } | undefined {
+  const raw = c.notes?.trim();
+  if (!raw) return undefined;
+  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+  const actLine = lines.find((l) => /^(Act [IVX]+|Coda)\s*·/.test(l));
+  if (actLine) {
+    const [head, ...rest] = actLine.split('—');
+    return { title: head.trim(), body: rest.join('—').trim() };
+  }
+  const aiLine = lines.find((l) => l.startsWith('AI Stage Direction'));
+  if (aiLine) {
+    return { title: c.name, body: lines[0] + ' · ' + aiLine.replace(/^AI Stage Direction\s*·\s*/, '') };
+  }
+  return undefined;
+}
+
+function syncDirectorCaption(c: Cue | undefined) {
+  const eligible =
+    showDirectorCaption &&
+    scene.view === 'stage' &&
+    !deskInput.active &&
+    !blackout &&
+    !comparison &&
+    !!c;
+  const story = eligible && c ? cueStoryText(c) : undefined;
+  if (!story || !c) {
+    if (lastCaptionKey !== '') {
+      lastCaptionKey = '';
+      directorCaptionEl.hidden = true;
+    }
+    return;
+  }
+  const tags: string[] = [];
+  if (c.twilight !== undefined && c.twilight >= 0.45) tags.push(`Golden hour ${Math.round(c.twilight * 100)}%`);
+  else if (c.twilight !== undefined && c.twilight >= 0.1) tags.push('Canyon twilight');
+  const darkWalls = c.wallMix && (c.wallMix.accent ?? 1) <= 0.02 && (c.wallMix.imag ?? 1) <= 0.02;
+  if (darkWalls) tags.push('Negative space');
+  else if (c.wallMix && (c.wallMix.program ?? 0) >= 0.7) tags.push('V8T blow-through');
+  if (c.projection?.enabled && c.projection.formation) {
+    tags.push(`${c.projection.formation.toUpperCase()} ${c.projection.motif ?? 'laser'} lasers`);
+  }
+  if (c.kinetic && Object.keys(c.kinetic).length) {
+    const haloLift = c.kinetic['showcase-halo']?.liftY ?? 0;
+    tags.push(haloLift <= -3 ? 'Lowered Halo canopy' : 'Kinetic hoists');
+  }
+  if (c.layers.some((l) => l.enabled && (l.panSpin ?? 0) !== 0)) tags.push('360° beam spin');
+  else if (c.layers.some((l) => l.enabled && l.strobe && l.strobe.mode !== 'open')) tags.push('Sync strobes');
+
+  const key = `${c.id}|${story.title}|${story.body}|${tags.join(',')}`;
+  if (key === lastCaptionKey) return;
+  lastCaptionKey = key;
+  directorCaptionEl.innerHTML = `<div class="dc-row"><span class="dc-eyebrow">${icon('Sparkles', 11)}AI</span><b class="dc-title">${esc(story.title)}</b>${story.body ? `<span class="dc-sep">·</span><span class="dc-body">${esc(story.body)}</span>` : ''}<div class="dc-tags">${tags.slice(0, 2).map((tag) => `<i>${esc(tag)}</i>`).join('')}</div><button type="button" class="dc-close" data-act="toggleCaption" title="Hide direction notes" aria-label="Hide direction notes">×</button></div>`;
+  directorCaptionEl.hidden = false;
+}
 const seats = housePanel({
   root, time: () => trackTime(), refresh:stageViews,
   current: () => scene.house && {...scene.house,offset:{yaw:scene.yaw,elevation:scene.elevation,zoom:scene.zoom}},
@@ -967,6 +1028,7 @@ function stageViews() {
     <div class="row tools">${deskInput.active ? '' : btn('fx', 'Waves', 'FX', 'Effects timeline (E)', 'fx-launch') + btn('buildSet', 'PencilRuler', 'Set', 'Set designer', 'fx-launch') + btn('packages', 'FolderOpen', '', 'Production exchange')}${scene.view === 'stage' ? btn('fog', 'Wind', '', 'Toggle haze', scene.fog ? 'active' : '') + btn('resetCamera', 'Scan', '', 'Reset camera') : ''}${deskInput.active ? '' : btn('expand', 'Expand', '', 'Expand stage (F)')}</div>`;
   byId('camera').innerHTML =
     `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', cameraName, 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}
+    ${scene.view === 'stage' && cameraAvailable() ? btn('toggleCinema', 'Clapperboard', 'Cinema', 'Toggle choreographed concert camera', concertCamera ? 'active' : '') : ''}
     ${hasSeats ? btn('seats','Eye','Seats','Red Rocks audience views',seats.active?'active':'',`aria-expanded="${seats.active}" aria-controls="house-view"`) : ''}</div>
     ${audio.streaming ? '<button type="button" popovertarget="concert-player">SoundCloud</button>' : ''}
     ${offerFullSong() || highlights || olderHome ? `<div class="show-transport">
@@ -4479,7 +4541,10 @@ async function act(action: string, reviewed?: Director) {
       if (!canPreviewSong()) return;
       const moments = showcaseMoments(s);
       if (!moments.length) return;
-      open('Nightfall · Showcase', `<p>Choose a scene to hear the lead-in, or inspect its first beat paused. Includes flashing lights.</p>
+      const rigs = (Object.entries(headlineTemplates) as [keyof typeof headlineTemplates, string][])
+        .map(([id, label]) => btn('headline:' + id, 'Sparkles', label, 'Open ' + label, 'box'))
+        .join('');
+      open('Nightfall · Showcase', `<p>Six emotional chapters combining sky twilight, kinetic trusses, transparent V8T/HOLO walls &amp; 4 laser formations. Choose a chapter to hear its lead-in, or inspect paused. Includes flashing lights.</p>
         <div class="show-highlights">${moments.map(m => `<div style="--start:${m.from};--end:${m.to}">
           <button type="button" data-act="hearMoment:${m.number}" aria-label="Play ${esc(m.cue.name)} with sound">
             ${icon('Play',14)}<span>${esc(m.cue.name)}<small>${m.description}</small></span>
@@ -4487,7 +4552,8 @@ async function act(action: string, reviewed?: Director) {
           </button>
           ${btn('inspectMoment:'+m.number,null,'Inspect','Inspect '+m.cue.name+' paused','box')}
         </div>`).join('')}</div>
-        ${btn('hearMoment:0','Volume2','Play full song','Play the full song from the start','primary')}`);
+        ${btn('hearMoment:0','Volume2','Play full song with Cinema camera','Play the full song from the start with choreographed camera','primary')}
+        <div class="sh-rigs"><small>Explore 5 Commercial Headline Stage Philosophies</small><div class="choices">${rigs}</div></div>`);
       return;
     }
     case 'fullSong':
@@ -4502,10 +4568,18 @@ async function act(action: string, reviewed?: Director) {
       const time = a === 'inspectMoment' ? moment!.inspect : moment?.lead ?? 0;
       if (a === 'inspectMoment') {
         audio.pause();
+        concertCamera = false;
         playAt(time);
-      } else if (!await audio.playRecordingAt(time / s.duration * audio.duration,
-        () => project === s && canPreviewSong() && (a === 'fullSong' ? !dialog.open :
-          (dialog.open && !!dialog.querySelector('.show-highlights'))))) return;
+      } else {
+        if (!await audio.playRecordingAt(time / s.duration * audio.duration,
+          () => project === s && canPreviewSong() && (a === 'fullSong' ? !dialog.open :
+            (dialog.open && !!dialog.querySelector('.show-highlights'))))) return;
+        if (!reducedMotion.matches && cameraAvailable()) {
+          seats.hide();
+          scene.reset();
+          concertCamera = true;
+        }
+      }
       if (dialog.open) dialog.close();
       follow = true;
       previous = undefined;
@@ -4783,6 +4857,19 @@ async function act(action: string, reviewed?: Director) {
         'Stage camera',
         `<div class="choices">${s.venue.backdrop==='rock' && !deskInput.active ? btn('seats:open','Eye','Choose a seat','Red Rocks audience views','box'):''}${cameraAvailable() ? btn('concertCamera', 'Clapperboard', 'Concert camera', 'Follow the Nightfall camera sequence', 'box') : ''}${cameraAngles.map(({ name: label }, j) => btn('angle:' + j, 'Orbit', label, label, 'box')).join('')}</div>`,
       );
+    case 'toggleCinema':
+      if (!cameraAvailable()) return;
+      seats.hide();
+      scene.reset();
+      concertCamera = !concertCamera;
+      if (!concertCamera) Object.assign(scene, cameraAngles[0]);
+      stageViews();
+      return;
+    case 'toggleCaption':
+      showDirectorCaption = !showDirectorCaption;
+      lastCaptionKey = '';
+      syncDirectorCaption(cue());
+      return;
     case 'concertCamera':
       if (!cameraAvailable()) return;
       seats.hide();
@@ -5738,6 +5825,7 @@ function tick(now: number) {
       } finally {
         demoWall.detach();
       }
+      syncDirectorCaption(target);
       rendered(now);
     }
     if (mode === 'design' && !selected && active()?.choreography) {

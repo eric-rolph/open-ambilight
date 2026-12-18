@@ -31,6 +31,21 @@ export const wallRoles = {
 
 export type WallFeedRole = keyof typeof wallRoles;
 
+/** Per-cue brightness / reveal mix (0..1) keyed by LED surface feed role. */
+export type WallSurfaceMix = Partial<Record<WallFeedRole, number>>;
+
+export function validateWallMix(m: unknown): asserts m is WallSurfaceMix {
+  if (!m || typeof m !== 'object' || Array.isArray(m) || Object.getPrototypeOf(m) !== Object.prototype) {
+    throw Error('Expected a LED wall mix map keyed by surface role.');
+  }
+  for (const [k, v] of Object.entries(m as Record<string, unknown>)) {
+    if (!Object.hasOwn(wallRoles, k)) throw Error(`Unknown LED wall mix role "${k}".`);
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) {
+      throw Error(`Set LED wall mix for "${k}" between 0 and 1.`);
+    }
+  }
+}
+
 export const wallSurfacePatterns = {
   inherit: 'Follow cue colors',
   prism: 'Spectral prism',
