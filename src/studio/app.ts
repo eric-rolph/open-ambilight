@@ -327,12 +327,12 @@ const saveName = nightfallExample ? demoSlot(mix ?? 'nightfall') +
   : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
   exampleType, options.has('reopen') || location.hash === '#director',
-  // Earlier homepage Nightfall demos lacked the Phase 3 commercial showcase
-  // (per-cue sky arc, kinetic movers, wall restraint/reveal & 4 laser chapters).
-  // Preserve any prior workspace cleanly under "Resume saved show".
+  // Earlier homepage Nightfall demos lacked the clean 4-pod zero-collision
+  // commercial showcase. Preserve prior workspaces under "Resume saved show".
   saved => saved.beatSha256 === recordingHash && saved.fixtures.length === 400 &&
     saved.cues.some(c => c.id === 'night-q1') &&
-    (!showcaseMoments(saved).length || !saved.cues[0]?.wallMix || !saved.cues[6]?.projection),
+    (!showcaseMoments(saved).length || !saved.cues[0]?.wallMix || !saved.cues[6]?.projection ||
+      !!saved.set?.some(p => p.id === 'showcase-halo')),
 );
 const projectKey = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
@@ -370,7 +370,8 @@ function boot(study = false) {
         loaded.fixtures.length === 400 &&
         loaded.cues.length === 32 &&
         loaded.name === 'Nightfall' &&
-        (!loaded.wallSurfaces?.length || !loaded.cues[0]?.wallMix || !loaded.cues[6]?.projection) &&
+        (!loaded.wallSurfaces?.length || !loaded.cues[0]?.wallMix || !loaded.cues[6]?.projection ||
+          !!loaded.set?.some((p) => p.id === 'showcase-halo')) &&
         !loaded.cues.some((c) => hasOperatorEdit(c.program) || c.layers.some((l) => hasOperatorEdit(l.program)));
       if (uneditedLegacyShowcase) {
         try { localStorage.removeItem(projectKey); } catch { /* Ignore read-only storage. */ }
@@ -572,8 +573,8 @@ function syncDirectorCaption(c: Cue | undefined) {
     tags.push(`${c.projection.formation.toUpperCase()} ${c.projection.motif ?? 'laser'} lasers`);
   }
   if (c.kinetic && Object.keys(c.kinetic).length) {
-    const haloLift = c.kinetic['showcase-halo']?.liftY ?? 0;
-    tags.push(haloLift <= -3 ? 'Lowered Halo canopy' : 'Kinetic hoists');
+    const deepest = Math.min(...Object.values(c.kinetic).map((p) => p.liftY ?? 0));
+    tags.push(deepest <= -2.8 ? 'Lowered kinetic canopy' : 'Kinetic hoists');
   }
   if (c.layers.some((l) => l.enabled && (l.panSpin ?? 0) !== 0)) tags.push('360° beam spin');
   else if (c.layers.some((l) => l.enabled && l.strobe && l.strobe.mode !== 'open')) tags.push('Sync strobes');
@@ -4571,7 +4572,10 @@ async function act(action: string, reviewed?: Director) {
       const time = a === 'inspectMoment' ? moment!.inspect : moment?.lead ?? 0;
       if (a === 'inspectMoment') {
         audio.pause();
-        concertCamera = false;
+        if (concertCamera) {
+          concertCamera = false;
+          Object.assign(scene, cameraAngles[0]);
+        }
         playAt(time);
       } else {
         if (!await audio.playRecordingAt(time / s.duration * audio.duration,

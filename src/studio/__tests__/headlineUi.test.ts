@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { exportBundle, validateBundle } from '../bundleData';
 import { createHeadlineShow } from '../headlineRigs';
 import { directCommercialStage } from '../commercialDirection';
+import { evaluateKineticSet } from '../kineticRig';
 import { validateShow } from '../model';
 import { nightfallShowcase, showcaseMoments } from '../nightfallShowcase';
 import { resolveCueProjection } from '../projection';
@@ -121,30 +122,60 @@ describe('Set Designer Kinetic Hoist & 3D LED Wall Studio helpers', () => {
     expect(show.cues[6].twilight).toBeLessThan(0.1);
     expect(show.cues.every((c) => typeof c.twilight === 'number')).toBe(true);
 
-    // Commercial scenic & motorized kinetic rig + 32-cue hoist choreography
-    expect(show.set?.some((p) => p.kind === 'ringTruss' && p.kinetic?.motion === 'orbit')).toBe(true);
-    expect(show.set?.some((p) => p.kind === 'arcTruss' && p.kinetic?.motion === 'breathe')).toBe(true);
+    // Commercial scenic & 4-pod kinetic rig with verified zero collisions (Halo Ring lives in Festival · Halo + HOLO)
+    expect(show.set?.some((p) => p.id === 'showcase-halo')).toBe(false);
     expect(show.set?.filter((p) => p.id.startsWith('showcase-pod-') && p.kinetic?.motion === 'wave')).toHaveLength(4);
     expect(show.set?.filter((p) => p.kind === 'ladder')).toHaveLength(2);
     expect(show.set?.some((p) => p.kind === 'polyFrame')).toBe(true);
-    expect(show.cues.every((c) => !!c.kinetic?.['showcase-halo'])).toBe(true);
+    expect(show.cues.every((c) => !!c.kinetic?.['showcase-pod-1'])).toBe(true);
 
-    // Multi-surface & transparent blow-through LED walls (V8T scrim, HOLO portal, kinetic pods, diamonds, IMAGs, curved fascia)
-    expect(show.wallSurfaces).toHaveLength(15);
+    // Multi-surface & transparent blow-through LED walls (V8T scrim, 4 bolted kinetic monolith faces, 6 diamonds, 2 IMAGs, curved fascia)
+    expect(show.wallSurfaces).toHaveLength(14);
     expect(show.wallSurfaces?.some((w) => w.id === 'showcase-wall-v8t' && w.transparency >= 0.5)).toBe(true);
-    expect(show.wallSurfaces?.some((w) => w.id === 'showcase-wall-holo' && w.parentPieceId === 'showcase-halo' && w.transparency >= 0.7)).toBe(true);
+    expect(show.wallSurfaces?.filter((w) => w.parentPieceId?.startsWith('showcase-pod-'))).toHaveLength(4);
     expect(show.wallSurfaces?.filter((w) => w.shape === 'diamond')).toHaveLength(6);
     expect(show.wallSurfaces?.filter((w) => w.role === 'imag')).toHaveLength(2);
     expect(show.wallSurfaces?.some((w) => w.shape === 'curved' && w.role === 'fascia')).toBe(true);
-    expect(wallSurfacesMarkup(show)).toContain('15 surfaces');
+    expect(wallSurfacesMarkup(show)).toContain('14 surfaces');
 
-    // 360° orbital ring laser projection + per-cue laser chapters, LED wall restraint/reveal & 22 hung kinetic movers
+    // 360° orbital ring laser projection + per-cue laser chapters, LED wall restraint/reveal & 16 bolted kinetic movers
     expect(show.projection?.projectors).toHaveLength(12);
     expect(show.projection?.clipIds?.length).toBeGreaterThanOrEqual(4);
-    const hungCount = (show.set ?? [])
-      .filter((p) => p.id === 'showcase-halo' || p.id.startsWith('showcase-pod-'))
-      .reduce((n, p) => n + (p.hung?.length ?? 0), 0);
-    expect(hungCount).toBe(22);
+    const pods = (show.set ?? []).filter((p) => p.id.startsWith('showcase-pod-'));
+    const hungCount = pods.reduce((n, p) => n + (p.hung?.length ?? 0), 0);
+    expect(hungCount).toBe(16);
+
+    // 3D Collision & Rigging Integrity Audit across ALL 32 cues:
+    // - Zero pod-to-pod overlaps, > 4m clearance ahead of V8T/portal, below ceiling, above deck
+    // - Every bolted moving head stays rigidly attached beneath its pod truss
+    const portal = show.set!.find((p) => p.id === 'showcase-portal')!;
+    const v8t = show.wallSurfaces!.find((w) => w.id === 'showcase-wall-v8t')!;
+    for (const cue of show.cues) {
+      const ev = evaluateKineticSet(show, cue.time + 0.5, cue, undefined, 1);
+      const livePods = ev.set.filter((p) => p.id.startsWith('showcase-pod-'));
+      const liveById = new Map(ev.fixtures.map((f) => [f.id, f]));
+      for (let a = 0; a < livePods.length; a++) {
+        const pa = livePods[a];
+        expect(pa.y).toBeGreaterThan(8);
+        expect(pa.y).toBeLessThan(show.venue.height - 1.2);
+        expect(pa.z).toBeLessThan(v8t.z - 5);
+        expect(pa.z).toBeLessThan(portal.z - 6);
+        for (let b = a + 1; b < livePods.length; b++) {
+          const pb = livePods[b];
+          const sepX = Math.abs(pa.x - pb.x) - (pa.width + pb.width) * 0.5;
+          const sepZ = Math.abs(pa.z - pb.z) - 1.5;
+          expect(Math.max(sepX, sepZ)).toBeGreaterThan(1.5);
+        }
+        // Verify hung moving heads stay physically bolted to their truss pod
+        for (const fid of pa.hung ?? []) {
+          const fx = liveById.get(fid)!;
+          const fxX = fx.x * show.venue.width;
+          const fxY = (1 - fx.y) * show.venue.height;
+          const fxZ = fx.depth * show.venue.depth;
+          expect(Math.hypot(fxX - pa.x, fxY - pa.y, fxZ - pa.z)).toBeLessThan(pa.width * 0.6);
+        }
+      }
+    }
 
     // Restraint & reveal: Act I Golden Hour & Act IV Piano hold secondary walls & lasers off; Acts II/III/V/VI reveal 4 laser formations
     expect(show.cues[0].wallMix?.accent).toBe(0);

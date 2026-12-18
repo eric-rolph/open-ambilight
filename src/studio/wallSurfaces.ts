@@ -161,23 +161,53 @@ export function tessellateWallSurface(
   surface: WallSurface,
   venue: Venue,
   delta?: Required<KineticPose>,
+  parentOrigin?: [number, number, number],
 ): SurfaceVertexData {
   const verts: number[] = [];
   const indices: number[] = [];
-  const cx = surface.x + (delta?.slideX ?? 0);
-  const cy = surface.y + (delta?.liftY ?? 0);
-  const cz = surface.z + (delta?.slideZ ?? 0);
-  const yaw = (surface.yaw ?? 0) + (delta?.yaw ?? 0);
-  const pitch = (surface.pitch ?? 0) + (delta?.pitch ?? 0);
-  const roll = (surface.roll ?? 0) + (delta?.roll ?? 0);
+  const baseYaw = surface.yaw ?? 0;
+  const basePitch = surface.pitch ?? 0;
+  const baseRoll = surface.roll ?? 0;
+  const dYaw = delta?.yaw ?? 0;
+  const dPitch = delta?.pitch ?? 0;
+  const dRoll = delta?.roll ?? 0;
+  const dX = delta?.slideX ?? 0;
+  const dY = delta?.liftY ?? 0;
+  const dZ = delta?.slideZ ?? 0;
   const w = surface.width, h = surface.height, d = surface.depth;
 
   const push = (lx: number, ly: number, lz: number, nx: number, ny: number, nz: number, u: number, v: number) => {
-    const [rx, ry, rz] = rotateLocal(lx, ly, lz, yaw, pitch, roll);
-    const [rnx, rny, rnz] = rotateLocal(nx, ny, nz, yaw, pitch, roll);
+    // 1. Apply the surface's own local orientation
+    let [rx, ry, rz] = rotateLocal(lx, ly, lz, baseYaw, basePitch, baseRoll);
+    let [rnx, rny, rnz] = rotateLocal(nx, ny, nz, baseYaw, basePitch, baseRoll);
+    let wx: number, wy: number, wz: number;
+    if (parentOrigin && delta) {
+      // 2. Rigidly orbit around the parent kinetic SetPiece pivot so attached LED faces stay bolted to moving steel
+      const [px, py, pz] = parentOrigin;
+      const [ox, oy, oz] = rotateLocal(
+        surface.x - px + rx,
+        surface.y - py + ry,
+        surface.z - pz + rz,
+        dYaw,
+        dPitch,
+        dRoll,
+      );
+      [rnx, rny, rnz] = rotateLocal(rnx, rny, rnz, dYaw, dPitch, dRoll);
+      wx = px + dX + ox;
+      wy = py + dY + oy;
+      wz = pz + dZ + oz;
+    } else {
+      if (delta) {
+        [rx, ry, rz] = rotateLocal(rx, ry, rz, dYaw, dPitch, dRoll);
+        [rnx, rny, rnz] = rotateLocal(rnx, rny, rnz, dYaw, dPitch, dRoll);
+      }
+      wx = surface.x + dX + rx;
+      wy = surface.y + dY + ry;
+      wz = surface.z + dZ + rz;
+    }
     const idx = verts.length / 8;
     // Convert elevation-up Y to WebGL camera-down Y (venue.height - y)
-    verts.push(cx + rx, venue.height - (cy + ry), cz + rz, rnx, -rny, rnz, u, v);
+    verts.push(wx, venue.height - wy, wz, rnx, -rny, rnz, u, v);
     return idx;
   };
 

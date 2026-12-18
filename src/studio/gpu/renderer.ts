@@ -161,6 +161,7 @@ export class Renderer {
   private count = 0;
   private shadows: Shadows = { casters: new Float32Array(0), oriented: new Float32Array(0) };
   private lamps: Fixture[] = [];
+  private ordinaryIds = new Set<string>();
   private splitters = new Map<string, NonNullable<ReturnType<typeof prismOptics>>>();
   private slopes = new Float64Array(40);
   private facet = emptyBasis();
@@ -218,6 +219,7 @@ export class Renderer {
     }
     for (const batch of this.beams) batch.prepare(this.capacity);
     const ordinary=this.bodies.prepare(fixtures);
+    this.ordinaryIds = new Set(ordinary.map((f) => f.id));
     this.emitters.prepare(ordinary, coords, matrixPixels);
     const strips = new SheetPlan(ordinary, coords);
     if (!strips.rows.length) {
@@ -533,7 +535,8 @@ export class Renderer {
     }
     this.bodies.draw(c,liveShow,w,h);
     this.fixtures.use().camera(c, v, w, h);
-    this.emitters.draw(liveShow, frame, this.fixtures.program, black, kineticActive ? activeLamps : undefined);
+    const emitterLamps = kineticActive ? activeLamps.filter((f) => this.ordinaryIds.has(f.id)) : undefined;
+    this.emitters.draw(liveShow, frame, this.fixtures.program, black, emitterLamps);
     const hasSurfaces = !black && !!liveShow.wallSurfaces?.length;
     let wallColors: [number[], number[], number[]] = [[0.18, 0.45, 1], [0.65, 0.25, 1], [1, 0.42, 0.72]];
     let wallEnergy = 0.6;
@@ -575,7 +578,7 @@ export class Renderer {
       wallColors = layerColors.map((hex) => hexToRgb(hex).map((ch) => ch * ch)) as [number[], number[], number[]];
       const avgFixture = (r + g + b) / (3 * denom);
       wallEnergy = avgFixture < 0.002 ? 0.04 : clamp(avgFixture * 2.6 + 0.34, 0.34, 1);
-      (this.wallSurfaces ??= new WallSurfacesRenderer(gl)).prepare(liveShow, kinetic);
+      (this.wallSurfaces ??= new WallSurfacesRenderer(gl)).prepare(liveShow, kinetic, show.set);
       this.wallSurfaces.uploadMedia(wallMedia);
       this.wallSurfaces.drawOpaque(liveShow, c, w, h, airTime, wallColors, wallEnergy, wallRoleMix);
     }

@@ -159,10 +159,17 @@ class InstancedBody {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
-  stage(show: Show, frame: Frame, black: boolean, optics: Map<string, ReturnType<typeof stageOptics>>) {
+  stage(
+    show: Show,
+    frame: Frame,
+    black: boolean,
+    optics: Map<string, ReturnType<typeof stageOptics>>,
+    liveById?: Map<string, Fixture>,
+  ) {
     const { body, group, rows, cellCount, cells } = this;
     for (let i = 0; i < group.length; i++) {
-      const { fixture: f, stock } = group[i];
+      const { fixture: base, stock } = group[i];
+      const f = liveById?.get(base.id) ?? base;
       const aim = frame.aim.get(f.id) ?? f;
       const pose = articulate(body, aim.pan, -aim.tilt, bodyFrame(f, body, show.venue, stock));
       const k = i * stride;
@@ -247,7 +254,9 @@ export class BodyStage {
   }
   update(show: Show, frame: Frame, black: boolean) {
     this.optics.clear();
-    for (const group of this.groups) group.stage(show, frame, black, this.optics);
+    if (!this.groups.length) return;
+    const liveById = new Map(show.fixtures.map((f) => [f.id, f]));
+    for (const group of this.groups) group.stage(show, frame, black, this.optics, liveById);
   }
   draw(c: Camera, s: Show, w: number, h: number) {
     if (!this.groups.length) return;

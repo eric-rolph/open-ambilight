@@ -12,11 +12,11 @@ import type { WallSurface } from './wallSurfaces';
 // The touring and other Nightfall mixes share cue IDs but do not have these layers.
 const featured = [
   [1, 'Act I · Golden hour sandstone & shadowed steel', '#f9b881', '#899bff'],
-  [7, 'Act II · FOH crowd lasers, V8T blow-through & split Halo', '#7effdc', '#229bff'],
+  [7, 'Act II · FOH crowd lasers, V8T blow-through & split pods', '#7effdc', '#229bff'],
   [12, 'Act III · Kinetic truss wave, canopy tunnel & strobes', '#fd65bc', '#a264ff'],
-  [17, 'Act IV · Piano sanctuary · lowered Halo canopy & negative space', '#ffeacc', '#91b6ff'],
+  [17, 'Act IV · Piano sanctuary · lowered kinetic canopy & negative space', '#ffeacc', '#91b6ff'],
   [23, 'Act V · Towers laser curtain, molten pyro & thunder', '#ff4e60', '#ffbf4d'],
-  [28, 'Act VI · 360° orbital ring starburst, beam spin & spectrum', '#53ffce', '#ff58d9'],
+  [28, 'Act VI · 360° orbital ring lasers, beam spin & spectrum', '#53ffce', '#ff58d9'],
 ] as const;
 
 export function showcaseMoments(show: Show) {
@@ -338,23 +338,22 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
     c.twilight = skyArc[i] ?? 0;
   });
 
-  // Commercial headline scenic & kinetic rigging: motorized Orbital Halo Ring,
-  // sweeping curved proscenium arc truss, 4 articulated robotic truss pods
-  // carrying 22 real overhead moving-head profiles (`hung`), flanking vertical
-  // torm ladders, and upstage polygonal portal frame.
+  // Commercial headline scenic & kinetic rigging: 4 articulated robotic truss pods
+  // positioned cleanly above their exact Row-2/Row-3 overhead moving-head clusters
+  // (16 real Rivale profiles rigidly bolted underneath), flanking vertical torm
+  // ladders, and an upstage polygonal portal frame well clear of kinetic travel.
+  // (The dedicated Motorized Halo Ring + HOLO gauze lives cleanly in Festival · Halo + HOLO.)
   const { width: w, height: h, depth: d } = show.venue;
-  const haloId = 'showcase-halo';
-  const arcId = 'showcase-arc';
   const podIds = ['showcase-pod-1', 'showcase-pod-2', 'showcase-pod-3', 'showcase-pod-4'] as const;
-  const podXs = [0.21, 0.36, 0.64, 0.79];
+  const podXs = [0.195, 0.345, 0.655, 0.805];
   const podZs = [0.37, 0.56, 0.56, 0.37];
-  const podYs = [0.85, 0.80, 0.80, 0.85];
-  // Partition up to 22 overhead profiles onto the kinetic Halo & 4 pods without duplicating any existing set hangs
+  // Position each truss center 0.31m above its Row-2 (y_elev 14.79m) or Row-3 (13.94m) movers
+  const podElevs = [+(h * 0.87 + 0.31).toFixed(3), +(h * 0.82 + 0.31).toFixed(3), +(h * 0.82 + 0.31).toFixed(3), +(h * 0.87 + 0.31).toFixed(3)];
+  // Partition 16 Row-2/Row-3 overhead profiles directly under their matching pods without duplicating existing hangs
   const existingHung = new Set((show.set ?? []).flatMap((p) => p.hung ?? []));
   const avail = (xs: typeof overhead) => xs.map((f) => f.id).filter((id) => !existingHung.has(id));
   const row2 = overhead.slice(24, 48);
   const row3 = overhead.slice(48, 72);
-  const haloHung = avail(row2.slice(9, 15));
   const podHung: string[][] = [
     avail(row2.slice(0, 4)),
     avail(row3.slice(5, 9)),
@@ -362,75 +361,26 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
     avail(row2.slice(20, 24)),
   ];
   const headlineSet: SetPiece[] = [
-    {
-      id: haloId,
-      name: 'Orbital Motorized Halo Ring',
-      kind: 'ringTruss',
-      color: '#cfdcf5',
-      x: +(w * 0.5).toFixed(3),
-      y: +(h * 0.84).toFixed(3),
-      z: +(d * 0.44).toFixed(3),
-      width: +(w * 0.30).toFixed(3),
-      height: 0.46,
-      depth: +(w * 0.30).toFixed(3),
-      yaw: 0,
-      pitch: 0,
-      roll: 0,
-      ...(haloHung.length ? { hung: haloHung } : {}),
-      kinetic: {
-        motion: 'orbit',
-        liftRange: 1.15,
-        tiltRange: 15,
-        speed: 0.44,
-        phase: 0,
-        maxHoistSpeed: 1.25,
-        simulatedOnly: true,
-      },
-    },
-    {
-      id: arcId,
-      name: 'Curved Proscenium Arc Truss',
-      kind: 'arcTruss',
-      color: '#9eacc9',
-      x: +(w * 0.5).toFixed(3),
-      y: +(h * 0.89).toFixed(3),
-      z: +(d * 0.30).toFixed(3),
-      width: +(w * 0.64).toFixed(3),
-      height: 0.44,
-      depth: +(d * 0.18).toFixed(3),
-      yaw: 0,
-      pitch: 0,
-      roll: 0,
-      kinetic: {
-        motion: 'breathe',
-        liftRange: 0.65,
-        tiltRange: 7,
-        speed: 0.36,
-        phase: 0.25,
-        maxHoistSpeed: 1.0,
-        simulatedOnly: true,
-      },
-    },
     ...podIds.map((pid, idx): SetPiece => ({
       id: pid,
       name: `Kinetic Truss Pod ${idx + 1}`,
       kind: 'truss',
       color: '#bac8e2',
       x: +(w * podXs[idx]).toFixed(3),
-      y: +(h * podYs[idx]).toFixed(3),
+      y: podElevs[idx],
       z: +(d * podZs[idx]).toFixed(3),
-      width: +(w * 0.115).toFixed(3),
+      width: 5.0,
       height: 0.4,
-      depth: 0.8,
+      depth: 0.46,
       yaw: 0,
       pitch: 0,
       roll: 0,
       ...(podHung[idx].length ? { hung: podHung[idx] } : {}),
       kinetic: {
         motion: 'wave',
-        liftRange: 0.9,
-        tiltRange: 13,
-        speed: 0.42,
+        liftRange: 0.35,
+        tiltRange: 6,
+        speed: 0.38,
         phase: idx / 4,
         maxHoistSpeed: 1.25,
         simulatedOnly: true,
@@ -441,7 +391,7 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       name: 'Stage-Left Vertical Torm Ladder',
       kind: 'ladder',
       color: '#9aa8c4',
-      x: +(w * 0.08).toFixed(3),
+      x: +(w * 0.065).toFixed(3),
       y: +(h * 0.50).toFixed(3),
       z: +(d * 0.38).toFixed(3),
       width: 0.78,
@@ -456,7 +406,7 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       name: 'Stage-Right Vertical Torm Ladder',
       kind: 'ladder',
       color: '#9aa8c4',
-      x: +(w * 0.92).toFixed(3),
+      x: +(w * 0.935).toFixed(3),
       y: +(h * 0.50).toFixed(3),
       z: +(d * 0.38).toFixed(3),
       width: 0.78,
@@ -473,7 +423,7 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       color: '#c8d6f0',
       x: +(w * 0.5).toFixed(3),
       y: +(h * 0.49).toFixed(3),
-      z: +(d * 0.84).toFixed(3),
+      z: +(d * 0.88).toFixed(3),
       width: +(w * 0.36).toFixed(3),
       height: +(h * 0.62).toFixed(3),
       depth: 0.34,
@@ -484,12 +434,10 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
   ];
   show.set = [...(show.set ?? []), ...headlineSet];
 
-  // Choreograph per-cue 3D Kinetic Hoist poses across every act of Nightfall
-  const kineticScene = (
-    halo: KineticPose,
-    podFn: (idx: number) => KineticPose,
-  ): Record<string, KineticPose> => ({
-    [haloId]: halo,
+  // Choreograph collision-free per-cue 3D Kinetic Hoist poses across every act
+  // (liftY stays <= 0 so pods descend cleanly below the static overhead bridge
+  // with > 5m Z-separation from the upstage portal and > 2m pod-to-pod clearance).
+  const kineticScene = (podFn: (idx: number) => KineticPose): Record<string, KineticPose> => ({
     [podIds[0]]: podFn(0),
     [podIds[1]]: podFn(1),
     [podIds[2]]: podFn(2),
@@ -497,47 +445,56 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
   });
   show.cues.forEach((c, idx) => {
     const n = idx + 1;
-    // 1. Per-cue kinetic hoist choreography (with 22 hung moving heads riding Halo & pods)
+    // 1. Per-cue kinetic hoist choreography (16 bolted Rivale movers + 4 monolith faces riding the pods)
     if (n <= 2 || n >= 30) {
-      c.kinetic = kineticScene({ liftY: 0.4, pitch: 4, roll: 0 }, () => ({ liftY: 0.3, pitch: 0, roll: 0 }));
+      c.kinetic = kineticScene(() => ({ liftY: -0.25, pitch: 0, roll: 0 }));
     } else if (n <= 6) {
       const step = (n - 2) / 4;
-      c.kinetic = kineticScene(
-        { liftY: +(-1.8 * step).toFixed(2), pitch: Math.round(16 * step), roll: 0 },
-        (i) => ({ liftY: +((-0.5 - (i === 1 || i === 2 ? 1.1 : 0.3)) * step).toFixed(2), pitch: Math.round(14 * step), roll: (i < 2 ? 1 : -1) * Math.round(16 * step) }),
-      );
+      c.kinetic = kineticScene((i) => ({
+        liftY: +((-0.45 - (i === 1 || i === 2 ? 1.45 : 0.45)) * step).toFixed(2),
+        pitch: Math.round(12 * step),
+        roll: (i < 2 ? 1 : -1) * Math.round(14 * step),
+      }));
     } else if (n <= 11) {
-      c.kinetic = kineticScene(
-        { liftY: -2.4, pitch: 26, roll: n % 2 ? 12 : -12 },
-        (i) => ({ liftY: i === 1 || i === 2 ? -2.2 : 0.6, slideX: i < 2 ? -1.4 : 1.4, pitch: 24, roll: (i < 2 ? -22 : 22) }),
-      );
+      c.kinetic = kineticScene((i) => ({
+        liftY: i === 1 || i === 2 ? -2.2 : -0.5,
+        slideX: i < 2 ? -0.8 : 0.8,
+        pitch: 18,
+        roll: i < 2 ? -18 : 18,
+      }));
     } else if (n <= 16) {
       const flip = n % 2 === 0 ? 1 : -1;
-      c.kinetic = kineticScene(
-        { liftY: -1.6, pitch: -18 * flip, roll: 20 * flip },
-        (i) => ({ liftY: (i % 2 === 0 ? 0.9 : -2.5) * flip, pitch: (i % 2 === 0 ? -22 : 24) * flip, roll: (i < 2 ? 16 : -16) * flip }),
-      );
+      c.kinetic = kineticScene((i) => ({
+        liftY: (i % 2 === 0 ? -0.45 : -2.65) + (flip > 0 ? 0 : i % 2 === 0 ? -1.8 : 1.8),
+        pitch: (i % 2 === 0 ? -16 : 18) * flip,
+        roll: (i < 2 ? 15 : -15) * flip,
+      }));
     } else if (n <= 18) {
-      c.kinetic = kineticScene(
-        { liftY: -3.4, pitch: 5, roll: 0 },
-        () => ({ liftY: -3.2, pitch: 5, roll: 0 }),
-      );
+      c.kinetic = kineticScene((i) => ({
+        liftY: i === 1 || i === 2 ? -3.1 : -2.6,
+        pitch: 4,
+        roll: i < 2 ? 6 : -6,
+      }));
     } else if (n <= 22) {
       const step = (n - 18) / 4;
-      c.kinetic = kineticScene(
-        { liftY: +(-3.0 + 2.4 * step).toFixed(2), pitch: Math.round(-20 * step), roll: 0 },
-        (i) => ({ liftY: +((i === 1 || i === 2 ? 0.6 : -1.8) * step).toFixed(2), pitch: Math.round(-18 * step), roll: (i < 2 ? -14 : 14) }),
-      );
+      c.kinetic = kineticScene((i) => ({
+        liftY: +((-2.9 + (i === 1 || i === 2 ? 2.1 : 1.4) * step)).toFixed(2),
+        pitch: Math.round(-14 * step),
+        roll: (i < 2 ? -12 : 12) * Math.round(step * 10) / 10,
+      }));
     } else if (n <= 27) {
-      c.kinetic = kineticScene(
-        { liftY: -2.8, pitch: 30, roll: n % 2 ? -16 : 16 },
-        (i) => ({ liftY: i === 1 || i === 2 ? -2.9 : 0.8, slideX: i < 2 ? -1.6 : 1.6, pitch: 28, roll: (i < 2 ? -26 : 26) }),
-      );
+      c.kinetic = kineticScene((i) => ({
+        liftY: i === 1 || i === 2 ? -2.6 : -0.45,
+        slideX: i < 2 ? -0.9 : 0.9,
+        pitch: 20,
+        roll: i < 2 ? -22 : 22,
+      }));
     } else {
-      c.kinetic = kineticScene(
-        { liftY: -1.8, pitch: 24, roll: 18 },
-        (i) => ({ liftY: i === 1 || i === 2 ? -1.4 : -0.4, pitch: 20, roll: (i < 2 ? 22 : -22) }),
-      );
+      c.kinetic = kineticScene((i) => ({
+        liftY: i === 1 || i === 2 ? -1.8 : -0.65,
+        pitch: 16,
+        roll: i < 2 ? 18 : -18,
+      }));
     }
 
     // 2. Per-cue LED wall restraint & reveal (dark powered-down cabinets in quiet acts -> full reveal on drops)
@@ -598,7 +555,7 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       : n === 6 ? 'Act I · Held Breath — Pure negative space before the first drop'
       : n <= 11 ? 'Act II · Open Water — FOH crowd lasers, split kinetic cathedral & V8T ignite as one'
       : n <= 16 ? 'Act III · Ultraviolet — Kinetic truss wave, canopy tunnelRing lasers & strobes'
-      : n <= 18 ? 'Act IV · Weightless — Walls & lasers dark; Halo & 22 hung movers form a piano canopy'
+      : n <= 18 ? 'Act IV · Weightless — Walls & lasers dark; 4 kinetic pods & 16 bolted movers form a piano canopy'
       : n <= 21 ? 'Act V · Rising Ember — Inverted-arch kinetic climb as amber tension pulses build'
       : n === 22 ? 'Act V · Held Breath II — One beat of dark stillness before fire'
       : n <= 27 ? 'Act V · Firebreak — Flanking tower laser curtains, twin pyro plumes & thunder'
@@ -608,8 +565,9 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
   });
 
   // Multi-surface & transparent blow-through LED wall architecture:
-  // 50% ROE Vanish V8T front scrim, 80% HOLO portal attached to the orbiting Halo,
-  // 4 kinetic monolith LED pod faces, 6 flanking chevron diamond pods, 2 portrait IMAGs & curved DJ fascia.
+  // 68% ROE Vanish V8T front scrim (well clear of kinetic pods), 4 slim monolith LED faces
+  // bolted directly to the downstage faces of kinetic pods 1–4, 6 flanking chevron diamond pods,
+  // 2 angled portrait IMAG towers & curved DJ fascia.
   const wallSurfaces: WallSurface[] = [
     {
       id: 'showcase-wall-v8t',
@@ -618,7 +576,7 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       role: 'program',
       x: +(w * 0.5).toFixed(3),
       y: +(h * 0.44).toFixed(3),
-      z: +(d * 0.80).toFixed(3),
+      z: +(d * 0.84).toFixed(3),
       width: +(w * 0.48).toFixed(3),
       height: +(h * 0.52).toFixed(3),
       depth: 0.12,
@@ -626,33 +584,17 @@ export function nightfallShowcase(venue: 'festival' | 'redrocks' = 'festival'): 
       brightness: 0.95,
       pattern: 'grid',
     },
-    {
-      id: 'showcase-wall-holo',
-      name: 'Orbital HOLO Gauze Portal (78% Transparent)',
-      shape: 'portal',
-      role: 'accent',
-      x: +(w * 0.5).toFixed(3),
-      y: +(h * 0.62).toFixed(3),
-      z: +(d * 0.44).toFixed(3),
-      width: +(w * 0.28).toFixed(3),
-      height: +(h * 0.36).toFixed(3),
-      depth: 0.08,
-      transparency: 0.78,
-      brightness: 1.1,
-      parentPieceId: haloId,
-      pattern: 'radial',
-    },
     ...podIds.map((pid, idx): WallSurface => ({
       id: `showcase-wall-pod-${idx + 1}`,
       name: `Kinetic Pod ${idx + 1} LED Face`,
       shape: 'flat',
       role: 'accent',
       x: +(w * podXs[idx]).toFixed(3),
-      y: +(h * podYs[idx]).toFixed(3),
-      z: +(d * podZs[idx] - 0.45).toFixed(3),
-      width: +(w * 0.112).toFixed(3),
-      height: 0.92,
-      depth: 0.1,
+      y: podElevs[idx],
+      z: +(d * podZs[idx] - 0.28).toFixed(3),
+      width: 4.9,
+      height: 0.54,
+      depth: 0.08,
       transparency: 0,
       brightness: 1.05,
       parentPieceId: pid,

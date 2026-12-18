@@ -10,6 +10,7 @@
  */
 import type { Show } from '../model';
 import type { KineticEvaluation } from '../kineticRig';
+import type { SetPiece } from '../scenic';
 import { tessellateWallSurface, type WallFeedRole, type WallSurface, type WallSurfacePattern } from '../wallSurfaces';
 import type { Camera } from './camera';
 import { attributes, Pass } from './gl';
@@ -242,7 +243,7 @@ export class WallSurfacesRenderer {
     this.meshes = [];
   }
 
-  prepare(show: Show, kinetic?: KineticEvaluation) {
+  prepare(show: Show, kinetic?: KineticEvaluation, baseSet?: SetPiece[]) {
     const list = show.wallSurfaces?.filter((s) => s.enabled !== false) ?? [];
     const hasKineticSurface = !!kinetic?.deltas.size && list.some((s) => s.parentPieceId && kinetic.deltas.has(s.parentPieceId));
     const key = hasKineticSurface ? '' : JSON.stringify([show.venue.width, show.venue.height, show.venue.depth, list]);
@@ -250,9 +251,12 @@ export class WallSurfacesRenderer {
     this.cacheKey = key;
     this.clearMeshes();
     const gl = this.gl;
+    const baseById = baseSet?.length ? new Map(baseSet.map((p) => [p.id, p])) : undefined;
     for (const surface of list) {
       const delta = surface.parentPieceId ? kinetic?.deltas.get(surface.parentPieceId) : undefined;
-      const geo = tessellateWallSurface(surface, show.venue, delta);
+      const parent = surface.parentPieceId ? baseById?.get(surface.parentPieceId) : undefined;
+      const parentOrigin: [number, number, number] | undefined = parent ? [parent.x, parent.y, parent.z] : undefined;
+      const geo = tessellateWallSurface(surface, show.venue, delta, parentOrigin);
       const vbo = gl.createBuffer()!;
       const ibo = gl.createBuffer()!;
       const vao = attributes(gl, vbo, [3, 3, 2]);
