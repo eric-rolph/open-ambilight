@@ -327,10 +327,12 @@ const saveName = nightfallExample ? demoSlot(mix ?? 'nightfall') +
   : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
   exampleType, options.has('reopen') || location.hash === '#director',
-  // The previous festival homepage shared Nightfall's cue IDs and recording.
-  // Leave unrelated projects and existing Showcase edits in place.
+  // Earlier homepage Nightfall demos lacked the Phase 3 commercial showcase
+  // (per-cue sky arc, kinetic movers, wall restraint/reveal & 4 laser chapters).
+  // Preserve any prior workspace cleanly under "Resume saved show".
   saved => saved.beatSha256 === recordingHash && saved.fixtures.length === 400 &&
-    saved.cues.some(c => c.id === 'night-q1') && !showcaseMoments(saved).length,
+    saved.cues.some(c => c.id === 'night-q1') &&
+    (!showcaseMoments(saved).length || !saved.cues[0]?.wallMix || !saved.cues[6]?.projection),
 );
 const projectKey = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
@@ -357,20 +359,21 @@ function boot(study = false) {
       if (concertExample && !loaded.lyrics && loaded.duration === 207.16 &&
           loaded.name === 'Who Else Did You Tell' && loaded.cues[0].id === 'tell-q1')
         loaded.lyrics = whoElseShow().lyrics;
-      // Upgrade an unedited prior homepage Nightfall Showcase to the new
-      // commercial edition (kinetic Halo/pods, V8T/HOLO LED walls, sky arc, 360° lasers).
+      // Upgrade any unedited prior homepage Nightfall demo to the flagship
+      // 6-Act commercial Showcase (sky twilight arc, kinetic Halo/pods + 22 hung
+      // movers, V8T/HOLO wall restraint & reveal, and 4 per-cue laser chapters).
       const hasOperatorEdit = (p?: { origin?: string; fields?: Record<string, string> }) =>
         p?.origin === 'operator' || Object.values(p?.fields ?? {}).includes('operator');
       const uneditedLegacyShowcase =
-        (home || (nightfallExample && (!mix || mix === 'showcase'))) &&
+        ((home && !home.saved) || (nightfallExample && (!mix || mix === 'showcase'))) &&
         loaded.beatSha256 === recordingHash &&
         loaded.fixtures.length === 400 &&
         loaded.cues.length === 32 &&
         loaded.name === 'Nightfall' &&
-        showcaseMoments(loaded).length === 6 &&
         (!loaded.wallSurfaces?.length || !loaded.cues[0]?.wallMix || !loaded.cues[6]?.projection) &&
         !loaded.cues.some((c) => hasOperatorEdit(c.program) || c.layers.some((l) => hasOperatorEdit(l.program)));
       if (uneditedLegacyShowcase) {
+        try { localStorage.removeItem(projectKey); } catch { /* Ignore read-only storage. */ }
         return mixes.showcase.create();
       }
       if (pathExample) restoredPathExample = true;
@@ -5886,7 +5889,22 @@ if (concertExample) {
 }
 refreshPatch();
 if (example || audio.recordingHash) {
-  if (productionExample || trackingExample || ((home || festivalMix) && cameraAvailable())) Object.assign(scene, cameraAngles[0]);
+  if (productionExample || trackingExample || ((home || festivalMix) && cameraAvailable())) {
+    Object.assign(scene, cameraAngles[0]);
+    const atParam = Number(options.get('at'));
+    const inspectMode = nightfallExample && (options.get('paused') === '1' || options.get('panel') === 'guide');
+    if (
+      home &&
+      !home.saved &&
+      !loadedProject &&
+      !reducedMotion.matches &&
+      !inspectMode &&
+      !(atParam > 0) &&
+      cameraAvailable()
+    ) {
+      concertCamera = true;
+    }
+  }
   else if (isStudy(exampleType) || festival) {
     const { yaw, elevation, zoom } = cameraAngles[concertExample || nightfallExample ? 6 : exampleType === 'waves' ? 0 : 5];
     Object.assign(scene, { yaw, elevation, zoom });

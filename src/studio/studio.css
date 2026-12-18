@@ -2232,6 +2232,11 @@ code {
     display: none;
   }
 }
+@media (max-width: 780px) {
+  #camera button[data-act='toggleCinema'] {
+    display: none;
+  }
+}
 @media (max-width: 680px) {
   #director-caption {
     bottom: 46px;
