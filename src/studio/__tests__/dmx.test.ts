@@ -537,4 +537,17 @@ describe('custom mode review in the current connection only', () => {
     expect(out.connected).toBe(false);
     expect(frames).toHaveLength(2);
   });
+
+  it('preserves the original handshake validation error when rollback /stop fails', async () => {
+    const send = vi.fn(async (path: string) => {
+      if (path === root + '/open') return Response.json({ ...caps, holdMask: false });
+      if (path === root + '/stop') throw new Error('socket hangup');
+      return success();
+    });
+    vi.stubGlobal('fetch', send);
+    const out = new DmxOutput(vi.fn());
+    await expect(out.connect(url, custom.layoutKey)).rejects.toThrow(/Update the local Studio bridge/);
+    expect(out.connected).toBe(false);
+    expect(send.mock.calls.map(([path]) => path)).toEqual([root + '/open', root + '/stop']);
+  });
 });

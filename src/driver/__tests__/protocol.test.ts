@@ -279,4 +279,56 @@ describe('MSI 761-byte WebHID reports, Gradients & Multi-Zone strips', () => {
     // Seg 4 (LED 9, #0000ff @ 50%, BRG) -> B first: [127, 0, 0]
     expect(Array.from(raw.slice(9 * 3, 9 * 3 + 3))).toEqual([127, 0, 0]);
   });
+
+  it('handles all ColorOrder permutations cleanly when bpp === 4', () => {
+    // [R=255, G=127, B=63] -> W=63, Rrem=192, Grem=64, Brem=0
+    const orders = ['RGBW', 'GRBW', 'RGB', 'GRB', 'BGR', 'BRG', 'RBG', 'GBR'] as const;
+    const pixels = orders.map(() => [1, 0.5, 0.25] as RGB);
+    const raw = encodeRawRgbBytes(pixels, {
+      brightness: 1.0,
+      colorOrder: 'RGBW',
+      perPixelColorOrders: [...orders],
+      applyGamma: false,
+    });
+    expect(Array.from(raw.slice(0, 4))).toEqual([192, 64, 0, 63]);   // RGBW
+    expect(Array.from(raw.slice(4, 8))).toEqual([64, 192, 0, 63]);   // GRBW
+    expect(Array.from(raw.slice(8, 12))).toEqual([192, 64, 0, 63]);  // RGB
+    expect(Array.from(raw.slice(12, 16))).toEqual([64, 192, 0, 63]); // GRB
+    expect(Array.from(raw.slice(16, 20))).toEqual([0, 64, 192, 63]); // BGR
+    expect(Array.from(raw.slice(20, 24))).toEqual([0, 192, 64, 63]); // BRG
+    expect(Array.from(raw.slice(24, 28))).toEqual([192, 0, 64, 63]); // RBG
+    expect(Array.from(raw.slice(28, 32))).toEqual([64, 0, 192, 63]); // GBR
+  });
+
+  it('keeps renderGradientFrame paused when speed === 0 and falls back on non-finite speed', () => {
+    for (const motion of ['flow', 'mirror', 'breathe', 'chase'] as const) {
+      const t0 = renderGradientFrame(12, 0, {
+        enabled: true,
+        stops: ['#ff0000', '#00ff00', '#0000ff'],
+        motion,
+        speed: 0,
+      });
+      const tLater = renderGradientFrame(12, 17.5, {
+        enabled: true,
+        stops: ['#ff0000', '#00ff00', '#0000ff'],
+        motion,
+        speed: 0,
+      });
+      expect(tLater).toEqual(t0);
+    }
+
+    const nanSpeed = renderGradientFrame(12, 2.0, {
+      enabled: true,
+      stops: ['#ff0000', '#0000ff'],
+      motion: 'flow',
+      speed: Number.NaN,
+    });
+    const oneSpeed = renderGradientFrame(12, 2.0, {
+      enabled: true,
+      stops: ['#ff0000', '#0000ff'],
+      motion: 'flow',
+      speed: 1.0,
+    });
+    expect(nanSpeed).toEqual(oneSpeed);
+  });
 });

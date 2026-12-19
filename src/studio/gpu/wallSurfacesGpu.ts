@@ -191,13 +191,38 @@ interface SurfaceMesh {
   vbo: WebGLBuffer;
   ibo: WebGLBuffer;
   count: number;
+  dynamic: boolean;
+  shape: WallSurface['shape'];
+  vw: number;
+  vh: number;
+  vd: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  sw: number;
+  sh: number;
+  sd: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  curveDegrees: number;
+  parentPieceId: string;
+  hasParent: boolean;
+  px: number;
+  py: number;
+  pz: number;
+  dY: number;
+  dX: number;
+  dZ: number;
+  dPitch: number;
+  dRoll: number;
+  dYaw: number;
 }
 
 export class WallSurfacesRenderer {
   private opaquePass: Pass;
   private transparentPass: Pass;
   private meshes: SurfaceMesh[] = [];
-  private cacheKey = '';
   private mediaTex: WebGLTexture | null = null;
   private hasMedia = false;
 
@@ -233,40 +258,191 @@ export class WallSurfacesRenderer {
     }
   }
 
-  private clearMeshes() {
+  private deleteMesh(m: SurfaceMesh) {
     const gl = this.gl;
-    for (const m of this.meshes) {
-      gl.deleteVertexArray(m.vao);
-      gl.deleteBuffer(m.vbo);
-      gl.deleteBuffer(m.ibo);
-    }
+    gl.deleteVertexArray(m.vao);
+    gl.deleteBuffer(m.vbo);
+    gl.deleteBuffer(m.ibo);
+  }
+
+  private clearMeshes() {
+    for (const m of this.meshes) this.deleteMesh(m);
     this.meshes = [];
   }
 
   prepare(show: Show, kinetic?: KineticEvaluation, baseSet?: SetPiece[]) {
-    const list = show.wallSurfaces?.filter((s) => s.enabled !== false) ?? [];
-    const hasKineticSurface = !!kinetic?.deltas.size && list.some((s) => s.parentPieceId && kinetic.deltas.has(s.parentPieceId));
-    const key = hasKineticSurface ? '' : JSON.stringify([show.venue.width, show.venue.height, show.venue.depth, list]);
-    if (key && key === this.cacheKey) return;
-    this.cacheKey = key;
-    this.clearMeshes();
+    const rawList = show.wallSurfaces;
+    if (!rawList?.length) {
+      if (this.meshes.length) this.clearMeshes();
+      return;
+    }
+    const list: WallSurface[] = [];
+    let needsBaseMap = false;
+    for (const s of rawList) {
+      if (s.enabled === false) continue;
+      list.push(s);
+      if (s.parentPieceId) needsBaseMap = true;
+    }
+    if (!list.length) {
+      if (this.meshes.length) this.clearMeshes();
+      return;
+    }
+
     const gl = this.gl;
-    const baseById = baseSet?.length ? new Map(baseSet.map((p) => [p.id, p])) : undefined;
+    const prevById = new Map<string, SurfaceMesh>();
+    for (const m of this.meshes) prevById.set(m.surface.id, m);
+
+    const baseById = needsBaseMap && baseSet?.length ? new Map(baseSet.map((p) => [p.id, p])) : undefined;
+    const vw = show.venue.width;
+    const vh = show.venue.height;
+    const vd = show.venue.depth;
+    const nextMeshes: SurfaceMesh[] = [];
+    let reboundArrayBuffer = false;
+
     for (const surface of list) {
-      const delta = surface.parentPieceId ? kinetic?.deltas.get(surface.parentPieceId) : undefined;
-      const parent = surface.parentPieceId ? baseById?.get(surface.parentPieceId) : undefined;
-      const parentOrigin: [number, number, number] | undefined = parent ? [parent.x, parent.y, parent.z] : undefined;
+      const parentPieceId = surface.parentPieceId ?? '';
+      const delta = parentPieceId ? kinetic?.deltas.get(parentPieceId) : undefined;
+      const parent = parentPieceId ? baseById?.get(parentPieceId) : undefined;
+      const hasParent = !!parent;
+      const px = parent ? parent.x : 0;
+      const py = parent ? parent.y : 0;
+      const pz = parent ? parent.z : 0;
+      const dynamic = !!parentPieceId;
+      const yaw = surface.yaw ?? 0;
+      const pitch = surface.pitch ?? 0;
+      const roll = surface.roll ?? 0;
+      const curveDegrees = surface.curveDegrees ?? 75;
+      const dY = delta?.liftY ?? 0;
+      const dX = delta?.slideX ?? 0;
+      const dZ = delta?.slideZ ?? 0;
+      const dPitch = delta?.pitch ?? 0;
+      const dRoll = delta?.roll ?? 0;
+      const dYaw = delta?.yaw ?? 0;
+
+      const prev = prevById.get(surface.id);
+      if (prev) prevById.delete(surface.id);
+
+      const staticMatch =
+        !!prev &&
+        prev.dynamic === dynamic &&
+        prev.shape === surface.shape &&
+        prev.vw === vw &&
+        prev.vh === vh &&
+        prev.vd === vd &&
+        prev.sx === surface.x &&
+        prev.sy === surface.y &&
+        prev.sz === surface.z &&
+        prev.sw === surface.width &&
+        prev.sh === surface.height &&
+        prev.sd === surface.depth &&
+        prev.yaw === yaw &&
+        prev.pitch === pitch &&
+        prev.roll === roll &&
+        prev.curveDegrees === curveDegrees &&
+        prev.parentPieceId === parentPieceId &&
+        prev.hasParent === hasParent &&
+        (!hasParent || (prev.px === px && prev.py === py && prev.pz === pz));
+
+      const deltaMatch =
+        staticMatch &&
+        prev.dY === dY &&
+        prev.dX === dX &&
+        prev.dZ === dZ &&
+        prev.dPitch === dPitch &&
+        prev.dRoll === dRoll &&
+        prev.dYaw === dYaw;
+
+      if (deltaMatch) {
+        prev.surface = surface;
+        nextMeshes.push(prev);
+        continue;
+      }
+
+      const parentOrigin: [number, number, number] | undefined = hasParent ? [px, py, pz] : undefined;
       const geo = tessellateWallSurface(surface, show.venue, delta, parentOrigin);
+
+      if (prev && prev.dynamic && dynamic && prev.shape === surface.shape) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, prev.vbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, geo.vertices);
+        reboundArrayBuffer = true;
+        prev.surface = surface;
+        prev.vw = vw;
+        prev.vh = vh;
+        prev.vd = vd;
+        prev.sx = surface.x;
+        prev.sy = surface.y;
+        prev.sz = surface.z;
+        prev.sw = surface.width;
+        prev.sh = surface.height;
+        prev.sd = surface.depth;
+        prev.yaw = yaw;
+        prev.pitch = pitch;
+        prev.roll = roll;
+        prev.curveDegrees = curveDegrees;
+        prev.parentPieceId = parentPieceId;
+        prev.hasParent = hasParent;
+        prev.px = px;
+        prev.py = py;
+        prev.pz = pz;
+        prev.dY = dY;
+        prev.dX = dX;
+        prev.dZ = dZ;
+        prev.dPitch = dPitch;
+        prev.dRoll = dRoll;
+        prev.dYaw = dYaw;
+        nextMeshes.push(prev);
+        continue;
+      }
+
+      if (prev) this.deleteMesh(prev);
+
       const vbo = gl.createBuffer()!;
       const ibo = gl.createBuffer()!;
       const vao = attributes(gl, vbo, [3, 3, 2]);
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, geo.vertices, gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, geo.vertices, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geo.indices, gl.STATIC_DRAW);
       gl.bindVertexArray(null);
-      this.meshes.push({ surface, vao, vbo, ibo, count: geo.indices.length });
+      reboundArrayBuffer = true;
+      nextMeshes.push({
+        surface,
+        vao,
+        vbo,
+        ibo,
+        count: geo.indices.length,
+        dynamic,
+        shape: surface.shape,
+        vw,
+        vh,
+        vd,
+        sx: surface.x,
+        sy: surface.y,
+        sz: surface.z,
+        sw: surface.width,
+        sh: surface.height,
+        sd: surface.depth,
+        yaw,
+        pitch,
+        roll,
+        curveDegrees,
+        parentPieceId,
+        hasParent,
+        px,
+        py,
+        pz,
+        dY,
+        dX,
+        dZ,
+        dPitch,
+        dRoll,
+        dYaw,
+      });
     }
+
+    if (reboundArrayBuffer) gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    for (const stale of prevById.values()) this.deleteMesh(stale);
+    this.meshes = nextMeshes;
   }
 
   private drawFiltered(
@@ -283,8 +459,14 @@ export class WallSurfacesRenderer {
     roleMix?: Partial<Record<WallFeedRole, number>>,
     depthTex?: WebGLTexture,
   ) {
-    const items = this.meshes.filter((m) => (m.surface.transparency >= 0.05) === transparent);
-    if (!items.length) return;
+    let any = false;
+    for (const m of this.meshes) {
+      if ((m.surface.transparency >= 0.05) === transparent) {
+        any = true;
+        break;
+      }
+    }
+    if (!any) return;
     const gl = this.gl;
     pass.use().camera(camera, show.venue, w, h);
     pass.float('uTime', time);
@@ -300,7 +482,8 @@ export class WallSurfacesRenderer {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
-    for (const m of items) {
+    for (const m of this.meshes) {
+      if ((m.surface.transparency >= 0.05) !== transparent) continue;
       const mix = roleMix?.[m.surface.role] ?? 1;
       if (transparent && mix <= 0.008) continue;
       const useMedia = this.hasMedia && (m.surface.role === 'program' || m.surface.role === 'fascia');
@@ -315,6 +498,7 @@ export class WallSurfacesRenderer {
     gl.bindVertexArray(null);
     if (transparent) {
       gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
     }
   }
 

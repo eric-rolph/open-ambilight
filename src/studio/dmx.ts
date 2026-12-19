@@ -187,7 +187,7 @@ export class DmxOutput {
           throw Error('Check the dedicated atmosphere configuration on the bridge.');
         }
       } catch (e) {
-        await post(endpoint + '/stop', data.token);
+        await post(endpoint + '/stop', data.token).catch(() => {});
         throw e;
       }
       const session: Session = (this.session = {
