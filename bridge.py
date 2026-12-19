@@ -1275,7 +1275,7 @@ class GoveeLanBridge:
         self.ip = ip
         self.port = port
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
-        self._last_tx = 0.0
+        self._last_tx = float("-inf")
 
     @property
     def connected(self) -> bool:
@@ -1284,7 +1284,7 @@ class GoveeLanBridge:
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
         if not self.connected:
             return 0
-        now = time.time()
+        now = time.monotonic()
         if now - self._last_tx < 0.08:
             return len(raw_bytes) // bpp
         self._last_tx = now
@@ -1312,7 +1312,7 @@ class LifxLanBridge:
         self.port = port
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
         self._seq = 0
-        self._last_tx = 0.0
+        self._last_tx = float("-inf")
 
     @property
     def connected(self) -> bool:
@@ -1321,7 +1321,7 @@ class LifxLanBridge:
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
         if not self.connected:
             return 0
-        now = time.time()
+        now = time.monotonic()
         if now - self._last_tx < 0.05:
             return len(raw_bytes) // bpp
         self._last_tx = now
@@ -1364,7 +1364,8 @@ class HomeAssistantBridge:
         self.url = (url or "").strip().rstrip("/")
         self.token = (token or "").strip()
         self.entity_id = (entity_id or "").strip()
-        self._last_tx = 0.0
+        self._lock = threading.Lock()
+        self._last_tx = float("-inf")
         self._in_flight = False
 
     @property
@@ -1393,18 +1394,27 @@ class HomeAssistantBridge:
         except Exception:
             pass
         finally:
-            self._in_flight = False
+            with self._lock:
+                self._in_flight = False
 
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
-        if not self.connected or self._in_flight:
+        if not self.connected:
             return 0
-        now = time.time()
-        if now - self._last_tx < 0.25:
-            return len(raw_bytes) // bpp
-        self._last_tx = now
-        self._in_flight = True
-        r, g, b = _avg_rgb(raw_bytes, bpp)
-        threading.Thread(target=self._post_async, args=(r, g, b), daemon=True).start()
+        now = time.monotonic()
+        with self._lock:
+            if self._in_flight:
+                return 0
+            if now - self._last_tx < 0.25:
+                return len(raw_bytes) // bpp
+            self._last_tx = now
+            self._in_flight = True
+        try:
+            r, g, b = _avg_rgb(raw_bytes, bpp)
+            threading.Thread(target=self._post_async, args=(r, g, b), daemon=True).start()
+        except Exception:
+            with self._lock:
+                self._in_flight = False
+            raise
         return len(raw_bytes) // bpp
 
     def close(self) -> None:
@@ -1619,7 +1629,7 @@ class BridgeStateStore:
         with self._lock:
             self._alert_id += 1
             dur = max(400, min(30000, int(duration_ms)))
-            now = time.time()
+            now = time.monotonic()
             self._alert = {
                 "id": self._alert_id,
                 "color": str(color or "#22d3ee"),
@@ -1631,7 +1641,7 @@ class BridgeStateStore:
 
     def get_active_alert(self) -> dict[str, Any]:
         with self._lock:
-            if not self._alert or time.time() > self._alert["expires_at"]:
+            if not self._alert or time.monotonic() > self._alert["expires_at"]:
                 return {"active": False, "id": self._alert_id}
             return {
                 "active": True,
@@ -1899,6 +1909,25 @@ def make_handler(
                 return
             super().do_GET()
 
+        def _read_json_body(self, max_bytes: int = 16384, *, allow_empty: bool = True) -> dict[str, Any]:
+            if self.headers.get("Transfer-Encoding"):
+                raise ValueError("Transfer-Encoding is not supported")
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= length <= max_bytes:
+                raise ValueError("Invalid request body length")
+            self.connection.settimeout(2)
+            if length == 0:
+                if allow_empty:
+                    return {}
+                raise ValueError("Empty request body")
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise ValueError("Incomplete request body")
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Expected a JSON object")
+            return data
+
         def do_POST(self) -> None:
             if self.path.startswith(STUDIO_ROUTE):
                 if not self._local_studio():
@@ -1931,9 +1960,8 @@ def make_handler(
                 return
             if self.path == "/api/state":
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    data = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
-                    updated = state_store.update_state(data if isinstance(data, dict) else {})
+                    data = self._read_json_body(16384, allow_empty=True)
+                    updated = state_store.update_state(data)
                     self._send_json({"ok": True, "state": updated})
                 except Exception as exc:
                     self._send_json({"error": str(exc)}, status=400)
@@ -1941,8 +1969,7 @@ def make_handler(
 
             if self.path == "/api/alert":
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    data = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                    data = self._read_json_body(16384, allow_empty=True)
                     alert = state_store.trigger_alert(
                         color=data.get("color", "#22d3ee"),
                         duration_ms=int(data.get("duration", 2500)),
@@ -1958,8 +1985,7 @@ def make_handler(
                     self._send_json({"error": "OpenRGB bridge is not enabled"}, status=503)
                     return
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    data = json.loads(self.rfile.read(length).decode("utf-8"))
+                    data = self._read_json_body(16384, allow_empty=False)
                     openrgb_bridge.select_target(int(data.get("device_index", -1)), int(data.get("zone_index", -1)))
                     self._send_json({"ok": True, "target": openrgb_bridge.target_label})
                 except Exception as exc:
@@ -1981,7 +2007,7 @@ def make_handler(
                 return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
-                if length <= 0 or length > 65536:
+                if length <= 0 or length > 65536 or self.headers.get("Transfer-Encoding"):
                     self._send_json({"error": "Invalid frame length"}, status=400)
                     return
                 width = self.headers.get_all("X-Bytes-Per-Pixel", ["3"])
@@ -2011,9 +2037,19 @@ def make_handler(
                 if serial_bridge.connected and serial_bridge.protocol == "tpm2" and len(raw_bytes) > 65535:
                     raise ValueError("TPM2 supports at most 65535 payload bytes.")
                 leds = 0
+                first_exc: Exception | None = None
                 for out in outputs:
-                    if out.connected:
-                        leds = out.send_frame(raw_bytes, bpp=bpp)
+                    if not out.connected:
+                        continue
+                    try:
+                        sent = out.send_frame(raw_bytes, bpp=bpp)
+                        if sent:
+                            leds = sent
+                    except Exception as exc:
+                        if first_exc is None or (not isinstance(first_exc, OSError) and isinstance(exc, OSError)):
+                            first_exc = exc
+                if first_exc is not None:
+                    raise first_exc
                 self._send_json({"ok": True, "leds": leds})
             except OSError as exc:
                 self._send_json({"error": str(exc)}, status=502)

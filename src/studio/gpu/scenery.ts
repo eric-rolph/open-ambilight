@@ -1,8 +1,9 @@
-import type { Show } from '../model';
+import type { Fixture, Show } from '../model';
+import type { Shadows } from './gl';
 import { isRedRocksSite, redRocksTerrain } from './redRocksTerrain';
 import { rockFace } from '../sandstone';
 import { bowlPoint, bowlSegments } from '../redBowl';
-import { origin, stairCount, transform, triangles } from '../scenic';
+import { origin, stairCount, transform, triangles, type SetPiece } from '../scenic';
 
 type V = [number, number, number];
 const tau = Math.PI * 2;
@@ -409,8 +410,7 @@ function speakerArray(mesh: Mesh, x: number, w: number, h: number, d: number, s:
   }
 }
 
-function rig(mesh: Mesh, show: Show, w: number, h: number, d: number) {
-  const s = Math.min(h, w * 0.55, d * 1.3);
+function rigStructure(mesh: Mesh, w: number, h: number, d: number, s: number) {
   const y = 0.028 * h,
     front = 0.32 * d,
     back = 0.91 * d;
@@ -433,12 +433,15 @@ function rig(mesh: Mesh, show: Show, w: number, h: number, d: number) {
     );
   }
   for (const x of [0.093, 0.907]) speakerArray(mesh, x * w, w, h, d, s);
+}
 
+function rigFixtureHardware(mesh: Mesh, fixtures: readonly Fixture[], w: number, h: number, d: number, s: number) {
+  const y = 0.028 * h;
   // Hang vertical bars from the actual swept truss lines, including a
   // concave return. The pixel face stays unobstructed in front of the rail.
   const banks = new Map<number, V[]>();
   let units = 0;
-  for (const f of show.fixtures) {
+  for (const f of fixtures) {
     if (!f.optic || f.kind !== 'strip' || units >= 160) continue;
     units++;
     const rad = (f.rotation * Math.PI) / 180;
@@ -466,7 +469,7 @@ function rig(mesh: Mesh, show: Show, w: number, h: number, d: number) {
   // Fly bars belong to actual rows of hanging lights. A large imported show
   // cannot produce an unbounded number of decorative rails.
   const groups = new Map<string, { horizontal: boolean; lift: number; pts: V[] }>();
-  for (const f of show.fixtures) {
+  for (const f of fixtures) {
     if (f.kind !== 'spot' && f.kind !== 'moving_head') continue;
     if (f.group === 'floor') continue;
     const horizontal = f.group !== 'wings';
@@ -501,6 +504,12 @@ function rig(mesh: Mesh, show: Show, w: number, h: number, d: number) {
       if (Math.abs(b[1] - h) > 0.006 * s) mesh.rod(b, [b[0], h, b[2]], 0.004 * s, steel);
     }
   }
+}
+
+function rig(mesh: Mesh, show: Show, w: number, h: number, d: number) {
+  const s = Math.min(h, w * 0.55, d * 1.3);
+  rigStructure(mesh, w, h, d, s);
+  rigFixtureHardware(mesh, show.fixtures, w, h, d, s);
 }
 
 // Profiles are successive [height, half-width, half-depth] measurements.
@@ -1026,9 +1035,122 @@ function projectorBodies(mesh: Mesh, show: Show) {
   }
 }
 
-export function buildScenery(show: Show, bowl = false) {
-  const mesh = new Mesh();
-  const oriented: { area: number; data: number[] }[] = [];
+type ShadowPlatform = { center: V; size: V; volume: number };
+type ShadowOriented = { area: number; data: number[] };
+
+export interface StaticScenery {
+  vertices: Float32Array;
+  indices: Uint32Array;
+  shadows: Shadows;
+  baseCasters: number[][];
+  staticPlatforms: ShadowPlatform[];
+  staticOriented: ShadowOriented[];
+  hasVenuePieces: boolean;
+  kineticHungIds: Set<string>;
+}
+
+function appendSetPieces(
+  mesh: Mesh,
+  show: Show,
+  pieces: readonly SetPiece[],
+  fixtures: Map<string, Fixture>,
+  platforms: ShadowPlatform[],
+  oriented: ShadowOriented[],
+) {
+  const { height: h } = show.venue;
+  const world = ([x, y, z]: V): V => [x, h - y, z];
+  for (const piece of pieces) {
+    const center = origin(piece, show.venue, fixtures);
+    if (!center) continue;
+    const color = rgb(parseInt(piece.color.slice(1), 16));
+    let top = -Infinity;
+    triangles(piece, center, (a, b, c, tint) => {
+      top = Math.max(top, a[1], b[1], c[1]);
+      mesh.facet(world(a), world(c), world(b), mul(color, tint), Surface.Hardware);
+    });
+    // Real-world overhead chain-hoist suspension cables & chain-motor housings:
+    // every suspended kinetic truss or overhead IMAG header truss hangs physically
+    // from taut vertical steel hoist lines anchored to the roof bridge grid.
+    const isSuspendedTruss =
+      (piece.kind === 'truss' || piece.kind === 'arcTruss' || piece.kind === 'ringTruss') &&
+      (!!piece.kinetic || piece.id.includes('header'));
+    if (isSuspendedTruss) {
+      const toWorld = transform(piece, center);
+      const roofY = Math.min(h * 0.04, h - top - 0.15);
+      const picks: V[] =
+        piece.kind === 'ringTruss'
+          ? [
+              [piece.width * 0.48, piece.height * 0.5, 0],
+              [-piece.width * 0.48, piece.height * 0.5, 0],
+              [0, piece.height * 0.5, piece.depth * 0.48],
+              [0, piece.height * 0.5, -piece.depth * 0.48],
+            ]
+          : [
+              [-piece.width * 0.36, piece.height * 0.5, 0],
+              [piece.width * 0.36, piece.height * 0.5, 0],
+            ];
+      for (const [lx, ly, lz] of picks) {
+        const anchor = world(toWorld(lx, ly, lz));
+        if (anchor[1] > roofY + 0.12) {
+          // Chain-motor housing + chain bag mounted on top chord pick point
+          mesh.box([anchor[0], anchor[1] - 0.14, anchor[2]], [0.18, 0.28, 0.18], dark);
+          // Taut vertical steel hoist chain straight up to the overhead roof bridge
+          mesh.rod([anchor[0], anchor[1] - 0.24, anchor[2]], [anchor[0], roofY, anchor[2]], 0.022, edge, Surface.Hardware, 4);
+        }
+      }
+    }
+    // Only exact primitive solids. A truss or an open mesh must never
+    // shadow the entire space inside its bounding box.
+    if (top <= 0 || piece.mesh || !['box', 'panel', 'stairs'].includes(piece.kind)) continue;
+    const { width, height, depth } = piece;
+    const steps = piece.kind === 'stairs' ? stairCount(height) : 0;
+    if (!steps && !piece.yaw && !piece.pitch && !piece.roll) {
+      platforms.push({ center: world(center), size: [width, height, depth], volume: width * height * depth });
+      continue;
+    }
+    // The inverse of an orthogonal basis is its transpose. Pack its three
+    // axes in camera coordinates once, including the Y reflection, so the
+    // shader can recover local elevation and upstage depth by dot products.
+    const rotate = transform(piece, [0, 0, 0]);
+    const axis = ([x, y, z]: V, length: number) => [x, -y, z, length / 2];
+    oriented.push({
+      area: Math.max(width * height, width * depth, height * depth),
+      data: [
+        ...world(center), steps,
+        ...axis(rotate(1, 0, 0), width),
+        ...axis(rotate(0, 1, 0), height),
+        ...axis(rotate(0, 0, 1), depth),
+      ],
+    });
+  }
+}
+
+function finalizeShadows(
+  baseCasters: readonly number[][],
+  platforms: readonly ShadowPlatform[],
+  oriented: readonly ShadowOriented[],
+): Shadows {
+  const casters = baseCasters.map((c) => [...c]);
+  if (platforms.length && casters.length < 6) {
+    const sorted = [...platforms].sort((a, b) => b.volume - a.volume);
+    for (const p of sorted.slice(0, 6 - casters.length)) {
+      casters.push([...p.center, ...mul(p.size, 0.5)]);
+    }
+  }
+  const sortedOriented = oriented.length > 1 ? [...oriented].sort((a, b) => b.area - a.area) : oriented;
+  return {
+    casters: new Float32Array(casters.flat()),
+    oriented: new Float32Array(sortedOriented.slice(0, 6).flatMap((p) => p.data)),
+  };
+}
+
+function buildEnvironment(
+  mesh: Mesh,
+  show: Show,
+  bowl: boolean,
+  hasVenuePieces: boolean,
+  kineticHungIds?: ReadonlySet<string>,
+) {
   const { width: w, height: h, depth: d, backdrop } = show.venue;
   const scenic = show.scenic && backdrop !== 'black';
   const house = bowl && backdrop === 'rock';
@@ -1042,92 +1164,104 @@ export function buildScenery(show: Show, bowl = false) {
     if (!mapped) monoliths(mesh, w, h);
     stageRoof(mesh, w, h, d);
   }
-  if (scenic && !show.set?.some((p) => p.id.startsWith('venue-'))) {
-    rig(mesh, show, w, h, d);
+  if (scenic && !hasVenuePieces) {
+    if (kineticHungIds?.size) {
+      const s = Math.min(h, w * 0.55, d * 1.3);
+      rigStructure(mesh, w, h, d, s);
+      rigFixtureHardware(mesh, show.fixtures.filter((f) => !kineticHungIds.has(f.id)), w, h, d, s);
+    } else {
+      rig(mesh, show, w, h, d);
+    }
     booth(mesh, w, h, d);
   }
   if (scenic && !house) crowd(mesh, w, h, d);
   if (show.projection) projectorBodies(mesh, show);
+}
+
+export function buildScenery(show: Show, bowl = false) {
+  const mesh = new Mesh();
+  const hasVenuePieces = !!show.set?.some((p) => p.id.startsWith('venue-'));
+  buildEnvironment(mesh, show, bowl, hasVenuePieces);
+  const platforms: ShadowPlatform[] = [];
+  const oriented: ShadowOriented[] = [];
   // User geometry remains visible on the bare deck. Convert elevation to
   // the camera's downward Y and flip winding with the reflected axis.
   if (show.set?.length) {
     const fixtures = new Map(show.fixtures.map((f) => [f.id, f]));
-    const world = ([x, y, z]: V): V => [x, h - y, z];
-    const platforms: { center: V; size: V; volume: number }[] = [];
-    for (const piece of show.set) {
-      const center = origin(piece, show.venue, fixtures);
-      if (!center) continue;
-      const color = rgb(parseInt(piece.color.slice(1), 16));
-      let top = -Infinity;
-      triangles(piece, center, (a, b, c, tint) => {
-        top = Math.max(top, a[1], b[1], c[1]);
-        mesh.facet(world(a), world(c), world(b), mul(color, tint), Surface.Hardware);
-      });
-      // Real-world overhead chain-hoist suspension cables & chain-motor housings:
-      // every suspended kinetic truss or overhead IMAG header truss hangs physically
-      // from taut vertical steel hoist lines anchored to the roof bridge grid.
-      const isSuspendedTruss =
-        (piece.kind === 'truss' || piece.kind === 'arcTruss' || piece.kind === 'ringTruss') &&
-        (!!piece.kinetic || piece.id.includes('header'));
-      if (isSuspendedTruss) {
-        const toWorld = transform(piece, center);
-        const roofY = Math.min(h * 0.04, h - top - 0.15);
-        const picks: V[] =
-          piece.kind === 'ringTruss'
-            ? [
-                [piece.width * 0.48, piece.height * 0.5, 0],
-                [-piece.width * 0.48, piece.height * 0.5, 0],
-                [0, piece.height * 0.5, piece.depth * 0.48],
-                [0, piece.height * 0.5, -piece.depth * 0.48],
-              ]
-            : [
-                [-piece.width * 0.36, piece.height * 0.5, 0],
-                [piece.width * 0.36, piece.height * 0.5, 0],
-              ];
-        for (const [lx, ly, lz] of picks) {
-          const anchor = world(toWorld(lx, ly, lz));
-          if (anchor[1] > roofY + 0.12) {
-            // Chain-motor housing + chain bag mounted on top chord pick point
-            mesh.box([anchor[0], anchor[1] - 0.14, anchor[2]], [0.18, 0.28, 0.18], dark);
-            // Taut vertical steel hoist chain straight up to the overhead roof bridge
-            mesh.rod([anchor[0], anchor[1] - 0.24, anchor[2]], [anchor[0], roofY, anchor[2]], 0.022, edge, Surface.Hardware, 4);
-          }
-        }
+    appendSetPieces(mesh, show, show.set, fixtures, platforms, oriented);
+  }
+  const shadows = finalizeShadows(mesh.casters, platforms, oriented);
+  return {
+    vertices: mesh.data.subarray(0, mesh.count * 10),
+    indices: new Uint32Array(mesh.indices),
+    casters: shadows.casters,
+    oriented: shadows.oriented,
+  };
+}
+
+export function buildStaticScenery(show: Show, bowl: boolean, kineticIds: ReadonlySet<string>): StaticScenery {
+  const mesh = new Mesh();
+  const set = show.set ?? [];
+  const hasVenuePieces = set.some((p) => p.id.startsWith('venue-'));
+  const kineticHungIds = new Set<string>();
+  if (kineticIds.size) {
+    for (const p of set) {
+      if (kineticIds.has(p.id) && p.hung?.length) {
+        for (const id of p.hung) kineticHungIds.add(id);
       }
-      // Only exact primitive solids. A truss or an open mesh must never
-      // shadow the entire space inside its bounding box.
-      if (top <= 0 || piece.mesh || !['box', 'panel', 'stairs'].includes(piece.kind)) continue;
-      const { width, height, depth } = piece;
-      const steps = piece.kind === 'stairs' ? stairCount(height) : 0;
-      if (!steps && !piece.yaw && !piece.pitch && !piece.roll) {
-        platforms.push({ center: world(center), size: [width, height, depth], volume: width * height * depth });
-        continue;
-      }
-      // The inverse of an orthogonal basis is its transpose. Pack its three
-      // axes in camera coordinates once, including the Y reflection, so the
-      // shader can recover local elevation and upstage depth by dot products.
-      const rotate = transform(piece, [0, 0, 0]);
-      const axis = ([x, y, z]: V, length: number) => [x, -y, z, length / 2];
-      oriented.push({
-        area: Math.max(width * height, width * depth, height * depth),
-        data: [
-          ...world(center), steps,
-          ...axis(rotate(1, 0, 0), width),
-          ...axis(rotate(0, 1, 0), height),
-          ...axis(rotate(0, 0, 1), depth),
-        ],
-      });
     }
-    platforms.sort((a, b) => b.volume - a.volume);
-    for (const p of platforms.slice(0, 6 - mesh.casters.length)) mesh.caster(p.center, p.size);
-    // Keep the six existing fast slots. Rank the six additional solids by
-    // largest face, so a wide, thin wall isn't displaced by a small box.
-    oriented.sort((a, b) => b.area - a.area);
+  }
+  buildEnvironment(mesh, show, bowl, hasVenuePieces, kineticHungIds);
+  const staticPlatforms: ShadowPlatform[] = [];
+  const staticOriented: ShadowOriented[] = [];
+  const staticPieces = kineticIds.size
+    ? set.filter((p) => !kineticIds.has(p.id) && !(p.fixtureId && kineticHungIds.has(p.fixtureId)))
+    : set;
+  if (staticPieces.length) {
+    const fixtures = new Map(show.fixtures.map((f) => [f.id, f]));
+    appendSetPieces(mesh, show, staticPieces, fixtures, staticPlatforms, staticOriented);
   }
   return {
     vertices: mesh.data.subarray(0, mesh.count * 10),
     indices: new Uint32Array(mesh.indices),
-    casters: new Float32Array(mesh.casters.flat()),
-    oriented: new Float32Array(oriented.slice(0, 6).flatMap((p) => p.data)),
+    shadows: finalizeShadows(mesh.casters, staticPlatforms, staticOriented),
+    baseCasters: mesh.casters,
+    staticPlatforms,
+    staticOriented,
+    hasVenuePieces,
+    kineticHungIds,
+  };
+}
+
+export function buildKineticScenery(show: Show, staticBase: StaticScenery, kineticIds: ReadonlySet<string>) {
+  const mesh = new Mesh();
+  const set = show.set ?? [];
+  const { kineticHungIds, hasVenuePieces } = staticBase;
+  const { width: w, height: h, depth: d, backdrop } = show.venue;
+  if (show.scenic && backdrop !== 'black' && !hasVenuePieces && kineticHungIds.size) {
+    const s = Math.min(h, w * 0.55, d * 1.3);
+    rigFixtureHardware(mesh, show.fixtures.filter((f) => kineticHungIds.has(f.id)), w, h, d, s);
+  }
+  const platforms: ShadowPlatform[] = [];
+  const oriented: ShadowOriented[] = [];
+  const kineticPieces = set.filter(
+    (p) => kineticIds.has(p.id) || (!!p.fixtureId && kineticHungIds.has(p.fixtureId)),
+  );
+  if (kineticPieces.length) {
+    const fixtures = new Map(show.fixtures.map((f) => [f.id, f]));
+    appendSetPieces(mesh, show, kineticPieces, fixtures, platforms, oriented);
+  }
+  const shadows =
+    platforms.length || oriented.length
+      ? finalizeShadows(
+          staticBase.baseCasters,
+          [...staticBase.staticPlatforms, ...platforms],
+          [...staticBase.staticOriented, ...oriented],
+        )
+      : staticBase.shadows;
+  return {
+    vertices: mesh.data.subarray(0, mesh.count * 10),
+    indices: new Uint32Array(mesh.indices),
+    shadows,
   };
 }

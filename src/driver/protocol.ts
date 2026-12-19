@@ -303,48 +303,57 @@ export function encodeRawRgbBytes(
       bb = Math.floor(clamp01(b) * 255);
     }
     const pxOrder: ColorOrder = perPixelOrders && i < perPixelOrders.length ? perPixelOrders[i] : colorOrder;
+    let c0 = rb;
+    let c1 = gb;
+    let c2 = bb;
+    let wbByte = 0;
 
     if (bpp === 4) {
       // Extract pure white component into dedicated W diode for SK6812 RGBW / WS2814
-      const wbByte = Math.min(rb, gb, bb);
-      const rRem = rb - wbByte;
-      const gRem = gb - wbByte;
-      const bRem = bb - wbByte;
-      if (pxOrder === 'GRBW' || pxOrder === 'GRB') {
-        buffer[offset++] = gRem;
-        buffer[offset++] = rRem;
-        buffer[offset++] = bRem;
-        buffer[offset++] = wbByte;
-      } else {
-        buffer[offset++] = rRem;
-        buffer[offset++] = gRem;
-        buffer[offset++] = bRem;
-        buffer[offset++] = wbByte;
-      }
-    } else if (pxOrder === 'GRB' || pxOrder === 'GRBW') {
-      buffer[offset++] = gb;
-      buffer[offset++] = rb;
-      buffer[offset++] = bb;
-    } else if (pxOrder === 'BGR') {
-      buffer[offset++] = bb;
-      buffer[offset++] = gb;
-      buffer[offset++] = rb;
-    } else if (pxOrder === 'BRG') {
-      buffer[offset++] = bb;
-      buffer[offset++] = rb;
-      buffer[offset++] = gb;
-    } else if (pxOrder === 'RBG') {
-      buffer[offset++] = rb;
-      buffer[offset++] = bb;
-      buffer[offset++] = gb;
-    } else if (pxOrder === 'GBR') {
-      buffer[offset++] = gb;
-      buffer[offset++] = bb;
-      buffer[offset++] = rb;
-    } else {
-      buffer[offset++] = rb;
-      buffer[offset++] = gb;
-      buffer[offset++] = bb;
+      wbByte = Math.min(rb, gb, bb);
+      c0 -= wbByte;
+      c1 -= wbByte;
+      c2 -= wbByte;
+    }
+
+    switch (pxOrder) {
+      case 'GRB':
+      case 'GRBW':
+        buffer[offset++] = c1;
+        buffer[offset++] = c0;
+        buffer[offset++] = c2;
+        break;
+      case 'BGR':
+        buffer[offset++] = c2;
+        buffer[offset++] = c1;
+        buffer[offset++] = c0;
+        break;
+      case 'BRG':
+        buffer[offset++] = c2;
+        buffer[offset++] = c0;
+        buffer[offset++] = c1;
+        break;
+      case 'RBG':
+        buffer[offset++] = c0;
+        buffer[offset++] = c2;
+        buffer[offset++] = c1;
+        break;
+      case 'GBR':
+        buffer[offset++] = c1;
+        buffer[offset++] = c2;
+        buffer[offset++] = c0;
+        break;
+      case 'RGB':
+      case 'RGBW':
+      default:
+        buffer[offset++] = c0;
+        buffer[offset++] = c1;
+        buffer[offset++] = c2;
+        break;
+    }
+
+    if (bpp === 4) {
+      buffer[offset++] = wbByte;
     }
   }
 
@@ -568,7 +577,7 @@ export function renderGradientFrame(numLeds: number, t: number, cfg: GradientCon
     ];
   };
 
-  const speed = cfg.speed || 1.0;
+  const speed = Number.isFinite(cfg.speed) ? cfg.speed : 1.0;
 
   for (let i = 0; i < n; i++) {
     const u = n > 1 ? i / (n - 1) : 0;

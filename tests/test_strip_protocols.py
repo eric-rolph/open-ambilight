@@ -4,8 +4,9 @@ import io
 import json
 import socket
 import struct
+import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import bridge
 
@@ -14,12 +15,13 @@ class Request:
     def __init__(self, data):
         self.stream = io.BytesIO(data)
         self.response = bytearray()
+        self.timeouts = []
 
     def makefile(self, *_args):
         return self.stream
 
-    def settimeout(self, _timeout):
-        pass
+    def settimeout(self, timeout):
+        self.timeouts.append(timeout)
 
     def sendall(self, data):
         self.response.extend(data)
@@ -155,3 +157,122 @@ class StripProtocols(unittest.TestCase):
         for seq in [*range(1, 16), 1, 2]:
             self.ddp.send_frame(bytes(3))
             self.assertEqual(self.ddp.receive()[1], seq)
+
+    def test_frame_output_isolation_delivers_to_remaining_outputs_on_failure(self):
+        self.serial._ser.write.side_effect = OSError("serial unplugged")
+        rgb = b"\x11\x22\x33\x44\x55\x66"
+        status, body = self.post(rgb)
+        self.assertEqual(status, 502)
+        self.assertIn("serial unplugged", body["error"])
+        # Downstream outputs must still receive the frame without dropping.
+        self.assertEqual(self.wled.receive(), b"\x02\x05" + rgb)
+        self.assertEqual(self.ddp.receive()[10:], rgb)
+
+    def test_json_control_endpoints_bounds_timeout_and_transfer_encoding(self):
+        openrgb = Mock(connected=True, target_label="RAM")
+        state_store = bridge.BridgeStateStore()
+        handler = bridge.make_handler(
+            ".", self.disabled, self.disabled, openrgb,
+            *([self.disabled] * 8), state_store, self.disabled, "http://localhost:8080", 8080,
+        )
+
+        def post_path(path, body, *, content_length=None, extra_headers=""):
+            cl = len(body) if content_length is None else content_length
+            raw = (
+                f"POST {path} HTTP/1.1\r\nHost: localhost:8080\r\n"
+                f"Content-Type: application/json\r\nContent-Length: {cl}\r\n{extra_headers}\r\n"
+            ).encode() + body
+            req = Request(raw)
+            handler(req, ("127.0.0.1", 49556), object())
+            headers, payload = req.response.split(b"\r\n\r\n", 1)
+            return int(headers.split()[1]), json.loads(payload), req.timeouts
+
+        for path in ("/api/state", "/api/alert", "/api/openrgb/select"):
+            status, body, timeouts = post_path(path, b"{}", extra_headers="Transfer-Encoding: chunked\r\n")
+            self.assertEqual(status, 400)
+            self.assertIn("Transfer-Encoding", body["error"])
+            self.assertEqual(timeouts, [])
+
+            status, body, timeouts = post_path(path, b"{}", content_length=16385)
+            self.assertEqual(status, 400)
+            self.assertIn("length", body["error"])
+            self.assertEqual(timeouts, [])
+
+            status, body, timeouts = post_path(path, b"{}", content_length=-1)
+            self.assertEqual(status, 400)
+            self.assertEqual(timeouts, [])
+
+        for path, payload in (
+            ("/api/state", b'{"brightness": 0.5}'),
+            ("/api/alert", b'{"color": "#ff0000", "duration": 1000}'),
+            ("/api/openrgb/select", b'{"device_index": 1, "zone_index": 2}'),
+        ):
+            status, body, timeouts = post_path(path, payload)
+            self.assertEqual(status, 200, body)
+            self.assertTrue(body["ok"])
+            self.assertEqual(timeouts, [2])
+        openrgb.select_target.assert_called_once_with(1, 2)
+
+        # Boundary 16384 bytes succeeds on /api/state
+        padded = json.dumps({"mode": "a" * 16300}).encode()
+        padded = padded + b" " * (16384 - len(padded))
+        status, body, timeouts = post_path("/api/state", padded)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(timeouts, [2])
+
+    def test_monotonic_throttling_and_ha_in_flight_lock(self):
+        with patch.object(bridge.time, "monotonic", side_effect=[0.01, 0.04, 0.12]):
+            govee = bridge.GoveeLanBridge(None, 4003)
+            govee.ip = "127.0.0.1"
+            govee._sock = Mock()
+            self.assertEqual(govee.send_frame(b"\xff\x00\x00"), 1)
+            self.assertEqual(govee.send_frame(b"\x00\xff\x00"), 1)
+            self.assertEqual(govee.send_frame(b"\x00\x00\xff"), 1)
+            self.assertEqual(govee._sock.sendto.call_count, 2)
+
+        with patch.object(bridge.time, "monotonic", side_effect=[0.01, 0.03, 0.08]):
+            lifx = bridge.LifxLanBridge(None, 56700)
+            lifx.ip = "127.0.0.1"
+            lifx._sock = Mock()
+            self.assertEqual(lifx.send_frame(b"\xff\x00\x00"), 1)
+            self.assertEqual(lifx.send_frame(b"\x00\xff\x00"), 1)
+            self.assertEqual(lifx.send_frame(b"\x00\x00\xff"), 1)
+            self.assertEqual(lifx._sock.sendto.call_count, 2)
+
+        ha = bridge.HomeAssistantBridge("http://127.0.0.1:8123", "tok", "light.desk")
+        started = threading.Event()
+        release = threading.Event()
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        def fake_urlopen(_req, timeout=None):
+            started.set()
+            release.wait(2)
+            return FakeResp()
+
+        with patch.object(bridge.urllib.request, "urlopen", side_effect=fake_urlopen):
+            with patch.object(bridge.time, "monotonic", return_value=10.0):
+                self.assertEqual(ha.send_frame(b"\xff\x00\x00"), 1)
+                self.assertTrue(started.wait(1))
+                # Concurrent send while _in_flight is True must be dropped cleanly
+                self.assertEqual(ha.send_frame(b"\x00\xff\x00"), 0)
+            release.set()
+            # Wait briefly for worker thread finally block to release lock
+            for _ in range(50):
+                with ha._lock:
+                    if not ha._in_flight:
+                        break
+                threading.Event().wait(0.01)
+            with ha._lock:
+                self.assertFalse(ha._in_flight)
+            # After completion and past 0.25s cooldown, next send succeeds
+            with patch.object(bridge.time, "monotonic", return_value=10.3):
+                started.clear()
+                self.assertEqual(ha.send_frame(b"\x00\x00\xff"), 1)
+                self.assertTrue(started.wait(1))
+

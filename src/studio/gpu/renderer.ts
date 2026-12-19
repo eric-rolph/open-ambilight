@@ -11,7 +11,7 @@ import { beamEnvelope, fixtureGate, writeFramePlanes, extraTransmission } from '
 import { beamTangent, referenceCd, stagePhotometry } from '../photometry';
 import { fixtureSeed, sampleStrobe } from '../strobe';
 import { isRedRocksSite } from './redRocksTerrain';
-import { buildScenery } from './scenery';
+import { buildKineticScenery, buildStaticScenery, type StaticScenery } from './scenery';
 import { Spectators } from './spectators';
 import { FxRenderer } from './fx';
 import { hazeRange } from './haze';
@@ -155,11 +155,22 @@ export class Renderer {
   private mesh: WebGLVertexArrayObject;
   private points: WebGLBuffer;
   private triangles: WebGLBuffer;
+  private kineticMesh: WebGLVertexArrayObject;
+  private kineticPoints: WebGLBuffer;
+  private kineticTriangles: WebGLBuffer;
   private noise: WebGLTexture;
   private float: boolean;
   private maxSize: number;
   private count = 0;
+  private kineticCount = 0;
+  private kineticVertexCap = 0;
+  private kineticIndexCap = 0;
   private shadows: Shadows = { casters: new Float32Array(0), oriented: new Float32Array(0) };
+  private staticScenery?: StaticScenery;
+  private kineticIds = new Set<string>();
+  private kineticSetRef?: Show['set'];
+  private kineticCuesRef?: Show['cues'];
+  private kineticPoseKey = '';
   private lamps: Fixture[] = [];
   private ordinaryIds = new Set<string>();
   private splitters = new Map<string, NonNullable<ReturnType<typeof prismOptics>>>();
@@ -195,6 +206,10 @@ export class Renderer {
     this.triangles = gl.createBuffer()!;
     this.mesh = attributes(gl, this.points, [3, 3, 3, 1]);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triangles);
+    this.kineticPoints = gl.createBuffer()!;
+    this.kineticTriangles = gl.createBuffer()!;
+    this.kineticMesh = attributes(gl, this.kineticPoints, [3, 3, 3, 1]);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.kineticTriangles);
     this.emitters = new Emitters(gl);
     gl.bindVertexArray(null);
     gl.disable(gl.CULL_FACE);
@@ -230,17 +245,57 @@ export class Renderer {
     this.dirty = true;
     this.quality.reset();
   }
-  private build(show: Show, bowl: boolean) {
+  private syncKineticIds(show: Show) {
+    if (this.kineticSetRef === show.set && this.kineticCuesRef === show.cues) return;
+    this.kineticIds.clear();
+    for (const p of show.set ?? []) if (p.kinetic !== undefined) this.kineticIds.add(p.id);
+    for (const c of show.cues) if (c.kinetic) for (const id of Object.keys(c.kinetic)) this.kineticIds.add(id);
+    this.kineticSetRef = show.set;
+    this.kineticCuesRef = show.cues;
+    this.dirty = true;
+  }
+  private buildStatic(show: Show, bowl: boolean) {
     const gl = this.gl;
-    const { vertices, indices, casters, oriented } = buildScenery(show, bowl);
-    this.shadows = { casters, oriented };
+    const staticScene = buildStaticScenery(show, bowl, this.kineticIds);
+    this.staticScenery = staticScene;
+    this.shadows = staticScene.shadows;
     gl.bindVertexArray(this.mesh);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.points);
-    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, staticScene.vertices, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triangles);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    this.count = indices.length;
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, staticScene.indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this.count = staticScene.indices.length;
+    this.kineticPoseKey = '';
     this.dirty = false;
+  }
+  private buildKinetic(show: Show) {
+    if (!this.staticScenery || !this.kineticIds.size) {
+      this.kineticCount = 0;
+      return;
+    }
+    const gl = this.gl;
+    const { vertices, indices, shadows } = buildKineticScenery(show, this.staticScenery, this.kineticIds);
+    this.shadows = shadows;
+    gl.bindVertexArray(this.kineticMesh);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.kineticPoints);
+    if (vertices.byteLength > this.kineticVertexCap) {
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+      this.kineticVertexCap = vertices.byteLength;
+    } else if (vertices.byteLength > 0) {
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.kineticTriangles);
+    if (indices.byteLength > this.kineticIndexCap) {
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.DYNAMIC_DRAW);
+      this.kineticIndexCap = indices.byteLength;
+    } else if (indices.byteLength > 0) {
+      gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indices);
+    }
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this.kineticCount = indices.length;
   }
   get lightScale() {
     return this.surfaces?.scale;
@@ -438,6 +493,7 @@ export class Renderer {
     const airTime = frame.fxTime !== undefined && frame.fxTime >= 0
       ? frame.fxTime : ((now || performance.now()) / 1000) % 8192;
     const bowl = v.backdrop === 'rock' && !!pose.house;
+    this.syncKineticIds(show);
     const kineticActive = hasKineticRig(show);
     let liveShow = show;
     let kinetic: KineticEvaluation | undefined;
@@ -450,17 +506,34 @@ export class Renderer {
       const hoistDuration = Math.max(curr?.fade ?? 0, 3.2);
       const mix = curr ? clamp((airTime - curr.time) / hoistDuration) : 1;
       kinetic = evaluateKineticSet(show, airTime, curr, prev, mix);
-      liveShow = { ...show, set: kinetic.set, fixtures: kinetic.fixtures };
-      activeLamps = kinetic.fixtures.filter(isLamp);
-      this.build(liveShow, bowl);
-      this.sceneryKey = '';
-    } else {
-      const key = [v.width, v.height, v.depth, v.backdrop, show.scenic, bowl, bowl && isRedRocksSite(show)].join('/');
-      if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set) {
-        this.build(show,bowl);
-        this.sceneryKey = key;
-        this.scenerySet = show.set;
+      for (const id of kinetic.deltas.keys()) {
+        if (!this.kineticIds.has(id)) {
+          this.kineticIds.add(id);
+          this.dirty = true;
+        }
       }
+      liveShow = { ...show, set: kinetic.set, fixtures: kinetic.fixtures };
+      activeLamps = kinetic.fixtures === show.fixtures ? this.lamps : kinetic.fixtures.filter(isLamp);
+    }
+    const key = [v.width, v.height, v.depth, v.backdrop, show.scenic, bowl, bowl && isRedRocksSite(show)].join('/');
+    if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set) {
+      this.buildStatic(show, bowl);
+      this.sceneryKey = key;
+      this.scenerySet = show.set;
+    }
+    if (kineticActive && kinetic) {
+      let poseKey = `${key}|${kinetic.deltas.size}`;
+      for (const [id, d] of kinetic.deltas) {
+        poseKey += `|${id}:${d.liftY},${d.slideX},${d.slideZ},${d.pitch},${d.roll},${d.yaw}`;
+      }
+      if (poseKey !== this.kineticPoseKey) {
+        this.buildKinetic(liveShow);
+        this.kineticPoseKey = poseKey;
+      }
+    } else if (this.kineticCount || this.kineticPoseKey) {
+      this.kineticCount = 0;
+      this.kineticPoseKey = '';
+      if (this.staticScenery) this.shadows = this.staticScenery.shadows;
     }
     const c = cameraFor(v, pose, w, h);
     this.bodies.update(liveShow,frame,black);
@@ -531,6 +604,10 @@ export class Renderer {
     world.texture('uNoise', 6, this.noise);
     gl.bindVertexArray(this.mesh);
     gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0);
+    if (this.kineticCount) {
+      gl.bindVertexArray(this.kineticMesh);
+      gl.drawElements(gl.TRIANGLES, this.kineticCount, gl.UNSIGNED_INT, 0);
+    }
     if (bowl && pose.house?.crowd && pose.house.crowd !== 'empty') {
       this.audience ??= new Spectators(gl);
       this.audience.render(c,v,w,h,this.noise,pose.house.crowd === 'standing');
@@ -677,6 +754,7 @@ export class Renderer {
     resolve.draw();
     if (hasSurfaces) {
       this.wallSurfaces!.drawTransparent(liveShow, c, w, h, airTime, wallColors, wallEnergy, settings.exposure, gb.textures[2], wallRoleMix);
+      gl.disable(gl.DEPTH_TEST);
     }
     fx?.draw(true, show, c, gb, this.noise, tier, 0.5 * 2 ** (settings.exposure * 0.5), mist, ambient, this.shadows);
     if (settings.bloom && !black) {
@@ -725,5 +803,8 @@ export class Renderer {
     gl.deleteVertexArray(this.mesh);
     gl.deleteBuffer(this.points);
     gl.deleteBuffer(this.triangles);
+    gl.deleteVertexArray(this.kineticMesh);
+    gl.deleteBuffer(this.kineticPoints);
+    gl.deleteBuffer(this.kineticTriangles);
   }
 }

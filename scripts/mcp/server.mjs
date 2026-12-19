@@ -325,7 +325,7 @@ if (values.render) tool('propose_look',
   }, async (args, signal, session) => {
     const { request, finish } = session.startLook(args);
     const { renderReview } = await import('./render.mjs');
-    const { data } = await renderReview(request, signal);
+    const { data } = await guarded({ id: args.parent }, signal, session, stop => renderReview(request, stop));
     signal.throwIfAborted();
     return finish(data);
   }, false);
