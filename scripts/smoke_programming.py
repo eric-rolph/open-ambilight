@@ -70,6 +70,36 @@ def rehearse(page, base, out):
     if out:
         q('#director-review').screenshot(path=out/'regeneration-review.png')
 
+    page.goto(base + '?show=nightfall&mix=showcase&paused=1&at=0', wait_until='domcontentloaded')
+    q('[data-act=design]:visible').first.click(timeout=45000)
+    sources()
+    q('#pg-cue').select_option('0')
+    q('#pg-layer').select_option('-1')
+    expect(q('[data-attribute=twilight]')).to_contain_text('86%')
+    expect(q('[data-attribute=wallMix]')).to_contain_text('IMAG camera 0%')
+    expect(q('[data-attribute=projection]')).to_contain_text('Off')
+    moves = q('[data-attribute=kinetic]')
+    expect(moves).to_contain_text('4 targets · lift -0.35 m')
+    before = q('[data-pg=kinetic]').is_checked()
+    moves.locator('summary').click()
+    expect(moves.locator('details[open] b')).to_have_count(4)
+    assert q('[data-pg=kinetic]').is_checked() == before
+    expect(q('#pg-apply')).to_be_disabled()
+    for width in (320,1440):
+        page.set_viewport_size({'width':width,'height':940})
+        assert q('#pg-table').evaluate('e=>e.scrollWidth<=e.clientWidth+1'),width
+    q('#pg-cue').select_option('11')
+    expect(q('[data-attribute=projection]')).to_contain_text('Canopy · Tunnel ring · 8 projectors')
+    q('#pg-cue').select_option('27')
+    def inspect(name):
+        option = q('#pg-layer option').filter(has_text=name)
+        q('#pg-layer').select_option(option.get_attribute('value'))
+    inspect('Release · outer')
+    expect(q('[data-attribute=panSpin]')).to_contain_text('34%')
+    expect(q('[data-attribute=tiltSpin]')).to_contain_text('14%')
+    inspect('Spectrum pulse · pixel rails')
+    expect(q('[data-attribute=strobe]')).to_contain_text('Pulse · 12 Hz · width 42% · tube 100%')
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

@@ -5,6 +5,8 @@ import { attributes, type LibraryKind } from './library';
 import { cueKeys, layerKeys, fieldSource, fieldValue, setKept } from './programFields';
 import { cuePreserves, layerPreserves } from './programming';
 import { byId, dialog, esc, open, pad, clock } from './ui';
+import { wallRoles } from './wallSurfaces';
+import { strobeModes } from './strobe';
 import './programPanel.css';
 
 const labels: Record<string,string> = {
@@ -14,8 +16,68 @@ const labels: Record<string,string> = {
   links:'Shared palettes', liveOverlay:'Live overlay', keepColor:'Use layer colors', phaser:'Concert motion',
   'arc.level':'Arc intensity', 'arc.motion':'Arc motion', 'arc.width':'Arc width', 'arc.palette':'Arc palette',
   'arc.locked':'Arc lock', 'arc.shape':'Arc shape', assert:'Assert', pixels:'Pixel feed', pixelTracks:'Extra pixel feeds',
+  kinetic:'Kinetic poses', wallMix:'Wall mix', projection:'Laser projection', twilight:'Sky twilight',
+  liftY:'Lift', slideX:'Slide X', slideZ:'Slide Z',
 };
 const title = (k:string) => labels[k] ?? k[0].toUpperCase()+k.slice(1).replace(/[A-Z]/g,m=>' '+m.toLowerCase());
+const percent = (n:number) => +(n * 100).toFixed(2) + '%';
+const position = (n:number) => +n.toFixed(3);
+
+// Programming sources shows stored overrides, not inferred fixture or rig defaults.
+// Use the same units as the layer sliders and the projection editor.
+export function stageValue(show:Pick<Show, 'venue'|'set'>, item:Cue|Layer, key:string): string | undefined {
+  if ('layers' in item) {
+    if (key === 'twilight' && item.twilight !== undefined) return esc(percent(item.twilight));
+    if (key === 'wallMix' && item.wallMix) {
+      const mix = item.wallMix;
+      return esc((Object.keys(wallRoles) as (keyof typeof wallRoles)[])
+        .filter(role => mix[role] !== undefined)
+        .map(role => wallRoles[role] + ' ' + percent(mix[role]!)).join(' · ') || 'No overrides');
+    }
+    if (key === 'projection' && item.projection) {
+      const p = item.projection;
+      if (p.enabled === false) return 'Off';
+      const values = [
+        p.formation === 'foh' ? 'FOH' : p.formation && title(p.formation),
+        p.motif && title(p.motif),
+        p.count !== undefined && p.count + (p.count === 1 ? ' projector' : ' projectors'),
+        p.beats !== undefined && p.beats + (p.beats === 1 ? ' beat' : ' beats'),
+        p.depth !== undefined && 'plane ' + position(p.depth * show.venue.depth) + ' m',
+        p.radius !== undefined && 'artwork ' + percent(2 * p.radius),
+      ].filter(Boolean);
+      return esc(['Simulation', ...(values.length ? values : ['On'])].join(' · '));
+    }
+    if (key === 'kinetic' && item.kinetic) {
+      const poses = Object.entries(item.kinetic);
+      if (!poses.length) return 'No targets';
+      const names = new Map(show.set?.map(piece => [piece.id, piece.name]));
+      const lines = poses.map(([id, pose]) => {
+        const axes = [
+          ...(['liftY','slideX','slideZ'] as const).map(axis => pose[axis] !== undefined && title(axis) + ' ' + position(pose[axis]!) + ' m'),
+          ...(['pitch','roll','yaw'] as const).map(axis => pose[axis] !== undefined && title(axis) + ' ' + position(pose[axis]!) + '°'),
+        ].filter(Boolean);
+        return '<div><b>' + esc(names.get(id) || id) + '</b> · ' + esc(axes.join(', ') || 'Rest') + '</div>';
+      });
+      const lifts = poses.map(([,p]) => position(p.liftY ?? 0));
+      const low = Math.min(...lifts), high = Math.max(...lifts);
+      const range = low === high ? low + ' m' : low + ' to ' + high + ' m';
+      return '<details><summary>Simulation · ' + poses.length + (poses.length === 1 ? ' target' : ' targets') +
+        ' · lift ' + esc(range) + '</summary>' + lines.join('') + '</details>';
+    }
+  } else {
+    if ((key === 'panSpin' || key === 'tiltSpin') && item[key] !== undefined) return esc(percent(item[key]!));
+    if (key === 'strobe' && item.strobe) {
+      const strobe = item.strobe;
+      if (strobe.mode === 'open') return 'Open';
+      return esc([
+        strobeModes[strobe.mode], strobe.rate + ' Hz', strobe.rate === 0 && 'Open',
+        strobe.duty !== undefined && 'width ' + percent(strobe.duty),
+        strobe.tube !== undefined && 'tube ' + percent(strobe.tube),
+      ].filter(Boolean).join(' · '));
+    }
+  }
+}
+
 function summary(item:Cue|Layer, k:string) {
   const v = fieldValue(item,k);
   if (v === undefined) return k === 'trigger' ? 'Manual GO' : 'Default';
@@ -88,11 +150,17 @@ export function openProgram(show:Show, first:number, layer:number, apply:(cues:C
     byId('pg-rows').innerHTML=visible.map(k=>{
       const who=fieldSource(item,k), pinned=kept(k);
       const fixed=whole || linked.has(k) || (k==='keepColor' && l?.keepColor && keep.has('colors') && !l.program?.released?.includes('colors'));
-      return `<label class="pg-line${pinned?' pg-kept':''}" data-attribute="${k}">
-        <span>${title(k)}</span><span>${summary(item,k)}</span>
+      const value = stageValue(show,item,k);
+      // Keep disclosures outside the checkbox label so expanding a target list cannot change a pin.
+      const disclosure = k === 'kinetic' && value !== undefined;
+      const tag = disclosure ? 'div' : 'label';
+      return `<${tag} class="pg-line${pinned?' pg-kept':''}" data-attribute="${k}">
+        ${disclosure ? `<label for="pg-keep-${k}">${title(k)}</label>` : `<span>${title(k)}</span>`}
+        ${disclosure ? `<div style="overflow-wrap:anywhere">${value}</div>` :
+          `<span${value !== undefined ? ' style="display:block"' : ''}>${value ?? summary(item,k)}</span>`}
         <span class="pg-${who??'unknown'}">${who ? who[0].toUpperCase()+who.slice(1) : 'Unknown'}</span>
-        <input type="checkbox" aria-label="Keep ${title(k)}" data-pg="${k}" ${pinned?'checked':''} ${fixed?'disabled':''}>
-      </label>`;
+        <input type="checkbox" id="pg-keep-${k}" aria-label="Keep ${title(k)}" data-pg="${k}" ${pinned?'checked':''} ${fixed?'disabled':''}>
+      </${tag}>`;
     }).join('') || '<p class="pg-empty">No matching fields in this selection.</p>';
   }
   function layers(index=-1) {
