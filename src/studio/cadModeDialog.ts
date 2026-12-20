@@ -1,3 +1,4 @@
+import { isAccentRole } from './cadAccents';
 import { adaptationCandidate } from './cadReplacements';
 import type { Show } from './model';
 import { changes, problems, type Report, type Row } from './cadModeDescription';
@@ -73,7 +74,8 @@ export function inspectCadMode(
     if (!impact) return;
     const fit = row.fit && impact.blockers === 0;
     let canAdapt = false;
-    if (adapt && !fit && !row.overflow && !row.overlaps.length && !report.stale)
+    const accentBlocked = impact.rows.some((r) => r.status === 'blocked' && isAccentRole(r.attribute));
+    if (adapt && !fit && !accentBlocked && !row.overflow && !row.overlaps.length && !report.stale)
       try {
         adaptationCandidate(fixture, row.key);
         canAdapt = true;

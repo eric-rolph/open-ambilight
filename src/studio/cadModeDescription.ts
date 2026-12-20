@@ -1,8 +1,10 @@
+import { accentLabels, isAccentRole } from './cadAccents';
 import { reviewCadModes, modeAddress } from './cadModeFit';
 import { isNative, nativeLabel } from './nativeFrame';
 export type Report = NonNullable<ReturnType<typeof reviewCadModes>>;
 export type Row = Report['rows'][number];
 const control = (key: string) =>
+  isAccentRole(key) ? accentLabels[key] :
   isNative(key)
     ? nativeLabel(key)
     : key === 'nativeBlades'
@@ -25,6 +27,8 @@ export function problems(row: Row, report: Report) {
 
 export function caution(row: Row) {
   const warnings = [];
+  const missing = row.diff.lost.filter(isAccentRole);
+  if (missing.length) warnings.push('Loses ' + controls(missing));
   if (row.diff.fineLost.length)
     warnings.push(
       'Lower precision on ' +

@@ -1,5 +1,6 @@
 import { agentLabel } from './agentInspect';
 import { activeBlades } from './bladeCalibration';
+import { accentLabels } from './cadAccents';
 import { cadCandidate, cadReplacements } from './cadReplacements';
 import { customChannels, wireRoles } from './controlPatch';
 import { capabilities, equipment } from './equipment';
@@ -123,7 +124,11 @@ function describe(f: Fixture): ModeSummary {
     legacy: !!(p && key && touringChart(p) !== touringChart(modes.get(key)!)),
     cells: info.cells,
     channels: p?.channels.length ?? f.ledCount * wireRoles[f.profile].length,
-    controls: [...capabilities.filter((k) => info.controls[k]), ...(nativeMap(p) ? ['nativeBlades'] : [])],
+    controls: [
+      ...capabilities.filter((k) => info.controls[k]),
+      ...Object.keys(accentLabels).filter((k) => roles[k]),
+      ...(nativeMap(p) ? ['nativeBlades'] : []),
+    ],
     color: info.color,
     pan: info.controls.pan ? p?.panRange ?? 360 : null,
     tilt: info.controls.tilt ? p?.tiltRange ?? 180 : null,

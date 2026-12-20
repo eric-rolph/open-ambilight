@@ -1,9 +1,12 @@
 import { attributeSource } from './attributeSource';
 import { beamByte, beamControls, beamLevel } from './beamControl';
+import { accentField, accentLabels, accentValue, isAccentRole } from './cadAccents';
 import { callNumber } from './callNumbers';
 import { customChannels, wireRoles } from './controlPatch';
 import type { Fixture, Show } from './model';
 import { buildPatch } from './patch';
+import { fieldKept, fieldSource } from './programFields';
+import { layerPreserves } from './programming';
 import { cook } from './recipeDesk';
 import {
   attributeLabel,
@@ -54,6 +57,7 @@ export function channelInputs(f: Fixture, slot: number) {
     }
   }
   const role = (channel?.role ?? generic[slot % generic.length]).replace(/Fine$/, '');
+  if (isAccentRole(role)) return { attrs, notes, accent: role };
   if (role === 'pan' || role === 'tilt' || role === 'zoom') attr(role);
   else if (role === 'dimmer' || colors.has(role)) {
     const cell = f.ledCount > 1 ? (channel ? channel.cell : Math.floor(slot / generic.length) + 1) : null;
@@ -80,9 +84,30 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
   if (!cues?.[row.index]) return [{ label: 'No corresponding cue', lines: [] }];
   const num = (i: number) =>
     row.slot === undefined ? 'Cue ' + callNumber(cues[i], i) : 'Playback ' + row.slot + ' · Step ' + (i + 1);
-  const { attrs, notes } = channelInputs(f, slot);
+  const { attrs, notes, accent } = channelInputs(f, slot);
   const results: ChannelInput[] = [];
   if (!f.enabled) notes.unshift('Muted in this comparison.');
+  if (accent) {
+    const cue = cues[row.index];
+    const field = accentField(accent);
+    const lines: string[] = [];
+    // targetPose visits enabled layers in reverse UI order. The first
+    // active declaration in the list wins, including an explicit stop.
+    const active = !playback || (!hasClaims && playback.motion);
+    const candidates = hasClaims ? [] : cue.layers.filter((l) =>
+      l[field] !== undefined && (l.mask ? l.mask.includes(f.id) : l.target === 'all' || l.target === f.group));
+    const top = candidates.find((l) => l.enabled && l.level);
+    if (!active) lines.push(hasClaims ? 'No claim · step layers inactive' : 'Motion off · layer settings inactive');
+    for (const l of candidates) {
+      const author = fieldSource(l, field);
+      const kept = layerPreserves(l).has(field) || cue.arc?.locked || fieldKept(cue, 'layers');
+      const state = !l.enabled ? 'Disabled' : !l.level ? 'Dark' : !active ? 'Inactive' : l !== top ? 'Overridden' : '';
+      lines.push([l.name, accentValue(accent, l), author ? author[0].toUpperCase() + author.slice(1) : 'Author unknown',
+        kept && 'Protected', state].filter(Boolean).join(' · '));
+    }
+    if (!top || !active) lines.push((field === 'strobe' && f.strobe ? 'Fixture default' : 'Default') + ' · ' + accentValue(accent, f));
+    results.push({ label: accentLabels[accent] + ' · ' + num(row.index), lines });
+  }
   if (notes.length) results.push({ label: 'Patch', lines: notes });
   // The engine cooks compatible members (after world, filter and spread)
   // over the stored look. A cell can also inherit a fixture-wide recipe.

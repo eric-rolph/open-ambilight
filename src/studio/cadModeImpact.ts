@@ -2,6 +2,7 @@ import { arcLayerColors } from './arcColor';
 import { arcPalettes } from './arcLook';
 import { beamControls } from './beamControl';
 import { activeBlades } from './bladeCalibration';
+import { cadAccentChanges } from './cadAccents';
 import { cadPoseIssue, cadRecipeChanged, projectCadModes } from './cadReplacements';
 import { callNumber } from './callNumbers';
 import { equipment, inventory, layerLimits, layerUnits } from './equipment';
@@ -148,6 +149,9 @@ export function cadModeImpact(
     rows.push({ ...row, status, detail: join(row.detail, blocked, !blocked && precision, review) });
   }
 
+  for (const { field, detail, blocked, review } of cadAccentChanges(f, to, f)) {
+    add({ kind: 'Fixture', label: f.name, attribute: field, protected: false, detail }, blocked, review);
+  }
   if (f.personality?.catalog !== key) {
     for (const [attribute, active, restored, detail] of [
       ['motor', hasRates(f), false, 'Motor timing'],
@@ -506,6 +510,10 @@ export function cadModeImpact(
           return { ...origin, protected: origin.protected || !!cue.arc?.locked || fieldKept(cue, 'layers') };
         };
         const arc = arcLayerColors(cue, layer);
+        for (const { field, detail, blocked, review } of cadAccentChanges(f!, to, layer)) {
+          const label = join(location, x && !x.motion && 'Motion off on playback ' + x.slot);
+          add({ ...where, label, kind: 'Layer', attribute: field, ...fields(field), detail }, blocked, review);
+        }
         const limits = layerLimits(target, layer).map((l) => l.label.replace(/ · 1\/1$/, ''));
         for (const attr of ['level', 'color'] as const) {
           const fromArc = attr === 'color' && arc;
@@ -590,6 +598,8 @@ export function cadModeImpact(
       null,
     );
   }
+  if (rows.some((r) => ['strobe', 'panSpin', 'tiltSpin'].includes(r.attribute)))
+    notes.push('Shutter, tube and spin bytes show stored settings at active output. Live levels, fades and overrides can change them.');
   rows.sort(
     (a, b) =>
       rank[a.status] - rank[b.status] ||
