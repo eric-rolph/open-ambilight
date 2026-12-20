@@ -157,10 +157,19 @@ export class FxPlan {
       // A projector bank shares one rhythmic sweep. Each projector keeps
       // its own seed for fine detail. Other families use clip age and length.
       const phase = group === 2 ? sourceSeed(f, 0) : t;
+      const mounts = group === 2 ? sources : count;
+      // fxDetail uses this count both for brightness compensation above five
+      // and for fan pitch from three mounts. Preserve the latter even if only
+      // one or two survive thinning, without dimming the remaining sources.
+      const opticalCount = !design && f.pattern === 'fan' && sources >= 3 ? Math.max(count, 3) : count;
       let j = this.first(group) + this.counts[group] * fxStride;
       for (let i = 0; i < count; i++) {
-        const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
-        const projector = design?.projectors[Math.round((1 + row) * (sources - 1) / 2)];
+        // Subsample the actual bank used in review. Redistributing fewer
+        // lights across its span would introduce new mounts and new angles.
+        const index = count === mounts ? i : count === 1
+          ? Math.floor(mounts / 2) : Math.round(i * (mounts - 1) / (count - 1));
+        const row = mounts > 1 ? (2 * index) / (mounts - 1) - 1 : 0;
+        const projector = design?.projectors[index];
         if (group === 2) {
           const base = (this.counts[group] + i) * 4;
           this.phrases[base / 2] = phrasing[f.phrasing ?? 'flow'];
@@ -178,7 +187,7 @@ export class FxPlan {
             this.scans[base + 2] = design.depth * venue.depth;
           }
         }
-        const pos = fxSourcePosition(f, i, count);
+        const pos = fxSourcePosition(f, index, mounts);
         const d = this.data;
         d[j++] = (projector?.x ?? pos.x) * venue.width;
         d[j++] = (projector?.y ?? pos.y) * venue.height;
@@ -191,11 +200,11 @@ export class FxPlan {
         d[j++] = t * f.speed;
         d[j++] = f.spread;
         d[j++] = f.volume;
-        d[j++] = sourceSeed(f, i);
+        d[j++] = sourceSeed(f, index);
         d[j++] = design ? 8 : pattern[f.pattern];
         d[j++] = design ? design.art.length : row;
         d[j++] = design ? Number(design.closed) : phase;
-        d[j++] = group === 2 ? count : f.duration;
+        d[j++] = group === 2 ? opticalCount : f.duration;
       }
       total += count;
       this.counts[group] = end;

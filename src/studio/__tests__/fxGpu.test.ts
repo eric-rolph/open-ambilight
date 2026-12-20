@@ -121,6 +121,37 @@ describe('GPU timeline source packing', () => {
     }
   });
 
+  it.each(['curvedArc', 'towerLeft', 'towerRight', 'trussDown'] as const)(
+    'retains the authored %s mounts, row phases and individual seeds when 32 sources are thinned to 24',
+    (mount) => {
+      const bank = source('laser', { count: 32, mount, pattern: 'fan', spread: 0.9, depth: 0.4 });
+      const full = new FxPlan(), reduced = new FxPlan();
+      full.populate(stage(bank), 5, false);
+      reduced.populate(stage(bank, source('laser', { count: 32 })), 5, false);
+      const first = reduced.first(2);
+      expect(reduced.counts[2]).toBe(48);
+      for (let i = 0; i < 24; i++) {
+        const authored = Math.round(i * 31 / 23);
+        const a = first + authored * fxStride, b = first + i * fxStride;
+        expect(reduced.data.slice(b, b + 15)).toEqual(full.data.slice(a, a + 15));
+        expect(reduced.data[b + 15]).toBe(24);
+      }
+    },
+  );
+
+  it('selects an actual middle mount without changing the authored fan gesture when just one survives', () => {
+    const bank = source('laser', { count: 4, mount: 'curvedArc', pattern: 'fan' });
+    const full = new FxPlan(), reduced = new FxPlan();
+    full.populate(stage(bank), 5, false);
+    const others = Array.from({ length: 6 }, () => source('laser', { count: 32 }));
+    reduced.populate(stage(bank, ...others), 5, false);
+    const j = full.first(2);
+    expect(reduced.data.slice(j, j + 15)).toEqual(full.data.slice(j + 2 * fxStride, j + 2 * fxStride + 15));
+    // Fan pitch uses a >= 3 branch. Optical compensation only begins above 5.
+    expect(reduced.data[j + 15]).toBeGreaterThanOrEqual(3);
+    expect(reduced.data[j + 15]).toBeLessThanOrEqual(5);
+  });
+
   it('projects an off-center row in metres and converts tint to linear RGB', () => {
     const plan = new FxPlan();
     const f = source('laser', {
