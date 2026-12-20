@@ -468,7 +468,7 @@ function formatResult(text: string): Command | undefined {
 
 export function project(
   s: Show, saved: boolean, patch: Patch = buildPatch(s.fixtures), switchLabel = '', olderWorkspace = false,
-  context = { find: false, olderExtended: false, canInspect: true, director: false, undo: false, redo: false, guided: true },
+  context = { find: false, olderExtended: false, canInspect: true, director: false, undo: false, redo: false, guided: true, editionLabel: '' },
 ) {
   let phase: Phase = 'all';
   let pins = readPins();
@@ -501,7 +501,7 @@ export function project(
         <div class="sm-results"></div>
       </div>
     </div>
-    <div class="sm-foot">${context.olderExtended ? btn('switchHome:extended', 'History', 'Earlier Nightfall') : ''}${olderWorkspace ? btn('switchHome:older', 'History', 'Earlier workspace') : ''}${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}${showcaseLink(true)}<a class="sm-classic" href="https://eric-rolph.github.io/open-ambilight-classic/" target="_blank" rel="noopener noreferrer">${icon('House', 15)}Classic</a>${btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
+    <div class="sm-foot">${context.olderExtended ? btn('switchHome:extended', 'History', 'Earlier Nightfall') : ''}${olderWorkspace ? btn('switchHome:older', 'History', 'Earlier workspace') : ''}${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}${context.editionLabel ? btn('switchHome:edition', 'History', context.editionLabel) : ''}${showcaseLink(true)}<a class="sm-classic" href="https://eric-rolph.github.io/open-ambilight-classic/" target="_blank" rel="noopener noreferrer">${icon('House', 15)}Classic</a>${btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
       <small class="${saved ? '' : 'sm-warning'}">${saved ? 'Local autosave · Keep audio and media separately.' : 'Local save failed. Export before closing.'}</small>
     </div>`,
   );

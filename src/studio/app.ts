@@ -71,7 +71,7 @@ import {
   validateShow,
 } from './model';
 import { createShow, templates, migrateClassic, fixture, makeLayer, palettes, fromSheet } from './presets';
-import { History, homeProject, storeKey } from './history';
+import { History, homeProject, showcaseWorkspace, storeKey } from './history';
 import { workspaceJSON } from './workspaceStorage';
 import { ShowFileStore } from './showFiles';
 import { installOffline } from './offlineStudio';
@@ -325,17 +325,15 @@ const outputStudy = mix === 'voices' && options.get('panel') === 'output';
 const saveName = nightfallExample ? demoSlot(mix ?? 'nightfall') +
     (transferStudy ? '-transfer' : outputStudy ? '-output' : '')
   : originalExample ? 'nightfall' : exampleType;
-const home = example ? undefined : homeProject(
-  exampleType, options.has('reopen') || location.hash === '#director',
-  // Earlier homepage Nightfall demos lacked the grounded real-life rigging
-  // Showcase. Preserve any prior workspace cleanly under "Resume saved show".
-  saved => saved.beatSha256 === recordingHash && saved.fixtures.length === 400 &&
+const earlierNightfall = (saved: Show) =>
+  saved.beatSha256 === recordingHash && saved.fixtures.length === 400 &&
     saved.cues.some(c => c.id === 'night-q1') &&
     (!showcaseMoments(saved).length || !saved.cues[0]?.wallMix || !saved.cues[6]?.projection ||
       !!saved.set?.some(p => p.id === 'showcase-halo' || p.id === 'showcase-portal') ||
-      !saved.set?.some(p => p.id === 'showcase-imag-header-l')),
-);
-const projectKey = autoBenchmark
+      !saved.set?.some(p => p.id === 'showcase-imag-header-l'));
+const resume = options.has('reopen') || location.hash === '#director';
+const home = example ? undefined : homeProject(exampleType, resume, earlierNightfall);
+const slot = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
   : example
     ? storeKey +
@@ -348,6 +346,12 @@ const projectKey = autoBenchmark
           ? ''
           : '-' + stackRig)
     : home!.key;
+// A link to the original extended song or a transfer rehearsal always reopens
+// its own project. Only the two featured entry points have a new edition.
+const edition = !autoBenchmark && ((!exampleType && home && !home.saved) || (mix === 'showcase' && !transferStudy))
+  ? showcaseWorkspace(slot, earlierNightfall, options.get('edition') === 'saved', resume)
+  : undefined;
+const projectKey = edition?.key ?? slot;
 let restoredPathExample = false;
 let loadedProject = false;
 function boot(study = false) {
@@ -360,25 +364,6 @@ function boot(study = false) {
       if (concertExample && !loaded.lyrics && loaded.duration === 207.16 &&
           loaded.name === 'Who Else Did You Tell' && loaded.cues[0].id === 'tell-q1')
         loaded.lyrics = whoElseShow().lyrics;
-      // Upgrade any unedited prior homepage Nightfall demo to the flagship
-      // 6-Act commercial Showcase (sky twilight arc, kinetic Halo/pods + 22 hung
-      // movers, V8T/HOLO wall restraint & reveal, and 4 per-cue laser chapters).
-      const hasOperatorEdit = (p?: { origin?: string; fields?: Record<string, string> }) =>
-        p?.origin === 'operator' || Object.values(p?.fields ?? {}).includes('operator');
-      const uneditedLegacyShowcase =
-        ((home && !home.saved) || (nightfallExample && (!mix || mix === 'showcase'))) &&
-        loaded.beatSha256 === recordingHash &&
-        loaded.fixtures.length === 400 &&
-        loaded.cues.length === 32 &&
-        loaded.name === 'Nightfall' &&
-        (!loaded.wallSurfaces?.length || !loaded.cues[0]?.wallMix || !loaded.cues[6]?.projection ||
-          !!loaded.set?.some((p) => p.id === 'showcase-halo' || p.id === 'showcase-portal') ||
-          !loaded.set?.some((p) => p.id === 'showcase-imag-header-l')) &&
-        !loaded.cues.some((c) => hasOperatorEdit(c.program) || c.layers.some((l) => hasOperatorEdit(l.program)));
-      if (uneditedLegacyShowcase) {
-        try { localStorage.removeItem(projectKey); } catch { /* Ignore read-only storage. */ }
-        return mixes.showcase.create();
-      }
       if (pathExample) restoredPathExample = true;
       loadedProject = true;
       return loaded;
@@ -533,20 +518,20 @@ directorCaptionEl.setAttribute('aria-live', 'polite');
 directorCaptionEl.hidden = true;
 byId('stage').append(directorCaptionEl);
 
-function cueStoryText(c: Cue): { title: string; body: string } | undefined {
+function cueStoryText(c: Cue) {
   const raw = c.notes?.trim();
   if (!raw) return undefined;
   const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
   const actLine = lines.find((l) => /^(Act [IVX]+|Coda)\s*·/.test(l));
   if (actLine) {
     const [head, ...rest] = actLine.split('—');
-    return { title: head.trim(), body: rest.join('—').trim() };
+    return { title: head.trim(), body: rest.join('—').trim(), ai: false };
   }
-  const aiLine = lines.find((l) => l.startsWith('AI Stage Direction'));
-  if (aiLine) {
-    return { title: c.name, body: lines[0] + ' · ' + aiLine.replace(/^AI Stage Direction\s*·\s*/, '') };
-  }
-  return undefined;
+  // An operator's other notes can include private instructions for the crew.
+  // Display only the explicitly marked line, once, even after a fresh draft.
+  const marker = /^AI Stage Direction\s*·\s*/;
+  const body = lines.findLast((line) => marker.test(line))?.replace(marker, '').trim();
+  return body ? { title: c.name, body, ai: true } : undefined;
 }
 
 function syncDirectorCaption(c: Cue | undefined) {
@@ -559,32 +544,38 @@ function syncDirectorCaption(c: Cue | undefined) {
     !!c;
   const story = eligible && c ? cueStoryText(c) : undefined;
   if (!story || !c) {
-    if (lastCaptionKey !== '') {
-      lastCaptionKey = '';
-      directorCaptionEl.hidden = true;
-    }
+    lastCaptionKey = '';
+    if (!directorCaptionEl.hidden) directorCaptionEl.hidden = true;
     return;
   }
   const tags: string[] = [];
-  if (c.twilight !== undefined && c.twilight >= 0.45) tags.push(`Golden hour ${Math.round(c.twilight * 100)}%`);
-  else if (c.twilight !== undefined && c.twilight >= 0.1) tags.push('Canyon twilight');
-  const darkWalls = c.wallMix && (c.wallMix.accent ?? 1) <= 0.02 && (c.wallMix.imag ?? 1) <= 0.02;
-  if (darkWalls) tags.push('Negative space');
-  else if (c.wallMix && (c.wallMix.program ?? 0) >= 0.7) tags.push('V8T blow-through');
+  if (c.twilight !== undefined && c.twilight >= 0.1) tags.push(`Twilight ${Math.round(c.twilight * 100)}%`);
+  if (c.wallMix?.imag !== undefined && s.wallSurfaces?.some(w => w.role === 'imag'))
+    tags.push(`IMAG ${Math.round(c.wallMix.imag * 100)}%`);
+  else if (c.wallMix?.program !== undefined && s.wallSurfaces?.some(w => w.role === 'program'))
+    tags.push(`Main wall ${Math.round(c.wallMix.program * 100)}%`);
   if (c.projection?.enabled && c.projection.formation) {
-    tags.push(`${c.projection.formation.toUpperCase()} ${c.projection.motif ?? 'laser'} lasers`);
+    const motif = c.projection.motif === 'tunnelRing' ? 'tunnel ring' : c.projection.motif;
+    tags.push([c.projection.formation.toUpperCase(), motif, 'lasers'].filter(Boolean).join(' '));
   }
   if (c.kinetic && Object.keys(c.kinetic).length) {
     const deepest = Math.min(...Object.values(c.kinetic).map((p) => p.liftY ?? 0));
     tags.push(deepest <= -2.8 ? 'Lowered kinetic canopy' : 'Kinetic hoists');
   }
-  if (c.layers.some((l) => l.enabled && (l.panSpin ?? 0) !== 0)) tags.push('360° beam spin');
-  else if (c.layers.some((l) => l.enabled && l.strobe && l.strobe.mode !== 'open')) tags.push('Sync strobes');
+  if (c.layers.some(l => l.enabled && l.level > 0 && (l.panSpin || l.tiltSpin))) tags.push('Beam spin');
+  else if (c.layers.some(l => l.enabled && l.level > 0 && l.strobe && l.strobe.mode !== 'open')) tags.push('Strobe');
 
-  const key = `${c.id}|${story.title}|${story.body}|${tags.join(',')}`;
+  const key = JSON.stringify([c.id, story, tags.slice(0, 2)]);
   if (key === lastCaptionKey) return;
   lastCaptionKey = key;
-  directorCaptionEl.innerHTML = `<div class="dc-row"><span class="dc-eyebrow">${icon('Sparkles', 11)}AI</span><b class="dc-title">${esc(story.title)}</b>${story.body ? `<span class="dc-sep">·</span><span class="dc-body">${esc(story.body)}</span>` : ''}<div class="dc-tags">${tags.slice(0, 2).map((tag) => `<i>${esc(tag)}</i>`).join('')}</div><button type="button" class="dc-close" data-act="toggleCaption" title="Hide direction notes" aria-label="Hide direction notes">×</button></div>`;
+  directorCaptionEl.innerHTML = `<div class="dc-row">
+    ${story.ai ? `<span class="dc-eyebrow">${icon('Sparkles', 11)}AI</span>` : ''}
+    <b class="dc-title">${esc(story.title)}</b>
+    ${story.body ? `<span class="dc-sep">·</span><span class="dc-body">${esc(story.body)}</span>` : ''}
+    <div class="dc-tags">${tags.slice(0, 2).map((tag) => `<i>${esc(tag)}</i>`).join('')}</div>
+    <button type="button" class="dc-close" data-act="toggleCaption" title="Hide direction notes" aria-label="Hide direction notes">×</button>
+  </div>`;
+  directorCaptionEl.title = [story.title, story.body].filter(Boolean).join(' — ');
   directorCaptionEl.hidden = false;
 }
 const seats = housePanel({
@@ -1042,8 +1033,9 @@ function stageViews() {
       ${highlights ? showcaseLink() : ''}
       ${olderHome ? btn('concert:showcase', 'Disc3', 'Showcase', 'Open Nightfall · Showcase separately', 'show-link') : ''}
     </div>` : ''}
-    ${home?.switchLabel && mode === 'design' && !expanded && !run && !deskInput.active
-      ? btn('switchHome', 'History', home.switchLabel, home.switchLabel, 'home-switch') : ''}
+    ${(edition?.switchLabel || home?.switchLabel) && mode === 'design' && !expanded && !run && !deskInput.active
+      ? edition?.switchLabel ? btn('switchHome:edition', 'History', edition.switchLabel, edition.switchLabel, 'home-switch')
+        : btn('switchHome', 'History', home!.switchLabel, home!.switchLabel, 'home-switch') : ''}
     ${scene.view === 'stage' && !deskInput.active ? graphics.button() : '<span id="fps"></span>'}`;
   if (scene.view !== 'stage' || deskInput.active) graphics.close();
   byId('stage').classList.toggle('dark', blackout);
@@ -3607,7 +3599,7 @@ function startRun(list: SetList, index: number, player: StudioAudio, replayTakes
   if (session.issue) report(session.issue + ' Set limited to Preview.');
 }
 const runActions = new Set(
-  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs routes connect verifiedConnect usbReview verifiedUsb disconnect close follow back next go cue play muteAudio camera seats angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi ltc midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
+  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs routes connect verifiedConnect usbReview verifiedUsb disconnect close follow back next go cue play muteAudio camera toggleCaption seats angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi ltc midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
     ' ',
   ),
 );
@@ -3720,6 +3712,7 @@ async function act(action: string, reviewed?: Director) {
       'black',
       'fog',
       'camera',
+      'toggleCaption',
       'seats',
       'view',
       'plan',
@@ -4179,18 +4172,24 @@ async function act(action: string, reviewed?: Director) {
     case 'changes':
       return openChangeBook(mode === 'live' ? playbacks.materialize() : s);
     case 'switchHome':
-      if (!home?.switchLabel) return;
+      if (!(v === 'edition' ? edition?.switchLabel : home?.switchLabel)) return;
       notLive();
       if (chase || msc) throw Error('Stop external sync before changing shows.');
       if (!history.saved && !confirm('Changes could not be saved locally. Leave this show?')) return;
       audio.pause();
+      if (v === 'edition' && edition) {
+        const base = mix === 'showcase' ? './?show=nightfall&mix=showcase' : './';
+        return location.assign(edition.previous ? base : base + (mix ? '&' : '?') + 'edition=saved');
+      }
+      if (!home) return;
       if (v === 'extended' && home.olderExtended) return location.assign('./?show=workspace-extended');
       return location.assign(v === 'older' && home.olderWorkspace ? './?show=workspace' : home.destination);
     case 'workspace':
       return workspace.edit(() => safe(() => monitor.open()));
     case 'project':
-      return menus.project(s, history.saved, patch, home?.switchLabel, home?.olderWorkspace, {
+      return menus.project(s, history.saved, patch, edition?.switchLabel && home?.switchLabel ? 'Previous home show' : home?.switchLabel, home?.olderWorkspace, {
         find: v === 'find',
+        editionLabel: edition?.switchLabel ?? '',
         olderExtended: !!home?.olderExtended,
         canInspect: canInspectShow(),
         guided: !locked() && !stack && !run && !chase && !msc && mode !== 'live' && !playbacks.running,
@@ -4853,11 +4852,16 @@ async function act(action: string, reviewed?: Director) {
       if (seats.active && v !== 'open') {seats.hide();stageViews();}
       else seats.open();
       return;
-    case 'camera':
+    case 'camera': {
+      const notes = showDirectorCaption ? 'Hide direction notes' : 'Show direction notes';
+      const available = !deskInput.active && (director?.cues ?? s.cues).some(cueStoryText);
       return open(
         'Stage camera',
-        `<div class="choices">${s.venue.backdrop==='rock' && !deskInput.active ? btn('seats:open','Eye','Choose a seat','Red Rocks audience views','box'):''}${cameraAvailable() ? btn('concertCamera', 'Clapperboard', 'Concert camera', 'Follow the Nightfall camera sequence', 'box') : ''}${cameraAngles.map(({ name: label }, j) => btn('angle:' + j, 'Orbit', label, label, 'box')).join('')}</div>`,
+        `<div class="choices">${s.venue.backdrop==='rock' && !deskInput.active ? btn('seats:open','Eye','Choose a seat','Red Rocks audience views','box'):''}${cameraAvailable() ? btn('concertCamera', 'Clapperboard', 'Concert camera', 'Follow the Nightfall camera sequence', 'box') : ''}${cameraAngles.map(({ name: label }, j) => btn('angle:' + j, 'Orbit', label, label, 'box')).join('')}
+          ${available ? btn('toggleCaption', showDirectorCaption ? 'EyeOff' : 'Eye', notes, notes, 'box', 'aria-controls="director-caption"') : ''}
+        </div>`,
       );
+    }
     case 'toggleCinema':
       if (!cameraAvailable()) return;
       seats.hide();
@@ -4868,8 +4872,7 @@ async function act(action: string, reviewed?: Director) {
       return;
     case 'toggleCaption':
       showDirectorCaption = !showDirectorCaption;
-      lastCaptionKey = '';
-      syncDirectorCaption(cue());
+      syncDirectorCaption(director?.cue ?? cue());
       return;
     case 'concertCamera':
       if (!cameraAvailable()) return;

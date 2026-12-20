@@ -7,6 +7,33 @@ export const storeKey = 'open-ambilight-studio-6';
 export type SnapshotAction = 'edit' | 'undo' | 'redo' | 'checkpoint';
 export type SnapshotSink = (text: string, show: Show, action: SnapshotAction, local: boolean) => void;
 
+/** A missing effect, truss or authorship tag cannot prove a project was untouched.
+ * Route the demo to a second key once. Leave the original, its set list and any
+ * recovery checkpoints at the same address, even when local storage is full. */
+export function showcaseWorkspace(key: string, earlier: (s: Show) => boolean, previous: boolean, reopen = false) {
+  const next = key + '-headline';
+  const marker = key + '-headline-slot';
+  const unchanged = { key, switchLabel: '', previous: false };
+  try {
+    const selected = localStorage.getItem(marker);
+    const saved = localStorage.getItem(key);
+    const hasCurrent = !!localStorage.getItem(next) || !!localStorage.getItem(next + '-running-order');
+    const separate = selected === next || hasCurrent ||
+      (selected !== key && !!saved && earlier(JSON.parse(workspaceJSON(saved))));
+    const current = separate ? next : key;
+    if (selected !== current) {
+      try { localStorage.setItem(marker, current); } catch { /* No write is needed to read either show. */ }
+    }
+    if (!separate) return unchanged;
+    const prior = !!saved || !!localStorage.getItem(key + '-running-order');
+    if (prior && (previous || (reopen && !hasCurrent))) return { key, switchLabel: 'Back to Showcase', previous: true };
+    return { key: next, switchLabel: prior ? 'Resume saved show' : '', previous: false };
+  } catch {
+    // Leave an unreadable autosave to the existing recovery path.
+    return unchanged;
+  }
+}
+
 // Keep set lists, linked files and Assistant drafts on their original keys.
 // A new home edition may need its own slot. Once chosen, honor the user's
 // subsequent edits even if they replace the entire show or remove its layers.

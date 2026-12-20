@@ -2112,15 +2112,16 @@ code {
   #lanes:has(.wall-ribbon) {grid-template-rows:21px 28% 16% minmax(0,1fr)}
 }
 
-/* Ultra-sleek live AI Artistic Direction cinema chyron over the dark crowd silhouette */
+/* Keep direction notes clear of the separate transport row on narrow stages. */
 #director-caption {
   position: absolute;
   bottom: 52px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 6;
+  width: max-content;
   max-width: min(820px, calc(100% - 28px));
-  padding: 5px 11px;
+  padding: 2px 4px 2px 11px;
   border-radius: 999px;
   border: 1px solid rgba(176, 196, 238, 0.22);
   background: rgba(10, 11, 18, 0.58);
@@ -2130,6 +2131,14 @@ code {
   pointer-events: none;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
   transition: opacity 0.25s ease;
+}
+#stage:has(#camera .home-switch):has(#camera .show-transport) #director-caption {
+  bottom: 90px;
+}
+@container (max-width: 708px) {
+  #stage:has(#camera .show-transport) #director-caption {
+    bottom: 90px;
+  }
 }
 #director-caption .dc-row {
   display: flex;
@@ -2155,6 +2164,9 @@ code {
   font-weight: 600;
   color: #fff;
   flex-shrink: 0;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #director-caption .dc-sep {
   color: rgba(185, 200, 235, 0.42);
@@ -2184,15 +2196,19 @@ code {
   pointer-events: auto;
   border: 0;
   background: transparent;
-  color: rgba(210, 220, 245, 0.62);
-  font-size: 14px;
+  color: #d0d5e2;
+  font-size: 17px;
   line-height: 1;
-  padding: 0 2px;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  padding: 0;
   cursor: pointer;
   flex-shrink: 0;
 }
 #director-caption .dc-close:hover {
   color: #fff;
+  background: #ffffff20;
 }
 #camera button[data-act='toggleCinema'].active {
   color: #b5fff4;
@@ -2227,7 +2243,7 @@ code {
   gap: 6px;
   text-align: left;
 }
-@media (max-width: 960px) {
+@container (max-width: 760px) {
   #director-caption .dc-tags {
     display: none;
   }
@@ -2237,10 +2253,13 @@ code {
     display: none;
   }
 }
-@media (max-width: 680px) {
+@container (max-width: 480px) {
   #director-caption {
-    bottom: 46px;
-    padding: 4px 9px;
+    padding-left: 9px;
+  }
+  #director-caption .dc-title {
+    flex-shrink: 1;
+    max-width: none;
   }
   #director-caption .dc-body,
   #director-caption .dc-sep {

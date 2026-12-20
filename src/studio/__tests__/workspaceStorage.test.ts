@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { History, homeProject, storeKey } from '../history';
+import { History, homeProject, showcaseWorkspace, storeKey } from '../history';
 import { serializeNative } from '../fixtureStorage';
 import { validateShow } from '../model';
 import { nightfallShowcase } from '../nightfallShowcase';
@@ -24,6 +24,44 @@ const extended = storeKey + '-home-extended';
 const showcase = storeKey + '-home-showcase';
 const home = (view: string | null = null, resume = false) =>
   homeProject(view, resume, show => show.name === 'Prior festival');
+
+const headline = (old = false, reopen = false) =>
+  showcaseWorkspace(showcase, s => s.name === 'Legacy', old, reopen);
+
+it('retains a compressed earlier show and order, even after editing and reopening either edition', () => {
+  const values = new Map([[showcase + '-running-order', 'older order']]);
+  storage(values, 10_000);
+  const saved = saveWorkspace(showcase, JSON.stringify({name:'Legacy', notes:'x'.repeat(270000)}), storeKey);
+  expect(saved.startsWith('oa-gzip-1:')).toBe(true);
+  const next = showcase + '-headline';
+  expect(headline()).toMatchObject({key:next, switchLabel:'Resume saved show'});
+  expect(headline(false,true).key).toBe(showcase);
+  values.set(next + '-running-order', 'new order');
+  expect(headline(false,true).key).toBe(next);
+  expect(headline(true)).toMatchObject({key:showcase, previous:true});
+  expect(values.get(showcase)).toBe(saved);
+  expect(values.get(showcase + '-running-order')).toBe('older order');
+  values.set(showcase, '{"name":"Renamed original"}');
+  values.set(next, '{"name":"Legacy"}');
+  expect(headline().key).toBe(next);
+  expect(headline(true).key).toBe(showcase);
+});
+
+it('does not move a current edit into a different slot if it later resembles a prior demo', () => {
+  const values = new Map<string,string>();
+  storage(values, 1000);
+  expect(headline().key).toBe(showcase);
+  values.set(showcase, '{"name":"Legacy"}');
+  expect(headline()).toMatchObject({key:showcase, switchLabel:''});
+});
+
+it('can reopen an earlier show when the edition marker cannot be saved', () => {
+  const values = new Map([[showcase, '{"name":"Legacy"}']]);
+  storage(values, 0);
+  expect(headline().key).toBe(showcase + '-headline');
+  expect(headline(true).key).toBe(showcase);
+  expect([...values]).toEqual([[showcase, '{"name":"Legacy"}']]);
+});
 
 it('starts on the usual key and honors later edits even if the show is replaced', () => {
   const values = new Map<string,string>();
