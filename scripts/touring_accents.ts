@@ -13,11 +13,12 @@ import { buildPatch } from '../src/studio/patch';
 import { factory } from '../src/studio/patchCommands';
 import { applyPersonality } from '../src/studio/personalities';
 import { makeLayer } from '../src/studio/presets';
-import { defaultFaults, runLab } from '../src/studio/rigLab';
+import { defaultFaults, runLab, type LabRequest } from '../src/studio/rigLab';
 import { serializeTourShow } from '../src/studio/tourShow';
 
 const { values } = parseArgs({ options: {
   out: { type: 'string' }, 'strict-timing': { type: 'boolean' },
+  telemetry: { type: 'boolean' },
 } });
 const original = productionNightfall(false, 'redrocks');
 // Seed two floor positions without wheel instructions. Leave the other
@@ -119,14 +120,18 @@ const injected = [
   injection(75, 0, drop.time), // Lose only the white tube
   injection(210, 159, release.time), // Stale positive spin after Stop
 ];
-const report = runLab({
+const request: LabRequest = {
   input: { plan: { show: preview, mode: 'timeline', audio: 'clock', sensitivity: 1 }, measured: true, prepare: true },
   faults: [...defaultFaults(preview, patch), ...injected],
-});
+};
+const report = values.telemetry
+  ? await (await import('./touring_telemetry')).diagnoseLab(request)
+  : runLab(request);
 const { result: r } = report;
 const transfer = { changedCues: draft.changed.size, pickups: draft.pickups.length, drop, release, muted };
 const summary = { transfer, frames: r.frames, universes: r.universes, accents: r.accents,
   p99: r.p99Ms, over: r.overBudget, readyOver: r.timing.readyOver, worst: r.timing.slowest,
+  telemetry: 'telemetry' in report ? report.telemetry : undefined,
   flags: report.flags, review: report.review };
 console.log(JSON.stringify(summary));
 if (values.out) writeFileSync(values.out, JSON.stringify({ ...report, transfer }, null, 2), { flag: 'wx' });

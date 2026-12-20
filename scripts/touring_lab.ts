@@ -6,7 +6,7 @@ import { buildPatch } from '../src/studio/patch';
 import { validateShow } from '../src/studio/model';
 import { matchesNightfallRecording } from '../src/studio/nightfallRecording';
 import { compareLab, readBaseline } from '../src/studio/labCompare';
-import { defaultFaults, exampleInput, runLab, type LabRig } from '../src/studio/rigLab';
+import { defaultFaults, exampleInput, runLab, type LabRequest, type LabRig } from '../src/studio/rigLab';
 import type { RigInput } from '../src/studio/virtualRig';
 
 const { values } = parseArgs({
@@ -22,6 +22,7 @@ const { values } = parseArgs({
     meter: { type: 'string' },
     markers: { type: 'string' },
     prepare: { type: 'boolean' },
+    telemetry: { type: 'boolean' },
     'strict-timing': { type: 'boolean' },
     'strict-music': { type: 'boolean' },
     all: { type: 'boolean' },
@@ -65,7 +66,7 @@ for (const key of chosen) {
   const { show } = input.plan;
   if (key === 'current') input.measured = matchesNightfallRecording(show);
   const faults = defaultFaults(show, buildPatch(show.fixtures));
-  const report = runLab({
+  const request: LabRequest = {
     input,
     faults,
     markers: values.markers ? JSON.parse(bounded(values.markers, 1).toString('utf8')) : undefined,
@@ -78,7 +79,10 @@ for (const key of chosen) {
           startMs: Number(values.offset ?? 0),
         }
       : undefined,
-  });
+  };
+  const report = values.telemetry
+    ? await (await import('./touring_telemetry')).diagnoseLab(request)
+    : runLab(request);
   const { flags, review, result: r } = report;
   const comparison = values.baseline
     ? compareLab(report, readBaseline(JSON.parse(readFileSync(join(values.baseline, key + '.json'), 'utf8'))))
@@ -110,6 +114,7 @@ for (const key of chosen) {
       readyP99: r.timing.readyP99Ms,
       readyOver: r.timing.readyOver,
       worst: r.timing.slowest,
+      telemetry: 'telemetry' in report ? report.telemetry : undefined,
       longestOver: r.timing.longestOver,
       probes: report.failures.map((f) => [f.fault.kind, f.affected, f.failureFrames]),
       vectors: report.vectorTests.length,

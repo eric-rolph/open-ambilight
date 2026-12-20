@@ -21,6 +21,8 @@ export type RigInput = {
   prepare?: boolean;
   /** Offline Nightfall analysis on the timeline clock, without a portable spectrum. */
   measured?: boolean;
+  /** In-process CLI probes only. Leave absent in messages sent to workers. */
+  diagnostics?: { begin(): void; end(...sample: Parameters<RigTiming['sample']>): void };
 };
 export type RigReport = ReturnType<typeof rehearseRig>;
 /** Borrowed buffers from the clean receiver, valid only during this callback. */
@@ -138,7 +140,7 @@ function comparePixels(src: Uint8Array, dst: Uint8Array, dimmer: boolean) {
 }
 
 export function rehearseRig(
-  { plan, bins = new Uint8Array(), prepare = false, measured = false }: RigInput,
+  { plan, bins = new Uint8Array(), prepare = false, measured = false, diagnostics }: RigInput,
   progress?: (fraction: number) => void,
   capture?: (data: Uint8Array, tick: number) => void,
   observe?: RigObserver,
@@ -196,6 +198,7 @@ export function rehearseRig(
   const begin = performance.now();
   player.command('go', 0);
   for (let tick = 0; tick < frames; tick++) {
+    diagnostics?.begin();
     const start = performance.now();
     const frame = player.tick(tick * cycleMs);
     const index = player.status().cue - 1, cue = cues[index];
@@ -277,7 +280,9 @@ export function rehearseRig(
       }
       if ((delta > 2 || aimMismatch || s.wheelErrors) && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
     }
-    const ms = timing.sample(tick, index, start, rendered, encoded, decoded, performance.now());
+    const end = performance.now();
+    const ms = timing.sample(tick, index, start, rendered, encoded, decoded, end);
+    diagnostics?.end(tick, index, start, rendered, encoded, decoded, end);
     observe?.(tick, index, wire, returned, patch, ms, music, attack, encoded - start);
     cue.peakLit = Math.max(cue.peakLit, lit);
     maxLit = Math.max(maxLit, lit);
