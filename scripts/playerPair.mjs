@@ -13,6 +13,11 @@ const roles = ['primary', 'backup'];
 const expiry = 250;
 const freshness = 125;
 const replacementWindow = 60000;
+// The monotonic clock is fractional. Subtracting a minute from the deadline
+// can move the opening instant in either direction, admitting an earlier
+// arrival or rejecting one at the grant. Preserve the original timestamp.
+const grantedArrival = (seat, arrived, now) =>
+  Number.isFinite(arrived) && arrived >= seat.grantedAt && arrived <= now;
 const aligned = (a, b) => Math.abs((a.position - b.position) * 1000 - (a.at - b.at)) <= 85;
 const other = role => role === 'primary' ? 'backup' : 'primary';
 
@@ -23,6 +28,7 @@ export class BackupSeat {
   first = { role:'backup' };
   spare = { role:'backup' };
   current = this.first;
+  grantedAt = Infinity;
   until = 0;
 
   expire(arbiter, now) {
@@ -48,6 +54,7 @@ export class BackupSeat {
   authorize(arbiter, now) {
     if (this.status(now) !== 'lost' || arbiter.stopped || arbiter.owner !== 'primary' ||
         !arbiter.primary || now - arbiter.primary.at > freshness) return false;
+    this.grantedAt = now;
     this.until = now + replacementWindow;
     return true;
   }
@@ -56,7 +63,7 @@ export class BackupSeat {
     if (client.used || arbiter.stopped || arbiter.owner !== 'primary' ||
         !arbiter.primary || now - arbiter.primary.at > freshness) return false;
     if (client !== this.current && (client !== this.spare || this.status(now) !== 'open' ||
-        arrived < this.until - replacementWindow)) return false;
+        !grantedArrival(this, arrived, now))) return false;
     this.current = client;
     client.used = true;
     client.issued = now;
@@ -71,6 +78,7 @@ export class BackupSeat {
 export class PrimarySeat {
   first = { role:'primary' };
   recovery = { role:'primary' };
+  grantedAt = Infinity;
   until = 0;
 
   current(gate) {
@@ -89,13 +97,14 @@ export class PrimarySeat {
   authorize(gate, now) {
     if (this.status(gate, now) !== 'available' || gate.stopped || gate.awaitingBackup ||
         gate.owner !== 'backup' || !gate.backup || now - gate.backup.at > freshness) return false;
+    this.grantedAt = now;
     this.until = now + replacementWindow;
     return true;
   }
 
   join(client, gate, now, arrived = now) {
     if (client !== this.recovery || this.status(gate, now) !== 'open' ||
-        arrived < this.until - replacementWindow || gate.stopped || gate.awaitingBackup ||
+        !grantedArrival(this, arrived, now) || gate.stopped || gate.awaitingBackup ||
         gate.owner !== 'backup' || now - gate.backup.at > freshness) return false;
     this.until = 0;
     client.used = true;

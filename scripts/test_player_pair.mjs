@@ -166,6 +166,28 @@ test('short primary watchdog needs recent aligned peer data and still waits for 
 });
 
 const returnSample = t => ({...data(t),generation:98});
+test('both replacement grants use the actual opening instant even when the deadline rounds', () => {
+  for (const role of ['primary', 'backup']) {
+    for (const fraction of [0.2, 0.3]) {
+      const primary = role === 'primary';
+      const { gate, seat } = primary ? { gate:synchronized(), seat:new PrimarySeat() } : lostStandby();
+      if (primary) {
+        assert(gate.handover(200));
+        assert(gate.accept('backup', data(240), 240));
+      }
+      const at = (primary ? 260 : 460) + fraction;
+      const client = primary ? seat.recovery : seat.spare;
+      assert(seat.authorize(gate, at));
+      assert.notEqual(seat.until - 60000, at);
+      assert(!seat.join(client, gate, at, at - 1e-12), 'Reject a pre-grant arrival');
+      assert(!seat.join(client, gate, at, NaN));
+      assert(!seat.join(client, gate, at, at + 1));
+      assert(seat.join(client, gate, at), 'Accept an arrival exactly at the grant');
+      assert(!seat.join(client, gate, at));
+    }
+  }
+});
+
 function recoveryGate(admit = true) {
   const gate = synchronized(), seat = new PrimarySeat();
   assert.equal(seat.current(gate),seat.first);
