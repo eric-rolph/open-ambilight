@@ -27,7 +27,7 @@ import './audiencePanel.css';
 type Actions = {
   save?: (r: AudienceRecords) => void;
   view?: (row: number, time: number, mix: boolean) => void;
-  edit?: (index: number) => void;
+  edit?: (index: number, time: number) => void;
   clipId?: string;
 };
 const tabs = ['Sightlines', 'Occupied areas', 'Specialist handoff'];
@@ -51,10 +51,8 @@ export function openAudience(show: Show, actions: Actions = {}) {
   let study = audienceStudy(show, records),
     cues: CueStudy[] = [];
   let tab = 0,
-    selected = Math.max(
-      0,
-      study.demand.rows.findIndex((c) => c.clip.id === actions.clipId),
-    ),
+    selected = Math.max(0, study.demand.rows.findIndex((c) =>
+      actions.clipId ? c.clip.id === actions.clipId : c.status === 'Scored')),
     source = -1,
     focus = 28,
     example = false;
@@ -96,7 +94,7 @@ export function openAudience(show: Show, actions: Actions = {}) {
       btn('brief').disabled = btn('export').disabled;
       get('.ar-overview').textContent = complete
         ? reviewSummary(study, cues)
-        : 'Reviewing ' + cues.length + ' of ' + study.demand.rows.length + ' clips…';
+        : 'Reviewing ' + cues.length + ' of ' + study.demand.rows.length + ' intervals…';
     }
     if (tab === 2)
       for (const p of protections) {
@@ -142,10 +140,11 @@ export function openAudience(show: Show, actions: Actions = {}) {
   }
   function clipList() {
     const { rows, peak } = study.demand;
+    const total = new Set(rows.map(c => c.index)).size;
     const label = (c: (typeof rows)[number]) =>
       `${clock(c.clip.start)} · ${esc(c.clip.name)}${c.status === 'Scored' ? '' : ' · ' + c.status}`;
     return `<div class="ar-rail">
- <div class="ar-tally">${rows.length} laser clip${rows.length === 1 ? '' : 's'} <small>${peak} peak sources</small></div>
+ <div class="ar-tally">${total} laser clip${total === 1 ? '' : 's'} <small>${rows.length !== total ? rows.length + ' intervals · ' : ''}${peak} peak sources</small></div>
  ${peak > laserPreviewLimit ? mark('Preview exceeds ' + laserPreviewLimit + ' sources. Review includes all.') : ''}
  <select aria-label="Laser clip" class="ar-pick"><option value="-1" disabled>Choose a clip</option>${rows.map((c, i) => `<option value="${i}" ${selected === i ? 'selected' : ''}>${label(c)}</option>`).join('')}</select>
  <div class="ar-clips">${rows.map((c, i) => button('clip' + i, `<small>${clock(c.clip.start)} – ${clock(c.clip.start + c.clip.duration)}</small><b>${esc(c.clip.name)}</b><small>${c.vector ? 'Vector' : esc(c.clip.pattern)} · ${c.clip.count} sources${c.status === 'Scored' ? '' : ' · ' + c.status}</small>`)).join('')}</div>
@@ -172,16 +171,23 @@ export function openAudience(show: Show, actions: Actions = {}) {
       root.innerHTML = `<div class="ar-title">${study.demand.rows.length ? 'Reviewing clips…' : 'No authored laser clips'}</div>${missing}<p>External signals and live overrides are outside this review. Use the uphill example to explore the estimated venue.</p>`;
       return;
     }
+    if (!example && cue?.status === 'Cue off') {
+      root.innerHTML = `<div class="ar-plot-head"><div><div class="ar-title">${esc(cue.clip.name)}</div>
+        <small>${clock(cue.clip.start,true)} – ${clock(cue.clip.start + cue.clip.duration,true)} · Cue off</small></div>
+        ${actions.edit ? button('edit','Edit clip') : ''}</div>
+        <p>Projection is off for this interval. No simulated beams. Hardware state is unknown.</p>${missing}`;
+      return;
+    }
     const result = summarize(s, source);
     const chosen = s.rows[focus - 1];
     const match = (ids: number[]) => ids.filter((i) => source < 0 || i === source).map((i) => i + 1);
     const positions = chosen ? match(chosen.projectors) : [];
     const src = (i: number) =>
-      esc(!example && cue?.vector ? show.projection!.projectors[i].name : 'Source ' + (i + 1));
+      esc(!example && cue?.design ? cue.design.projectors[i].name : 'Source ' + (i + 1));
     const editable = !example && actions.edit;
     const flagText = (nums: number[]) => (nums.length ? mark(runs(nums)) : runs(nums));
     const html = `<div class="ar-plot-head"><div><div class="ar-title">${example ? 'Above the mix position' : esc(cue.clip.name)}</div>
- <small>${s.method}${example ? '' : ` · ${clock(cue.clip.start, true)} – ${clock(cue.clip.start + cue.clip.duration, true)} · ${cue.status}`}</small></div>
+ <small>${esc(s.method)}${example ? '' : ` · ${clock(cue.clip.start, true)} – ${clock(cue.clip.start + cue.clip.duration, true)} · ${cue.status}`}</small></div>
  <div class="ar-row"><select class="ar-source" aria-label="Projector filter"><option value="-1">${s.sources.length === 1 ? '1 source' : 'All ' + s.sources.length + ' sources'}</option>${s.sources.map((_, i) => `<option value="${i}" ${i === source ? 'selected' : ''}>${i + 1} · ${src(i)}</option>`).join('')}</select>
  ${editable ? button('edit', 'Edit clip') : ''}</div></div>
  ${example ? '<div class="ar-note">Example only · A level virtual line misses the mix area and reaches the uphill seating. Uses 2 m occupancy. Excluded from the show and export.</div>' : ''}
@@ -392,8 +398,9 @@ export function openAudience(show: Show, actions: Actions = {}) {
       if (k === 'view' || k === 'mix' || k === 'edit') {
         if (dirty) throw Error('Save or discard the review before leaving.');
         const c = cues[selected];
-        if (k === 'edit') actions.edit!(c.index);
-        else actions.view!(focus, c.clip.start + c.clip.duration / 2, k === 'mix');
+        const at = c.clip.start + c.clip.duration / 2;
+        if (k === 'edit') actions.edit!(c.index, at);
+        else actions.view!(focus, at, k === 'mix');
         modal.close();
         return;
       }

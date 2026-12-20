@@ -14,8 +14,81 @@ import { createShow } from '../presets';
 import { proposeProjection } from '../projection';
 import { rockRoom } from '../rockPlots';
 import { productionNightfall } from '../nightfallRig';
+import { nightfallShowcase } from '../nightfallShowcase';
+import { FxPlan } from '../gpu/fx';
+import { controlCoverage, coverageText } from '../controlCoverage';
 
 const revision = 'c'.repeat(64);
+
+it('divides an authored clip at actual projection changes, including an explicit dark interval', () => {
+  const { show, r, effect } = setup();
+  const first = show.cues[0];
+  show.cues = [
+    {...first,time:0},
+    {...first,id:'quiet',time:4,projection:{enabled:false}},
+    {...first,id:'new',time:5,projection:{formation:'towers',count:3}},
+    {...first,id:'hold',time:6,projection:{count:3,formation:'towers'}},
+  ];
+  const run = audienceStudy(show,r);
+  const cues = run.demand.rows.map(run.study);
+  const data = handoff(show,r,revision,run,cues,false);
+  expect(data.cues.map(c=>[c.start,c.end,c.status,c.sources.length])).toEqual([
+    [3,4,'Scored',1],[4,5,'Cue off',0],[5,7,'Scored',3],
+  ]);
+  expect(data.cues[2].sources[0].name).toBe('TL-01');
+  expect(data.cues[2].projectionOverride).toMatchObject({formation:'towers',count:3});
+  expect(data.cues.every(c=>c.clip === effect)).toBe(true);
+  expect(effect.duration).toBe(4);
+  expect(data.summary).toContain('2 scored laser intervals');
+  expect(run.demand.spans).toEqual([{from:3,to:4,requested:1},{from:5,to:7,requested:3}]);
+  expect(coverageText(controlCoverage(show))).toContain('Cue off');
+  expect(specialistBrief(data)).toContain('TL-01');
+  expect(specialistBrief(data)).toContain('Projection held dark');
+  expect(() => handoff(show,r,revision,run,[cues[0],cues[1],cues[0]],false)).toThrow();
+});
+
+it('handles a cue-only design without inventing occupied areas or reusing the previous bank', () => {
+  const { show, r } = setup();
+  delete show.projection;
+  r.areas = [];
+  show.cues = [
+    {...show.cues[0],time:0,projection:{formation:'floor',count:2}},
+    {...show.cues[0],time:5,id:'canopy',projection:{formation:'canopy',count:2}},
+  ];
+  const run = audienceStudy(show, r);
+  expect(run.missing).toEqual(['audience','performer','crew']);
+  const cues = run.demand.rows.map(run.study);
+  expect(cues[0].sweep.sources[0].height).toBeCloseTo(0.6);
+  expect(cues[1].sweep.sources[0].height).toBeCloseTo(8.8);
+  expect(cues[0].sweep.unresolved).toEqual([0,1]);
+  const packet = handoff(show,r,revision,run,cues,false);
+  expect(packet.projectionBanks[0].path).toEqual(cues[0].design!.path);
+  expect(packet.projectionBanks[0].art).toHaveLength(6);
+  expect(packet.cues.map(c => c.projectionBank)).toEqual([1,2]);
+});
+
+it('matches the GPU source count at every interval of the 400-fixture Showcase', () => {
+  const show = nightfallShowcase('redrocks'), r = defaultRecords();
+  const run = audienceStudy(show,r), plan = new FxPlan();
+  const cues = run.demand.rows.map(run.study);
+  const data = handoff(show,r,revision,run,cues,false);
+  const report = controlCoverage(show);
+  expect(new Set(cues.map(c=>c.index)).size).toBe(8);
+  const cuts = [...new Set(data.cues.flatMap(c=>[c.start,c.end]))].sort((a,b)=>a-b);
+  for (let i=1; i<cuts.length; i++) {
+    const t = (cuts[i-1]+cuts[i])/2;
+    if (cuts[i]-cuts[i-1] < 1e-9) continue;
+    plan.populate(show,t,false);
+    const n = data.cues.filter(c=>c.start<=t && c.end>t && c.status==='Scored')
+      .reduce((n,c)=>n+c.sources.length,0);
+    expect(n).toBe(plan.counts[2]);
+    expect(report.laser.spans.find(s=>s.from<=t && s.to>t)?.requested ?? 0).toBe(n);
+  }
+  expect(cues.filter(c=>c.status==='Scored').every(c=>c.sweep.rows.length===70)).toBe(true);
+  expect(data.cues.some(c=>c.status==='Cue off' && !c.sources.length)).toBe(true);
+  expect(data.cues.some(c=>c.projectionOverride?.formation==='arc' && c.sources.length===10)).toBe(true);
+  expect(data.cues.some(c=>c.sources[0]?.name==='TL-01')).toBe(true);
+});
 function setup() {
   const show = createShow('four');
   show.venue = { width: 20, height: 10, depth: 8, backdrop: 'stage' };

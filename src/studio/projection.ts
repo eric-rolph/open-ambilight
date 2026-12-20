@@ -151,9 +151,8 @@ export function resolveCueProjection(
   const motif = override.motif ? makeMotif(override.motif) : undefined;
   return {
     projectors,
-    zones: base?.zones ?? [
-      { kind: 'audience', name: 'Audience', x: 0.04, y: 0.68, z: -1, w: 0.92, h: 0.32, d: 0.96 },
-    ],
+    // A cue can add projectors, but cannot supply surveyed occupied areas.
+    zones: base?.zones ?? [],
     clipIds: base?.clipIds ?? [],
     art: motif?.art ?? base?.art ?? makeMotif('hexagon').art,
     closed: motif?.closed ?? base?.closed ?? true,
@@ -402,7 +401,10 @@ export function projectionReview(d: ProjectionDesign, show: Show) {
     basis:
       'Normalized stage width x, grid-to-floor y and upstage depth z. z < 0 is in front. Zones use their minimum corner and extents. Verify all areas against the current venue.',
     method:
-      'Full path swept rectangular bounds. May over-report. Ignores other clips, obstructions, reflections and equipment behavior.',
+      'Base design only. Full path swept rectangular bounds. May over-report. Excludes cue overrides, unlinked clips, obstructions, reflections and equipment behavior. Use Audience review for the scored intervals.',
+    cueOverrides: show.cues.flatMap((cue, i) => cue.projection ? [{
+      id: cue.id, start: cue.time, end: show.cues[i + 1]?.time ?? show.duration, projection: cue.projection,
+    }] : []),
     design: d,
     clips,
     missing,

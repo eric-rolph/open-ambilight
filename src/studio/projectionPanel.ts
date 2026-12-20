@@ -183,6 +183,7 @@ export function openProjection(
     const missing = report.missingAreas;
     $('risk').innerHTML =
       `<div class="pj-tools"><strong>Local zones · ${hits.length ? hits.length + ' potential overlaps' : missing.length ? 'Incomplete area review' : 'No modeled overlaps found'}</strong><span class="pj-spacer"></span>${tab !== 'zones' ? button('review', 'Review areas') : ''}${button('audience', 'Audience review')}</div>
+  ${report.cueOverrides.length ? '<p>Base design only. This show changes projection by cue. Open Audience review for the programmed intervals.</p>' : ''}
   ${missing.length ? `<p>Missing areas · ${missing.join(', ')}</p>` : ''}
   ${report.missing.length ? `<p>${report.missing.length} linked clips missing. Review the timeline selection.</p>` : ''}
   ${hits.length ? `<div class="pj-list">${hits.map((c) => button('zone-' + (c.zone - 1), esc(c.source) + ' → ' + esc(c.area))).join('')}</div>` : ''}

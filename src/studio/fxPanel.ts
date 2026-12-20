@@ -1,6 +1,6 @@
 import './fx.css';
 import { openAudience } from './audiencePanel';
-import { projectionFor } from './projection';
+import { projectionFor, resolveCueProjection } from './projection';
 import { clamp, cueAt, type Show } from './model';
 import { visibleColors } from './arcColor';
 import { isLauncher } from './audio';
@@ -50,6 +50,7 @@ export function openFxPanel(
   close: () => void,
   frozen = false,
   initialClip?: number,
+  initialTime?: number,
 ) {
   const local = isLauncher();
   const draft = { ...base, effects: structuredClone(base.effects ?? []) };
@@ -85,6 +86,9 @@ export function openFxPanel(
   }
   function save(prev: string) {
     if (prev !== state()) {
+      // The renderer caches the installed projector housings by the committed
+      // bank. Invalidate that cache once after editing, outside the frame loop.
+      draft.effects = draft.effects.slice();
       past.push(prev);
       if (past.length > 50) past.shift();
       future.length = 0;
@@ -722,7 +726,8 @@ export function openFxPanel(
   if (initialClip !== undefined && draft.effects[initialClip]) {
     const target = draft.effects[initialClip];
     chosen = target.id;
-    seek(peak(target));
+    seek(initialTime !== undefined && initialTime >= target.start && initialTime < target.start + target.duration
+      ? initialTime : peak(target));
   }
   draw();
   inspect();
@@ -754,11 +759,17 @@ export function openFxPanel(
       $('time').textContent = clock(at, true);
       $('head').style.left = pct(at);
       $('cue').textContent = index + 1 + ' · ' + show.cues[index].name;
-      const live = (show.effects ?? []).filter((c) => fxLevel(c, at) > 0);
-      const requested = live.reduce((n,c) => n + (c.kind === 'laser' ? projectionFor(show.projection,c)?.projectors.length ?? c.count : 0), 0);
+      const override = show.cues[index].projection;
+      const active = (show.effects ?? []).filter((c) => fxLevel(c, at) > 0);
+      const dark = override?.enabled === false && active.some(c => c.kind === 'laser');
+      const live = dark ? active.filter(c => c.kind !== 'laser') : active;
+      const design = resolveCueProjection(show.projection,override);
+      const requested = live.reduce((n,c) => n + (c.kind === 'laser' ? projectionFor(design,c)?.projectors.length ?? c.count : 0), 0);
       const limited = requested > laserPreviewLimit;
-      const warning = limited ? `WebGL limit · ${laserPreviewLimit} of ${requested} virtual sources · ` : '';
-      const title = warning + (before ? 'Original  /  ' : '') + live.map((c) => c.name).join('  ·  ');
+      const summary = dark ? 'Lasers held dark by cue' : limited
+        ? `WebGL limit · ${laserPreviewLimit} of ${requested} virtual sources`
+        : requested ? `${requested} laser source${requested === 1 ? '' : 's'}` : '';
+      const title = (before ? 'Original  /  ' : '') + [summary, ...live.map(c=>c.name)].filter(Boolean).join('  ·  ');
       $('live').classList.toggle('fx-limited', limited);
       if ($('live').textContent !== title) $('live').textContent = title;
       if (playing && +menu('zoom').value > 1) reveal();

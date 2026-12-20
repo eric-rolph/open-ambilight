@@ -33,6 +33,7 @@ function chart({duration,laser}:Coverage) {
 }
 
 function laserView(report:Coverage) {
+  if (report.incomplete) return mark(report.incomplete);
   const {laser}=report, limited=flags(report);
   return `<div class="cv-heading"><h3>Virtual laser sources</h3><span>Peak <b>${laser.peak}</b> · WebGL limit ${laserPreviewLimit}</span></div>
     ${laser.rows.length ? chart(report) : ''}
@@ -41,12 +42,12 @@ function laserView(report:Coverage) {
     ${mark(fxCaution)}
     ${previewTools()}
     ${btn('audience','Eye','Audience review','Inspect occupied areas and specialist evidence offline','box')}
-    ${laser.rows.length ? `<p>${laser.rows.length} clips · Counts include overlapping banks before master and blackout. Choose a clip to edit it.</p>
+    ${laser.rows.length ? `<p>${new Set(laser.rows.map(r=>r.index)).size} clips · Rows follow cue changes. Counts include overlapping banks before master and blackout. Choose an interval to edit its clip.</p>
       <div class="cv-laser-list">${laser.rows.map(({clip:c,index,status,vector})=>`
-      <button type="button" class="cv-cue" data-act="fx:${index}" title="Edit FX ${index+1} in the effects timeline">
+      <button type="button" class="cv-cue" data-act="fx:${index}:${c.start+c.duration/2}" title="Edit FX ${index+1} in the effects timeline">
         <time>${clock(c.start,true)}</time><i style="background:${c.color}"></i>
         <strong>${esc(c.name || 'Laser')}<small>FX ${index+1} · ${+c.duration.toFixed(2)} s</small></strong>
-        <span>${vector?'Custom artwork and path':esc(gesture(c))}</span><b>${status==='Scored' ? c.count+(c.count===1?' source':' sources') : status}</b>${icon('ChevronRight',15)}
+        <span>${status==='Cue off'?'Held dark':vector?'Custom artwork and path':esc(gesture(c))}</span><b>${status==='Scored' ? c.count+(c.count===1?' source':' sources') : status}</b>${icon('ChevronRight',15)}
       </button>`).join('')}</div>` :
         '<p>This show has no laser clips. Open the effects timeline to add one for rehearsal.</p>'}
     <div class="cv-foot">${btn('fx','Waves','Effects timeline')}<span>${report.other} other FX clips · All simulated</span></div>`;
@@ -83,7 +84,7 @@ export function openControlPanel(show:Show, initial?:string,plan?:RoutePlan) {
   const report=controlCoverage(show);
   const renderers = {lasers:()=>laserView(report),patch:()=>patchView(report,show),protocols:()=>protocolView(show,plan),specialists:()=>''};
   open('Control coverage',`<div class="cv-title"><strong>${esc(report.name)}</strong>
-    <button type="button" id="cv-save" title="Download a plain text brief with all three sections">${icon('Download',15)} Save report</button></div>
+    <button type="button" id="cv-save" ${report.incomplete ? 'disabled' : ''} title="${esc(report.incomplete ?? 'Download a plain text brief with all three sections')}">${icon('Download',15)} Save report</button></div>
     <nav aria-label="Control coverage sections">${(Object.keys(tabs) as Tab[]).map(key=>
       `<button type="button" data-cv="${key}" aria-controls="cv-content">${tabs[key]}</button>`).join('')}</nav>
     <div id="cv-content" role="region" tabindex="0"></div>
@@ -106,5 +107,5 @@ export function openControlPanel(show:Show, initial?:string,plan?:RoutePlan) {
   for(const b of buttons) b.onclick=()=>select(b.dataset.cv as Tab);
   dialog.querySelector<HTMLButtonElement>('#cv-save')!.onclick=()=>
     download('Control coverage.txt',coverageText(report),'text/plain;charset=utf-8');
-  select(initial==='specialists'||initial==='lasers'||initial==='protocols'||initial==='patch' ? initial : report.laser.rows.length ? 'lasers':'patch');
+  select(initial==='specialists'||initial==='lasers'||initial==='protocols'||initial==='patch' ? initial : report.incomplete || report.laser.rows.length ? 'lasers':'patch');
 }

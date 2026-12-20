@@ -17,6 +17,20 @@ def inspect(page):
     q = page.locator
     page.goto(base+'?show=nightfall&mix=redrocks&panel=coverage', wait_until='domcontentloaded', timeout=30000)
     expect(q('.cv-cue')).to_have_count(8)
+    expect(q('.cv-heading b')).to_have_text('10')
+    expect(q('.cv-cue').first).to_contain_text('Cue off')
+    expect(q('.cv-cue').last).to_contain_text('10 sources')
+    with page.expect_download() as showcase:
+        q('#cv-save').click()
+    report = showcase.value.path().read_text(encoding='utf-8')
+    assert 'Peak virtual sources 10' in report and 'Cue off' in report and '10 virtual sources' in report
+    q('.cv-cue').first.click()
+    expect(q('#fx-live')).to_contain_text('Lasers held dark')
+    q('#fx-cancel').click()
+    # The equipment study retains the original touring patch and the 5-source
+    # peak. Keep qualification of that setup alongside the newer Showcase.
+    page.goto(base+'?show=equipment&panel=coverage', wait_until='domcontentloaded', timeout=30000)
+    expect(q('.cv-cue')).to_have_count(8)
     expect(q('.cv-heading b')).to_have_text('5')
     with page.expect_download() as file:
         q('#cv-save').click()

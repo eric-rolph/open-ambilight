@@ -43,7 +43,9 @@ def inspect(p):
         q('[data-act=audience]').click()
         expect(q('.aud-review')).to_be_visible()
 
-    p.goto(base+'?show=nightfall&mix=redrocks&panel=audience', wait_until='domcontentloaded', timeout=45000)
+    # Use the fixed touring study for the original 8 procedural clips. The Red
+    # Rocks mix now programs per-cue formations, checked separately below.
+    p.goto(base+'?show=equipment&panel=audience', wait_until='domcontentloaded', timeout=45000)
     expect(q('.ar-clips button')).to_have_count(8)
     expect(q('.ar-profile [data-row]')).to_have_count(70)
     btn('example').click()
@@ -123,6 +125,21 @@ def inspect(p):
     assert export()['draft']
     btn('cancel').click()
     expect(q('[data-pj=audience]')).to_be_visible()
+    p.goto(base+'?show=nightfall&mix=showcase&panel=audience', wait_until='domcontentloaded', timeout=45000)
+    packet = export()
+    rows = packet['cues']
+    assert len(set(s['clip']['id'] for s in rows)) == 8
+    off = next(i for i, s in enumerate(rows) if s['status'] == 'Cue off')
+    assert not rows[off]['sources']
+    btn('clip'+str(off)).click()
+    expect(q('.ar-view')).to_contain_text('No simulated beams')
+    arc = next(i for i, s in enumerate(rows) if s.get('projectionOverride', {}).get('formation') == 'arc')
+    btn('clip'+str(arc)).click()
+    expect(q('.ar-source option')).to_have_count(11)
+    q('.ar-source').select_option('9')
+    assert len(rows[arc]['sources']) == 10 and rows[arc]['sources'][9]['name'] == 'P10'
+    expect(q('.ar-source')).to_have_value('9')
+    print('Showcase', len(rows), 'intervals, peak', packet['preview']['peak'], 'virtual sources, dark hold and 10-source arc passed.')
     assert not errors and not writes, (errors, writes)
     print('Audience review passed. 8 cues, 70 rows, mix area, occupancy, evidence, revision, '
           'JSON, seat camera, two draft editors, four viewports, no network writes.')

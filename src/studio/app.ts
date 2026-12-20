@@ -2623,10 +2623,10 @@ function reviewAudience() {
       seats.open({ ...seatAt(row), view: mix ? 'mix' : 'seat', standing: true });
       dirty = true;
     },
-    edit(index) {
+    edit(index, time) {
       check();
       if (s.effects?.[index]?.kind !== 'laser') throw Error('Reopen Audience review to select a laser clip.');
-      editProduction('fx', index);
+      editProduction('fx', {clip:index, time});
     },
   });
 }
@@ -2650,12 +2650,13 @@ function editProduction(
     | 'buildSet'
     | 'packages'
     | 'palettes',
-  paletteIndex?: number,
+  selection?: number | {clip:number; time:number},
   initialOptic?: 'iris' | 'frost',
   timingIds?: string[],
   checkMotors = false,
   capture?: PathCapture,
 ) {
+  const paletteIndex = typeof selection === 'object' ? selection.clip : selection;
   notLive();
   if (chase) throw Error('Stop timecode chase before editing the production.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
@@ -3082,7 +3083,8 @@ function editProduction(
   if (task === 'lyrics') {
     auditionPlan = openLyrics(base, at, audio, apply, close);
   } else if (task === 'fx') {
-    auditionPlan = openFxPanel(base, at, audio, source?.map, apply, close, frozen, paletteIndex);
+    auditionPlan = openFxPanel(base, at, audio, source?.map, apply, close, frozen, paletteIndex,
+      typeof selection === 'object' ? selection.time : undefined);
   } else {
     const initialAt = at;
     let preview = base,
@@ -4061,7 +4063,7 @@ async function act(action: string, reviewed?: Director) {
     case 'projection':
       return editProduction('projection');
     case 'fx':
-      return editProduction('fx', v ? i : undefined);
+      return editProduction('fx', v ? {clip:i, time:Number(action.split(':')[2])} : undefined);
     case 'patchStudio':
     case 'rigModes':
     case 'balance':
@@ -5942,6 +5944,10 @@ if (['showFiles', 'workerDesk', 'cadPractice','wallTrack'].includes(options.get(
   mode = 'design';
   render();
   safe(() => act('audience'));
+} else if (options.get('panel') === 'coverage' && !autoBenchmark) {
+  audio.pause();
+  render();
+  safe(() => openControlPanel(s, options.get('tab') ?? undefined));
 } else if (concertExample) {
   render();
   concertPreview(
@@ -5981,10 +5987,6 @@ if (['showFiles', 'workerDesk', 'cadPractice','wallTrack'].includes(options.get(
   audio.pause();
   render();
   safe(() => act('rigLab'));
-} else if (options.get('panel') === 'coverage' && !autoBenchmark) {
-  audio.pause();
-  render();
-  openControlPanel(s, options.get('tab') ?? undefined);
 } else if (positionExample && !autoBenchmark) {
   render();
   safe(() => editProduction('buildSet'));

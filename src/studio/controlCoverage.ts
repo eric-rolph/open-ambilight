@@ -1,5 +1,5 @@
 import { controlPatch } from './controlPatch';
-import { projectionFor } from './projection';
+import { resolveCueProjection, type CueProjection, type ProjectionDesign } from './projection';
 import { laserControls, laserPhrases, laserPreviewLimit, type EffectClip } from './fx';
 import type { Show } from './model';
 
@@ -22,20 +22,67 @@ export const protocols = [
   ['ILDA / IDN', 'File / preview', 'Review ILDA frames, export ranges and copy XY strokes. Inspect IDN-Hello service maps and view a copied IDN-RT graphic channel including fragmented frames. No stream output, projector control, pyro output or safety monitoring.'],
 ] as const;
 
-export function laserDemand(clips: readonly EffectClip[], design?:Show['projection']) {
+// Split only at changes that affect the clip. All vector clips at a given
+// time share the same resolved design. An explicit OFF also covers patterns.
+function projectionChanges(cues: Show['cues'], base?: ProjectionDesign) {
+  const cache = new Map<string, ProjectionDesign | undefined>();
+  const changes = [];
+  let previous: string | undefined;
+  for (const cue of cues) {
+    const p = cue.projection;
+    const key = p?.enabled === false ? 'off' : p
+      ? JSON.stringify([p.formation,p.motif,p.count,p.depth,p.radius,p.beats]) : 'base';
+    if (key === previous) continue;
+    previous = key;
+    if (!cache.has(key)) cache.set(key, resolveCueProjection(base, p));
+    changes.push({time: changes.length ? cue.time : 0, override:p, design:cache.get(key)});
+  }
+  return changes;
+}
+
+type LaserInterval = {
+  clip: EffectClip; index: number; status: 'Cue off' | 'Muted' | 'Zero level' | 'Scored'; vector: boolean;
+  design?: ProjectionDesign; override?: CueProjection;
+};
+class ReviewLimit extends Error {}
+const negligible = (from:number,to:number) => to-from <= Number.EPSILON * 8 * Math.max(1,to);
+export function laserDemand(clips: readonly EffectClip[], design?:Show['projection'], cues: Show['cues'] = []) {
   const events = new Map<number,number>();
   const add = (time:number, change:number) => events.set(time,(events.get(time) ?? 0) + change);
-  const rows = clips.flatMap((original, index) => {
-    const projection = projectionFor(design,original);
-    const c = projection ? {...original,count:projection.projectors.length} : original;
-    if (c.kind !== 'laser') return [];
-    const status = !c.enabled ? 'Muted' : !c.intensity ? 'Zero level' : 'Scored';
-    if (status === 'Scored') {
-      add(c.start, c.count);
-      add(c.start + c.duration, -c.count);
+  const changes = projectionChanges(cues, design);
+  if (!changes.length) changes.push({time:0, override:undefined, design});
+  const rows: LaserInterval[] = [];
+  const linked = design?.clipIds.length ? new Set(design.clipIds) : undefined;
+  for (const [index, original] of clips.entries()) {
+    if (original.kind !== 'laser') continue;
+    const end = original.start + original.duration;
+    let last: LaserInterval | undefined;
+    for (const [n, change] of changes.entries()) {
+      if (change.time >= end) break;
+      const start = Math.max(change.time, original.start);
+      const stop = Math.min(end, changes[n+1]?.time ?? end);
+      if (negligible(start,stop)) continue;
+      const off = change.override?.enabled === false;
+      const projection = linked && !linked.has(original.id) ? undefined : change.design;
+      const status = off ? 'Cue off' : !original.enabled ? 'Muted' : !original.intensity ? 'Zero level' : 'Scored';
+      const count = off ? 0 : projection?.projectors.length ?? original.count;
+      if (last && last.design === projection && last.status === status) {
+        last.clip.duration = stop - last.clip.start;
+        continue;
+      }
+      // Bound the cross product of 2,048 clips and 2,048 cues. Never
+      // export a truncated report or silently skip a source.
+      if (rows.length >= 8192) throw new ReviewLimit('Laser review exceeds 8,192 intervals. Review shorter sections separately.');
+      last = {clip:{...original, start, duration:stop-start, count}, index, status,
+        vector:!!projection, design:projection, override:off || projection ? change.override : undefined};
+      rows.push(last);
     }
-    return [{clip:c, index, status, vector:!!projection}];
-  }).sort((a,b) => a.clip.start - b.clip.start || a.index - b.index);
+  }
+  rows.sort((a,b) => a.clip.start - b.clip.start || a.index - b.index);
+  for (const {clip:c,status} of rows) if (status === 'Scored') {
+    add(c.start, c.count);
+    add(c.start + c.duration, -c.count);
+  }
   // Count open intervals, coalescing simultaneous starts/ends. A fade has
   // positive gain in the interior and still needs all of its sources.
   const steps = [...events.keys()].sort((a,b) => a-b);
@@ -45,7 +92,7 @@ export function laserDemand(clips: readonly EffectClip[], design?:Show['projecti
     const from = steps[i], to = steps[i+1];
     requested += events.get(from)!;
     // Equal musical boundaries can differ by a few floating point ULPs.
-    if (!requested || to-from <= Number.EPSILON * 8 * Math.max(1, to)) continue;
+    if (!requested || negligible(from,to)) continue;
     peak = Math.max(peak, requested);
     if (requested > laserPreviewLimit) limitedSeconds += to - from;
     spans.push({from,to,requested});
@@ -54,9 +101,20 @@ export function laserDemand(clips: readonly EffectClip[], design?:Show['projecti
 }
 
 export function controlCoverage(show:Show) {
+  let laser: ReturnType<typeof laserDemand>;
+  let incomplete: string | undefined;
+  try {
+    laser = laserDemand(show.effects ?? [],show.projection,show.cues);
+  } catch (e) {
+    if (!(e instanceof ReviewLimit)) throw e;
+    // Keep the unrelated fixture and protocol tabs usable. Suppress laser
+    // totals and downloads instead of reporting incomplete results as zero.
+    incomplete = e.message;
+    laser = laserDemand([]);
+  }
   return {
     name:show.name, fixtures:show.fixtures.length, duration:show.duration,
-    patch:controlPatch(show), laser:laserDemand(show.effects ?? [],show.projection),
+    patch:controlPatch(show), laser, incomplete,
     other:(show.effects ?? []).filter(f => f.kind !== 'laser').length,
   };
 }
@@ -67,17 +125,18 @@ export const gesture = (c:EffectClip) => `${c.pattern} · ${laserPhrases[c.phras
 
 // A human cue brief. No show import format, addressing, targeting or device commands.
 export function coverageText(report:Coverage) {
+  if (report.incomplete) throw Error(report.incomplete);
   const {name,fixtures,patch,laser,other} = report;
   return [
     'Open Ambilight Studio   /   Control coverage', line(name),
     'Project snapshot only. Equipment, routing and physical safety are unverified.',
     '', 'Laser rehearsal', fxCaution,
-    `${laser.rows.length} laser clips, ${other} other simulated FX. Times are relative to show start.`,
+    `${new Set(laser.rows.map(r => r.index)).size} laser clips, ${other} other simulated FX. Times are relative to show start. Rows follow changes of projection.`,
     `Peak virtual sources ${laser.peak} before master and blackout. WebGL limit ${laserPreviewLimit}.`,
     ...laser.spans.filter(s => s.requested > laserPreviewLimit).map(s =>
       `Reduced preview from ${sec(s.from)} to ${sec(s.to)}   ${s.requested} sources requested`),
     ...laser.rows.map(({clip:c,index,status,vector}) =>
-      `FX ${index+1}   ${sec(c.start)} – ${sec(c.start+c.duration)}   ${status}   ${line(c.name)}   ${c.color}   ${vector?'Custom artwork and path':gesture(c)}   ${c.count} virtual sources`),
+      `FX ${index+1}   ${sec(c.start)} – ${sec(c.start+c.duration)}   ${status}   ${line(c.name)}   ${c.color}   ${status==='Cue off'?'Held dark':vector?'Custom artwork and path':gesture(c)}   ${c.count} virtual sources`),
     '', 'Lighting patch', patchCaution,
     patch.valid ? 'Address check passed in software.' : 'Address check failed. Resolve patch errors before using these totals.',
     ...patch.errors.map(line),

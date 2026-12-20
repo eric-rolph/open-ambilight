@@ -4,7 +4,7 @@ import { laserDemand } from './controlCoverage';
 import { laserPreviewLimit } from './fx';
 import type { Show } from './model';
 import { patternReview } from './patternReview';
-import { projectionConflicts, proposeProjection } from './projection';
+import { projectionConflicts, proposeProjection, type ProjectionDesign } from './projection';
 import { rockRoom } from './rockPlots';
 
 export function runs(values: number[]) {
@@ -22,7 +22,7 @@ export const reviewLimits = [
   'Full motion envelopes can overstate intersections. Neither the artwork plane nor visual fade is a physical termination.',
   'Estimated seating includes side stairs and the mixing position. Add any missing areas, including the pit, wings and upper concourse. No survey or measured occupancy.',
   'Excludes beam size, scatter, reflections, physical stops, faults, real-world alignment and airspace. Qualified site review is required.',
-  'Only authored Studio laser clips are reviewed. Muted and zero-level clips are included separately. No external input or live overrides.',
+  'Only authored Studio laser clips are reviewed. Intervals follow programmed projection changes. Cue off has no simulated sources. Muted and zero-level designs are reviewed separately. No external input or live overrides.',
 ];
 
 function toBox(a: OccupiedArea, i: number): BowlVolume {
@@ -71,20 +71,25 @@ export function summarize(s: Sweep, source = -1) {
   };
 }
 
-// Bound time spent per UI batch even on the largest scores. A single vector
-// design shares its complete motion envelope across all assigned clips.
+// An interval may have a different bank, artwork or path from the base.
+// Reuse envelopes only for the identical resolved design.
 export function audienceStudy(show: Show, r: AudienceRecords) {
   validateRecords(r);
   const rock = show.venue.backdrop === 'rock',
     areas = occupiedAreas(show, r),
     boxes = areas.map(toBox);
-  const demand = laserDemand(show.effects ?? [], show.projection);
-  let shared: Sweep | undefined;
+  const demand = laserDemand(show.effects ?? [], show.projection, show.cues);
+  const shared = new Map<ProjectionDesign, Sweep>();
   const study = (item: (typeof demand.rows)[number]): CueStudy => {
-    if (item.vector && shared) return { ...item, sweep: shared };
-    const d = item.vector ? show.projection : undefined;
-    const measure = (extra?: BowlVolume[]) =>
-      d ? bowlReview(show, d, r.height, extra) : patternReview(show, item.clip, r.height, extra);
+    if (item.status === 'Cue off') return { ...item, sweep: {
+      rows:[], sources:[], slopes:[], unresolved:[], areas:areas.map(() => []), method:'Projection held dark',
+    }};
+    const d = item.design;
+    const cached = d && shared.get(d);
+    if (cached) return { ...item, sweep: cached };
+    const measure = (extra?: BowlVolume[]) => d
+      ? { ...bowlReview(show, d, r.height, extra), method:'Vector path envelope' }
+      : patternReview(show, item.clip, r.height, extra);
     const local = measure(boxes);
     const main = rock || !boxes.length ? measure() : local;
     const hits = areas.map((_, i) => [...(local.rows[i]?.projectors ?? []), ...(local.rows[i]?.crew ?? [])]);
@@ -96,9 +101,8 @@ export function audienceStudy(show: Show, r: AudienceRecords) {
       ...main,
       rows: rock ? main.rows : [],
       areas: hits,
-      method: d ? 'Vector path envelope' : 'Procedural motion envelope',
     };
-    if (d) shared = sweep;
+    if (d) shared.set(d, sweep);
     return { ...item, sweep };
   };
   const missing = (['audience', 'performer', 'crew'] as const).filter(
@@ -143,9 +147,12 @@ export function evidenceState(r: AudienceRecords, id: string, revision: string) 
   if (!revision) return 'Revision unknown';
   return e.revision === revision ? 'Linked · unverified' : 'Earlier revision';
 }
-// Aggregate per clip, regardless of how many sources touch the same volume.
+// Each interval is counted once even if multiple sources touch the same volume.
 export function reviewSummary(study: Study, cues: CueStudy[]) {
   const scored = cues.filter((c) => c.status === 'Scored');
+  const dark = cues.filter((c) => c.status === 'Cue off').length;
+  const inactive = cues.length - scored.length - dark;
+  const units = new Set(cues.map(c => c.index)).size === cues.length ? 'clips' : 'intervals';
   const n = scored.filter(
     (c) =>
       c.sweep.rows.some((r) => r.projectors.length || r.crew.length) || c.sweep.areas.some((a) => a.length),
@@ -153,12 +160,11 @@ export function reviewSummary(study: Study, cues: CueStudy[]) {
   const unresolved = cues.filter((c) => c.sweep.unresolved.length).length;
   return [
     scored.length
-      ? `Possible overlaps in ${n} of ${scored.length} scored laser clips.`
+      ? `Possible overlaps in ${n} of ${scored.length} scored laser ${units}.`
       : 'No scored laser clips.',
-    cues.length > scored.length
-      ? `${cues.length - scored.length} muted or zero-level clips reviewed separately.`
-      : '',
-    unresolved ? `${unresolved} clips have unresolved sources.` : '',
+    inactive ? `${inactive} muted or zero-level ${units} reviewed separately.` : '',
+    dark ? `Held dark by cue · ${dark}.` : '',
+    unresolved ? `Unresolved sources in ${unresolved} ${units}.` : '',
     study.missing.length ? 'Missing occupied areas · ' + study.missing.join(', ') + '.' : '',
     'Specialist review required.',
   ]
@@ -184,6 +190,10 @@ export function handoff(
   )
     throw Error('Wait for revision and geometry checks.');
   const { demand, rock, areas, missing } = study;
+  // Include resolved motifs and paths even when a cue supplies the only
+  // projection design. Routing and zones are shared, not copied per interval.
+  const banks = new Map<ProjectionDesign,number>();
+  for (const {design} of cues) if (design && !banks.has(design)) banks.set(design,banks.size+1);
   return {
     format: 'open-ambilight/audience-review/1',
     created: new Date().toISOString(),
@@ -206,8 +216,13 @@ export function handoff(
       overbooked: demand.spans.filter((s) => s.requested > laserPreviewLimit),
     },
     vectorDesign: show.projection,
-    cues: cues.map(({ clip, index, status, sweep }) => ({
+    projectionBanks: Array.from(banks, ([d, id]) => ({
+      id, projectors:d.projectors, art:d.art, closed:d.closed, path:d.path, depth:d.depth, radius:d.radius, beats:d.beats,
+    })),
+    cues: cues.map(({ clip, index, status, sweep, override, design }) => ({
       clip: show.effects![index],
+      projectionBank: design && banks.get(design),
+      projectionOverride: override,
       status,
       start: clip.start,
       end: clip.start + clip.duration,
@@ -216,6 +231,7 @@ export function handoff(
         const a = summarize(sweep, i);
         return {
           id: i + 1,
+          name: design?.projectors[i]?.name,
           ...source,
           unresolved: !!a.unresolved.length,
           possibleAudienceRows: a.audience,
@@ -262,7 +278,7 @@ export function specialistBrief(packet: ReturnType<typeof handoff>) {
       `${cue.start.toFixed(2)} – ${cue.end.toFixed(2)} s    ${cue.clip.name}    /    ${cue.status}    /    ${cue.method}`,
     );
     for (const s of cue.sources) {
-      const parts = ['  Source ' + s.id];
+      const parts = ['  Source ' + s.id + (s.name ? ' · ' + s.name : '')];
       if (s.unresolved) parts.push('UNRESOLVED');
       if (s.possibleAudienceRows.length) parts.push('Audience rows ' + runs(s.possibleAudienceRows));
       if (s.possibleMixRows.length) parts.push('Mix rows ' + runs(s.possibleMixRows));

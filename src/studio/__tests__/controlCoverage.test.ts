@@ -8,6 +8,24 @@ import { createShow } from '../presets';
 const beam = (start:number, duration:number, count=32) => ({...makeFx('laser',start,20,128,duration), count});
 
 describe('Laser rehearsal report', () => {
+  it('does not review a phantom source at a floating point cue boundary', () => {
+    const first = createShow().cues[0];
+    const report = laserDemand([beam(0,0.1+0.2)],undefined,[
+      {...first,time:0,projection:{enabled:false}},
+      {...first,id:'next',time:0.3,projection:{count:5}},
+    ]);
+    expect(report.rows.map(r=>r.status)).toEqual(['Cue off']);
+    expect(report.peak).toBe(0);
+  });
+  it('keeps unrelated coverage available but refuses incomplete interval exports', () => {
+    const s = createShow('strip120');
+    s.effects = Array.from({length:9},(_,i)=>({...beam(0,10),id:'laser-'+i}));
+    s.cues = Array.from({length:1000},(_,i)=>({...s.cues[0],id:'q'+i,time:i/100,projection:{count:i%2+1}}));
+    const report = controlCoverage(s);
+    expect(report.incomplete).toContain('8,192');
+    expect(report.patch.valid).toBe(true);
+    expect(() => coverageText(report)).toThrow(/8,192/);
+  });
   it('measures concurrent sources, not the sum or installed projector count', () => {
     const s=createShow('strip120');
     s.effects=[beam(2,3,20), beam(0,3), makeFx('haze',0,15,120), {...beam(0,7),enabled:false}, {...beam(2,2),intensity:0}];
