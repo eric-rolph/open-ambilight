@@ -20,6 +20,54 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 51 · Follow the approved show through a primary process failure
+
+**Open.** Starting point `1244a2c`. We tested whether decreasing render work would preserve the approved show byte for byte and whether another process could take over across a cue change. The two processes agreed throughout the full uninterrupted show. Skipped publications still changed the commanded motion. Three of six separate 400-unit touring runs exceeded the 25 ms deadline.
+
+### Protected edit and playback
+
+- The offline Qwen 2.5 3B Instruct Q4_K_M run returned Chrome and Velvet in 15.921 and 11.448 s. The model chose styles in two constrained requests. Studio generated the keys. The synthetic revision changed the support, moved the mount, changed the first Rivale from 65 to 42 channels, removed one unit and returned a competing focus edit. The approved production had 399 fixtures, 40,393 slots and 101 universes. Cue 12 at 60.201365 s survived while 31 other looks changed. The test compared 51 synchronized fade samples, 31 wall animation samples, protected focus and cell controls and the remapped gobo. The saved replacement stayed muted. The worker and bridge both refused live output.
+- Chrome 159.0.8154.58 restored the draft, auditioned the spare, applied the review and checked one undo and redo against the saved files. A separate browser support test restored 400 ordered assignments on 33 objects, exercised desktop and mobile review, cancellation and matching WebGL views. The 44 Hz preview ran 73 ticks without misses. The injected worker stall recorded four skipped ticks. The mock strip delivered 15 frames during a 400 ms UI pause and the separate simulated watchdog stopped after 941 ms. No physical I/O.
+- The approved JSON matched the cycle 50 file exactly. SHA-256 of the concatenated encoded packets was `48498b8c1e5aa212bc74206805a0a71adaf764ddd1999c079a52f5c107689022` across 7,309 frames and all 32 cues through 182.700 s. This matched CAD trace, worker code, the packed and reopened player, the built ZIP renderer and both clean playback processes. These paths share implementation. No audio hardware, native editor or venue was involved.
+
+### What changed in the renderer
+
+`6a00d9b` compiles continuous RGBW cell runs with a separate receiver check. Both 88- and 89-channel X4 Bar modes matched the general encoder at all 256 master levels. Fine slots, local dimmers and reordered cells use the general path. `bace907` avoids quantizing layers that never paint over black, evaluates a constant solid once, and lets the detached output drive consume fresh poses when neither a recall nor a separate observer needs them. Tests cover changing palette overrides, fades, blackouts, seeks and retained frames. Independent code review included before/after comparisons at 22 times in each of the stage and output paths.
+
+On the first 1,500 frames, Node inspector sampling at 32,768-byte intervals estimated 1,228,928,544 bytes allocated before and 788,537,088 after, about 36% less with the same packet digest. Sampling estimates cumulative allocations. Peak memory is a separate measurement. An additional run with the new packaged player profiler (`e5716e2`) estimated 791,307,104 bytes. The full uninstrumented ZIP run reported 2.10 ms median, 5.25 ms p99 and 23.45 ms peak per sample. This excludes the receiver and is a throughput check only.
+
+### Independent processes on one computer
+
+`7ac6457` starts two isolated Node processes. The primary uses the playback core. The backup packs, reopens and renders the show. In each fault test the primary actually exited on SIGTERM after tick 304 (7.600 s). The arbiter selected the backup during cue 2. A synthetic operator granted recovery and handed back after requalification. Replacement startup and history replay freeze virtual time. The authority uses the winning clock label and its own renderer. A second renderer replayed the same gapped history byte for byte. No sockets, physical timecode, gateway, lease service or actual delivery acknowledgements were used.
+
+| Clock | Loss gap | Missing ticks on loss | Handback gap | First returned tick | Frames differing from continuous playback | Max pan / tilt / zoom difference in degrees |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 40 Hz timeline | 125 ms | 4 | 50 ms | 318 | 41 of 433 | 0.165 / 0.037 / 0.109 |
+| 40 Hz timeline | 250 ms | 9 | 50 ms | 323 | 42 of 433 | 1.211 / 0.350 / 0.169 |
+| 25 fps ArtTimeCode | 125 ms | 4 | 75 ms | 322 | 48 of 432 | 0.626 / 0.152 / 0.219 |
+| 25 fps ArtTimeCode | 250 ms | 9 | 75 ms | 327 | 50 of 432 | 1.137 / 0.334 / 0.219 |
+
+The two ArtTimeCode passes used real packet encoding and decoding in memory at 25 fps with synthetic 40 Hz motor ticks. Handback skipped one additional tick on the continuous timeline and two on discrete timecode. No duplicate publication ticks. The largest reported differences are decoded command angles, without optical or mechanical calibration. Only pan, tilt, zoom and their fine slots differed. All four histories matched uninterrupted playback again by the end of the comparison. The last differing ticks were 352, 361, 363 and 369 respectively. The watchdogs rejected stale or wrong-cue votes, changed clock generations and loss without a backup. A separate comparator caught a zeroed master. The production authority receives label and health data from the desks. Independent review caught the suppressed handback publication, the ordering of the return vote and the need to repeat negative cases with each watchdog. All were corrected before recording this table.
+
+### Touring deadline and reproduction
+
+| 400-fixture lab | Late cycles | Late before receiver | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: |
+| Extended | 0 | 0 | 7.95 | 24.32 |
+| Transfer | 0 | 0 | 6.28 | 17.41 |
+| Extended with telemetry | 1 | 1 | 9.30 | 29.68 |
+| Transfer with telemetry | 2 | 1 | 7.06 | 37.28 |
+| Extended repeat | 3 | 2 | 8.91 | 38.43 |
+| Transfer repeat | 0 | 0 | 6.59 | 21.19 |
+
+Each run processed 7,309 ticks and exactly matched cycle 50 on all 32 cue times and hashes, eight musical measurements, accent totals and the full five or eight fault reports. Transfer checked 43,854 control samples and 192 blackouts without byte or receiver errors. One repeat still spent 35.07 ms rendering at 127.875 s. The 25 ms gate remains unchanged. **This machine remains unqualified for live playback.**
+
+Use Node 22.23.5, Python 3.13 and the cycle 49 and 50 reproduction commands, including the full offline model run, then [run the new pair and profiler checks](touring-lab.md#compare-two-playback-processes-and-the-packaged-player) against that same directory. Run the two strict touring commands sequentially in fresh processes with separate report directories, first normally, then with `--telemetry`, then normally again. Use the cycle 50 extended baseline or generate a prepared reference at `1244a2c`. The build, 5,409 Vitest checks in 556 files, 62 Node pair and host tests including `scripts/test_player_host.mjs`, 14 linked MCP tests, 17 independent drawing checks, four portable MVR cases, 68 show-plan tests and four each for Max and Resolume passed. The last two remain software regressions. Build warnings for large chunks and the player package import remain.
+
+### Next work
+
+Measure the process restart with the clock still advancing. Exercise losses at the drop and protected cue, delayed acknowledgements, partitions and revoked permissions on an isolated simulator. Compare both watchdogs under a reproducible CPU load. Retain the motion limits and the prohibition on replaying expired output. Independent physical hosts, reviewed gateway captures, measured optics, vendor and native application evidence, hosted models, human artistic and usability review and venue signoff remain open. The laser and pyrotechnic paths stay simulation-only.
+
 ## Cycle 50 · Return a public truss and keep Nightfall's moving walls attached
 
 **Open.** Started at `245312b`. This extends the [drawing rehearsal](touring-lab.md#return-a-nightfall-drawing-and-keep-an-operator-edit) with a second synthetic CAD edit. A separate browser run exposed a regression in the current Nightfall Showcase. Opening its own complete MVR stopped at a missing kinetic cue target because imported meshes used different IDs. Reconnecting by name or replacing the keys would have changed motion, tracker numbers or authorship.
