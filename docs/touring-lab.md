@@ -66,16 +66,27 @@ The check compares seven frames before each marker with eight starting at the fi
 
 Keep [physical equipment qualification](equipment-qualification.md) separate. Changing fit, accessory or measured rate settings changes the qualification assignment. The [paired player drill](automatic-standby.md) measures real process transitions on loopback. It shares one authority and bridge. A second computer, network path and actual receivers are still required to qualify a venue.
 
+## Check a shutter, tube or continuous rotation
+
+Choose **Current show** and **Healthy receiver**. Use a cue that runs a mapped shutter or spins an axis, then a lit cue with **Open** or **Stop**. In **Equipment**, check the fixture, address and show time of the first discrepancy for each unit. The JSON saves those details under `result.mismatches[].accent`. One sample is one mapped channel on one frame. Active samples have a nonzero decoded target. The separate blackout count covers one test per mapped channel at each cue entry.
+
+If the report says a rate byte also means Open, verify the shutter chart for that exact mode. A byte can match the encoded target while the chart assigns two meanings to it. The lab reports this as a range issue. It continues checking raw bytes but skips further receiver comparisons for those controls on that fixture and frame if the shutter cannot be verified. A fixture without mapped channels contributes no samples. Software flashes and measured pulse shape require separate tests.
+
+In **Receiver fault**, choose **Stuck DMX slot**. Select the universe and slot, then enter a different value and a time when that control is active. In **Faults**, compare the changed controls, sample counts and rejoin time. A tube or spin error can leave RGB and absolute aim unchanged. A missing or undecodable receiver has no reliable control readback.
+
 ## Repeat from the command line
 
 Use Node 22 and install dependencies with `npm ci`. Each JSON output needs a new filename. Use different output folders for repeats.
 
 ```sh
 npm run lab -- --all --out reports/base
+npm run lab:transfer -- --strict-timing --out reports/transfer.json
 npm run lab -- --rig extended --rig compact --strict-music --baseline reports/base --out reports/repeat
 npm run lab -- --show design.json --markers music.json --strict-music --out reports/song
 npm run lab -- --show design.json --capture desk.pcapng --protocol sacn --first 1 --offset 30225 --meter readings.csv --out reports/bench
 ```
+
+`lab:transfer` builds a separate 400-fixture Nightfall simulation with a Color STRIKE M and Cobra in two floor positions. It attempts an incompatible mode, then tries JDC1 Normal, rescoring with Velvet. It checks protected controls at the first drop and after the next fade, undoes and reapplies the change, and checks that the reopened replacement stays muted. Only the virtual copy runs the full song with all 400 fixtures. The test requires responses at eight music markers and recovery from eight faults, including the independent shutter, tube and spin failures. Use an existing output directory and a new JSON filename. Real fixtures may drive different emitters with the same duration byte.
 
 To compare cold and prepared runs in separate Node processes, use empty output directories.
 

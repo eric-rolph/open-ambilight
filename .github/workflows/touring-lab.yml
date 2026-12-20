@@ -9,6 +9,7 @@ on:
       - '.github/workflows/touring-lab.yml'
       - 'src/studio/**'
       - 'scripts/touring_lab.ts'
+      - 'scripts/touring_accents.ts'
       - 'scripts/player*.mjs'
       - 'scripts/test_player*.mjs'
       - 'scripts/smoke_player_bridge.py'
@@ -47,6 +48,8 @@ jobs:
           npm run lab -- --rig extended --rig compact --strict-music --out reports
           npm run lab -- --rig extended --prepare --strict-music --baseline reports --out reports/prepared
           npm run lab -- --rig strip120 --rig theatre --rig wall --out reports
+      - name: Rehearse an operator-protected mode change, rescore and three independent control failures
+        run: npm run lab:transfer -- --out reports/transfer.json
       - name: Inspect the full Nightfall network stream
         run: python3 scripts/check_transport.py --full --output reports/transport.json
       - name: Preserve rehearsal evidence
