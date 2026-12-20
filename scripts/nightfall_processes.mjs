@@ -23,9 +23,9 @@ const { buildPatch, encodeDmx } = jiti('../src/studio/patch.ts');
 const { playerClock, timePackets } = jiti('../src/studio/clockWire.ts');
 const { prepareReceiver, paintConsole } = jiti('../src/studio/consoleInput.ts');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const interval = 25;
-const batchSize = 16;
-const watchdogs = [125, 250];
+export const interval = 25;
+export const batchSize = 16;
+export const watchdogs = [125, 250];
 
 // Actual in-memory ArtTimeCode datagrams, 25 fps. Acquire three consecutive
 // labels before GO. The motor clock samples at 40 Hz, including repeated
@@ -50,12 +50,17 @@ export function artChase(duration) {
   };
 }
 
-function load(folder) {
+export function load(folder) {
   const bytes = readFileSync(join(folder, 'approved.show.json'));
   const show = validateShow(JSON.parse(bytes));
   assert.equal(show.fixtures[0].personality?.catalog, 'rivale-42');
   assert.equal(show.fixtures[0].enabled, false);
   return { show, sha256:hash(bytes) };
+}
+
+export function checkApprovalHash(evidence, sha256) {
+  assert.equal(evidence.approvedSha256, sha256,
+    'The approved file and rehearsal do not match. Generate a fresh Nightfall return.');
 }
 
 // Each process opens the show itself and starts its own motors, recording
@@ -83,7 +88,9 @@ async function renderer(folder, role, art) {
   let tick = 0;
   process.on('message', count => {
     try {
-      assert(Number.isInteger(count) && count > 0 && count <= batchSize);
+      // A zero-count handshake measures process and show startup before
+      // the first GO. It produces no frame, external label or vote.
+      assert(Number.isInteger(count) && (count > 0 || (!tick && count === 0)) && count <= batchSize);
       const rows = [];
       for (let i = 0; i < count; i++, tick++) {
         const ms = tick * interval;
@@ -117,7 +124,7 @@ async function renderer(folder, role, art) {
 
 // Bounded, one request in flight per child. A process error or unplanned
 // exit cannot leave the opposite seat running in the background.
-function desk(folder, role, active, art = false) {
+export function desk(folder, role, active, art = false) {
   const child = fork(file, ['--render', folder, role, art ? 'art' : 'timeline'], { execArgv:[], serialization:'advanced' });
   let pending, failure;
   const closed = new Promise(resolveExit => child.once('close', (code, signal) => {
@@ -213,7 +220,7 @@ async function clean(folder, show, ref, evidence, active) {
   return { ...result, complete, primaryPid:first.pid, backupPid:second.pid, prefixes };
 }
 
-const label = ({position, cue, generation = 1, labelAgeMs = 0}) => ({position, cue, generation, labelAgeMs});
+export const label = ({position, cue, generation = 1, labelAgeMs = 0}) => ({position, cue, generation, labelAgeMs});
 const lossTick = show => Math.ceil(show.cues[1].time * 40) - 5;
 
 export function rejectedLabels(show, row, watchdogMs = 250) {
@@ -240,7 +247,7 @@ export function rejectedLabels(show, row, watchdogMs = 250) {
 // The production authority re-renders the winning clock, never the peer's
 // packet. Compare its actual gapped history to an independent external-clock
 // replay and to the uninterrupted desks. A gap cannot promise identical aim.
-function authority(show, art) {
+export function authority(show, art) {
   const patch = buildPatch(show.fixtures);
   assert.throws(() => new PlayerBridge('http://127.0.0.1:8091', patch), /muted fixture/);
   const plan = { show, mode:'timeline', audio:'recording', sensitivity:1 };
@@ -264,19 +271,21 @@ function authority(show, art) {
   const result = { frames:0, differingFrames:0, lastDifference:null, changedBytesByRole:{},
     maxDecodedDegrees:{ pan:0, tilt:0, zoom:0 }, bridgeRefusedMutedPatch:true };
   const digest = createHash('sha256');
-  return {
-    observe(row, contiguous) {
-      const { tick, position, cue, packet } = row;
-      function chase(player) {
-        const next = player.sample(tick * interval, tick ? undefined : { action:'go' },
-          { locked:true, generation:0, position });
-        assert.equal(next.error, undefined);
-        assert.equal(next.status.state, 'playing');
-        assert.equal(next.status.blackout, false);
-        assert.equal(next.status.cue, cue);
-        return Buffer.from(next.packet);
-      }
-      const bytes = chase(renderer);
+  function capture(row, at) {
+    const { tick, position, cue, packet } = row;
+    function chase(player) {
+      const next = player.sample(at, tick ? undefined : { action:'go' },
+        { locked:true, generation:0, position });
+      assert.equal(next.error, undefined);
+      assert.equal(next.status.state, 'playing');
+      assert.equal(next.status.blackout, false);
+      assert.equal(next.status.cue, cue);
+      return Buffer.from(next.packet);
+    }
+    const bytes = chase(renderer);
+    // A paced rehearsal can run verification after its measurement window.
+    // Repeat in order at the original arrival times with the original bytes.
+    return function verify(contiguous) {
       matchFrame(show, tick, { ...row, packet:bytes }, { ...row, packet:chase(repeat) }, art);
       result.frames++;
       digest.update(bytes);
@@ -297,6 +306,12 @@ function authority(show, art) {
         assert(Number.isFinite(a) && Number.isFinite(b));
         result.maxDecodedDegrees[axis] = Math.max(result.maxDecodedDegrees[axis], Math.abs(a - b));
       }
+    };
+  }
+  return {
+    capture,
+    observe(row, contiguous) {
+      capture(row, row.tick * interval)(contiguous);
     },
     summary: () => ({ ...result, sha256:digest.digest('hex') }),
   };
@@ -438,6 +453,8 @@ async function losses(folder, show, ref, active, watchdogMs, faultPrefixSha256, 
 export async function rehearse(folder) {
   const { show, sha256 } = load(folder);
   const evidence = JSON.parse(readFileSync(join(folder, 'rehearsal.json')));
+  // Earlier pair reports can still be checked against the full packet digest.
+  if ('approvedSha256' in evidence) checkApprovalHash(evidence, sha256);
   const { fixtures, universes, channels } = evidence;
   assert.deepEqual([fixtures, universes, channels], [399, 101, 40393]);
   const ref = { fixtures, universes, channels, sha256 };

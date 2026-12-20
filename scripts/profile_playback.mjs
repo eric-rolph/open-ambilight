@@ -45,7 +45,8 @@ async function main() {
   const read = name => readFileSync(join(positionals[0], name));
   const approved = read('approved.show.json');
   const show = JSON.parse(approved);
-  const { fixtures, channels, universes, playback: ref } = JSON.parse(read('rehearsal.json'));
+  const { fixtures, channels, universes, approvedSha256, playback: ref } = JSON.parse(read('rehearsal.json'));
+  if (approvedSha256 !== undefined) assert.equal(approvedSha256, sha(approved), 'Approved show changed');
   assert.deepEqual([fixtures, channels, universes], [399, 40393, 101]);
   assert.equal(show.duration, 182.72);
   assert.equal(show.beatSha256, '4ce2670476d068d7249cf74d9dcea963215c1938d254293cf46d28c41be9fb55');

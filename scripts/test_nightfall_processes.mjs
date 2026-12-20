@@ -1,7 +1,7 @@
 // Run with node --test scripts/test_nightfall_processes.mjs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { artChase, checkReference, matchFrame, rejectedLabels } from './nightfall_processes.mjs';
+import { artChase, checkApprovalHash, checkReference, matchFrame, rejectedLabels } from './nightfall_processes.mjs';
 
 const show = { duration:12, cues:[{ time:0 }, { time:1.001 }] };
 
@@ -33,6 +33,13 @@ test('compares every packet byte and rejects a common-mode leak on the muted rep
   assert.throws(() => matchFrame(show, 41, sample(), { ...sample(), packet:packet.subarray(1) }), /Truncated/);
   packet[51] = 1;
   assert.throws(() => matchFrame(show, 41, { ...sample(), packet }, { ...sample(), packet }), /Muted/);
+});
+
+test('partial recovery evidence requires the exact approved show', () => {
+  const approvedSha256 = 'a'.repeat(64);
+  checkApprovalHash({ approvedSha256 }, approvedSha256);
+  assert.throws(() => checkApprovalHash({}, approvedSha256), /do not match/);
+  assert.throws(() => checkApprovalHash({ approvedSha256 }, '0'.repeat(64)), /do not match/);
 });
 
 test('independent agreement cannot replace the original reference digest or range', () => {

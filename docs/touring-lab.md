@@ -94,7 +94,7 @@ python scripts/check_nightfall_return.py --server "/path/to/llama-server" --gguf
 python scripts/smoke_nightfall_return.py ../nightfall-model
 ```
 
-The model receives two fixed briefs and Studio's equipment and musical summaries on loopback. It must choose Chrome for the metallic brief and Velvet for the intimate one. Studio composes the keys. An unexpected response fails the test. The script shuts down its own server and writes `verified.json` only after the independent reader checks. It never contacts a hosted provider.
+The model receives two fixed briefs and Studio's equipment and musical summaries on loopback. It must choose Chrome for the metallic brief and Velvet for the intimate one. Studio composes the keys. An unexpected response fails the test. The script shuts down its own server and writes `verified.json` only after checking the approved file's SHA-256, the saved rehearsal report and the independent readers. It never contacts a hosted provider.
 
 To review the generated material yourself, use a disconnected workspace.
 
@@ -130,6 +130,22 @@ Read `missingTicks` for skipped publications, `authority.differingFrames` for di
 This test runs entirely on one computer. It advances synthetic time after each batch and pauses that clock during replacement startup. It assumes acknowledged delivery and models the arbiter directly. It measures neither recovery latency nor physical travel. No network packets leave the test. The bridge must refuse the muted fixture. Use the [independent-host procedure](automatic-standby.md) for gateway testing with a separately reviewed rig.
 
 The profiler loads the renderer from the local build in `dist/Open-Ambilight-Player.zip`. It warms a disposable player first. A shorter `--frames` run reports a prefix hash and sets `referenceMatched` to `null`. Inspector sampling changes performance. Use the strict touring runs below to check the complete render, encode and receive path.
+
+## Measure recovery while the show advances
+
+Generate a fresh full rehearsal above. The recovery check needs `approvedSha256` in `rehearsal.json` because it measures only part of the performance. It rejects an older report or an edited approved file. Use a quiet computer and keep each run, including failed attempts.
+
+```sh
+node --test --test-concurrency=1 scripts/test_nightfall_recovery.mjs scripts/test_nightfall_processes.mjs scripts/test_player_pair.mjs
+node scripts/nightfall_recovery.mjs ../nightfall-model --strict-timing
+node scripts/nightfall_recovery.mjs ../nightfall-model --cue 7 --watchdog-ms 250 --strict-timing
+```
+
+The full test stops a primary process before the rescored drop at cue 7 and the protected look at cue 12. It runs each fault with 125 ms and 250 ms watchdogs. History before the stop is accelerated. The clock then advances in real time through loss, replacement startup, replay, simulated operator approval, handback and standby requalification. Each new process checks its rebuilt packets against the growing history. No replayed label can vote. Once caught up, the two processes run in lockstep in the harness. A stalled process can therefore delay the test coordinator.
+
+- `firstVoteMs` measures the first accepted standby vote after the loss. `firstOutputMs` includes the authority's render. `returnAfterMs` ends on the first resumed primary render. These are local measurements with in-memory clock messages. There is no network, gateway or device acknowledgement.
+- `coverage.missing` includes every skipped publication. `gaps.watchdog` and `gaps.handback` identify the wait for the watchdog and the drain until the next advancing clock label. Additional skips appear in `gaps.other`. `coverage.late` counts published frames that finished over 25 ms after their scheduled tick. Strict mode fails on any missed or late frame, including the deliberate pauses in the current handover policy.
+- The authority replays accepted timestamps after measurement and compares every byte. `maxDecodedDegrees` describes differences from an uninterrupted reference in commanded angles. A stopped case reports partial progress and an error. Keep that result separate from completed measurements.
 
 ## Repeat from the command line
 
