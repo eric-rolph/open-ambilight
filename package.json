@@ -12,6 +12,7 @@
     "lab": "jiti scripts/touring_lab.ts",
     "lab:transfer": "jiti scripts/touring_accents.ts",
     "lab:return": "jiti scripts/nightfall_return.ts",
+    "lab:pair": "node scripts/nightfall_processes.mjs",
     "build": "tsc && vite build && node scripts/buildPlayer.mjs",
     "preview": "vite preview",
     "player": "node scripts/player.mjs",

@@ -104,6 +104,29 @@ To review the generated material yourself, use a disconnected workspace.
 
 The drawings are synthetic. Studio writes the approved truss and clamp to the public MVR hierarchy. The rehearsal strips Studio metadata, checks the public IDs and verifies that a deliberately misplaced head requires an explicit support correction. Test the receiving editor before relying on that association. The rehearsal checks wall animation parameters, never the rendered picture or a physical LED processor.
 
+## Compare two playback processes and the packaged player
+
+Use either Nightfall drawing rehearsal folder above. Build the player from the revision under test. Keep the reference directory unchanged for a comparison across builds.
+
+```sh
+npm run build
+npm run lab:pair -- ../nightfall-model
+node scripts/profile_playback.mjs ../nightfall-model
+node scripts/profile_playback.mjs ../nightfall-model --alloc --frames 1500
+node scripts/profile_playback.mjs ../nightfall-model --cpu
+node --test --test-concurrency=1 scripts/test_nightfall_processes.mjs scripts/test_player_pair.mjs
+```
+
+The pair test starts a Studio playback core and a second Node process that packs and reopens the portable show. Each loads the same approved file and computes its own motion history. The test compares all 101 universes, including the disconnect masks, against each other and checks the combined digest against `rehearsal.json`. The full run checks 7,309 ticks. A 641-tick reference checks only the first 16 seconds. Both use the bundled Nightfall measurements. Neither needs a copy of the audio.
+
+The fault passes terminate the primary just before cue 2. They test both watchdogs on continuous positions and on in-memory 25 fps ArtTimeCode sampled every 25 ms. The authority renders only the positions it accepts. The backup keeps rendering through the gap. A new primary rebuilds its history before a simulated operator hands the show back. The test rejects duplicate transfers, clock discontinuities, stale labels, wrong cues and loss without a standby. A separate byte comparison catches a deliberately wrong master level. In paired operation the desks report time and cue, while the authority owns the show data.
+
+Read `missingTicks` for skipped publications, `authority.differingFrames` for differences on the frames actually rendered and `maxDecodedDegrees` for the largest differences in commanded pan, tilt and zoom against uninterrupted playback. A second renderer must reproduce the same gapped sequence exactly. Differences from uninterrupted motion remain visible for review. Any other changed channel, a nonzero replacement slot or a mismatch on the last tick of this passage fails this case.
+
+This test runs entirely on one computer. It advances synthetic time after each batch and pauses that clock during replacement startup. It assumes acknowledged delivery and models the arbiter directly. It measures neither recovery latency nor physical travel. No network packets leave the test. The bridge must refuse the muted fixture. Use the [independent-host procedure](automatic-standby.md) for gateway testing with a separately reviewed rig.
+
+The profiler loads the renderer from the local build in `dist/Open-Ambilight-Player.zip`. It warms a disposable player first. A shorter `--frames` run reports a prefix hash and sets `referenceMatched` to `null`. Inspector sampling changes performance. Use the strict touring runs below to check the complete render, encode and receive path.
+
 ## Repeat from the command line
 
 Use Node 22 and install dependencies with `npm ci`. Each JSON output needs a new filename. Use different output folders for repeats.
