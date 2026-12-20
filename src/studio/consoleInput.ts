@@ -66,6 +66,7 @@ type Assignment = Partial<Record<ChannelRole, number>>;
 type Decoder = {
   channels: Assignment[];
   directRgb: boolean;
+  rgbwStart?: number;
   zoom: ReturnType<typeof zoomRange>;
   chart: ReturnType<typeof touringChart>;
   optics: ReturnType<typeof beamControls>;
@@ -88,7 +89,20 @@ function decoder(mode: Personality): Decoder {
     const c = channels[cell];
     directRgb = c.red === i && c.green === i + 1 && c.blue === i + 2;
   }
+  // Look up each assignment independently of the encoder. A per-cell
+  // dimmer, fine component or subtractive master needs the full decoder.
+  const global = channels[0];
+  const rgbwStart = channels[1].red;
+  const directRgbw = mode.cells > 1 && rgbwStart !== undefined &&
+    global.cyan === undefined && global.magenta === undefined && global.yellow === undefined &&
+    channels.every((cell, i) => {
+      if (!i) return true;
+      const start = rgbwStart + 4 * (i - 1);
+      return Object.keys(cell).length === 4 && cell.red === start && cell.green === start + 1 &&
+        cell.blue === start + 2 && cell.white === start + 3;
+    });
   const plan = {
+    rgbwStart: directRgbw ? rgbwStart : undefined,
     channels, directRgb, zoom: zoomRange(mode), chart: touringChart(mode), optics: beamControls(mode),
   };
   cache.set(mode, plan);
@@ -120,7 +134,7 @@ function customMode(
 ) {
   // One mode may not span universes. Never invent a missing control byte.
   if (base + mode.channels.length > slots.length) return 'Incomplete channel map';
-  const { channels, directRgb, zoom, chart, optics } = decoder(mode);
+  const { channels, directRgb, rgbwStart, zoom, chart, optics } = decoder(mode);
   if (directRgb && mixWheel === undefined && rgb.length === mode.channels.length) {
     if (gain === 1) rgb.set(slots.subarray(base, base + rgb.length));
     else {
@@ -234,6 +248,16 @@ function customMode(
     }
   }
   const master = gain * unit(global.dimmer, global.dimmerFine, 255);
+  if (rgbwStart !== undefined) {
+    const brightness = (master * 255) / 255;
+    for (let cell = 0, src = base + rgbwStart, i = 0; cell < mode.cells; cell++, src += 4) {
+      const white = slots[src + 3];
+      rgb[i++] = scale(slots[src] + white, brightness);
+      rgb[i++] = scale(slots[src + 1] + white, brightness);
+      rgb[i++] = scale(slots[src + 2] + white, brightness);
+    }
+    return;
+  }
   const cmy = global.cyan !== undefined || global.magenta !== undefined || global.yellow !== undefined;
   const cyan = unit(global.cyan, global.cyanFine);
   const magenta = unit(global.magenta, global.magentaFine);

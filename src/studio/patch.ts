@@ -38,6 +38,8 @@ export interface PatchRow {
 interface CustomMode {
   /** Every slot corresponds exactly to one ordered 8-bit RGB component. */
   packedRgb: boolean;
+  /** First slot of a complete RGBW tail with no per-cell dimmer or fine controls. */
+  rgbwStart?: number;
   native?: NativeMap;
   /** Zero-based selector followed by two non-held rotation bytes. */
   rotatingSelector?: number;
@@ -153,6 +155,21 @@ export function autoPatch(fixtures: readonly Fixture[], universe = 1, channel = 
   });
 }
 
+// Some moving battens have a shared control block followed by many cells.
+// Only use the compact writer when every local assignment belongs to this tail.
+function rgbwTail(mode: Personality) {
+  const start = mode.channels.length - 4 * mode.cells;
+  if (start < 0 || mode.cells < 2) return;
+  const order = ['red', 'green', 'blue', 'white'];
+  for (let i = 0; i < mode.channels.length; i++) {
+    const { cell, role } = mode.channels[i];
+    if (i < start) {
+      if (cell !== undefined) return;
+    } else if (cell !== Math.floor((i - start) / 4) + 1 || role !== order[(i - start) % 4]) return;
+  }
+  return start;
+}
+
 /** Compile once per edit. Each span has a byte offset into the final packed frame. */
 export function buildPatch(fixtures: readonly Fixture[]): Patch {
   const ids = new Map<string, PatchRow>();
@@ -216,6 +233,7 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
             if (slot !== undefined) fineOffsets[i] = slot - i;
           });
         row.custom = {
+          rgbwStart: rgbwTail(mode),
           packedRgb: mode.channels.length === 3 * count && mode.channels.every((ch, i) =>
             ch.cell === Math.floor(i / 3) + 1 &&
             ch.role === (i % 3 === 0 ? 'red' : i % 3 === 1 ? 'green' : 'blue')),
@@ -380,7 +398,7 @@ function writeCustom(
   const { mode, dimmers, whites, intensityOnly, fineOffsets } = custom;
   const pan = angle(aim.pan, custom.panSpan / 2);
   const tilt = angle(aim.tilt, custom.tiltSpan / 2);
-  const [start, end] = custom.beam;
+  const start = custom.beam[0], end = custom.beam[1];
   const zoom = ((aim.zoom ?? Math.min(start, end)) - start) / (end - start);
   const focus = aim.focusDistance ?? (mode.catalog ? 0.5 : 0);
   let red = 0,
@@ -393,7 +411,22 @@ function writeCustom(
       blue = Math.max(blue, rgb[i + 2]);
     }
   const master = Math.max(red, green, blue);
-  for (let i = 0; i < mode.channels.length; i++) {
+  const tail = custom.rgbwStart;
+  const compact = tail !== undefined && (!rgb || rgb.length === 3 * mode.cells);
+  const controls = compact ? tail : mode.channels.length;
+  if (compact && rgb && master) {
+    const divisor = dimmers[0] ? master : 255;
+    let slot = offset + controls;
+    for (let i = 0; i < rgb.length; i += 3) {
+      const r = rgb[i], g = rgb[i + 1], b = rgb[i + 2];
+      const white = Math.min(r, g, b);
+      frame[slot++] = byte((r - white) / divisor);
+      frame[slot++] = byte((g - white) / divisor);
+      frame[slot++] = byte((b - white) / divisor);
+      frame[slot++] = byte(white / divisor);
+    }
+  }
+  for (let i = 0; i < controls; i++) {
     const ch = mode.channels[i];
     const slot = offset + i;
     const fine = fineOffsets[i];
@@ -546,7 +579,8 @@ function writeCustom(
     }
   }
   if (custom.native) writeNative(frame, offset, custom.native, aim.native);
-  for (const map of custom.optics) {
+  for (let i = 0; i < custom.optics.length; i++) {
+    const map = custom.optics[i];
     const value = aim[map.key];
     // A factory coarse preset plus zero trim has already been written.
     if (map.fine !== undefined) {
