@@ -181,6 +181,8 @@ export class Renderer {
   private surfaces?: Surfaces;
   private sceneryKey = '';
   private scenerySet?: Show['set'];
+  private sceneryProjection?: Show['projection'];
+  private sceneryEffects?: Show['effects'];
   private dirty = true;
   private description = 'WebGL 2';
   get details(){return this.description+(this.bodies.count?' · '+this.bodies.count+' modeled fixtures':'');}
@@ -510,10 +512,13 @@ export class Renderer {
       activeLamps = kinetic.fixtures === show.fixtures ? this.lamps : kinetic.fixtures.filter(isLamp);
     }
     const key = [v.width, v.height, v.depth, v.backdrop, show.scenic, bowl, bowl && isRedRocksSite(show)].join('/');
-    if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set) {
+    if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set ||
+        this.sceneryProjection !== show.projection || this.sceneryEffects !== show.effects) {
       this.buildStatic(show, bowl);
       this.sceneryKey = key;
       this.scenerySet = show.set;
+      this.sceneryProjection = show.projection;
+      this.sceneryEffects = show.effects;
     }
     if (kineticActive && kinetic) {
       let poseKey = `${key}|${kinetic.deltas.size}`;

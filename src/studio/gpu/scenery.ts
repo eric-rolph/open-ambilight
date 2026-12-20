@@ -1,5 +1,7 @@
 import type { Fixture, Show } from '../model';
 import type { Shadows } from './gl';
+import { fxSourcePosition } from '../fx';
+import { projectionFor, resolveCueProjection } from '../projection';
 import { isRedRocksSite, redRocksTerrain } from './redRocksTerrain';
 import { rockFace } from '../sandstone';
 import { bowlPoint, bowlSegments } from '../redBowl';
@@ -1013,11 +1015,51 @@ function stageRoof(mesh: Mesh, w: number, h: number, d: number) {
   }
 }
 
+// An installed bank stays visible between cues, even with the shutter shut.
+// Keep mounts shared by multiple cues as one body. Bound only the decorative
+// mesh cost for very large imports, never the source counts in the review.
+export const projectorHousingLimit = 256;
+export function projectorMounts(show: Show) {
+  const seen = new Set<string>();
+  const mounts: {x:number; y:number; z:number}[] = [];
+  function add(x:number, y:number, z:number) {
+    const key = [x,y,z].map(t => t.toFixed(6)).join('/');
+    if (seen.has(key)) return;
+    seen.add(key);
+    mounts.push({x,y,z});
+  }
+  for (const p of show.projection?.projectors ?? []) add(p.x,p.y,p.z);
+  const banks = new Set<string>();
+  for (const {projection} of show.cues) {
+    if (!projection || projection.enabled === false) continue;
+    const key = [projection.formation,projection.count].join('/');
+    if (banks.has(key)) continue;
+    banks.add(key);
+    for (const p of resolveCueProjection(show.projection,projection)!.projectors) {
+      add(p.x,p.y,p.z);
+      if (mounts.length >= projectorHousingLimit) return mounts;
+    }
+  }
+  // Ordinary patterns share the source-placement function with the GPU.
+  // A cue-only vector design temporarily takes over the procedural bank.
+  for (const f of show.effects ?? []) {
+    if (f.kind !== 'laser' || projectionFor(show.projection,f)) continue;
+    if (!show.projection && show.cues.length && !show.cues.some((c,i) =>
+      !c.projection && c.time < f.start + f.duration && (show.cues[i+1]?.time ?? show.duration) > f.start)) continue;
+    for (let i=0; i<f.count; i++) {
+      const p = fxSourcePosition(f,i);
+      add(p.x,p.y,p.depth);
+      if (mounts.length >= projectorHousingLimit) return mounts;
+    }
+  }
+  return mounts;
+}
+
 // A generic rehearsal housing, separate from the surveyed rig. The front
 // window sits just behind the vector origin to avoid clipping its own rays.
 function projectorBodies(mesh: Mesh, show: Show) {
   const { width, height, depth } = show.venue;
-  for (const p of show.projection?.projectors ?? []) {
+  for (const p of projectorMounts(show)) {
     const x = p.x * width, y = p.y * height, z = p.z * depth;
     mesh.box([x, y, z + 0.224], [0.465, 0.25, 0.38], steel);
     mesh.box([x, y, z + 0.027], [0.422, 0.217, 0.024], dark);
@@ -1175,7 +1217,7 @@ function buildEnvironment(
     booth(mesh, w, h, d);
   }
   if (scenic && !house) crowd(mesh, w, h, d);
-  if (show.projection) projectorBodies(mesh, show);
+  projectorBodies(mesh, show);
 }
 
 export function buildScenery(show: Show, bowl = false) {
