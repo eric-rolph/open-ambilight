@@ -12,6 +12,7 @@ import { pathMover } from './focusPath';
 import { isLamp, movementPriority, pathFor } from './heads';
 import { pixelInput, pixelKind, pixelOn } from './pixelLook';
 import { resolveSequence, type Executor } from './executors';
+import { checkAccentPatch } from './cadAccents';
 
 // Earlier show files can contain explicit zeroes and disabled states without
 // a field author. Keep them until released. Factory shows have templateSources.
@@ -246,8 +247,9 @@ type Covers = ReturnType<typeof coverage>;
 // above it takes control, or a suppressed command becomes the new winner.
 // In targetPose the first matching declaration in UI order wins per field.
 const accents = ['panSpin', 'tiltSpin', 'strobe'] as const;
+type RigChange = { proposed: ReadonlyMap<string, Fixture>; added: readonly Fixture[] };
 function accentConflict(cue: Cue, next: Cue | undefined, fixtures: readonly Fixture[],
-  proposed?: ReadonlyMap<string, Fixture>, playback?: { before: Executor; after?: Executor }) {
+  rig?: RigChange, playback?: { before: Executor; after?: Executor }) {
   const covers = coverage();
   const locked = cue.arc?.locked || fieldKept(cue, 'layers');
   for (const field of accents) {
@@ -255,8 +257,16 @@ function accentConflict(cue: Cue, next: Cue | undefined, fixtures: readonly Fixt
     const kept = new Map(sources.filter(l => locked || layerPreserves(l).has(field)).map(l => [l.id, l]));
     if (!kept.size) continue;
     const projected = next?.layers.filter(l => l[field] !== undefined) ?? [];
+    // A parked addition can pick up a group instruction as soon as it is
+    // enabled. Existing protected layers must not silently gain receivers.
+    if (rig) for (const f of rig.added) {
+      const winner = projected.find(l => l.level && covers(l, f));
+      if (winner && kept.has(winner.id))
+        return winner.name + ' · Protected ' + field + ' would extend to ' + f.name +
+          '. Choose another group, limit the layer to the existing fixtures or release the field in Sources.';
+    }
     for (const f of fixtures) {
-      const target = proposed ? proposed.get(f.id) : f;
+      const target = rig ? rig.proposed.get(f.id) : f;
       const before = sources.find(l => l.level && covers(l, f));
       const after = target && projected.find(l => l.level && covers(l, target));
       const owner = (before && kept.get(before.id)) || (after && kept.get(after.id));
@@ -414,7 +424,15 @@ function guardOverrides(before: Cue[], after: Cue[], fixtures: Fixture[]) {
  * unlink a library, but may never write through an operator's saved fields. */
 type ProgramSnapshot = Pick<Show,'cues'|'executors'> & Partial<Pick<Show,'fixtures'>>;
 export function guardProgram(before: ProgramSnapshot, after: ProgramSnapshot) {
-  const projected = after.fixtures && new Map(after.fixtures.map(f => [f.id, f]));
+  let rig: RigChange | undefined;
+  if (before.fixtures && after.fixtures && before.fixtures !== after.fixtures) {
+    const original = new Set(before.fixtures.map(f => f.id));
+    const proposed = new Map(after.fixtures.map(f => [f.id, f]));
+    rig = { proposed, added: after.fixtures.filter(f => !original.has(f.id)) };
+    // A multi-step draft can move a receiver out of a group, swap its
+    // personality and put it back. Check the end result against the source.
+    checkAccentPatch({ ...before, fixtures: before.fixtures }, proposed);
+  }
   function stack(cues: Cue[], next: Cue[], label: string, playback?: { before: Executor; after?: Executor }) {
     const ids = new Map(next.map(c=>[c.id,c]));
     cues.forEach((c,i) => {
@@ -442,7 +460,7 @@ export function guardProgram(before: ProgramSnapshot, after: ProgramSnapshot) {
       if (before.fixtures) {
         if (to) guardAnimation(c, to, before.fixtures, blocked);
         const conflict = playback?.before.trackingPriority === undefined &&
-          accentConflict(c, to, before.fixtures, projected, playback);
+          accentConflict(c, to, before.fixtures, rig, playback);
         if (conflict) throw Error(label + ' ' + (i + 1) + ' · ' + conflict);
       }
     });

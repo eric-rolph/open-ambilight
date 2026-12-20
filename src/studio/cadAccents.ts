@@ -114,7 +114,7 @@ export function cadAccentChanges(from: Fixture, to: Fixture, item: Instructions)
 /** One policy for CAD, Patch Studio, direct profile edits and rig commands.
  * Check stable IDs only. A parked mode can still be used after approval.
  * Ignore unrelated label, addressing and optical changes to a saved chart. */
-export function checkAccentPatch(show: Show, proposed: ReadonlyMap<string, Fixture>) {
+export function checkAccentPatch(show: Pick<Show, 'fixtures' | 'cues' | 'executors'>, proposed: ReadonlyMap<string, Fixture>) {
   const map = (unit: Fixture) => unit.personality?.channels
     .flatMap((ch, i) => isAccentRole(ch.role) ? [[i, ch.role, ch.range, ch.value]] : []) ?? [];
   const changed = show.fixtures.filter(f => {
