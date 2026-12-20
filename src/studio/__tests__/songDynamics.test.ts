@@ -47,3 +47,14 @@ it('keeps instrumental bleed out of the voice lane, allows genuine sustained ent
   for (const c of s.cues) for (const l of c.layers) if (l.choreography) validateChoreography(l.choreography);
   validateShow(s);
 });
+
+it('stores stable generated pickup and space levels across browser and player math libraries', () => {
+  const s = nightfallRecordingShow();
+  const envelopes = s.cues.flatMap(c => c.layers).filter(l => /^(Pickup|Space) ·/.test(l.name));
+  expect(envelopes.some(l => l.name.startsWith('Pickup'))).toBe(true);
+  expect(envelopes.some(l => l.name.startsWith('Space'))).toBe(true);
+  for (const layer of envelopes) {
+    for (const key of layer.choreography!.keys)
+      expect(key.level).toBe(Number(key.level!.toFixed(12)));
+  }
+});

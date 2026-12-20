@@ -115,7 +115,11 @@ export function scoreDynamics(
     if (next && contrast > 0 && moment.scene !== 'drop' && moment.scene !== 'finale' && moment.scene !== 'outro') {
       const target = cues[next.index], future = target.layers[leadOf(target)].colors[1];
       const phase = (u: number) => clamp((t + u * span - next.start) / (next.at - next.start));
-      const through = (u: number) => Math.sin(Math.PI * phase(u));
+      // Chromium and Node can differ by a last bit in sin and pow. These
+      // values become saved, editable instructions and bind future reviews.
+      // Normalize only freshly composed keys, never operator or loaded data.
+      const through = (u: number) => Number(Math.sin(Math.PI * phase(u)).toFixed(12));
+      const withdrawal = (u: number) => Number((phase(u) ** 3).toFixed(12));
       // Reveal a small piece of the future palette on the perimeter, then
       // withdraw it before impact. The same continuous curve spans all cues.
       const pickup = add('promise', { name: 'Pickup · cue ' + (next.index + 1), target: rim,
@@ -124,7 +128,7 @@ export function scoreDynamics(
       if (pickup) pickups?.set(i, { layer: pickup, target: next.index });
       add('space', { name: 'Space · cue ' + (next.index + 1), colors: ['#000000', '#000000', '#000000'],
         level: 0.5 * contrast * next.strength, blend: 'normal',
-        choreography: curve(beats, u => phase(u) ** 3) });
+        choreography: curve(beats, withdrawal) });
       notes.push('Anticipate cue ' + (next.index + 1) + ' · ' + next.at.toFixed(2) + ' s');
     }
     if (notes.length) cue.notes = [cue.notes, ...notes].filter(Boolean).join('\n').slice(0, 4000);
