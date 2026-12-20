@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { patternReview } from '../patternReview';
 import { productionNightfall } from '../nightfallRig';
-import { makeFx, laserPatterns } from '../fx';
+import { fxMounts, makeFx, laserPatterns } from '../fx';
 import { FxPlan, fxStride } from '../gpu/fx';
 import { proposeProjection } from '../projection';
 import { type BowlVolume } from '../audienceGeometry';
@@ -52,6 +52,59 @@ it('matches the GPU source transform for all eight authored Nightfall cues and i
       expect(s.distance).toBeCloseTo(-plan.data[base + 2], 4);
     }
   }
+});
+it.each([...fxMounts])('uses each %s source and its own mounted height to aim the sweep', (mount) => {
+  const clip = { ...flat, mount, count: 3, y: 0.72, depth: 0.92 };
+  const plan = new FxPlan();
+  plan.populate({ ...show, effects: [clip] }, 1, false);
+  const review = patternReview(show, clip, 2);
+  expect(plan.counts[2]).toBe(3);
+  for (const [i, source] of review.sources.entries()) {
+    const base = plan.first(2) + i * fxStride;
+    const y = plan.data[base + 1] / show.venue.height;
+    expect(source.x).toBeCloseTo(plan.data[base] - show.venue.width / 2, 4);
+    expect(source.height).toBeCloseTo(show.venue.height - plan.data[base + 1], 4);
+    expect(source.distance).toBeCloseTo(-plan.data[base + 2], 4);
+    // A row at the same normalized height must have the same beam angles.
+    const row = patternReview(show, { ...clip, mount: 'row', y }, 2, []);
+    expect(review.slopes[i]!.low).toBeCloseTo(row.slopes[i]!.low, 5);
+    expect(review.slopes[i]!.high).toBeCloseTo(row.slopes[i]!.high, 5);
+  }
+});
+it.each([{ yaw: -20 }, { pitch: 18 }, { yaw: 10, pitch: 5 }])(
+  'keeps simulated overlaps but reports unsupported orientation %o as unresolved',
+  (angles) => {
+    const clip = { ...flat, count: 2, yaw: 0, pitch: 0 };
+    const preview = patternReview(show, clip, 2);
+    expect(preview.unresolved).toEqual([]);
+    expect(preview.rows.some((row) => row.projectors.length)).toBe(true);
+    const result = patternReview(show, { ...clip, ...angles }, 2);
+    expect(result.rows).toEqual(preview.rows);
+    expect(result.unresolved).toEqual([0, 1]);
+    expect(result.slopes).toEqual([undefined, undefined]);
+    expect(result.method).toMatch(/yaw.*pitch/i);
+  },
+);
+it.each([
+  ['curtain', 0, 1], // u=1
+  ['matrix', -0.86, (5 / 3) * 0.86], // u=1 reaches index 16 in traceShape
+  ['vortex', 0, 0.25 + 0.62 * 0.75], // u=1/8
+  ['prismFan', -1, -0.5 + 0.05 * Math.sin(-4)], // u=0
+] as const)('includes an off-axis %s ray in the swept volume', (pattern, x, y) => {
+  // With a stationary zero-phase center mount and compensated incline, the
+  // shader's local X and Y axes coincide with stage right and down.
+  const clip = { ...flat, pattern, seed: 26885, y: 0.34, incline: 0.48, rays: 17, opening: 0.2 };
+  const plan = new FxPlan();
+  plan.populate({ ...show, effects: [clip] }, 1, false);
+  const base = plan.first(2);
+  expect(plan.data[base + 14]).toBe(0);
+  const distance = 10;
+  const width = (0.042 + 0.74 * clip.opening) * distance;
+  const hit = box(1, distance - plan.data[base + 2], show.venue.height - plan.data[base + 1] - width * y);
+  const result = patternReview(show, clip, 2, [{ ...hit, x0: width * x - 0.02, x1: width * x + 0.02 }]);
+  expect(result.rows[0].projectors).toEqual([0]);
+  expect(result.slopes[0]!.low).toBeLessThan(-width * y / distance);
+  expect(result.slopes[0]!.high).toBeGreaterThan(-width * y / distance);
 });
 it('catches an uphill overlap beyond visual reach with no overlap at the mix', () => {
   const report = patternReview(show, flat, 2.2);

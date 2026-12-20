@@ -1,5 +1,5 @@
 import { bowlVolumes, type BowlVolume } from './audienceGeometry';
-import { fxSourceX, laserControls, laserPatterns, type EffectClip } from './fx';
+import { fxSourcePosition, laserControls, laserPatterns, type EffectClip } from './fx';
 import type { Show } from './model';
 import { projectionFor } from './projection';
 import { bowlPoint } from './redBowl';
@@ -36,7 +36,7 @@ function sinRange(lo: number, hi: number) {
 // gpu/fxDetail.vert, traceShape and laser. Bound all continuous phases in
 // each interval. The time easing drift is monotone (derivative >= .24).
 // Drawing an envelope over complete cycles may report off-cue positions.
-function sector(f: EffectClip, row: number, start: number, end: number): Envelope {
+function sector(f: EffectClip, row: number, sourceY: number, start: number, end: number): Envelope {
   const pat = f.pattern,
     offset = bankPhase(f.seed),
     hand = row > 0 ? -1 : 1;
@@ -48,7 +48,7 @@ function sector(f: EffectClip, row: number, start: number, end: number): Envelop
   const pose = 0.5 + 0.5 * (counter.mid + counter.rad);
   const wobble = sinRange(2 * start + offset, 2 * end + offset);
   let y =
-    0.016 - 0.52 * (f.y - 0.34) + 0.096 * drift.mid + 0.8 * ((f.incline ?? laserControls.incline) - 0.5);
+    0.016 - 0.52 * (sourceY - 0.34) + 0.096 * drift.mid + 0.8 * ((f.incline ?? laserControls.incline) - 0.5);
   let dy = 0.096 * drift.rad;
   let s = -row * (0.6 - 0.21 * counter.mid) + hand * 0.06 * drift.mid;
   let ds = Math.abs(row) * 0.21 * counter.rad + 0.06 * drift.rad;
@@ -91,6 +91,18 @@ function sector(f: EffectClip, row: number, start: number, end: number): Envelop
     yMax = 0.27 + 0.12 * pose;
   } else if (pat === 'braid') {
     yMax = 0.36 + 0.24 + 0.44;
+  } else if (pat === 'curtain') {
+    xMax = 0.06;
+    yMax = 1;
+  } else if (pat === 'matrix') {
+    xMax = 0.86;
+    // traceShape includes u=1, where floor(u * 16) reaches row index 4.
+    yMax = 0.86 * (4 / 1.5 - 1);
+  } else if (pat === 'vortex') {
+    // Both arms are contained in a disk, independently of their phase.
+    xMax = 0.25 + 0.62;
+  } else if (pat === 'prismFan') {
+    yMax = 0.36 + 0.14 + 0.05;
   }
   // Fold and trade are driven by a separate musical clock. Their aperture
   // multipliers lie in [0,1], including during timecode jumps.
@@ -108,7 +120,9 @@ function sector(f: EffectClip, row: number, start: number, end: number): Envelop
   // the vertical extent of flat motifs. Ribbon normalization and finite
   // visual reach cannot remove directions from the continued sweep.
   const radius = width * Math.hypot(xMax, yMax);
-  const v = ring ? radius : Math.min(radius, width * (xMax * Math.sin(Math.min(roll, Math.PI / 2)) + yMax));
+  const v = ring || pat === 'vortex'
+    ? radius
+    : Math.min(radius, width * (xMax * Math.sin(Math.min(roll, Math.PI / 2)) + yMax));
   const S = Math.abs(s) + ds,
     Y = Math.abs(y) + dy;
   const X = ds + radius * Math.hypot(1, Y) + eps;
@@ -177,11 +191,16 @@ function overlaps(source: Origin, ray: Envelope, box: BowlVolume) {
 export function patternReview(show: Show, clip: EffectClip, height: number, extras?: BowlVolume[]) {
   const venue = show.venue;
   const rows: Row[] = [];
-  const sources = Array.from({ length: clip.count }, (_, i) => ({
-    x: (fxSourceX(clip, i) - 0.5) * venue.width,
-    height: (1 - clip.y) * venue.height,
-    distance: -clip.depth * venue.depth,
+  const mounts = Array.from({ length: clip.count }, (_, i) => fxSourcePosition(clip, i));
+  const sources = mounts.map(({ x, y, depth }) => ({
+    x: (x - 0.5) * venue.width,
+    height: (1 - y) * venue.height,
+    distance: -depth * venue.depth,
   }));
+  // FxPlan sends incline but no yaw or pitch to the procedural shader. Keep
+  // the visible preview's possible overlaps without resolving an unseen aim.
+  const unsupportedAim = (clip.yaw ?? 0) !== 0 || (clip.pitch ?? 0) !== 0;
+  const aimNote = unsupportedAim ? ' Unresolved orientation. The preview ignores yaw and pitch.' : '';
   const unresolved: number[] = [];
   const slopes: ({ low: number; high: number } | undefined)[] = sources.map(() => undefined);
   if (
@@ -196,7 +215,7 @@ export function patternReview(show: Show, clip: EffectClip, height: number, extr
       sources,
       slopes,
       unresolved: sources.map((_, i) => i),
-      method: 'No procedural sweep for this geometry.',
+      method: 'No procedural sweep for this geometry.' + aimNote,
     };
   const boxes = extras ?? bowlVolumes(height);
   if (extras) {
@@ -212,9 +231,9 @@ export function patternReview(show: Show, clip: EffectClip, height: number, extr
   sources.forEach((source, i) => {
     const row = sources.length > 1 ? (2 * i) / (sources.length - 1) - 1 : 0;
     const ranges = Array.from({ length: step ? 32 : 1 }, (_, j) =>
-      sector(clip, row, j * step, (j + 1) * step),
+      sector(clip, row, mounts[i].y, j * step, (j + 1) * step),
     );
-    if (ranges.some((r) => r.d0 <= eps)) unresolved.push(i);
+    if (unsupportedAim || ranges.some((r) => r.d0 <= eps)) unresolved.push(i);
     else
       slopes[i] = {
         low: Math.min(...ranges.map((r) => r.h0 / (r.h0 < 0 ? r.d0 : r.d1))),
@@ -232,6 +251,6 @@ export function patternReview(show: Show, clip: EffectClip, height: number, extr
     slopes,
     unresolved,
     method:
-      'Procedural sweep · Full motion envelope beyond visual reach. May over-report. No physical termination assumed.',
+      'Procedural sweep · Full motion envelope beyond visual reach. May over-report. No physical termination assumed.' + aimNote,
   };
 }
