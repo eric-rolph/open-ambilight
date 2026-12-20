@@ -20,6 +20,74 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 49 · Return the touring drawing through Studio and play every cue
+
+The [Nightfall drawing rehearsal](touring-lab.md#return-a-nightfall-drawing-and-keep-an-operator-edit) now crosses a real local model, an external-style synthetic drawing, independent MVR readers, a fresh Chrome session and three software playback paths. This is a partial rehearsal of all seven steps. The drawing did not come from a native CAD application. No real console, output device, specialist approval or human artistic assessment was involved.
+
+### Findings and changes
+
+- **Stale scoring decisions** (`f24a7c2`). A single-style rescore now reads the hits and instrument study. Removing them changed all 32 cues and removed the 16 pickups, yet older review checks could accept it. Assistant versions, CAD reviews and linked MCP proposals now bind the full musical analysis. The same implicit and explicit Nightfall data match. Missing hits, altered bass, a later fade edit and stale offers fail review. Older scored proposals without the current binding require fresh review. Manual versions keep their existing key.
+- **Playback source** (`dbff58d`, `a5e3262`). An explicit beat clock on the linked bass probe differed from the portable player on 7,304 of 7,309 frames. The virtual rig had inferred measured Nightfall from the show hash. Extending the test to the playback worker exposed the same error at frame zero for both clock and synth. Studio now explicitly requests bundled analysis. A portable recording still needs a valid spectrum. For three source selections the player, worker rendering code and lab matched every packet over 7,309 frames each. A separate 80-frame CAD test covered a live override and release, split-universe cells, pan and zoom. Five seeks checked the separation of simulated lasers from output.
+- **Independent reader** (`cfed5ea`). The previous traversal missed the nested head and saw 398 units. The Python check now descends through public parents and composes world transforms. Six tests include rotated mounts and deliberately wrong targets, address, support and position. The four existing direct and repacked portable plot comparisons passed.
+- **Exact Studio handoff** (`216982b`). The first Chrome application differed from Node in the last digits of generated Space and Pickup levels. For example cue 3 stored 0.010519074178886171 instead of 0.01051907417888617. Those numbers participate in review identity. Newly generated sine and power curve levels use 12 decimal places. Existing keys and operator edits keep their precision. No comparison tolerance changed. The full packet digest before and after the fix was identical.
+
+### Rehearsal evidence
+
+`ae9ac8d` adds the new rehearsal and a short fixed-command run to the touring workflow. Local runs used Node 22.23.5, Python 3.13.17 and Chrome 159.0.8154.58. The full run used the LM Studio llama.cpp Windows AVX2 2.84.0 backend on CPU with Qwen2.5-3B-Instruct Q4_K_M (SHA-256 `626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d`). The driver launched its own offline server on loopback, used the Director's production schema and checked each answer once. The model chose Chrome before the drawing revision and Velvet on the virtual substitution. The final two calls took 25.698 and 16.536 seconds. These are two constrained choices for fixed briefs. Studio authored the keys from the recording analysis. No autonomous performance ranking or live inference speed was demonstrated.
+
+| Step | Local evidence |
+| --- | --- |
+| Identify | pymvr 1.0.7 and pygdtf 1.4.5 checked the fixture UUIDs, modes, addresses and mounts on the shared, incoming and approved archives. Counts were 400, 399 and 399. Occupied slots were 40,440, 40,393 and 40,393. |
+| Reconcile | Shared, local and returned mark X coordinates were 0, 150 and 450 mm. Saving with the conflict open failed. The test selected 450 mm and retired an otherwise unreferenced apron fixture. One head moved by (250, 3800, −658) mm under a Truss and GroupObject. All 398 other returned mounts agreed within 0.000001 in MVR matrix units. |
+| Substitute | The Rogue wash had no verified pairing and a forced match failed. Rivale V117 changed from Extended 65 to Standard 42 at U1.001. The replacement was enabled only in the audition. All 42 slots stayed zero in the saved performance and the playback output check rejected arming. |
+| Inspect impact | The operator's 12° pan and 6° tilt stayed protected. One re-aim was skipped and none applied. Moving the mount can change the hit point. The score proposed 32 changed looks and 16 pickup links. Preserving cue 12 at 60.201365 s left 31 changed looks. All 128 cabinet locks and the pinned Rise transition survived. |
+| Compare | After 309 history frames the shared CAD clock sampled 51 instants of the 1.25 s fade. Both sides showed 40 distinct pan values. The decoded axes matched motor previews within half a 16-bit step plus 0.000001°. The operator's tracked fixed gobo moved from U1.035 to U1.024 at byte 24. Bar 321's zone 2 went from RGB 0/217/0 through 0/215/5 to 0/0/130 and restored green. The U26.004–005 master and U26.014–017 RGBW decoded within one RGB count on both sides. The next 31 samples checked the wall gain ramp from 0 to 88 over 0.5 s. These are score and byte checks, without GPU image comparison. |
+| Refine | Chrome imported the actual local file, both MVRs and the model-directed review. Apply stayed disabled until the revision was prepared again. The cue 12 hold survived, virtual audition started off and switching it on did not enable the replacement in the export. |
+| Apply once | The Chrome download matched the independently run Studio rehearsal as parsed JSON. Undo matched the complete local show and redo matched the revised show. The command-line run reopened the revised file and reapplied the returned drawing and a fresh export. Both produced zero changes and zero unresolved decisions. |
+
+On the reopened 399-unit show, CAD trace, playback worker code and the packed and reloaded portable player agreed on all 7,309 frames across 101 universes and 32 cues, through 182.700 s. SHA-256 of the concatenated encoded frames was `48498b8c1e5aa212bc74206805a0a71adaf764ddd1999c079a52f5c107689022`. These paths share engine and encoder code. The portable package used correctly sized blank spectrum frames and the bundled recording analysis. It did not measure audio capture or speaker latency. The short fixed-command test covered 641 frames through 16 s. No GitHub-hosted run was performed.
+
+### Reproduce and review
+
+Use a fresh output folder. The two Python reader libraries and Playwright are local test dependencies. Use a local licensed model and server. Set `VITE_WEBGL_TEST_CHROME` to an installed Chrome executable for Vitest. For the browser worker test serve the built dist directory on loopback and supply its URL. Timing checks use separate processes and the cycle 48 prepared baseline.
+
+```text
+npm run build
+npm test -- --maxWorkers=4
+node --test --test-concurrency=1 scripts/mcp/test_linked.mjs
+python -B -m unittest discover -s tests -p test_cross_read_mvr.py
+python -B scripts/check_portable_mvr.py
+python -B -m unittest discover -s tests -p test_show_plan.py
+python -B -m unittest discover -s tests -p test_arena_reload.py
+python -B -m unittest discover -s tests -p test_interaction_max.py
+npm run lab:return
+python -B scripts/check_nightfall_return.py --server "<llama-server>" --gguf "<model.gguf>" --full --out "<new>"
+python -B scripts/smoke_nightfall_return.py "<new>"
+python -B scripts/smoke_worker_desk.py http://127.0.0.1:5266/
+npm run lab -- --rig extended --strict-timing --strict-music --prepare --baseline "<baseline>" --out "<extended>"
+npm run lab:transfer -- --strict-timing --out "<new-file.json>"
+```
+
+The build, 5,392 Vitest checks in 553 files, 14 linked MCP cases, six drawing tests, 68 show-plan tests and four each for Max and Resolume passed. The Max and Resolume checks were software regressions only. Chrome exercised a 44 Hz Nightfall preview and a mocked 40 Hz strip. The strip sent 16 frames to the mock during a 400 ms UI stall. Its watchdog stopped the simulated connection after 973 ms in the separate heartbeat loss test. Independent code review called for separate motor evidence on each side, receiver ownership, a reopened cue check, a bounded wait for model requests and a muted saved-file check. These are included.
+
+### Timing failed the strict gate
+
+These are full 7,309-frame offline CPU cost measurements. The earlier pair preceded worker source unification and curve normalization. The final pair includes those changes. Both extended runs retained the previous cue hashes, 38 vectors and all eight musical markers. Both transfer runs agreed on every cue hash and music measurement, recovered from eight injected faults and passed 43,854 control samples, including 1,586 active samples, and 192 blackout checks. No threshold was relaxed.
+
+| Prepared case | Cycles over 25 ms | Late before receiver check | p99, ms | Worst total, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Compact, early review | 2 | 2 | 7.45 | 29.73 |
+| Extended, earlier | 1 | 1 | 9.42 | 33.82 |
+| Transfer, earlier | 0 | 0 | 7.27 | 10.43 |
+| Extended, final | 11 | 8 | 13.21 | 40.79 |
+| Transfer, final | 28 | 19 | 14.98 | 226.46 |
+
+The final transfer stalled at 131.725 s. Rendering occupied 69.76 ms and encoding occupied 151.03 ms of the measured interval. These elapsed times do not distinguish CPU scheduling, memory pressure and work inside the encoder. **Do not qualify this machine for live playback from these runs.** Instrument scheduler delay, allocation and garbage collection alongside the encoder, then compare identical workloads with the same 25 ms gate.
+
+### Remaining gaps
+
+The approved export retains the support assignment in Studio metadata. A public Truss and GroupObject hierarchy still needs to survive re-export and an independent native edit. The test moved a fixture between supports. It did not reparent a whole truss with all its descendants. Next, preserve those public relationships, exchange the drawing with Spotlight, and compare seat views, optics and the shifted hit point with an operator. Verify disconnected failure recovery, native and hosted integrations, independent physical hosts, real receivers and human artistic quality separately. Physical laser and pyrotechnic operation remain disabled. No physical clearance was assessed.
+
 ## Cycle 48 · Rehearse the rig change and recover the musical accents
 
 **Open.** Started at `5f9e737`. Three complementary software rehearsals exercised portions of steps 1–7. The small generated drawing, two-fixture Studio revision and 400-fixture Nightfall transfer are separate cases. None establishes the entire acceptance rehearsal. The public show and its media are unchanged.
