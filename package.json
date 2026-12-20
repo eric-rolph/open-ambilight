@@ -11,6 +11,7 @@
     "test:mcp": "node --test scripts/mcp/test_server.mjs scripts/mcp/test_linked.mjs scripts/mcp/test_studioLink.mjs scripts/mcp/test_rehearsal.mjs",
     "lab": "jiti scripts/touring_lab.ts",
     "lab:transfer": "jiti scripts/touring_accents.ts",
+    "lab:return": "jiti scripts/nightfall_return.ts",
     "build": "tsc && vite build && node scripts/buildPlayer.mjs",
     "preview": "vite preview",
     "player": "node scripts/player.mjs",

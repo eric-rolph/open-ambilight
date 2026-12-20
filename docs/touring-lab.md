@@ -74,6 +74,36 @@ If the report says a rate byte also means Open, verify the shutter chart for tha
 
 In **Receiver fault**, choose **Stuck DMX slot**. Select the universe and slot, then enter a different value and a time when that control is active. In **Faults**, compare the changed controls, sample counts and rejoin time. A tube or spin error can leave RGB and absolute aim unchanged. A missing or undecodable receiver has no reliable control readback.
 
+## Return a Nightfall drawing and keep an operator edit
+
+Run these commands from the repository using Node 22. Use a new empty directory outside the repository. The browser check needs Python Playwright and Chrome. It opens a temporary copy of the local build and blocks network output.
+
+```sh
+npm run build
+mkdir ../nightfall-review
+npm run lab:return -- --out ../nightfall-review
+python scripts/smoke_nightfall_return.py ../nightfall-review
+```
+
+The first rehearsal uses fixed Chrome and Velvet style commands. For a quick check without files, run `npm run lab:return`. Add `--full` after the npm separator to compare every 40 Hz frame of the song. The short check runs through 16 seconds, including a cue-only override and its restore. Both runs compare CAD, the playback worker's rendering code and the portable player after a pack and reload. They share the same engine. An independent reader or receiver is still needed to catch common errors.
+
+To use actual local inference instead, point the following command at a trusted llama.cpp server executable and a local GGUF file. Supply a **new** output path. This version creates the directory itself. Use Python 3.11 or later with pymvr 1.0.7 and pygdtf 1.4.5. The server must support offline mode, the OpenAI-compatible JSON schema interface and the flags in the script.
+
+```sh
+python scripts/check_nightfall_return.py --server "/path/to/llama-server" --gguf "/path/to/model.gguf" --full --out ../nightfall-model
+python scripts/smoke_nightfall_return.py ../nightfall-model
+```
+
+The model receives two fixed briefs and Studio's equipment and musical summaries on loopback. It must choose Chrome for the metallic brief and Velvet for the intimate one. Studio composes the keys. An unexpected response fails the test. The script shuts down its own server and writes `verified.json` only after the independent reader checks. It never contacts a hosted provider.
+
+To review the generated material yourself, use a disconnected workspace.
+
+1. Open `local.show.json` and import `incoming.mvr` as a CAD revision. Choose `base.mvr` as the original drawing and resume `production.cad.json`.
+2. Inspect the focus conflict, new support, Rivale mode and retired apron unit. Prepare the revision. Cue 12 should keep its original lighting. The other 31 looks change. Switch the virtual replacement on to inspect the new wheel address. The protected pan and tilt stay fixed even though the mount moved. Check where the beam lands.
+3. Apply once and compare a saved show with `approved.show.json`. Undo should restore the local file. Redo should restore the approved show. The replacement stays muted. The package does not authorize output.
+
+The drawings are synthetic. The incoming fixture is inside a public MVR truss and clamp group. Studio records the returned support in its own export metadata. Test the receiving editor before relying on that association. The rehearsal checks wall animation parameters, never the rendered picture or a physical LED processor.
+
 ## Repeat from the command line
 
 Use Node 22 and install dependencies with `npm ci`. Each JSON output needs a new filename. Use different output folders for repeats.
