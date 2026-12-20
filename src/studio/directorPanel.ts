@@ -194,7 +194,7 @@ function refreshReview(d: Director) {
     if (cue.layers.some(layer => layer.enabled && layerLimits(rig, layer).length)) limited.add(i);
   });
   const before = d.originalCues;
-  const { tracking, conflicts, retained, ok } = reviewProgram(before, draft, duration, next);
+  const { tracking, conflicts, retained, ok } = reviewProgram(before, draft, duration, next, fixtures);
   const issues = [...tracking.conflicts, ...conflicts];
   const blocked = new Set(issues.map(c => 'index' in c ? c.index : c.beforeIndex));
   const kept = retained.filter(r => !blocked.has(r.index));

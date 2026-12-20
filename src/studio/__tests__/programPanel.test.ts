@@ -53,6 +53,7 @@ describe('Stored stage values in Programming sources', () => {
     expect(stageValue(show, l, 'panSpin')).toBe('-27%');
     expect(stageValue(show, l, 'tiltSpin')).toBe('43%');
     expect(stageValue(show, { ...l, strobe: { mode: 'open', rate: 5 } }, 'strobe')).toBe('Open');
+    expect(stageValue(show, { ...l, strobe: { mode: 'open', rate: 0, tube: .6 } }, 'strobe')).toBe('Open · tube 60%');
     expect(stageValue(show, { ...l, strobe: { mode: 'pulse', rate: 0 } }, 'strobe')).toContain('Open');
     expect(stageValue(show, { ...l, strobe: { mode: 'thunder', rate: 16, duty: .28, tube: 0 } }, 'strobe'))
       .toBe('Thunder burst · 16 Hz · width 28% · tube 0%');

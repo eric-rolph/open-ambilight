@@ -2510,7 +2510,7 @@ function checkDirectorDraft(cues: Cue[], duration: number) {
   // Recheck the current score at handoff. Never bypass a later operator edit.
   if (history.changedElsewhere) throw Error('Another tab changed the saved show. Reopen it before keeping this score.');
   const original = director?.freshWheels ? releaseSampleWheels(s) ?? s.cues : s.cues;
-  assertProgramKept(original, cues, s.duration, duration);
+  assertProgramKept(original, cues, s.duration, duration, s.fixtures);
 }
 // Export and Keep must use the same snapshot, timing and ownership checks.
 // Only Keep adopts the new clock, exits Director and writes to history.
@@ -3375,7 +3375,7 @@ function refine() {
       const bpm = director ? clamp(director.bpm, 40, 240) : s.bpm;
       detachEdits({ cues: next, library: s.library });
       recordEdits({cues}, {cues:next}, author);
-      if (author === 'assistant') guardProgram({cues},{cues:next});
+      if (author === 'assistant') guardProgram({cues,fixtures:s.fixtures},{cues:next});
       const revised = validateShow({
         ...s,
         cues: next,
@@ -4821,7 +4821,7 @@ async function act(action: string, reviewed?: Director) {
         for (const q of arranged) delete q.tracking;
       }
       if (!keep) arranged = rebuildProgram(original,arranged);
-      assertProgramKept(original,arranged,s.duration,s.duration);
+      assertProgramKept(original,arranged,s.duration,s.duration,s.fixtures);
       s = history.show = validateShow({...s,cues:arranged});
       dialog.close();
       current = cueAt(s.cues, trackTime());

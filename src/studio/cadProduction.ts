@@ -4,7 +4,8 @@ import { applyAimHolds, assertWidthsKept } from './cadAimHold';
 import { routedReplacements, rehearsalIds, spareIds, type CadAdaptation } from './cadAdapt';
 import { validateShow, type Show } from './model';
 import { buildPatch } from './patch';
-import { assertProgramKept } from './programming';
+import { assertProgramKept, layerPreserves } from './programming';
+import { fieldKept } from './programFields';
 import { styles, type Style } from './score';
 import { buildPlan, changes } from './showPlan';
 import type { SongMap } from './songScan';
@@ -39,7 +40,21 @@ export function productionContext(equipment: Show, map?: SongMap) {
   const song = music?.moments
     .slice(0, 64)
     .map((m) => [Number(m.time.toFixed(2)), m.scene, Math.round(m.energy * 100), Math.round(m.bass * 100)]);
-  const controls = inventory(equipment.fixtures).counts;
+  const { enabled, counts } = inventory(equipment.fixtures);
+  const controls = {
+    ...counts,
+    strobeHzMapped: enabled.filter(({f}) => f.personality?.channels.some(ch => ch.role === 'strobe' && ch.range)).length,
+    ...Object.fromEntries((['strobeDuration', 'beamDimmer', 'panSpin', 'tiltSpin'] as const).map(role =>
+      [role, enabled.filter(({f}) => f.personality?.channels.some(ch => ch.role === role)).length])),
+  };
+  const held = { strobe: 0, panSpin: 0, tiltSpin: 0 };
+  for (const cue of equipment.cues) {
+    for (const layer of cue.layers) {
+      const keys = layerPreserves(layer);
+      for (const k of ['strobe', 'panSpin', 'tiltSpin'] as const)
+        if (keys.has(k) || (layer[k] !== undefined && (cue.arc?.locked || fieldKept(cue, 'layers')))) held[k]++;
+    }
+  }
   return [
     'Production rescore v1',
     'Recommend a musical direction for the existing cue list. Return exactly one rescore STYLE command.',
@@ -49,6 +64,7 @@ export function productionContext(equipment: Show, map?: SongMap) {
         .join(', '),
     'Equipment ' + JSON.stringify(Object.fromEntries(rig)),
     'Active fixture counts by mapped capability ' + JSON.stringify(controls),
+    'Protected layer controls by count, including stops and removals ' + JSON.stringify(held),
     'Tempo ' +
       equipment.bpm +
       ' BPM, ' +
@@ -110,7 +126,7 @@ export function prepareProduction(
   const show = plan ? { ...equipment, cues: plan.show.cues,
     ...(wall ? { wallScore: plan.show.wallScore } : {}) } : equipment;
   if (plan) assertWidthsKept(show, adaptations);
-  const proof = assertProgramKept(equipment.cues, show.cues, equipment.duration, show.duration);
+  const proof = assertProgramKept(equipment.cues, show.cues, equipment.duration, show.duration, equipment.fixtures);
   const changed = new Set<number>(wall?.affected);
   for (const [i, cue] of show.cues.entries()) {
     const old = equipment.cues[i];
@@ -159,7 +175,7 @@ export function chooseProductionCues(review: ProductionReview, keep: ReadonlySet
       throw Error('That cue shares a protected video transition. Split the passage in Video wall first.');
   }
   const show = validateShow(next);
-  assertProgramKept(review.equipment.cues, cues, review.equipment.duration, show.duration);
+  assertProgramKept(review.equipment.cues, cues, review.equipment.duration, show.duration, review.equipment.fixtures);
   serializeTourShow(show);
   return show;
 }

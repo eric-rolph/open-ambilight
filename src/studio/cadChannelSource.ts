@@ -3,6 +3,7 @@ import { beamByte, beamControls, beamLevel } from './beamControl';
 import { accentField, accentLabels, accentValue, isAccentRole } from './cadAccents';
 import { callNumber } from './callNumbers';
 import { customChannels, wireRoles } from './controlPatch';
+import { resolveSequence } from './executors';
 import type { Fixture, Show } from './model';
 import { buildPatch } from './patch';
 import { fieldKept, fieldSource } from './programFields';
@@ -75,7 +76,8 @@ export function channelInputs(f: Fixture, slot: number) {
 export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot: number): ChannelInput[] {
   const f = show.fixtures[owner];
   if (!f) return [];
-  const playback = row.slot === undefined ? undefined : show.executors?.find((x) => x.slot === row.slot);
+  const executor = row.slot === undefined ? undefined : show.executors?.find((x) => x.slot === row.slot);
+  const playback = executor && resolveSequence(executor, show.executors!);
   const hasClaims = playback?.trackingPriority !== undefined;
   // Layer playbacks don't run the tracking stack, even when their steps
   // were copied from a main cue with stored instructions.
@@ -93,11 +95,16 @@ export function cadChannelSource(show: Show, row: ReviewCue, owner: number, slot
     const lines: string[] = [];
     // targetPose visits enabled layers in reverse UI order. The first
     // active declaration in the list wins, including an explicit stop.
-    const active = !playback || (!hasClaims && playback.motion);
+    const active = !playback || (!hasClaims && playback.motion && playback.level > 0);
     const candidates = hasClaims ? [] : cue.layers.filter((l) =>
       l[field] !== undefined && (l.mask ? l.mask.includes(f.id) : l.target === 'all' || l.target === f.group));
     const top = candidates.find((l) => l.enabled && l.level);
-    if (!active) lines.push(hasClaims ? 'No claim · step layers inactive' : 'Motion off · layer settings inactive');
+    if (!active) lines.push(hasClaims ? 'No claim · step layers inactive' :
+      !playback?.motion ? 'Motion off · layer settings inactive' : 'Fader at zero · layer settings inactive');
+    if (active && playback && playback.level < 1)
+      lines.push('Fader ' + Math.round(playback.level * 100) + '% · ' +
+        (accent === 'strobe' || accent === 'strobeDuration' ?
+          playback.level < .5 ? 'Underlying shutter' : 'Playback shutter' : 'Blended with underlying look'));
     for (const l of candidates) {
       const author = fieldSource(l, field);
       const kept = layerPreserves(l).has(field) || cue.arc?.locked || fieldKept(cue, 'layers');

@@ -11,6 +11,7 @@ import { isHousePath } from './aerial';
 import { pathMover } from './focusPath';
 import { isLamp, movementPriority, pathFor } from './heads';
 import { pixelInput, pixelKind, pixelOn } from './pixelLook';
+import { resolveSequence, type Executor } from './executors';
 
 // Earlier show files can contain explicit zeroes and disabled states without
 // a field author. Keep them until released. Factory shows have templateSources.
@@ -178,7 +179,7 @@ export function rebuildProgram(before: readonly Cue[], draft: Cue[], author: Aut
   });
 }
 
-export function reviewProgram(before: readonly Cue[], after: readonly Cue[], duration: number, nextDuration: number) {
+export function reviewProgram(before: readonly Cue[], after: readonly Cue[], duration: number, nextDuration: number, fixtures?: readonly Fixture[]) {
   const tracking = reviewTrackingRebuild(before,after,duration,nextDuration);
   const matches = destinations(before,after);
   const conflicts: {index:number; message:string}[] = [];
@@ -209,6 +210,8 @@ export function reviewProgram(before: readonly Cue[], after: readonly Cue[], dur
         layers++;
         fields += saved.size;
       }
+      const conflict = fixtures && accentConflict(old, target, fixtures);
+      if (conflict) problem(conflict);
     }
     for (const m of Object.values(old.marks ?? {})) {
       if (m.from && before.some(q=>q.id===m.from) && !after.slice(0,next).some(q=>q.id===m.from))
@@ -219,8 +222,8 @@ export function reviewProgram(before: readonly Cue[], after: readonly Cue[], dur
   return { tracking, retained, conflicts, ok:tracking.ok && !conflicts.length };
 }
 
-export function assertProgramKept(before: readonly Cue[], after: readonly Cue[], duration: number, nextDuration: number) {
-  const review = reviewProgram(before,after,duration,nextDuration);
+export function assertProgramKept(before: readonly Cue[], after: readonly Cue[], duration: number, nextDuration: number, fixtures?: readonly Fixture[]) {
+  const review = reviewProgram(before,after,duration,nextDuration,fixtures);
   const issue = review.tracking.conflicts[0] ?? review.conflicts[0];
   if (issue) throw Error(issue.message);
   return review;
@@ -238,6 +241,44 @@ function coverage() {
   };
 }
 type Covers = ReturnType<typeof coverage>;
+
+// Preserving the field on its layer is insufficient when a generated layer
+// above it takes control, or a suppressed command becomes the new winner.
+// In targetPose the first matching declaration in UI order wins per field.
+const accents = ['panSpin', 'tiltSpin', 'strobe'] as const;
+function accentConflict(cue: Cue, next: Cue | undefined, fixtures: readonly Fixture[],
+  proposed?: ReadonlyMap<string, Fixture>, playback?: { before: Executor; after?: Executor }) {
+  const covers = coverage();
+  const locked = cue.arc?.locked || fieldKept(cue, 'layers');
+  for (const field of accents) {
+    const sources = cue.layers.filter(l => l[field] !== undefined);
+    const kept = new Map(sources.filter(l => locked || layerPreserves(l).has(field)).map(l => [l.id, l]));
+    if (!kept.size) continue;
+    const projected = next?.layers.filter(l => l[field] !== undefined) ?? [];
+    for (const f of fixtures) {
+      const target = proposed ? proposed.get(f.id) : f;
+      const before = sources.find(l => l.level && covers(l, f));
+      const after = target && projected.find(l => l.level && covers(l, target));
+      const owner = (before && kept.get(before.id)) || (after && kept.get(after.id));
+      if (!owner) continue;
+      const issue = owner.name + ' · Protected ' + field + ' on ' + f.name + ' would change. ';
+      if (playback) {
+        const weight = (x?: Executor) => x?.motion && x.trackingPriority === undefined ? x.level : 0;
+        const from = weight(playback.before), to = weight(playback.after);
+        // The discrete shutter switches at halfway. Tube and spin are
+        // continuous and a different fader can expose the underlying look.
+        const continuous = field !== 'strobe' || f.personality?.channels.some(ch => ch.role === 'beamDimmer') ||
+          target?.personality?.channels.some(ch => ch.role === 'beamDimmer') || owner.strobe?.tube !== undefined;
+        if (continuous ? from !== to : (from >= .5) !== (to >= .5))
+          return issue + 'Check playback motion, level and tracking mode.';
+      }
+      if (!target) return issue + 'The fixture would be removed.';
+      if (before && after && before.id === after.id && retainedField(before, after, field)) continue;
+      return issue + (before?.name ?? 'Default') + ' → ' + (after?.name ?? 'Default') +
+        '. Check layer order, targets and levels or release the field in Sources.';
+    }
+  }
+}
 
 /** A focus path supersedes the movement figure, but leaves its dimmer,
  * hue and optics available. A hold or inherited move has no keyed travel. */
@@ -371,8 +412,10 @@ function guardOverrides(before: Cue[], after: Cue[], fixtures: Fixture[]) {
 
 /** Direct assistant commands can intentionally change a legacy swatch or
  * unlink a library, but may never write through an operator's saved fields. */
-export function guardProgram(before: Pick<Show,'cues'|'executors'> & Partial<Pick<Show,'fixtures'>>, after: Pick<Show,'cues'|'executors'>) {
-  function stack(cues: Cue[], next: Cue[], label: string) {
+type ProgramSnapshot = Pick<Show,'cues'|'executors'> & Partial<Pick<Show,'fixtures'>>;
+export function guardProgram(before: ProgramSnapshot, after: ProgramSnapshot) {
+  const projected = after.fixtures && new Map(after.fixtures.map(f => [f.id, f]));
+  function stack(cues: Cue[], next: Cue[], label: string, playback?: { before: Executor; after?: Executor }) {
     const ids = new Map(next.map(c=>[c.id,c]));
     cues.forEach((c,i) => {
       const to = ids.get(c.id);
@@ -396,11 +439,20 @@ export function guardProgram(before: Pick<Show,'cues'|'executors'> & Partial<Pic
         if (!layer || !sameTarget(l,layer)) blocked(kept[0],l);
         for (const k of kept) if (!retainedField(l,layer,k)) blocked(k,l);
       }
-      if (to && before.fixtures) guardAnimation(c, to, before.fixtures, blocked);
+      if (before.fixtures) {
+        if (to) guardAnimation(c, to, before.fixtures, blocked);
+        const conflict = playback?.before.trackingPriority === undefined &&
+          accentConflict(c, to, before.fixtures, projected, playback);
+        if (conflict) throw Error(label + ' ' + (i + 1) + ' · ' + conflict);
+      }
     });
   }
   stack(before.cues,after.cues,'Cue');
   if (before.fixtures) guardOverrides(before.cues,after.cues,before.fixtures);
-  for (const x of before.executors ?? [])
-    stack(x.steps, after.executors?.find(y=>y.id===x.id)?.steps ?? [],'Playback ' + x.slot + ' · Step');
+  for (const x of before.executors ?? []) {
+    const y = after.executors?.find(y => y.id === x.id);
+    const source = resolveSequence(x, before.executors!);
+    const target = y && resolveSequence(y, after.executors!);
+    stack(source.steps, target?.steps ?? [], 'Playback ' + x.slot + ' · Step', { before:x, after:y });
+  }
 }

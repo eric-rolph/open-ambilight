@@ -68,7 +68,7 @@ export function stageValue(show:Pick<Show, 'venue'|'set'>, item:Cue|Layer, key:s
     if ((key === 'panSpin' || key === 'tiltSpin') && item[key] !== undefined) return esc(percent(item[key]!));
     if (key === 'strobe' && item.strobe) {
       const strobe = item.strobe;
-      if (strobe.mode === 'open') return 'Open';
+      if (strobe.mode === 'open') return strobe.tube ? 'Open · tube ' + esc(percent(strobe.tube)) : 'Open';
       return esc([
         strobeModes[strobe.mode], strobe.rate + ' Hz', strobe.rate === 0 && 'Open',
         strobe.duty !== undefined && 'width ' + percent(strobe.duty),

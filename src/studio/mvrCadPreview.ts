@@ -1,6 +1,7 @@
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { ShowEngine } from './engine';
 import { isolatedBackground, isolatedExecutor } from './executorRuntime';
+import { resolveSequence } from './executors';
 import type { Show } from './model';
 import type { CadCue } from './mvrCadChoreography';
 
@@ -10,7 +11,8 @@ export function sampleCadCue(show: Show, row: Pick<CadCue, 'index' | 'slot'>, fr
   const engine = new ShowEngine();
   engine.prepare(show.fixtures);
   for (const f of show.fixtures) if (!f.enabled) engine.outputAim.delete(f.id);
-  const executor = show.executors?.find((x) => x.slot === row.slot);
+  const stored = show.executors?.find((x) => x.slot === row.slot);
+  const executor = stored && resolveSequence(stored, show.executors!);
   const cue = executor ? executor.steps[row.index] : show.cues[row.index];
   const start = executor ? 0 : cue.time;
   const end = executor ? 4 : (show.cues[row.index + 1]?.time ?? show.duration);

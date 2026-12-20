@@ -198,7 +198,7 @@ export function reviewEdits(
     let proposed: Cue[];
     try {
       proposed = reviseCues(cues, rows, edit, fixtures);
-      if (provider) guardProgram({cues}, {cues:proposed});
+      if (provider) guardProgram({cues, fixtures}, {cues:proposed});
     } catch (e) {
       report(e instanceof Error ? e.message : 'Check the selected layers.');
       return;
