@@ -179,7 +179,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
   // means the tab had none, or return a different score under the same name.
   const scoring = !map || (snapshot.analysis.scoring !== 'private' && !!snapshot.analysis.score);
   if (snapshot?.analysis?.score && source.score !== snapshot.analysis.score)
-    throw Error('Section scoring analysis mismatch. Share the current snapshot again.');
+    throw Error('Scoring analysis mismatch. Share the current snapshot again.');
   if (snapshot && (!snapshot.portable ||
       (source.portable !== snapshot.portable && source.legacyPortable !== snapshot.portable)))
     throw Error('Studio source fingerprint mismatch.');
@@ -252,7 +252,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       edit.anchor = { cue, layer, fixture: fixture ?? undefined };
     }
     const data = agentDraft(base, edit, seed, prior, map);
-    if (!scoring && usesScore(data.draft)) throw Error('Share section scoring analysis in Studio first.');
+    if (!scoring && usesScore(data.draft)) throw Error('Share scoring analysis in Studio before rescoring.');
     verify?.(data.plan.show);
     if (reply && Buffer.byteLength(JSON.stringify({ ...reply, proposal: draftSummary(data) })) > 127 * 1024)
       throw Error('Artist review too large. Select fewer cues or a shorter parent.');
@@ -264,7 +264,7 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
     const incoming = importVersions(snapshot.versions, source);
     if (incoming.length !== 1) throw Error('Share one working draft.');
     const [{ draft, created }] = incoming;
-    if (!scoring && usesScore(draft)) throw Error('Share section scoring analysis in Studio first.');
+    if (!scoring && usesScore(draft)) throw Error('Share scoring analysis in Studio before rescoring.');
     const data = replayEdit(base, draft, seed, map);
     sharedDraft = remember('Studio draft', data, created, data.plan.steps.length).id;
   }

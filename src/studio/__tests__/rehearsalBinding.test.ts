@@ -6,7 +6,9 @@ import {
 import { recordingMap } from '../nightfallRecording';
 import { createShow } from '../presets';
 import { linkAnalysis, readLinkAnalysis } from '../linkAnalysis';
-import { sharedScore } from '../linkReview';
+import { readOffers, sharedScore } from '../linkReview';
+import { setKept } from '../programFields';
+import { buildPlan } from '../showPlan';
 import { festivalNightfall } from '../../walls/rig';
 
 const pos = { cue: 0, layer: 0, fixture: 0 };
@@ -66,17 +68,47 @@ it('protects hit timing, classification, stems, recording identity and clock eve
   }
 });
 
-it('guards the whole-show rescore alignment separately from section-only details', async () => {
+it('binds a single style to the same analysis as sections and refuses incomplete legacy replays', async () => {
   const show = festivalNightfall(), song = recordingMap();
   const source = await transferSource(show, song);
   const body = exportVersions(source, [{ ...item, draft: full }]);
+  expect(importVersions(body, source)[0].draft).toEqual(full);
   const noAttacks = await transferSource(show, { ...song, hits: undefined, study: undefined });
-  expect(importVersions(body, noAttacks)[0].draft).toEqual(full);
+  expect(() => importVersions(body, noAttacks)).toThrow(/matching music/);
+  const noStems = await transferSource(show, { ...song, study: undefined });
+  expect(() => importVersions(body, noStems)).toThrow(/matching music/);
+  const edited = structuredClone(song);
+  edited.hits = edited.hits!.filter(h => h.time < 25 || h.time > 45);
+  const replay = (map: typeof song) => buildPlan(show, pos, full.text, map, 'test').show.cues;
+  expect(replay(edited)).not.toEqual(replay(song));
+  const stale = await transferSource(show, edited);
+  expect(stale.portable).toBe(source.portable);
+  expect(() => importVersions(body, stale)).toThrow(/matching music/);
+  expect(() => exportVersions(stale, [{ ...item, draft: full, score: source.score }])).toThrow(/matching music/);
+  const implicit = await transferSource(show);
+  const saved = exportVersions(implicit, [{ ...item, draft: full }]);
+  const packet = JSON.parse(saved);
+  expect(packet.score).toBe(source.score);
+  delete packet.score;
+  packet.format = 'open-ambilight/rehearsal-versions/1';
+  expect(() => importVersions(JSON.stringify(packet), implicit)).toThrow(/matching music/);
   const late = await transferSource(show, { ...song, duration: song.duration + .2 });
   expect(() => importVersions(body, late)).toThrow(/matching music/);
   const foreign = await transferSource(show, { ...song, study: { ...song.study!, sha256: 'a'.repeat(64) } });
   expect(() => importVersions(body, foreign)).toThrow(/matching music/);
   expect((await transferSource(show)).score).toBe(source.score);
+});
+
+it('rejects a returned single style after a later operator hold even when the music has not changed', async () => {
+  const show = festivalNightfall();
+  const { source } = await sharedScore(show, undefined, { view: show, position: pos, time: 0 });
+  const packet = exportVersions(source, [{ ...item, draft: full }]);
+  const receive = () => readOffers(show, undefined, source, packet, undefined, new AbortController().signal);
+  expect(await receive()).toHaveLength(1);
+  setKept(show.cues[6].layers[0], 'colors', true);
+  const prior = JSON.stringify(show);
+  await expect(receive()).rejects.toThrow(/show changed/i);
+  expect(JSON.stringify(show)).toBe(prior);
 });
 
 it('checks undo and redo as well as the current draft, rejecting pre-binding session entries', async () => {
@@ -85,9 +117,9 @@ it('checks undo and redo as well as the current draft, rejecting pre-binding ses
   const show = createShow(), song = recordingMap();
   const first = await rehearsalSources('demo', show, song);
   const next = await rehearsalSources('demo', show, { ...song, hits: undefined });
-  for (const index of [0,1,2]) {
+  for (const draft of [sections, full]) for (const index of [0,1,2]) {
     const drafts = [manual, manual, manual];
-    drafts[index] = sections;
+    drafts[index] = draft;
     const stack = { current: drafts[0], past: [drafts[1]], future: [drafts[2]] };
     writeRehearsal(first.base, stack, first);
     expect(readRehearsal(first.base, first)).toEqual(stack);
@@ -105,7 +137,8 @@ it('keeps user studies private by default and round trips exactly with consent',
   const { payload } = await sharedScore(show, map, state);
   expect(payload.analysis?.scoring).toBe('private');
   expect(JSON.stringify(payload.analysis)).not.toMatch(/levels|beats|sha256|hits/);
-  await expect(sharedScore(show, map, { ...state, draft: sections })).rejects.toThrow(/Include section/);
+  for (const draft of [sections, full])
+    await expect(sharedScore(show, map, { ...state, draft })).rejects.toThrow(/Include .*analysis/);
   const shared = await sharedScore(show, map, { ...state, draft: sections }, undefined, true);
   const wire = JSON.parse(JSON.stringify(shared.payload.analysis));
   const decoded = readLinkAnalysis(wire, show)!;

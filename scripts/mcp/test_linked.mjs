@@ -277,6 +277,8 @@ test('linked Director map governs source identity, musical evidence, shared and 
     profile: { low: .6, air: .45, tone: .3, attacks: .4, pitch: 4 },
   };
   const map = readLinkAnalysis(analysis, base);
+  // Modern tabs explicitly bind their map even when no hits or stems exist.
+  analysis.score = (await transferSource(base, map)).score;
   const prefix = 'rescore nocturne';
   const snapshot = await capture(base, [prefix], 1, analysis);
   const altered = structuredClone(analysis);
@@ -746,6 +748,30 @@ test('late asynchronous fit cannot attach a draft to a different snapshot', asyn
   assert.throws(() => session.propose({ revision: session.revision, name: 'Late', lines: ['master 27%'] }), /expired/);
 });
 
+test('in-process session refuses a private single-style rescore and replays it with the exact shared analysis', async () => {
+  const base = nightfallShowcase();
+  const map = structuredClone(recordingMap());
+  map.hits = map.hits.filter(h => h.time < 25 || h.time > 45);
+  const position = { cue: 0, layer: 0, fixture: 0 };
+  const state = { view: base, position, time: 1 };
+  const session = snapshot => openSession({ snapshot, assertLinked() {} });
+  const limited = await sharedScore(base, map, state);
+  const restricted = await session(limited.payload);
+  const propose = s => s.propose({ revision: s.revision, name: 'Whole song', lines: ['rescore velvet'] });
+  assert.equal(restricted.context.sectionScoring, 'needs analysis');
+  assert.throws(() => propose(restricted), /scoring analysis/i);
+  const edit = restricted.propose({ revision: restricted.revision, name: 'Manual', lines: ['master 60%'] });
+  assert.ok(edit.id);
+  const { source, payload } = await sharedScore(base, map, state, undefined, true);
+  const approved = await session(payload);
+  const draft = propose(approved);
+  const { packet } = approved.studioReview({ revision: approved.revision, ids: [draft.id] });
+  assert.equal(JSON.parse(packet).score, source.score);
+  assert.equal(importVersions(packet, source)[0].draft.text, 'rescore velvet');
+  const different = await transferSource(base, recordingMap());
+  assert.throws(() => importVersions(packet, different), /matching music/i);
+});
+
 test('linked section edits require the same attacks, instrument levels and musical clock', async t => {
   const { call, pair } = await connect(t);
   const tab = await pair();
@@ -761,7 +787,7 @@ test('linked section edits require the same attacks, instrument levels and music
   const limited = await sharedScore(base, map, state);
   assert.equal(limited.payload.analysis.scoring, 'private');
   const earlier = await tab('share', { snapshot: limited.payload });
-  await call('propose_edit', { revision: earlier.revision, name: 'Only the drop', lines }, /section scoring analysis/i);
+  await call('propose_edit', { revision: earlier.revision, name: 'Only the drop', lines }, /scoring analysis/i);
   const { source, payload } = await sharedScore(base, map, state, undefined, true);
   const bad = structuredClone(payload);
   bad.analysis.scoring.hits[0][2] *= .5;

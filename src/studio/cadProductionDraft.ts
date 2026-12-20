@@ -63,13 +63,11 @@ function profiles(keys: Set<string>) {
   return selected;
 }
 
-// Section scoring can resolve Nightfall implicitly. A single style without
-// a map instead uses the cue names and levels, even on that same recording.
-// An explicit map must match the exact analysis, not just the audio file.
+// Both scoring routes can resolve the bundled recording without an explicit
+// map. Bind identical evidence identically and reject any changed analysis.
 export function productionAnalysis(show: Show, settings: Settings, music?: SongMap) {
   if (!settings.sections && !settings.style) return null;
-  const source = settings.sections || music ? show : { ...show, beatSha256: undefined };
-  return scoreFingerprint(source, music);
+  return scoreFingerprint(show, music);
 }
 
 function check(valid: unknown): asserts valid {

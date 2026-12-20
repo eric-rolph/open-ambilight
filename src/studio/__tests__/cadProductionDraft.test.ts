@@ -620,7 +620,6 @@ describe('equipment and scoring in CAD review files', () => {
   it('requires the correct analysis for both rescore routes, preserving CAD-only and held-only files', async () => {
     const show = rig(),
       map = recordingMap();
-    show.beatSha256 = recordingHash;
     const study = await inspect(show);
     const simple = await saveCadReview(show, study, defaultCad);
     expect(JSON.parse(simple).format).toBe('open-ambilight/cad-review-1');
@@ -643,6 +642,34 @@ describe('equipment and scoring in CAD review files', () => {
       shifted.study!.drums[1] += 0.1;
       await expect(readCadReview(text, show, study, undefined, shifted)).rejects.toThrow(/music analysis/);
     }
+  });
+
+  it('binds a single-style CAD handoff to the same implicit Nightfall analysis used to generate its cues', async () => {
+    const show = rig();
+    const map = recordingMap();
+    show.beatSha256 = recordingHash;
+    show.duration = map.duration;
+    show.cues = map.moments.map((m, i) => ({
+      ...structuredClone(show.cues[0]), time: m.time, id: 'cue-' + i,
+    }));
+    const study = await inspect(show);
+    const request = draft({ style: 'velvet' });
+    const saved = await saveCadReview(show, study, defaultCad, request);
+    expect(await saveCadReview(show, study, defaultCad, request, map)).toBe(saved);
+    expect((await readCadReview(saved, show, study, undefined, map)).production).toEqual(request);
+    const removed = { ...map, hits: undefined, study: undefined };
+    await expect(readCadReview(saved, show, study, undefined, removed)).rejects.toThrow(/music analysis/);
+    const changed = structuredClone(map);
+    changed.study!.bass[1] += .1;
+    await expect(readCadReview(saved, show, study, undefined, changed)).rejects.toThrow(/music analysis/);
+    const mix = await saveCadReview(show, study, defaultCad, request, removed);
+    await expect(readCadReview(mix, show, study)).rejects.toThrow(/music analysis/);
+    // An older implicit review fingerprinted no music at all.
+    const { checksum: _, ...legacy } = JSON.parse(saved);
+    const { scoreFingerprint } = await import('../assistantVersions');
+    legacy.production.analysis = await scoreFingerprint({ ...show, beatSha256: undefined });
+    const old = JSON.stringify(await recalculate(legacy));
+    await expect(readCadReview(old, show, study)).rejects.toThrow(/music analysis/);
   });
 
   it('restores incomplete drawing decisions separately, never persisting discard consent', async () => {

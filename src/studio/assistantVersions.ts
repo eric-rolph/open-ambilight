@@ -44,7 +44,7 @@ export async function rehearsalBase(project: string, show: Show, map?: SongMap, 
   return sha256(includeMusic && map ? source + await scoreFingerprint(show, map) : source);
 }
 
-// Section scoring reads the exact grid, transients and isolated instruments.
+// Both scoring paths read the exact grid, transients and isolated instruments.
 // Include the implicit Nightfall analysis too. Hash the data itself: a recording
 // SHA identifies the audio, not which analysis of that recording was used.
 export function scoreFingerprint(show: Show, map?: SongMap) {
@@ -61,23 +61,15 @@ export function scoreFingerprint(show: Show, map?: SongMap) {
 // Keep the historical show key for unrelated commands, so adding a stem
 // study never orphans a manually programmed look. Guard the whole undo stack.
 export function usesScore(draft: Rehearsal) {
-  return /^\s*rescore\s+sections\b/im.test(draft.text);
+  return /^\s*rescore\s+/im.test(draft.text);
 }
-type MusicSource = { score?: string; alignment?: string };
-
-// A whole-show rescore uses only the map alignment test, moments and
-// profile. The latter two already belong to the legacy show fingerprint.
-function alignment(show: Show, map?: SongMap) {
-  if (!map) return;
-  const compatible = !map.study || !show.beatSha256 || map.study.sha256 === show.beatSha256;
-  return sha256(JSON.stringify(['rescore/1', map.duration, compatible, map.moments, map.profile]));
-}
+type MusicSource = { score?: string };
 
 export async function rehearsalSources(project: string, show: Show, map?: SongMap, factory = false) {
-  const [base, score, grid] = await Promise.all([
-    rehearsalBase(project, show, map, factory, false), scoreFingerprint(show, map), alignment(show, map),
+  const [base, score] = await Promise.all([
+    rehearsalBase(project, show, map, factory, false), scoreFingerprint(show, map),
   ]);
-  return { base, score, alignment: grid };
+  return { base, score };
 }
 
 export class RehearsalMusicError extends Error {}
@@ -90,7 +82,6 @@ export function musicBinding(drafts: Rehearsal[], source: MusicSource = {}) {
     if (!source.score || !/^[\da-f]{64}$/.test(source.score)) throw musicError();
     return source.score;
   }
-  if (drafts.some(d => /^\s*rescore\s/im.test(d.text))) return source.alignment;
 }
 
 async function sha256(source: string) {

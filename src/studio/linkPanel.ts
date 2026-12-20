@@ -87,8 +87,8 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pa
       <p id="sl-audio-info">Adds sensitivity and, for recordings, 40 Hz spectrum data to the local snapshot. No audio file is attached.</p>
       <div id="sl-scoring" hidden>
         <label><input type="checkbox" autocomplete="off" id="sl-score" aria-describedby="sl-score-info">
-          Include section scoring analysis this time</label>
-        <p id="sl-score-info">Shares hit timing, available instrument levels and recording fingerprint with the local server for section edits.</p>
+          Include scoring analysis this time</label>
+        <p id="sl-score-info">Shares hit timing, available instrument levels and the recording fingerprint with the local server for whole-show and section scores.</p>
       </div>
       <label for="sl-artist">Artist preferences for this snapshot</label>
       <select id="sl-artist" autocomplete="off" aria-describedby="sl-artist-info" style="width:100%;min-width:0"></select>
@@ -234,7 +234,7 @@ export function linkPanel({dialog,show,map,music,capture,preview,compare,open,pa
     audioState.textContent=tab?.music?'Shared · '+tab.music:'Output check analysis off';
     audioState.hidden=!tab;
     scoreState.hidden=!tab||!customScoring;
-    scoreState.textContent=tab?.score?'Shared · Section scoring analysis':'Section scoring analysis off';
+    scoreState.textContent=tab?.score?'Shared · Scoring analysis':'Scoring analysis off';
     scoreState.classList.toggle('sl-shared',!!tab?.score);
     audioState.classList.toggle('sl-shared',!!tab?.music);
     find('sl-artist-state').textContent=tab?.artists
