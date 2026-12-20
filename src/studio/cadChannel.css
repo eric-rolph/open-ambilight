@@ -83,6 +83,18 @@ dialog.mi-panel, dialog.equipment-panel, dialog.frame-channels {
     grid-template-columns: 1fr 1fr;
     gap: 12px;
   }
+  & .mi-channel-sides > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & :is(#mi-channels, #fc-channels) .box.mi-channel-follow {
+    display: block;
+    height: auto;
+    white-space: normal;
+    text-align: left;
+    color: var(--aqua);
+    border-color: #40797d;
+  }
   & .mi-channel-sides strong {
     display: block;
     margin: 7px 0 2px;

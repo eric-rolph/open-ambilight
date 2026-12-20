@@ -1,4 +1,5 @@
 import { cadChannel } from './cadChannels';
+import { channelLink } from './cadChannelLink';
 import {
   channelAddress,
   channelCsv,
@@ -104,9 +105,13 @@ export function channelPanel(
         ? { ...row, index: snapshot.beforeIndex } : row;
       const source = cadChannelSource(show, cue, owner, slot);
       const word = channelWord(snapshot, r, left);
+      const link = channelLink(snapshot, r, left);
+      const destination = left ? snapshot.sides?.after ?? 'Proposed' : snapshot.sides?.before ?? 'Studio';
       return `<div><b>${title} · ${byte}</b>
         <div>#${owner + 1} ${esc(f.name)} · ${esc(channelName(f, slot))}</div>
         <p>${esc(modeLabel(f))} · Slot ${slot + 1}</p>
+        ${link ? `<button type="button" class="box mi-channel-follow" data-follow="${left ? 'after' : 'before'}"
+          data-address="${link.address}" title="Follow this control to its other DMX address">Follow ${esc(destination)} · ${link.address} · Byte ${link.byte}${link.muted ? ' · Muted' : ''}</button>` : ''}
         ${word ? `<p>16-bit value ${word.value} · Coarse #${word.coarse} = ${word.high} · Fine #${word.fine} = ${word.low}</p>` : ''}
         ${source.map((input) => '<strong>' + esc(input.label) + '</strong>' + input.lines.map((line) => '<p>' + esc(line) + '</p>').join('')).join('')}</div>`;
     };
@@ -119,6 +124,16 @@ export function channelPanel(
       clearSelection();
       target.focus();
     };
+    for (const jump of detail.querySelectorAll<HTMLButtonElement>('button[data-follow]')) {
+      jump.onclick = () => {
+        if (frame !== snapshot || !detail.contains(jump)) return;
+        filter.value = 'all';
+        pinned = search.value = jump.dataset.address!;
+        refresh(true);
+        detail.querySelector('button')?.focus({ preventScroll: true });
+        detail.scrollIntoView({ block: 'nearest' });
+      };
+    }
     selection = pinned = address;
     target.setAttribute('aria-pressed', 'true');
     detail.hidden = false;
