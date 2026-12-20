@@ -31,7 +31,7 @@ Run `npm test -- gdtfBreaks gdtfGeometry gdtfDependencies fixtureFunctions fixtu
 
 ## Review motor direction and direct mixing
 
-Single-break GDTF import can preserve decreasing travel for independent 8-bit or 16-bit centered pan and tilt functions and for zoom endpoints between 2° and 60°. Read the degree endpoints in DMX order before enabling a fixture. Verify direction, allowed travel and the installed mode separately.
+Single-break GDTF import can preserve decreasing travel for independent 8-bit or 16-bit centered pan and tilt functions and for distinct zoom endpoints from 0.5° through 60°. This includes narrow beams such as the 0.6° lower endpoint in the Cobra planning profile. Read the degree endpoints in DMX order before enabling a fixture. Verify direction, allowed travel and the installed mode separately.
 
 One supported conditional RGBW layout has a virtual color wheel with an explicit open slot at zero. Its four emitter functions operate only at wheel value zero. Each can use an 8-bit slot or a 16-bit pair. The wheel and dimmer may reside on the head while the four emitters share a child beam. The reader checks the inactive alternatives, master and wheel declarations. Studio requires the wheel to stay Off at zero. Console preview suppresses this mix when the incoming wheel is nonzero. This does not provide general switched-channel support.
 

@@ -141,13 +141,27 @@ describe('GDTF motor travel and zero-selected additive mixing', () => {
       coarse.replace('ModeFrom="1/1"', 'ModeFrom="0/1"'),
     ]) expect(()=>importGdtf(archive(invalid))).toThrow();
   });
+  it.each([0.5, 0.6, 1.8, 1.9])('keeps a %s° narrow end on a descending lens through JSON and DMX', (angle) => {
+    const [p] = importGdtf(archive(data.replace('PhysicalTo="6.6"', 'PhysicalTo="' + angle + '"')));
+    const mode = JSON.parse(JSON.stringify(p));
+    validatePersonality(mode);
+    expect(mode.channels[4].range).toEqual([0, 255, 50.2, angle]);
+    const [f] = rig().fixtures;
+    const patch = buildPatch([{...f, personality:mode, enabled:true}]);
+    const rgb = new Map([[f.id, Uint8Array.of(255,255,255)]]);
+    for (const [zoom, byte] of [[angle, 255], [50.2, 0]]) {
+      const frame = encodeDmx(patch, rgb, false, new Map([[f.id, { pan:0, tilt:0, zoom }]]));
+      expect(frame[14]).toBe(byte);
+    }
+  });
   it.each([
     ['PhysicalFrom="270"', 'PhysicalFrom="269"'],
     ['PhysicalFrom="270" PhysicalTo="-270"', 'PhysicalFrom="1081" PhysicalTo="-1081"'],
     ['PhysicalFrom="50.2"', 'PhysicalFrom="60.1"'],
     ['PhysicalFrom="50.2" PhysicalTo="6.6"', 'PhysicalFrom="2" PhysicalTo="160"'],
     ['PhysicalFrom="134" PhysicalTo="-134"', 'PhysicalFrom="20000" PhysicalTo="20001"'],
-    ['PhysicalTo="6.6"', 'PhysicalTo="1.9"'],
+    ['PhysicalTo="6.6"', 'PhysicalTo="0.49"'],
+    ['PhysicalTo="6.6"', 'PhysicalTo="50.2"'],
     ['PhysicalUnit="Angle"', 'PhysicalUnit="Time"'],
     ['Name="Tilt" Attribute="Tilt"', 'Name="Tilt" Attribute="Tilt" ModeMaster="Head_Color1"'],
     ['No function', 'Macro'],

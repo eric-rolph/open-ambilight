@@ -9,7 +9,7 @@ import { gdtfOptics, incompatibleOptics } from './gdtfOptics';
 import { checkDependencies, splitDependencies } from './gdtfDependencies';
 import { resolveGdtfGeometry, type BreakDraft } from './gdtfGeometry';
 import { gdtfFrame } from './gdtfFrame';
-import { gdtfTravel } from './gdtfTravel';
+import { gdtfTravel, validBeamTravel } from './gdtfTravel';
 import { additiveAtZero } from './gdtfAdditive';
 import { declarationBudget, modeFidelity } from './fixtureFidelity';
 import { validatePersonality, type Channel, type ChannelRole, type Personality } from './personalities';
@@ -588,7 +588,7 @@ function oflTable(channels: Record<string, Definition> = {}) {
     const travel = Math.abs(angle(cap?.angleEnd) - angle(cap?.angleStart));
     if (table.has(key)) throw Error('Ambiguous channel alias.');
     const lo = angle(cap?.angleStart), hi = angle(cap?.angleEnd);
-    const beamDegrees: Slot['beamDegrees'] = role === 'zoom' && lo >= 2 && lo < hi && hi <= 60
+    const beamDegrees: Slot['beamDegrees'] = role === 'zoom' && lo < hi && validBeamTravel(lo, hi)
       ? [lo, hi] : undefined;
     table.set(key, { name: label(name, 'Reserved'), role, travel, unavailable, beamDegrees });
     def?.fineChannelAliases?.forEach((alias, i) => {

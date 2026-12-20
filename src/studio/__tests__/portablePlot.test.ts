@@ -6,6 +6,9 @@ import { inspectMvr } from '../mvrScene';
 import { productionNightfall } from '../nightfallRig';
 import { exportPortablePlot, plotProfiles } from '../portablePlot';
 import { patchProfile } from '../patchProfile';
+import { applyPersonality } from '../personalities';
+import { zoomTravel } from '../fixtureRates';
+import { factory } from '../patchCommands';
 import { exportMvr, importMvrForStudio } from '../mvr';
 import { readEquipment } from '../equipmentRead';
 import { importGdtf } from '../fixtureImport';
@@ -23,6 +26,20 @@ const venue = { width: 20, depth: 10, height: 8, mvrFloorMm: -350 };
 const head = fixture('moving_head', 'truss');
 
 describe('Portable plot planning profiles', () => {
+  it.each([['ayrton-cobra-39', .6, 23], ['robe-megapointe-39', 1.8, 42]] as const)(
+    'keeps narrow zoom travel for %s after external MVR strips Studio metadata', (key, start, end) => {
+      const lamp = applyPersonality(head, factory.find(p => p.catalog === key)!, true);
+      const files = unzipSync(exportPortablePlot([lamp], venue));
+      const main = 'GeneralSceneDescription.xml';
+      const xml = strFromU8(files[main]);
+      expect(xml).toContain('<UserData>');
+      files[main] = strToU8(xml.replace(/<UserData>.*?<\/UserData>/s, ''));
+      const rig = importMvrForStudio(zipSync(files), venue);
+      expect(rig.fixtures).toHaveLength(1);
+      expect(rig.fixtures[0].enabled).toBe(false);
+      expect(zoomTravel(rig.fixtures[0])).toEqual([start, end]);
+    },
+  );
   it.each([
     [false, 696, 1080, 40440],
     [true, 408, 840, 37344],

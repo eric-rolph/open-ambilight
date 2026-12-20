@@ -6,6 +6,12 @@ const children = (el: Element, tag: string) => Array.from(el.children).filter((n
 const linked = (el: Element) =>
   ['ModeMaster', 'ModeFrom', 'ModeTo', 'DMXProfile', 'Wheel', 'Filter', 'Emitter'].some((key) => attr(el, key));
 
+// The same bounds as Studio's fixture and layer beam angles. OFL only
+// accepts increasing travel, GDTF can carry either direction explicitly.
+export function validBeamTravel(a: number, b: number) {
+  return Math.min(a, b) >= 0.5 && Math.max(a, b) <= 60 && a !== b;
+}
+
 /** Resolve an independent, centered motor or beam angle in wire order.
  * A descending pair is useful only when both the mapping and units are known.
  * Some desk exports declare PhysicalUnit="None" even for pan/tilt/zoom. */
@@ -64,8 +70,8 @@ export function gdtfTravel(fixture: Element, mode: Element) {
     if (!endpoints.every((v) => /^-?\d+(?:\.\d+)?$/.test(v))) return;
     const [from, to] = endpoints.map(Number);
     if (attribute === 'Zoom') {
-      if (Math.min(from, to) < 2 || Math.max(from, to) > 60 || from === to)
-        throw Error('Reversed or invalid GDTF Zoom endpoints. Require distinct beam angles from 2° to 60°.');
+      if (!validBeamTravel(from, to))
+        throw Error('Invalid GDTF Zoom endpoints. Require distinct beam angles from 0.5° to 60°.');
     } else if (from !== -to || Math.abs(from) < 0.5 || Math.abs(from) > 1080)
       throw Error('Reversed or invalid GDTF ' + attribute + ' endpoints. Require centered travel from 1° to 2160°.');
     return [0, max, from, to];
@@ -77,7 +83,7 @@ export function validMotorRange(ch: Channel, span: number, fine: boolean) {
   const v = ch.range;
   if (!Array.isArray(v) || v.length !== 4 || v[0] !== 0 || v[1] !== (fine ? 65535 : 255) ||
       !Number.isFinite(v[2]) || !Number.isFinite(v[3]) || v[2] === v[3]) return false;
-  if (ch.role === 'zoom') return Math.min(v[2], v[3]) >= 2 && Math.max(v[2], v[3]) <= 60;
+  if (ch.role === 'zoom') return validBeamTravel(v[2], v[3]);
   return v[2] === -v[3] && Math.abs(v[2]) * 2 === span;
 }
 
