@@ -2,6 +2,7 @@ import { clock, esc } from './ui';
 import type { Show } from './model';
 import type { LabReport } from './rigLab';
 import { faultLabels } from './labFaults';
+import { accentProblem, accentSummary } from './rigAccents';
 
 export const num = (v: number) => v.toLocaleString('en-US');
 export const pct = (n: number) => (n * 100).toFixed(1) + '%';
@@ -187,10 +188,17 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
         : '<p>Clean run. Select a fault to test a receiver.</p>') +
       `<p>Separate 75 ms hold at cue changes · ${num(result.staleSlotSamples)} stale slot samples.</p>`
     );
-  if (tab === 'gear')
+  if (tab === 'gear') {
+    const issues = result.mismatches.flatMap(m => m.accent
+      ? ['<li><strong>' + esc(m.name) + '</strong> · ' + esc(accentProblem(m.universe, m.accent)) + '</li>']
+      : []);
     return (
+      (issues.length
+        ? '<section class="rl-warn rl-issues"><h3>Check shutter, tube and spin</h3><ul>' + issues.join('') + '</ul></section>'
+        : '') +
       `<h3>Patch coverage</h3>${r.unused ? `<p>${num(r.unused)} slots stay off in these profiles. Expand a mode below to see which functions are unavailable. Held slots keep their preset. Fixed slots include shutter gates.</p>` : ''}${modeTable(r.banks)}
  <p>Blackouts under light · ${result.blackoutsUnderLight} of ${r.cues.length} cues. ${result.darkErrors} residual light readings, ${result.positionErrors} position errors, ${result.opticalByteErrors + result.opticalLevelErrors} optical errors.</p>` +
+      (result.accents.samples ? '<p>' + esc(accentSummary(result.accents)) + '</p>' : '') +
       (result.mismatches.length
         ? table(
             ['Fixture', 'First mismatch', 'RGB error', 'Aim error'],
@@ -229,6 +237,7 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
           '<p>Model regression only. The published reference is opt-in for each fixture.</p>'
         : '')
     );
+  }
   const e = r.evidence,
     m = r.meter;
   return (

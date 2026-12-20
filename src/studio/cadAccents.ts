@@ -4,6 +4,7 @@ import type { Cue, Fixture, Layer, Show } from './model';
 import { slotAddress } from './outputReview';
 import type { Channel } from './personalities';
 import { encodeSpinByte, encodeStrobeByte, strobeModes } from './strobe';
+import { touringChart } from './touring';
 
 export const accentLabels = {
   strobe: 'Strobe shutter',
@@ -45,15 +46,19 @@ export function accentValue(role: Role, item: Instructions) {
 function mapping(f: Fixture, role: Role, encode: (c: Channel) => number) {
   const slots: string[] = [];
   let range: Channel['range'];
+  let alsoOpen: number | undefined;
   f.personality?.channels.forEach((ch, i) => {
     if (ch.role !== role) return;
     const address = f.dmxChannel + i;
     const at = address > 512 ? 'Beyond U' + f.dmxUniverse : 'U' + slotAddress(f.dmxUniverse, address);
     range = ch.range;
-    slots.push(at + ' (byte ' + encode(ch) + ', ' + ch.name + ')');
+    const byte = encode(ch);
+    if (role === 'strobe' && (byte === (ch.value ?? 255) || touringChart(f.personality!)?.open?.(byte)))
+      alsoOpen = byte;
+    slots.push(at + ' (byte ' + byte + ', ' + ch.name + ')');
   });
   const fallback = role === 'strobe' ? 'Software gate' : 'No DMX slot';
-  return { count: slots.length, text: slots.join(', ') || fallback, range };
+  return { count: slots.length, text: slots.join(', ') || fallback, range, alsoOpen };
 }
 
 /** Stored endpoints with output enabled. The engine can still gate the frame,
@@ -83,6 +88,9 @@ export function cadAccentChanges(from: Fixture, to: Fixture, item: Instructions)
           blocked = 'Outside the replacement range of ' + b.range[2] + '–' + b.range[3] + ' Hz.';
         else if (hz < a.range[2] || hz > a.range[3])
           blocked = 'The source already limits this frequency. Review the strobe rate.';
+        else if (a.alsoOpen !== undefined || b.alsoOpen !== undefined)
+          blocked = 'Shutter byte ' + (a.alsoOpen ?? b.alsoOpen) + ' also means Open in the ' +
+            (a.alsoOpen !== undefined ? 'source' : 'replacement') + ' chart. Review the rate and mode.';
         else review = 'Shutter encodes rate only. Verify the flash pattern in rehearsal.';
       }
     }

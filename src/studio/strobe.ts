@@ -125,7 +125,8 @@ export function encodeStrobeByte(
   if (!active) return 0;
   if (!spec || spec.mode === 'open' || spec.rate <= 0) return openValue;
   const [lo, hi, hzLo, hzHi] = range ?? [10, 240, 0.5, 25];
-  const u = Math.max(0, Math.min(1, (spec.rate - hzLo) / Math.max(0.01, hzHi - hzLo)));
+  // Validated profiles can span less than 0.01 Hz. Preserve both endpoints.
+  const u = hzHi > hzLo ? Math.max(0, Math.min(1, (spec.rate - hzLo) / (hzHi - hzLo))) : 0;
   return Math.round(lo + (hi - lo) * u);
 }
 

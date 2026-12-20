@@ -11,6 +11,7 @@ import { playerSignal } from './playerRenderer';
 import type { PlayerPlan } from './playerPackage';
 import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
 import { prepareTimeline } from './prepareTimeline';
+import { accentProbes, accentTotals, checkAccents, type AccentError } from './rigAccents';
 import { cycleMs, rigHz, RigTiming } from './rigTiming';
 export { rigHz };
 type Receiver = NonNullable<Parameters<typeof paintConsole>[1]>;
@@ -165,7 +166,7 @@ export function rehearseRig(
     const tolerance = (range: number, fine: boolean) => range / (fine ? 131070 : 255) + 1e-6;
     const zoom = custom && roles.has('zoom') ? zoomRange(custom.mode) : undefined;
     return {
-      optics: mappedOptics(fixture),
+      optics: mappedOptics(fixture), accents: accentProbes(fixture),
       zoom: zoom && {
         min: Math.min(...zoom), max: Math.max(...zoom),
         tolerance: tolerance(Math.abs(zoom[1]-zoom[0]), roles.has('zoomFine')),
@@ -177,12 +178,13 @@ export function rehearseRig(
   });
   const stats = patch.rows.map(({ id, fixture }, i) => ({
     id, name: fixture.name, universe: fixture.dmxUniverse, address: fixture.dmxChannel,
-    optics: axes[i].optics.map(opticStats),
+    optics: axes[i].optics.map(opticStats), accent: undefined as AccentError | undefined,
     maxColorError: 0, maxAngleError: 0, maxZoomError: 0, wheelErrors: 0, firstMismatch: -1, firstLit: -1,
   }));
   let wire: Uint8Array<ArrayBuffer> | undefined, dark: Uint8Array<ArrayBuffer> | undefined;
   let priorCue = -1, darkErrors = 0, positionErrors = 0, maxLit = 0, affectedSlots = 0, lost = 0;
   let wheelSamples = 0, zoomSamples = 0;
+  const accents = accentTotals();
   const timing = new RigTiming(frames, cues.length);
   const held = new Map<number, Uint8Array>();
   const begin = performance.now();
@@ -224,6 +226,12 @@ export function rehearseRig(
         aimMismatch = panError > (pan || 0) || tiltError > (tilt || 0);
       }
       const intended = frame.aim.get(id), actual = returned.aim.get(id);
+      const probes = axes[i].accents;
+      if (probes.length) {
+        s.accent = checkAccents(probes, accents, tick, receiver.records.get(f.dmxUniverse)!.slots,
+          intended, actual, f.enabled && src.some(Boolean), false, s.accent);
+        if (s.accent) aimMismatch = true;
+      }
       const optics = axes[i].optics;
       if (optics.length) {
         const slots = receiver.records.get(f.dmxUniverse)!.slots;
@@ -285,7 +293,14 @@ export function rehearseRig(
       dark = encodeDmx(patch, frame.rgb, true, frame.aim, dark);
       receiveRig(dark, patch, receiver);
       paintConsole(returned, receiver, 0, patch, neutral);
-      for (const row of patch.rows) {
+      for (let i = 0; i < patch.rows.length; i++) {
+        const row = patch.rows[i];
+        if (axes[i].accents.length) {
+          const s = stats[i];
+          s.accent = checkAccents(axes[i].accents, accents, tick, receiver.records.get(s.universe)!.slots,
+            undefined, returned.aim.get(row.id), false, true, s.accent);
+          if (s.accent && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
+        }
         if (returned.rgb.get(row.id)!.some(x => x !== 0)) darkErrors++;
         if (row.custom) {
           const offset = row.spans[0].offset;
@@ -322,7 +337,7 @@ export function rehearseRig(
     maxLit, darkErrors, positionErrors, wheelSamples, zoomSamples, blackoutsUnderLight: cues.filter(c => c.blackout).length,
     focusSamples: samples.focusDistance, irisSamples: samples.iris, frostSamples: samples.frost,
     focusDefaults: defaults.focusDistance, irisDefaults: defaults.iris, frostDefaults: defaults.frost,
-    opticalByteErrors, opticalLevelErrors,
+    opticalByteErrors, opticalLevelErrors, accents,
     lostFrames: lost, staleSlotSamples: affectedSlots, mismatches,
     neverLit: stats.filter((s, i) => patch.rows[i].fixture.enabled && s.firstLit < 0),
     missingCues: cues.filter(c => !c.samples).length, cues,

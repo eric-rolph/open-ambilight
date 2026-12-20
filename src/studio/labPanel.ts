@@ -357,7 +357,7 @@ export function openLab(
           if (!r.flags.length) status.className = 'rl-warn';
           status.append(' · Beat grid only. Reattach the matching recording to check music response.');
         }
-        if (r.unused) {
+        if (r.unused || r.result.mismatches.length) {
           const button = document.createElement('button');
           button.id = 'rl-coverage';
           button.className = 'rl-link';
@@ -365,7 +365,7 @@ export function openLab(
           status.append(' · ', button);
         }
         tab =
-          capture || meter
+          r.result.mismatches.some(m => m.accent) ? 'gear' : capture || meter
             ? 'bench'
             : markers
               ? 'music'

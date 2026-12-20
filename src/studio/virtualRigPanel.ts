@@ -4,6 +4,7 @@ import type { StudioAudio } from './audio';
 import type { Show } from './model';
 import type { RigInput, RigReport } from './virtualRig';
 import { rehearsalMusic } from './rehearsalMusic';
+import { accentProblem, accentSummary } from './rigAccents';
 
 const fmt = (v: number) => v.toLocaleString();
 function details(r: RigReport) {
@@ -15,6 +16,7 @@ function details(r: RigReport) {
   const exceptions = r.mismatches.slice(0, 8).map(f => {
     const optics = f.optics.filter(o => o.byteErrors || o.levelErrors).map(o =>
       `${o.key === 'focusDistance' ? 'focus' : o.key} · ${fmt(o.byteErrors)} encoding errors · ${fmt(o.levelErrors)} receiver errors`);
+    if (f.accent) optics.push(esc(accentProblem(f.universe, f.accent)));
     return `<li>${esc(f.name)} · U${f.universe}.${f.address} · ${clock(f.firstMismatch, true)} · RGB error ${f.maxColorError} · aim error ${f.maxAngleError.toFixed(3)}° · zoom error ${f.maxZoomError.toFixed(3)}° · ${f.wheelErrors} wheel differences${optics.length ? '<br>' + optics.join('<br>') : ''}</li>`;
   });
   const optics = [
@@ -29,6 +31,7 @@ function details(r: RigReport) {
     <div style="display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(115px,1fr))">
     ${cards.map(([label, value]) => `<div style="padding:10px;background:var(--well);border-radius:8px"><strong style="display:block;font-size:18px">${value}</strong><small>${label}</small></div>`).join('')}</div>
     <h3>Receiver comparison</h3>
+    ${r.accents.samples ? '<p>' + esc(accentSummary(r.accents)) + '</p>' : ''}
     <p>${fmt(r.zoomSamples)} zoom samples · ${fmt(r.wheelSamples)} tracked wheel positions checked.</p>
     ${sampled.length ? `<details><summary>Optical controls · ${fmt(r.opticalByteErrors)} encoding errors · ${fmt(r.opticalLevelErrors)} receiver errors</summary>
       <ul>${sampled.join('')}</ul><p>Each sample checks the encoded bytes and the decoded level. Defaults count samples where the encoder supplied the value.</p></details>` : ''}

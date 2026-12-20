@@ -120,6 +120,25 @@
   color: #ffca86;
   background: #302920;
 }
+#rl .rl-issues {
+  padding: 12px;
+  border-left: 3px solid currentColor;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+#rl .rl-issues ul {
+  max-height: 240px;
+  overflow: auto;
+  margin: 8px 0 0;
+  list-style: none;
+  padding: 0;
+  line-height: 1.55;
+}
+#rl .rl-issues li + li {
+  border-top: 1px solid #594535;
+  padding-top: 8px;
+  margin-top: 8px;
+}
 #rl .rl-red {
   color: #ff9ea9;
   background: #381f2b;

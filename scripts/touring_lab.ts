@@ -110,6 +110,7 @@ for (const key of chosen) {
       longestOver: r.timing.longestOver,
       probes: report.failures.map((f) => [f.fault.kind, f.affected, f.failureFrames]),
       vectors: report.vectorTests.length,
+      accents: r.accents,
       changed: comparison?.changed,
       marks: report.music.map((m) => [m.cue, m.scene, m.issue || +m.difference.toFixed(3)]),
       review,
