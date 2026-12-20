@@ -9,7 +9,7 @@ import { readEquipmentFiles } from './mvrArchive';
 import { patchProfile, pastPlanning } from './patchProfile';
 import { compareSceneReturns } from './mvrReturnScene';
 import { cadAncestry } from './mvrCadLinks';
-import { supportIndex } from './cadSupports';
+import { supportIndex, sameSupport } from './cadSupports';
 
 type Rig = Pick<Show, 'fixtures' | 'venue' | 'set'>;
 interface Mount {
@@ -429,13 +429,13 @@ function pair(a: Mount[], b: Mount[]) {
 export function compareMvr(show: Rig, bytes: Uint8Array) {
   const warnings: string[] = [];
   const file = inventory(bytes);
-  const { parents: cadParents } = cadAncestry(file);
+  const { parents: cadParents, rigging } = cadAncestry(file);
   const supports = supportIndex(show);
   // Only a verified Studio delivery can distinguish an explicitly free unit
   // from a flattened drawing. The text check just avoids an extra strict
   // archive read on other files. Public ancestry always takes precedence.
   let deliveredHangs: Record<string, string | null> | undefined;
-  if (file.mounts && cadParents.every((path) => path.length === 1 && path[0].kind === 'Layer')) {
+  if (file.mounts) {
     const studio = children(children(file.root, 'UserData')[0], 'Data').find(
       (d) => d.getAttribute('provider') === 'Open Ambilight' && d.getAttribute('ver') === '1',
     );
@@ -451,7 +451,7 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
   const nesting = file.rows.map((m, i) => {
     const parent = cadParents[i].findLast((p) => p.kind === 'Truss' || p.kind === 'SceneObject');
     const uuid = m.uuid.toLowerCase();
-    const mount = supports.drawing({ cadParents, deliveredHangs }, i, uuid);
+    const mount = supports.drawing({ cadParents, deliveredHangs, rigging }, i, uuid);
     if (!mount) return;
     m.support = {
       label: parent?.name || mount.label,
@@ -571,7 +571,7 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
         const current = supports.current(f.id);
         a.support = { label: current.label, uuid: current.key ?? undefined, verified: !current.problem };
         if (current.problem) a.issues.push('Support · ' + current.problem);
-        if (!mount.problem && !current.problem && mount.key !== current.key) row.changes.push('Support');
+        if (!mount.problem && !current.problem && !sameSupport(mount, current)) row.changes.push('Support');
       }
     }
     totals[row.match]++;

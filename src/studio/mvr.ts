@@ -97,7 +97,7 @@ function plotLabels(f: Fixture) {
 // A content identifier for lighting revision checks only. Never use it to
 // grant trust in the file, authenticate a sender or skip GDTF validation.
 type PlotRow = [string, string, number[], number, string, string, MvrFocusPoint | undefined];
-function lightingRevision(rows: PlotRow[], floor: number) {
+export function lightingRevision(rows: PlotRow[], floor: number) {
   const normalized = rows.map(([id, name, world, address, spec, mode, focus]) => [
     id.toLowerCase(), name.replace(/[\t\r\n]/g, ' '), world, address, spec.trim(), mode.trim(),
     focus && [focus.uuid.toLowerCase(), focus.name, focus.world],
@@ -537,7 +537,7 @@ interface MvrDocument {
   studio: boolean;
   deliveredPlot?: string;
   currentPlot?: string;
-  /** Delivery identity may survive edits. Only intact flat originals yield support ownership. */
+  /** Delivery identity may survive edits. Only intact originals yield support ownership. */
   hangRevision?: string;
   deliveredHangs?: Record<string, string | null>;
 }
@@ -642,7 +642,10 @@ function parseMvr(
   // Old Studio exports normalized the deck to zero even when venue.mvrFloorMm
   // existed. Only files with an explicit datum use the original world height.
   const datum = metadata?.datumMm ?? 0;
-  const floor = Math.min(datum, ...objects.map((o) => o.world[11]));
+  // Matrix inversion through rotated clamps may put a deck fixture a
+  // fraction of a nanometre below zero. Keep the exact shared CAD datum.
+  const lowest = Math.min(datum, ...objects.map((o) => o.world[11]));
+  const floor = lowest < datum - 1e-6 ? lowest : datum;
   if (metadata?.datumMm !== undefined) venue.mvrFloorMm = floor;
   for (const { world: m } of objects) {
     venue.width = fit(venue.width, Math.abs(m[9]) / 500);
@@ -796,7 +799,7 @@ function parseMvr(
             : extra.focus,
         x: round(0.5 + m[9] / (venue.width * 1000)),
         depth: round(0.5 + m[10] / (venue.depth * 1000)),
-        y: round(1 - (m[11] - floor) / (venue.height * 1000)),
+        y: round(1 - Math.max(0, m[11] - floor) / (venue.height * 1000)),
         rotation: rollOf(m),
         dmxUniverse: address?.[0] ?? 1,
         dmxChannel: address?.[1] ?? 1,
@@ -883,12 +886,13 @@ function parseMvr(
     if (issues.length) throw new MvrImportError(issues);
   }
   validateRig(fixtures, venue);
-  if (capture) {
+  const nested = (metadata?.hangs as { version?: number } | undefined)?.version === 2;
+  if (capture || nested) {
     const deliveredPlot = typeof metadata?.deliveredPlot === 'string' && UUID.test(metadata.deliveredPlot)
       ? metadata.deliveredPlot.toLowerCase() : undefined;
     // Compare public world-space fields, including parent transforms, even
     // when a CAD editor strips private metadata from the supplied original.
-    const currentPlot = strict && rows.every(row => row.breakCount === 1)
+    const currentPlot = (strict || nested) && rows.length === fixtures.length && rows.every(row => row.breakCount === 1)
       ? lightingRevision(rows.map(({node,world},i): PlotRow => [
           node.getAttribute('uuid') ?? '', node.getAttribute('name') ?? '', world,
           (fixtures[i].dmxUniverse-1)*512 + fixtures[i].dmxChannel,
@@ -901,7 +905,15 @@ function parseMvr(
       : undefined;
     if (hangs && !hangs.deliveredHangs)
       warnings.add('Studio support links could not be verified on this drawing. Review public MVR parents.');
-    capture({root,objects:rows,fixtureCount:objects.length,floor,studio:!!metadata,deliveredPlot,currentPlot,...hangs});
+    if (hangs?.order) {
+      // XML must group siblings together. Recover console order only after
+      // validating every original profile, owner, pose, model and object ID.
+      const index = new Map(rows.map(({node}, i) => [node.getAttribute('uuid')!.toLowerCase(), i]));
+      const order = hangs.order.map(id => index.get(id)!);
+      rows.splice(0, rows.length, ...order.map(i => rows[i]));
+      fixtures.splice(0, fixtures.length, ...order.map(i => fixtures[i]));
+    }
+    capture?.({root,objects:rows,fixtureCount:objects.length,floor,studio:!!metadata,deliveredPlot,currentPlot,...hangs});
   }
   return { fixtures, venue, warnings: [...warnings] };
 }

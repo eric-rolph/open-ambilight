@@ -733,7 +733,7 @@ export function openMvrImport(
             notice.hidden = false;
             notice.innerHTML = (links.length
               ? `<span><b>${hangEdits.length} of ${links.length} support changes</b> · ${cad.hang
-                ? 'Linked lights will follow the new support when it moves. Position is a separate choice.'
+                ? 'Linked lights follow their support. Verified truss and group frames travel in the next MVR. Choose Position separately.'
                 : 'Studio keeps existing links. Select Support above to review new links.'}</span>`
               : '') + (supportNotes.length
               ? `<details><summary>${supportNotes.length} unverified · keeping Studio links</summary><div>${supportNotes.map(n =>
@@ -743,7 +743,7 @@ export function openMvrImport(
               const box = document.createElement('select');
               box.id = 'mi-trace';
               box.setAttribute('aria-label', 'Trace fixture between supports');
-              box.replaceChildren(...links.map(d => new Option('#' + (d.row + 1) + ' · ' + d.fixture + ' · ' + d.before + ' → ' + d.after, String(d.row))));
+              box.replaceChildren(...links.map(d => new Option('#' + (d.row + 1) + ' · ' + d.fixture + ' · ' + (d.summary ?? d.before + ' → ' + d.after), String(d.row))));
               box.value = String(supportRow);
               box.onchange = () => {
                 supportRow = Number(box.value);
@@ -890,6 +890,8 @@ export function openMvrImport(
               `${append.checked ? 'Adds' : 'Loads'} ${added} objects${countSet && !append.checked ? ' replacing ' + countSet : ''} · ${number(drawn)}${drawn !== original ? ' of ' + number(original) + ' triangles after preview reduction' : ' triangles'}`,
             );
           }
+          if (draft.motionLinks) summary.push(draft.motionLinks + ' motion or wall supports matched by UUID');
+          if (draft.detached) summary.push(draft.detached + ' previous fixture links will be lost. Check moving supports before replacing the patch.');
           if (draft.links) {
             if (rig?.hangRevision && !rig.deliveredHangs)
               summary.push('Original support links could not be verified. Check the returned hierarchy.');

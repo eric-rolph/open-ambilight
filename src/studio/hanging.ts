@@ -1,6 +1,8 @@
 import { validMvrBasis, type Fixture, type Show, type Venue } from './model';
 import { rollBasis, rollOf } from './mvr';
 import { transform, type Point3, type SetPiece } from './scenic';
+import { activeFrames, withRigging } from './cadSupports';
+import { scenicPieceId } from './mvrHangs';
 
 export function fixturePoint(f: Fixture, venue: Venue): Point3 {
   return [f.x * venue.width, (1 - f.y) * venue.height, f.depth * venue.depth];
@@ -120,6 +122,7 @@ export function moveHung(s: Show, nextSet: SetPiece[]): Show {
     const undo = inverse(old);
     const turn = transform(p, [0, 0, 0]);
     const place = transform(p, [p.x, p.y, p.z]);
+    const owner = scenicPieceId(p.id);
     const update = (f: Fixture) => {
       const [x, y, z] = fixturePoint(f, s.venue);
       const [a, b, c] = undo(x - old.x, y - old.y, z - old.z);
@@ -128,7 +131,26 @@ export function moveHung(s: Show, nextSet: SetPiece[]): Show {
         s.venue,
         place((a * p.width) / old.width, (b * p.height) / old.height, (c * p.depth) / old.depth),
       );
-      return rotated ? orient(next, (x, y, z) => turn(...undo(x, y, z))) : next;
+      const spin = (x: number, y: number, z: number) => turn(...undo(x, y, z));
+      const moved = rotated ? orient(next, spin) : next;
+      const path = activeFrames(f, owner);
+      if (!path) return moved;
+      // Move the approved support pivot and its clamps in the same rigid
+      // frame as their fixtures. Outer folders remain fixed in the venue.
+      const start = path.findIndex((frame) => frame.uuid === owner);
+      const dx = s.venue.width / 2, dz = s.venue.depth / 2, floor = s.venue.mvrFloorMm ?? 0;
+      return withRigging(moved, path.map((frame, i) => {
+        if (i < start) return frame;
+        const w = frame.world, world = w.slice();
+        if (rotated) for (const j of [0, 3, 6]) {
+          const [x, y, z] = spin(w[j], w[j+2], w[j+1]);
+          world.splice(j, 3, x, z, y);
+        }
+        const [a, b, c] = undo(w[9]/1000 + dx - old.x, (w[11]-floor)/1000 - old.y, w[10]/1000 + dz - old.z);
+        const [x, y, z] = place(a*p.width/old.width, b*p.height/old.height, c*p.depth/old.depth);
+        world.splice(9, 3, (x-dx)*1000, (z-dz)*1000, y*1000 + floor);
+        return { ...frame, world };
+      }));
     };
     const kept = new Set(old.hung);
     for (const id of p.hung) if (kept.has(id)) edits.set(id, update);
@@ -173,6 +195,11 @@ export function hang(
       hung = Array.from(new Set([...original, ...ids]));
       for (const id of ids) edits.set(id, (f) => f);
     } else throw Error('Choose link, line or detach.');
+  }
+  if (mode === 'detach') {
+    const attached = new Set(s.fixtures.filter((f) => f.mvr?.rigging).map((f) => f.id));
+    for (const id of original) if (selected.has(id) && attached.has(id))
+      edits.set(id, (f) => withRigging(f));
   }
   let set = s.set!;
   if (original.length !== hung.length || hung.some((id, i) => original[i] !== id)) {

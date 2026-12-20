@@ -15,8 +15,8 @@ export const scenicPieceId = (id: string) => {
 };
 type Assignment = [fixture: string, support: string | null];
 export type HangDrawing = { owners: Assignment[]; scenery: string };
-type Manifest = HangDrawing & { version: 1; revision: string };
-type Evidence = { hangRevision?: string; deliveredHangs?: Record<string, string | null> };
+type Manifest = HangDrawing & { version: 1 | 2; revision: string; order?: string[] };
+type Evidence = { hangRevision?: string; deliveredHangs?: Record<string, string | null>; order?: string[] };
 
 // These IDs distinguish drawing revisions. They grant no authority to the
 // sender and never override a public parent or qualify a GDTF assignment.
@@ -48,7 +48,11 @@ export function hangDrawing(
   return { owners, scenery: sceneryRevision(layer, models) };
 }
 
-export function hangManifest({ owners, scenery }: HangDrawing, plot: string): Manifest {
+export function hangManifest({ owners, scenery }: HangDrawing, plot: string, order?: string[]): Manifest {
+  if (order) {
+    const revision = v5('hangs/v2/' + JSON.stringify([plot, scenery, owners, order]), ns);
+    return { version: 2, revision, owners, scenery, order };
+  }
   const revision = v5('hangs/v1/' + JSON.stringify([plot, scenery, owners]), ns);
   return { version: 1, revision, owners, scenery };
 }
@@ -61,7 +65,7 @@ const uuid = (s: unknown): s is string =>
 
 function complete(m: Manifest, plot: string) {
   if (
-    m?.version !== 1 ||
+    (m?.version !== 1 && m?.version !== 2) ||
     !uuid(m.revision) ||
     !uuid(m.scenery) ||
     !Array.isArray(m.owners) ||
@@ -81,11 +85,21 @@ function complete(m: Manifest, plot: string) {
       return false;
     seen.add(item[0]);
   }
-  return hangManifest(m, plot).revision === m.revision;
+  if (m.version === 2) {
+    if (!Array.isArray(m.order) || m.order.length !== seen.size || !m.order.every((id) => seen.delete(id)))
+      return false;
+  } else if (m.order !== undefined) return false;
+  return hangManifest(m, plot, m.order).revision === m.revision;
+}
+
+// Include the two complete public layers, including local transforms. A
+// reparent can leave all world-space coordinates and profile links unchanged.
+export function rigRevision(lighting: Element, scenery: Element, models: Record<string, Uint8Array>) {
+  return sceneryRevision(JSON.stringify([lighting.toString(), scenery.toString()]), models);
 }
 
 // A CAD editor may leave UserData untouched after changing a parent but
-// compensating the local transform. Verify the exported flat ancestry even
+// compensating the local transform. Verify the exported ancestry even
 // when the entire world-space fixture revision is identical.
 export function readHangManifest(
   raw: unknown,
@@ -128,14 +142,26 @@ export function readHangManifest(
     if (lighting.getElementsByTagNameNS('*', field).length) return evidence;
   const owners = Object.fromEntries(m.owners);
   for (const { node } of rows) {
-    if (
-      node.parentElement?.parentElement !== lighting ||
-      !Object.hasOwn(owners, node.getAttribute('uuid')!.toLowerCase())
-    )
-      return evidence;
+    const id = node.getAttribute('uuid')?.toLowerCase();
+    if (!id || !Object.hasOwn(owners, id)) return evidence;
+    let parent = node.parentElement?.parentElement;
+    let support: string | undefined;
+    if (m.version === 2) {
+      while (parent && parent !== lighting) {
+        const key = parent.getAttribute('uuid');
+        if (!uuid(key)) return evidence;
+        if (parent.localName === 'Truss' || parent.localName === 'SceneObject') {
+          if (support || owners[id] !== key) return evidence;
+          support = key;
+          pieces.add(key);
+        } else if (parent.localName !== 'GroupObject') return evidence;
+        parent = parent.parentElement?.parentElement;
+      }
+    }
+    if (parent !== lighting) return evidence;
   }
   const objects = scenery.getElementsByTagNameNS('*', 'SceneObject');
-  if (!objects.length || objects.length > maxPieces) return evidence;
+  if ((!objects.length && !pieces.size) || objects.length + pieces.size > maxPieces) return evidence;
   for (let i = 0; i < objects.length; i++) {
     const node = objects.item(i)!;
     const key = node.getAttribute('uuid');
@@ -154,11 +180,11 @@ export function readHangManifest(
       Object.keys(models).length !== files.size ||
       Object.values(models).reduce((n, model) => n + model.length, 0) >
         maxTriangles * 36 + files.size * 2048 ||
-      m.scenery !== sceneryRevision(scenery.toString(), models)
+      m.scenery !== (m.version === 2 ? rigRevision(lighting, scenery, models) : sceneryRevision(scenery.toString(), models))
     )
       return evidence;
   } catch {
     return evidence;
   }
-  return { ...evidence, deliveredHangs: owners };
+  return { ...evidence, deliveredHangs: owners, order: m.order };
 }

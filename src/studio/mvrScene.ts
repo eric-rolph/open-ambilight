@@ -27,6 +27,7 @@ type Rig = {
   cadPaths?: string[][];
   /** Ordered from Layer to nearest parent. A missing UUID is not a verified identity. */
   cadParents?: CadParent[][];
+  rigging?: ReturnType<typeof cadAncestry>['rigging'];
   /** Row-level evidence only. Never substitutes for cadBase or cadMatch. */
   cadLinks?: CadLink[];
 };
@@ -233,6 +234,7 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue, current?: C
       hangRevision: d.hangRevision,
       deliveredHangs: d.deliveredHangs,
       cadParents: ancestry.parents,
+      rigging: ancestry.rigging,
       cadPaths: ancestry.paths,
       cadBase: current && exportedIds && matchesCadRig(bytes, d, current, true),
     };

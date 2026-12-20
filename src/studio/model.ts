@@ -83,6 +83,8 @@ export interface Fixture extends StageFixture {
     fixtureId?: string;
     fixtureIdNumeric?: number;
     focusPoint?: MvrFocusPoint;
+    /** Public support frames explicitly accepted with a CAD mounting change. */
+    rigging?: RigFrame[];
     unitNumber?: number;
     /** World-space U, V and W before any subsequent Studio roll edit. */
     basis?: number[];
@@ -408,13 +410,30 @@ function validFocusPoint(p: MvrFocusPoint) {
     p.world.slice(9).every((v) => numberIn(v, -1e12, 1e12))
   );
 }
+export type RigFrame = MvrFocusPoint & { kind: 'GroupObject' | 'Truss' | 'SceneObject' };
+
+export function validRigging(path: RigFrame[]) {
+  if (!Array.isArray(path) || !path.length || path.length > 32) return false;
+  const ids = new Set<string>();
+  let owners = 0;
+  for (const frame of path) {
+    if (!frame || typeof frame !== 'object') return false;
+    const { kind, ...pose } = frame;
+    if (!validFocusPoint(pose) || ids.has(pose.uuid) || pose.uuid !== pose.uuid.toLowerCase()) return false;
+    ids.add(pose.uuid);
+    if (kind === 'Truss' || kind === 'SceneObject') owners++;
+    else if (kind !== 'GroupObject') return false;
+  }
+  return owners === 1;
+}
+
 function validMvrFields(m: NonNullable<Fixture['mvr']>) {
   return (
     m &&
     typeof m === 'object' &&
     !Array.isArray(m) &&
     Object.keys(m).every((key) =>
-      ['sourceId', 'fixtureId', 'fixtureIdNumeric', 'unitNumber', 'basis', 'focusPoint'].includes(key),
+      ['sourceId', 'fixtureId', 'fixtureIdNumeric', 'unitNumber', 'basis', 'focusPoint', 'rigging'].includes(key),
     ) &&
     stringIn(m.sourceId, 128) &&
     (m.fixtureId === undefined ||
@@ -422,6 +441,7 @@ function validMvrFields(m: NonNullable<Fixture['mvr']>) {
     (m.fixtureIdNumeric === undefined || Number.isSafeInteger(m.fixtureIdNumeric)) &&
     (m.unitNumber === undefined || Number.isSafeInteger(m.unitNumber)) &&
     (m.focusPoint === undefined || validFocusPoint(m.focusPoint)) &&
+    (m.rigging === undefined || validRigging(m.rigging)) &&
     (m.basis === undefined || validMvrBasis(m.basis))
   );
 }

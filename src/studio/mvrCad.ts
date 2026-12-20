@@ -7,7 +7,7 @@ import { positionUpdate } from './mvrPositions';
 import { validFocusId, validateShow, type Show, type Fixture } from './model';
 import { fixtureImpacts } from './cadFixtureImpact';
 import { hang } from './hanging';
-import { supportIndex, rehang, type SupportChange, type SupportNote } from './cadSupports';
+import { describeMount, supportIndex, rehang, sameSupport, withRigging, type SupportChange, type SupportNote } from './cadSupports';
 import { serializeTourShow } from './tourShow';
 import type { MvrStudy } from './mvrScene';
 import { pairedRows, type PairingDecisions } from './cadPairing';
@@ -240,7 +240,7 @@ export function originalRows(show: Show, data: MvrStudy, incoming?: MvrStudy) {
     return {
       position: aligned.show.fixtures[i],
       ...row,
-      localHangEdit: !!row.mount && !row.mount.problem && row.mount.key !== supports.current(f.id).key,
+      localHangEdit: !!row.mount && !row.mount.problem && !sameSupport(row.mount, supports.current(f.id)),
     };
   });
 }
@@ -439,24 +439,28 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
     )
       edit = { ...edit, dmxUniverse: incoming.dmxUniverse, dmxChannel: incoming.dmxChannel, enabled: false };
     const local = supports.current(f.id);
-    const remote = supports.drawing(rig, index, sourceId(rig.fixtures[index]));
+    const remote = supports.drawing(rig, index, sourceId(rig.fixtures[index]), sourceId(f));
     let linked = false;
     if (remote?.problem) {
       supportNotes.push({ row: i, text: remote.label + ' · ' + remote.problem });
-    } else if (remote && remote.key !== local.key) {
+    } else if (remote && !sameSupport(remote, local)) {
       const prior = original?.mount;
       const change = { id: f.id, from: local.piece, to: remote.piece };
+      const sameOwner = local.key === remote.key;
       linked = offer(
         'hang',
-        local.label,
-        remote.label,
-        prior?.problem ? undefined : prior?.label,
-        undefined,
-        prior?.key === local.key,
-        prior?.key === remote.key,
+        sameOwner ? describeMount(local) : local.label,
+        sameOwner ? describeMount(remote) : remote.label,
+        prior?.problem || !prior ? undefined : sameOwner ? describeMount(prior) : prior.label,
+        sameOwner ? 'Support hierarchy or transform changed · ' + local.label : undefined,
+        prior && sameSupport(prior, local),
+        prior && sameSupport(prior, remote),
         change,
       );
-      if (linked) hangEdits.push(change);
+      if (linked) {
+        edit = withRigging(edit, remote.frames);
+        hangEdits.push(change);
+      }
     } else if (!remote && original?.mount?.piece !== undefined && original.path && original.path.length > 1) {
       supportNotes.push({ row: i, text: 'The drawing no longer identifies a support.' });
     }
@@ -525,8 +529,22 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
   for (const [piece, incoming] of partial?.report.supports ?? []) {
     const ids = incoming.map((i) => rig.cadLinks![i].uuid);
     next.set = hang(next, piece, ids, 'link').set;
+    const routes = new Map(incoming.map((i) => {
+      const uuid = rig.cadLinks![i].uuid;
+      const mount = supports.drawing(rig, i, uuid);
+      return [uuid, mount?.piece === piece ? mount.frames : undefined];
+    }));
+    next.fixtures = next.fixtures.map((f) => routes.has(f.id) ? withRigging(f, routes.get(f.id)) : f);
   }
-  rehang(next, hangEdits);
+  rehang(next, hangEdits.filter((edit) => edit.from !== edit.to));
+  if ((hangEdits.length || added.length || differences.some((d) => d.selected && d.field === 'plotFocus')) &&
+      next.fixtures.some((f) => f.mvr?.rigging)) {
+    try {
+      checkPlotIds(next.fixtures, next.set ?? []);
+    } catch (error) {
+      throw new CadPatchError(error instanceof Error ? error.message : 'Check shared CAD groups.', differences);
+    }
+  }
   const focusConflict =
     added.length || differences.some((d) => d.selected && d.field === 'plotFocus')
       ? plotFocusConflict(next)

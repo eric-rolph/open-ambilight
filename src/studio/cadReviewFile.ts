@@ -80,6 +80,7 @@ function drawing(study: MvrStudy, legacy = false) {
     // digest only when recovering edits the old editor could make.
     const rig = { ...study.rig };
     delete rig.cadParents;
+    delete rig.rigging;
     delete rig.hangRevision;
     delete rig.deliveredHangs;
     study = { ...study, rig };

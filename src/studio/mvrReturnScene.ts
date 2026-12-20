@@ -71,7 +71,7 @@ function triangles(indices: number[], reversed = false) {
   return keys.sort().join('|');
 }
 
-function surfaces(left: MvrMesh, right: MvrMesh, wrapped: boolean) {
+export function surfaces(left: MvrMesh, right: MvrMesh, wrapped: boolean) {
   if (left.indices.length !== right.indices.length) return { issue: 'Triangle count changed' };
   const match = correspondence(left.vertices, right.vertices);
   if (!match) return { issue: 'World geometry or placement changed' };

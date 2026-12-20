@@ -1,7 +1,7 @@
 import type { Element } from '@xmldom/xmldom';
 import { cadAlternatives, cadCandidate } from './cadReplacements';
-import { validFocusId, type Fixture } from './model';
-import { children, stableUuid, type readMvrDocument } from './mvr';
+import { validFocusId, validRigging, type RigFrame, type Fixture } from './model';
+import { children, stableUuid, transform, IDENTITY, type readMvrDocument } from './mvr';
 import type { CadRig } from './mvrCad';
 import { mvrProfileSets } from './mvrProfiles';
 import { factory } from './patchCommands';
@@ -48,7 +48,7 @@ function duplicateIds(doc: Hierarchy) {
 /** Follow the exact ChildList chain used by the strict transform reader,
  * including identity transforms. Reuse each path across siblings and breaks. */
 export function cadAncestry(doc: Hierarchy) {
-  type Trail = { path: string[]; parents: CadParent[] };
+  type Trail = { path: string[]; parents: CadParent[]; world?: number[]; frames?: RigFrame[] };
   const duplicates = duplicateIds(doc);
   const cache = new Map<Element, Trail>();
   function trace(list: Element | null): Trail {
@@ -62,15 +62,32 @@ export function cadAncestry(doc: Hierarchy) {
     const uuid = raw.toLowerCase();
     const entry: CadParent = { kind: parent.localName ?? parent.tagName, name };
     if (validFocusId(uuid) && !duplicates.has(uuid)) entry.uuid = uuid;
-    const trail = {
+    const trail: Trail = {
       path: [...outer.path, (name || raw || parent.tagName).slice(0, 128)],
       parents: [...outer.parents, entry],
     };
+    // Bake the layer into world space. Never copy arbitrary XML from a
+    // vendor drawing. The tolerant inventory can include malformed matrices.
+    try {
+      if (entry.kind === 'Layer' && !outer.parents.length) {
+        trail.world = transform(parent, IDENTITY);
+        trail.frames = [];
+      } else if (outer.world && outer.frames && outer.frames.length < 32 && entry.uuid &&
+          (entry.kind === 'Truss' || entry.kind === 'SceneObject' || entry.kind === 'GroupObject')) {
+        const world = transform(parent, outer.world);
+        trail.world = world;
+        trail.frames = [...outer.frames, { kind: entry.kind, uuid, name, world }];
+      }
+    } catch {
+      // Keep the identity report available without reusable geometry.
+    }
     cache.set(list, trail);
     return trail;
   }
   const rows = doc.objects.map(({ node }) => trace(node.parentElement));
-  return { paths: rows.map((r) => r.path), parents: rows.map((r) => r.parents), duplicates };
+  const frames = rows.map((r) => r.frames && validRigging(r.frames) ? r.frames : null);
+  return { paths: rows.map((r) => r.path), parents: rows.map((r) => r.parents), duplicates,
+    rigging: frames.some(Boolean) ? frames : undefined };
 }
 
 export function cadPaths(doc: Document) {

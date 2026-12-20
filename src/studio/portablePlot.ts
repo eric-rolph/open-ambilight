@@ -6,6 +6,7 @@ import { buildPatch, type PatchRow } from './patch';
 import type { Fixture, Venue } from './model';
 import { origin, triangles, validateSet, type SetPiece } from './scenic';
 import { writeGLB } from './scenicGltf';
+import { nestRigging, plotRigging } from './mvrRigging';
 
 const scene = 'GeneralSceneDescription.xml';
 export { sceneryLayerId, scenicPieceId };
@@ -31,6 +32,12 @@ export function checkPlotIds(fixtures: readonly Fixture[], set: readonly SetPiec
     if (target && reserved.has(target.uuid.toLowerCase()))
       throw Error('Plot target on ' + f.name + ' shares a UUID with a layer or set piece.');
   }
+  if (!fixtures.some((f) => f.mvr?.rigging)) return;
+  for (const f of fixtures) {
+    reserved.add(stableUuid(f.id).toLowerCase());
+    if (f.mvr?.sourceId === f.id && f.mvr.focusPoint) reserved.add(f.mvr.focusPoint.uuid.toLowerCase());
+  }
+  return plotRigging(fixtures, set, reserved);
 }
 const MiB = 1024 * 1024;
 type Profile = ReturnType<typeof patchProfile>;
@@ -72,6 +79,14 @@ export function plotProfiles(fixtures: readonly Fixture[]) {
   return { links, profiles: [...names.values()], universes: patch.universes.length, slots: patch.channels };
 }
 
+export function pieceModel(p: SetPiece) {
+  const verts: number[] = [];
+  triangles(p, [0, 0, 0], (a, b, c) => {
+    for (const [u, v, w] of [a, c, b]) verts.push(u, v, -w);
+  });
+  return new Uint8Array(writeGLB(new Float32Array(verts), p.mesh?.doubleSided));
+}
+
 // Geometry is in metres, Y up, Z downstage in GLB. The MVR matrix
 // places the local origin in millimetres about the centre of the deck.
 function scenicLayer(
@@ -82,19 +97,13 @@ function scenicLayer(
 ) {
   validateSet(set, venue);
   const mounts = new Map(fixtures.map((f) => [f.id, f]));
-  let count = 0;
   const nodes = set.map((p) => {
     const xyz = origin(p, venue, mounts);
     if (!xyz) throw Error('Relink ' + p.name + ' before exporting.');
     const [x, y, z] = xyz;
-    const verts: number[] = [];
-    triangles(p, [0, 0, 0], (a, b, c) => {
-      if (++count > 240000) throw Error('Export fewer scenic layers. The plot exceeds 240,000 triangles.');
-      for (const [u, v, w] of [a, c, b]) verts.push(u, v, -w);
-    });
     const id = scenicPieceId(p.id);
     const file = 'set-' + id + '.glb';
-    files[file] = new Uint8Array(writeGLB(new Float32Array(verts), p.mesh?.doubleSided));
+    files[file] = pieceModel(p);
     const pos = [
       (x - venue.width / 2) * 1000,
       (z - venue.depth / 2) * 1000,
@@ -109,7 +118,7 @@ export function exportPortablePlot(
   venue: Venue,
   set: SetPiece[] = [],
 ): Uint8Array<ArrayBuffer> {
-  checkPlotIds(fixtures, set);
+  const paths = checkPlotIds(fixtures, set);
   const { links, profiles } = plotProfiles(fixtures);
   const models: Record<string, Uint8Array> = {};
   const layer = set.length ? scenicLayer(set, venue, fixtures, models) : '';
@@ -121,7 +130,9 @@ export function exportPortablePlot(
     // Only the XML we just built is modified. Imported XML uses reviseMvr.
     const source = strFromU8(files[scene]);
     if (!source.includes('</Layers>')) throw Error('No layer list in the exported plot.');
-    files[scene] = strToU8(source.replace('</Layers>', () => layer + '</Layers>'));
+    const xml = source.replace('</Layers>', () => layer + '</Layers>');
+    files[scene] = strToU8(paths?.size
+      ? nestRigging(xml, fixtures, venue.mvrFloorMm ?? 0, paths, supports!, models) : xml);
     if (files[scene].length > 32 * MiB) throw Error('The MVR scene exceeds 32 MiB.');
   }
   return zipSync(files, { level: 3, mtime: new Date(2020, 0, 1) });
