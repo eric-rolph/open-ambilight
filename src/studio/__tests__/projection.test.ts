@@ -58,13 +58,19 @@ describe('Virtual projector design', () => {
     const s = rig();
     const p = s.projection!.projectors[0];
     const mesh = buildScenery(s);
-    const empty = buildScenery({ ...s, projection: undefined });
-    expect(mesh.indices.length).toBeGreaterThan(empty.indices.length);
+    // Removing the vector design still leaves the procedural projector row.
+    // Measure the start of the first housing against a genuinely bare stage.
+    const empty = buildScenery({ ...s, projection: undefined, effects: [] });
+    const patterns = buildScenery({ ...s, projection: undefined });
+    expect(patterns.indices.length).toBeGreaterThan(empty.indices.length);
+    expect(mesh.indices.length).toBeGreaterThan(patterns.indices.length);
     const at = empty.vertices.length;
     p.x += 0.1;
     const moved = buildScenery(s);
     expect(moved.vertices[at] - mesh.vertices[at]).toBeCloseTo(s.venue.width * 0.1);
     expect(moved.vertices[at + 1]).toBe(mesh.vertices[at + 1]);
+    const tail = patterns.vertices.length - empty.vertices.length;
+    expect(moved.vertices.slice(-tail)).toEqual(mesh.vertices.slice(-tail));
   });
   it('bounds imported fields and refuses malformed or unexpected motion data', () => {
     const show = rig();
