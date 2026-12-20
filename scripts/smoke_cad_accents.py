@@ -279,6 +279,77 @@ def run(page, base, evidence, local_model=False):
     assert not errors, errors
     print('PASS three-way 250 mm move, rescore, muted and virtual DMX, ownership, apply, undo and redo')
 
+    # Isolated software rehearsal of a deliberately ambiguous endpoint.
+    # The approved production and saved baseline remain untouched.
+    copy = json.loads(json.dumps(approved))
+    copy['name'] = 'Shutter conflict'
+    copy['fixtures'][0]['enabled'] = True
+    layer = next(l for l in copy['cues'][0]['layers'] if l['name'] == 'Downbeat')
+    layer['strobe']['rate'] = 25
+
+    def rehearse(filename):
+        show = json.dumps(copy).encode()
+        if evidence:
+            (evidence / filename).write_bytes(show)
+        q('button.project').click()
+        with page.expect_file_chooser() as picker:
+            q('#dialog [data-act=open]').click()
+        picker.value.set_files(dict(name=filename, mimeType='application/json', buffer=show))
+        expect(q('button.project span')).to_have_text(copy['name'])
+        q('#top .find-tools').click()
+        q('.sm-search input').fill('Touring rig lab')
+        q('#dialog [data-act=rigLab]:visible').first.click()
+        q('#rl-kind').select_option('none')
+        q('#rl-go').click()
+        expect(q('#rl-save')).to_be_visible(timeout=60000)
+
+    rehearse('conflict.show.json')
+    expect(q('#rl-feedback')).to_contain_text('Discrepancy', timeout=60000)
+    issue = q('#rl-main .rl-issues li').filter(has_text='250 also means Open').first
+    expect(issue).to_contain_text('U1.045')
+    expect(issue).to_contain_text('Check the shutter range')
+    for width in (1440, 390, 320):
+        page.set_viewport_size(dict(width=width, height=940))
+        issue.scroll_into_view_if_needed()
+        expect(issue).to_be_in_viewport()
+        # The browser rounds scroll boxes to whole CSS pixels.
+        assert issue.evaluate('''e => {
+            const r = e.getBoundingClientRect()
+            return e.scrollWidth <= e.clientWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1
+                && [e.parentElement, document.querySelector('#dialog')].every(p => {
+                    const b = p.getBoundingClientRect()
+                    return r.left >= b.left - 1 && r.right <= b.right + 1
+                        && r.top >= b.top - 1 && r.bottom <= b.bottom + 1
+                })
+        }''')
+        assert q('#dialog').evaluate('d => d.scrollWidth <= d.clientWidth + 1')
+        capture('conflict-' + str(width))
+    page.set_viewport_size(dict(width=1440, height=940))
+    report = json.loads(export('#rl-save'))
+    counts = report['result']['accents']
+    assert counts['unverified'] > 0 and counts['byteErrors'] == counts['receiverErrors'] == 0
+    error = report['result']['mismatches'][0]['accent']
+    assert error['address'] == 45 and error['encoded'] == 250 and error['tick'] == 0
+    assert not errors, errors
+    print('PASS disputed JDC1 rate visible in Equipment and exported at U1.045')
+
+    page.keyboard.press('Escape')
+    expect(q('#dialog')).to_be_hidden()
+    copy['name'] = 'Shutter restored'
+    layer['strobe']['rate'] = 13
+    rehearse('restored.show.json')
+    expect(q('#rl-feedback')).not_to_contain_text('Discrepancy')
+    q('#rl [data-tab="gear"]').click()
+    expect(q('#rl-main .rl-issues')).to_have_count(0)
+    restored = json.loads(export('#rl-save'))
+    assert restored['flags'] == [] and restored['result']['mismatches'] == []
+    clean = restored['result']['accents']
+    assert clean['unverified'] == clean['byteErrors'] == clean['receiverErrors'] == 0
+    assert clean['samples'] == counts['samples'] == 28800 and clean['blackouts'] == 42
+    assert clean['active'] > 0 and report['cues'][0]['hash'] != restored['cues'][0]['hash']
+    assert not errors, errors
+    print('PASS restored rate cleared the conflict and changed the first cue fingerprint', clean)
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

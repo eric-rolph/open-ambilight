@@ -2,10 +2,16 @@
 import json
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-url = sys.argv[1].rstrip("/") + "/?show=nightfall&mix=redrocks&panel=lab"
+base = sys.argv[1].rstrip("/") + "/"
+address = urlsplit(base)
+if (not __debug__ or address.scheme not in ("http", "https") or address.username is not None
+        or address.hostname not in ("localhost", "127.0.0.1", "::1") or address.query or address.fragment):
+    raise SystemExit("Use a loopback Studio preview with Python assertions enabled.")
+url = base + "?show=nightfall&mix=redrocks&panel=lab"
 out = Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 with sync_playwright() as pw:
@@ -13,7 +19,10 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={"width": 1440, "height": 990}, service_workers="block")
     errors = []
     page.on("pageerror", lambda e: errors.append(e.stack))
-    page.route("https://static.cloudflareinsights.com/**", lambda r: r.abort())
+    page.context.route("**/*", lambda r: r.continue_() if (
+        r.request.method in ("GET", "HEAD") and r.request.url.startswith(base)
+        and "/api/" not in r.request.url) else r.abort())
+    page.context.route_web_socket("**/*", lambda ws: ws.on_message(lambda _: None))
     page.on("request", lambda r: errors.append(r.url) if r.method == "POST" else None)
     page.goto(url, timeout=45000, wait_until="domcontentloaded")
     q = page.locator
@@ -156,7 +165,7 @@ with sync_playwright() as pw:
 
         # A separate current show exercises the other exit without rerunning the full tour.
         page.set_viewport_size({"width": 1440, "height": 990})
-        page.goto(sys.argv[1].rstrip("/") + "/?show=sandstone&panel=lab", timeout=45000, wait_until="domcontentloaded")
+        page.goto(base + "?show=sandstone&panel=lab", timeout=45000, wait_until="domcontentloaded")
         expect(q("#rl-count")).to_contain_text("88 fixtures", timeout=30000)
         q("#rl-go").click()
         done()
