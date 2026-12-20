@@ -638,7 +638,10 @@ class RecallMix {
 // Only compositing scales with the pixel count. Compute color and movement
 // from small lookup tables, reusing one RGB buffer per fixture.
 export class ShowEngine {
-  constructor(readonly speedMasters = new SpeedMasters()) {}
+  constructor(readonly speedMasters = new SpeedMasters(), private readonly view: 'stage' | 'output' = 'stage') {
+    // Output-only engines expose the same damped motor frame to every reader.
+    if (view === 'output') this.frame.aim = this.outputAim;
+  }
   private recipes = new RecipeRuntime();
   readonly frame: Frame = { rgb: new Map(), aim: new Map() };
   private spatial = new Map<string, { geometry: string; maps: Projection }>();
@@ -751,11 +754,12 @@ export class ShowEngine {
         if (mono.length && mono.length < f.personality.cells) this.intensityCells.set(f.id, mono);
       }
       this.frame.rgb.set(f.id, new Uint8Array(f.ledCount * 3));
-      this.frame.aim.set(f.id, { pan: f.pan, tilt: f.tilt });
-      this.outputAim.set(f.id, motorPose(f, this.frame.aim.get(f.id)!));
-      if (this.ranks.has(f.id) && !this.drives.has(f.id)) {
+      const home = { pan: f.pan, tilt: f.tilt };
+      if (this.view === 'stage') this.frame.aim.set(f.id, home);
+      this.outputAim.set(f.id, motorPose(f, home));
+      if (this.ranks.has(f.id) && !this.outputDrives.has(f.id)) {
         this.outputDrives.set(f.id, new HeadDrive(this.outputAim.get(f.id)!));
-        this.drives.set(f.id, new HeadDrive(this.frame.aim.get(f.id)!));
+        if (this.view === 'stage') this.drives.set(f.id, new HeadDrive(home));
       }
       // Moving one fixture or changing patch data should not re-project a whole video wall.
       const geometry = [f.kind, f.x, f.y, f.width, f.height, f.rotation, f.ledCount, stripDesk, single].join(
@@ -988,6 +992,12 @@ export class ShowEngine {
       this.frame.matrixImage = true;
     if(buses?.some(b=>(b.layers.tracking||b.prev?.tracking)&&show.fixtures.some(f=>f.kind==='matrix'&&(b.layers.tracking?.has(f.id)||b.prev?.tracking?.has(f.id)))))this.frame.matrixImage=true;
     const marks = this.markFrame(p, bpm, skipped && recall?.origin);
+    // A detached encoder has no 3D viewer. Only share the logical pose
+    // when there are no independent overlays, marks or recall buffers.
+    // Pan/tilt flyouts and spin simulation must never feed the output drive.
+    const stage = this.view === 'stage';
+    const singlePose = !stage && !marks && !recall && !buses && !claims?.size &&
+      !p.programmer && !p.pickups && !p.probe;
     // A recorded live look is now part of the cue. Only transient overlays
     // take precedence over the mark on their respective fixture masks.
     const overlay = marks?.overlay(cue);
@@ -1036,8 +1046,9 @@ export class ShowEngine {
         if (marks && !held && !overridden) marks.depart(ordinal, from, preview);
         return blendPose(f, from, aim, timing?.position ?? mix, timing?.beam, timing?.detail);
       };
-      let preview = pose(true),
-        physical = pose(false);
+      let preview = singlePose ? undefined : pose(true);
+      let physical = pose(false);
+      if (singlePose) preview = physical;
       let motionOverride = false;
       const { maps } = this.spatial.get(f.id)!;
       const dest = this.mixBuffer;
@@ -1210,10 +1221,11 @@ export class ShowEngine {
           overlayPickup(f,pickup,rgb,preview,physical);
         }
         if (f.personality) {
-          fitBeam(f.personality, preview);
+          if (stage) fitBeam(f.personality, preview);
           fitBeam(f.personality, physical);
         }
-        if (show.equipmentPreview || f.matchedPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!, time);
+        if (stage && (show.equipmentPreview || f.matchedPreview))
+          preview = matchedPose(f, preview, this.fittings.get(f.id)!, time);
         const goal = motorPose(f, physical);
         if (p.probe?.zoomTargets) p.probe.zoomTargets[ordinal] = goal.zoom ?? NaN;
         // Follow only axes whose final motor targets still match the
@@ -1225,8 +1237,10 @@ export class ShowEngine {
           const pan = goal.pan === base.pan ? instruction(cue, f.id, 'pan')?.keys : undefined;
           const tilt = goal.tilt === base.tilt ? instruction(cue, f.id, 'tilt')?.keys : undefined;
           if (pan || tilt) {
-            if (battenSign(f)) followAxes(preview, tilt);
-            else followAxes(preview, pan, tilt);
+            if (stage) {
+              if (battenSign(f)) followAxes(preview, tilt);
+              else followAxes(preview, pan, tilt);
+            }
             followAxes(goal, pan, tilt);
           }
           // An operator or executor can take ownership at the exact same
@@ -1251,21 +1265,23 @@ export class ShowEngine {
         const lensTravel = range && rate !== undefined
           ? { range, step: zoomSeconds === undefined ? undefined : rate * zoomSeconds }
           : undefined;
-        const visual = this.drives.get(f.id)!.update(
-          preview,
-          p.motionTime,
-          preview.zoom === goal.zoom ? zoom : undefined,
-          lensTravel,
-        );
         if (probe) {
           probe.goal = samplePose(goal);
           probe.pickup = !!pickup;
         }
         const motors = this.outputDrives.get(f.id)!.update(goal, p.motionTime, zoom, lensTravel);
         this.outputAim.set(f.id, motors);
-        // Inspect the output drive AFTER damping. Never send the audience flyout
-        // back to the drive or apply a second round of preview smoothing to it.
-        this.frame.aim.set(f.id, show.outputAimPreview ? this.motorView(f, motors, time) : visual);
+        if (stage) {
+          const visual = this.drives.get(f.id)!.update(
+            preview,
+            p.motionTime,
+            preview.zoom === goal.zoom ? zoom : undefined,
+            lensTravel,
+          );
+          // Inspect the output drive AFTER damping. Never send the audience flyout
+          // back to the drive or apply a second round of preview smoothing to it.
+          this.frame.aim.set(f.id, show.outputAimPreview ? this.motorView(f, motors, time) : visual);
+        }
       }
     }
     return this.frame;

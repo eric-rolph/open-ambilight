@@ -20,12 +20,13 @@ type State = 'ready' | 'playing' | 'paused' | 'ended' | 'stopped';
 export class PlayerCore {
   readonly patch: Patch;
   private readonly show: Show;
-  private readonly engine = new ShowEngine();
+  private readonly engine: ShowEngine;
   private readonly stack?: CueStack;
   private readonly take?: PlaybackRack;
   private manual?: PlaybackRack;
   /** The stage gets simulated beam poses. Network output only ever sees outputAim. */
   get preview(): Frame {
+    if (this.view === 'output') throw Error('This player does not render a stage preview.');
     return this.blackout ? this.dark : this.engine.frame;
   }
   /** A read-only stage projection of the same tick that fed the encoder. */
@@ -66,8 +67,8 @@ export class PlayerCore {
   }
   // The 3D preview has its own yoke positions (including audience looks).
   // Only the physical aim map can cross the player boundary.
-  private readonly output: Frame = { rgb: this.engine.frame.rgb, aim: this.engine.outputAim };
-  private readonly dark: Frame = { rgb: new Map(), aim: this.engine.outputAim, fxTime: -1 };
+  private readonly output: Frame;
+  private readonly dark: Frame;
   private state: State = 'ready';
   private manualBlackout = false;
   private lastMs = 0;
@@ -84,6 +85,7 @@ export class PlayerCore {
     show: Show,
     readonly mode: PlayerMode,
     private readonly audioAt: (seconds: number) => AudioAnalysisFrame,
+    private readonly view: 'stage' | 'output' = 'stage',
   ) {
     if (mode !== 'timeline' && mode !== 'stack') throw Error('Choose timeline or stack playback.');
     this.show = validateShow(structuredClone(show));
@@ -93,7 +95,9 @@ export class PlayerCore {
       this.stack = new CueStack(this.show.cues);
       this.stack.tick(0, this.show.bpm); // Prime beat countdowns before the first GO.
     } else if (this.show.take?.length) this.take = new PlaybackRack();
-    this.prepare(this.engine);
+    this.engine = this.prepare(new ShowEngine(undefined, view));
+    this.output = { rgb: this.engine.frame.rgb, aim: this.engine.outputAim };
+    this.dark = { rgb: new Map(), aim: this.engine.outputAim, fxTime: -1 };
     for (const [id, rgb] of this.output.rgb) this.dark.rgb.set(id, new Uint8Array(rgb.length));
   }
 

@@ -141,7 +141,7 @@ export function rehearseRig(
   const measured = show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
   const signalForRun = () => measured ? (t: number) => recordingAnalysis(t, plan.sensitivity) : playerSignal(plan, bins);
   const preparationFrames = prepare
-    ? prepareTimeline(show, rigHz, () => new PlayerCore(show, 'timeline', signalForRun())) : 0;
+    ? prepareTimeline(show, rigHz, () => new PlayerCore(show, 'timeline', signalForRun(), 'output')) : 0;
   const signal = signalForRun();
   let music = 0, attack = 0;
   const player = new PlayerCore(show, 'timeline', observe ? t => {
@@ -149,7 +149,7 @@ export function rehearseRig(
     music = sample.overall;
     attack = sample.kickOnset;
     return sample;
-  } : signal);
+  } : signal, 'output');
   const patch = player.patch;
   const receiver: Receiver = { protocol: 'Art-Net', start: 0, records: new Map() };
   const returned = prepareReceiver(patch);

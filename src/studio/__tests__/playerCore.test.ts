@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
 import { PlayerCore } from '../playerCore';
+import { HeadDrive } from '../heads';
+import { bindSequence, makeExecutor } from '../executorDesign';
+import { ShowEngine } from '../engine';
+import { PlayerRenderer } from '../playerRenderer';
+import { factory } from '../patchCommands';
 import { createShow, fixture, makeLayer } from '../presets';
 import { encodeDmx } from '../patch';
 import { type Cue } from '../model';
@@ -142,6 +147,84 @@ describe('standalone show player', () => {
     expect(pixels(stack, 1000)).toEqual(red);
   });
 
+  it('integrates one motor per head on the detached player and preserves the independent stage view', () => {
+    const s = rig();
+    s.equipmentPreview = true;
+    s.fixtures = [
+      fixture('moving_head', 'truss', .3, .1, .7, { id: 'soft', pan: 10, tilt: 12 }),
+      applyPersonality(fixture('moving_head', 'truss', .8, .1, .7, {
+        id:'motor', dmxChannel: 20, pan: -12, tilt: 15,
+      }), factory.find(p => p.catalog === 'ayrton-cobra-39')!, true),
+    ];
+    s.cues.forEach((c, i) => {
+      Object.assign(c.layers[0], {
+        movement: i ? 'circle' : 'canopy', zoom: i ? 14 : 5,
+        strobe: i ? {mode:'open',rate:0} : {mode:'pulse',rate:11,duty:.5},
+        panSpin: i ? 0 : .5, tiltSpin: i ? 0 : -.5,
+      });
+    });
+    const stage = new PlayerCore(s, 'timeline', silence);
+    const renderer = new PlayerRenderer({ show:s, audio:'clock', mode:'timeline', sensitivity:1 }, new Uint8Array());
+    stage.command('go', 0);
+    const drive = vi.spyOn(HeadDrive.prototype, 'update');
+    const levels = new Set<number>();
+    try {
+      for (let t = 0; t <= 6300; t += 25) {
+        const live = stage.tick(t);
+        if (t === 0) expect(drive).toHaveBeenCalledTimes(4);
+        if (t === 500) {
+          expect(stage.preview.aim.get('motor')?.pan).not.toBe(live.aim.get('motor')?.pan);
+          expect(live.aim.get('motor')).toMatchObject({pan:-12, tilt:15});
+        }
+        levels.add(live.rgb.get('soft')![0]);
+        const expected = encodeDmx(stage.patch, live.rgb, false, live.aim);
+        drive.mockClear();
+        const { packet } = renderer.sample(t, t === 0 ? {action:'go'} : undefined);
+        expect(drive).toHaveBeenCalledTimes(2);
+        if (!expected.every((v, i) => packet[i] === v) || packet.length !== expected.length)
+          throw Error('Stage and detached player differ at ' + t + ' ms.');
+      }
+      expect(levels.has(0)).toBe(true);
+      expect(levels.has(255)).toBe(true);
+    } finally {
+      drive.mockRestore();
+    }
+  });
+
+  it('matches a rotated batten on an interrupted GO with a linked movement fader', () => {
+    const s = rig();
+    const bar = applyPersonality(fixture('moving_head', 'truss', .35, .25, .6,
+      { id:'bar', rotation:90, tilt:12 }), factory.find(p => p.catalog === 'x4-bar-20-89')!, true);
+    s.fixtures = [bar];
+    s.cues.forEach((c, i) => {
+      c.layers[0].movement = i === 0 ? 'pendulum' : i === 1 ? 'canopy' : 'cross';
+    });
+    const source = makeExecutor(1, [s.cues[0]]);
+    const linked = bindSequence(makeExecutor(2, [s.cues[1]]), [source], 1);
+    source.motion = linked.motion = true;
+    s.executors = [source, linked];
+    const engine = new ShowEngine(undefined, 'output');
+    engine.prepare(s.fixtures);
+    expect(engine.render({show:s, time:.25, cue:s.cues[0], mix:1, blackout:false, audio:silence()}).aim)
+      .toBe(engine.outputAim);
+    const players = (['stage', 'output'] as const).map(view => new PlayerCore(s, 'stack', silence, view));
+    const tilts = new Set<number>();
+    for (let ms = 0; ms <= 3000; ms += 25) {
+      const [a, b] = players.map(player => {
+        if ([0, 425, 1000].includes(ms)) player.command('go', ms);
+        if (ms === 250) player.operate(2, 'go');
+        if (ms === 600) player.operate(2, 'level', .53);
+        if (ms === 1400) player.operate(2, 'off');
+        const frame = player.tick(ms);
+        expect(frame.aim.get('bar')?.pan).toBe(0);
+        return encodeDmx(player.patch, frame.rgb, false, frame.aim);
+      });
+      expect(a.every((v, i) => b[i] === v)).toBe(true);
+      tilts.add(a[10] * 256 + a[11]);
+    }
+    expect(tilts.size).toBeGreaterThan(30);
+  });
+
   it('uses physical poses for preview-only house sweeps and keeps the last pose during blackout', () => {
     const s = rig();
     const head = fixture('moving_head', 'truss', 0.5, 0.1, 0.7, {
@@ -204,10 +287,11 @@ describe('standalone show player', () => {
         { at: 1.25, action: 'level', value: 0.75, executor: 'flash' },
         { at: 2, action: 'off', executor: 'flash' },
       ];
-      const players = [s, JSON.parse(JSON.stringify(s))].map((show) => {
+      const players = [s, JSON.parse(JSON.stringify(s))].map((show, i) => {
         const track = new Nightfall(s.bpm);
-        return new PlayerCore(show, mode, (t) => track.analysis(45 + t, 1));
+        return new PlayerCore(show, mode, (t) => track.analysis(45 + t, 1), i ? 'output' : 'stage');
       });
+      expect(() => players[1].preview).toThrow(/stage preview/);
       const calls = (action: string, t: number, value?: number) =>
         players.forEach((p) => p.command(action, t, value));
       const stamps = new Set<string>();

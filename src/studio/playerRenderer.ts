@@ -116,7 +116,7 @@ export class PlayerRenderer {
     return new PlayerRenderer(plan,bins);
   }
   constructor(plan: PlayerPlan, bins: Uint8Array) {
-    this.core = new PlayerCore(plan.show, plan.mode, playerSignal(plan, bins));
+    this.core = new PlayerCore(plan.show, plan.mode, playerSignal(plan, bins), 'output');
   }
 
   sample(t: number, command?: { action: string; value?: number }, external?: ExternalPosition) {
