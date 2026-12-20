@@ -20,6 +20,70 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 47 · Keep operator stops through a rig revision
+
+**Scope.** Started at `fb1aae2`. This is a partial rehearsal of steps 1–7 in Studio, with a generated MVR revision and simulated output. All 21 requirements remain open.
+
+- **Operator intent** (`e66b6ee`, `4878d2d`). Setting spin to zero or choosing Open could remove the instruction and expose a spin or flash on a lower layer. Stop and Open now store explicit overrides. Inherit releases one. The hybrid tube starts at zero and can be adjusted independently. The AI check follows the winning layer on each existing fixture, including muted units and linked playback. Independent review exposed bypasses through changed groups, deletion, layer order and playback levels. In a simulated Cobra mix, lowering a linked fader from 100% to 99% changed channels 6–8 from `0/0/15` to `128/194/15`. A protected draft now rejects this change. Tests also exercise the shutter switch at half level, tube blending, masks and a locked cue.
+- **Equipment review** (`67b316c`, `de04d6f`). The JDC1 Easy 11-channel mode looked compatible despite lacking three programmed controls. Studio now shows the instruction, owner, channel names, addresses and encoded endpoints for shutter, duration, tube and each spin axis. CAD review, manual swaps, patch exports and profile changes check for lost or newly activated outputs, duplicate channels and unverified or clipped rates. Tests include 24 Hz on a replacement limited to 20 Hz. The [operator guide](show-assistant.md#keep-a-stop-or-a-steady-light-through-a-fixture-change) explains the remaining review. In particular, Beam duration and Plates duration control different emitters. A matching byte does not prove a matching pulse.
+- **External drawings** (`f64b95d`). Stripping Studio metadata exposed a 2° zoom floor that rejected the Cobra and MegaPointe charts. Reimports retained 0.6–23° and 1.8–42° respectively and stayed muted. GDTF and OFL tests cover the new 0.5° lower bound, malformed travel and direction. This establishes file behavior only.
+- **Reversible programming** (`c9c7e1a`). The transfer test records an operator flash, rescores with Ice, resolves one three-way position conflict, reloads the saved review and applies Velvet with a new mode. Colors change while the protected field and its source survive. After 1,800 history frames, four paired samples from 52.500 through 52.575 s at 25 ms intervals matched the expected bytes. One undo restored the serialized project. Redo and reopen retained the muted replacement. Stale aim data held the tilt axis without relighting the emitters.
+
+### Studio and local model rehearsal
+
+In Chrome, the two-fixture test at `6717474` used inspector actions on a Cobra over an active sweep and a protected 13 Hz pulse with 36% duration and 72% tube on a COLOR STRIKE M. The base, local and returned X offsets were −50, 0 and +250 mm. Apply stayed unavailable during the conflict. The test chose the returned position, inspected three protected blockers on JDC1 Easy, then staged JDC1 Normal 23. The report fit at 390 and 1440 px. Of 69 exported addresses, these are the exact assertions for the two channel tables.
+
+| Controls in order | Before | Muted revision | Virtual audition |
+| --- | --- | --- | --- |
+| Rate, duration, tube in universe 1 | 046/056/053 = 128/92/184 | 045/044/047 = 0/0/0 | 045/044/047 = 132/92/184 |
+| Pan spin, tilt spin, shutter in universe 1 | 106/107/108 = 0/0/15 | 106/107/108 = 0/0/15 | 106/107/108 = 0/0/15 |
+
+The first local model answer failed validation. The revised prompt ends with the allowed single-command JSON and the actual brief. Qwen2.5-3B-Instruct Q4_K_M then selected Chrome for cold industrial techno and Velvet for a warm acoustic duet, both on the first attempt. The repeat at `de04d6f` made the same choices and produced byte-identical CSVs. Generation on an RTX 5090 took 1.69 and 2.70 s for Chrome and 0.25 s both times for Velvet. This excludes loading, including 210 s converting GGUF weights on the repeat. Neither answer applied itself. Preparing Velvet changed other cues. Applying once moved the fixture by 0.25 m within 1e−7 m, retained operator credits and kept the replacement muted. Full project comparisons passed after undo and redo.
+
+This exercised real local weights through the Studio and Director loopback request, with the outbound model call replaced by in-process Transformers 4.56.1 and PyTorch 2.8.0+cu128. No response was scripted. It only tested selection among eight available styles. External provider transport, independent creative quality and autonomous programming remain unverified.
+
+### Repeat the checks
+
+Use Node 22.23.5, Python 3.13.17, Playwright and Chrome 159.0.8154.58. Set `VITE_WEBGL_TEST_CHROME` to the installed Chrome executable. Keep the evidence directory outside the repository.
+
+```text
+npm run build
+npm test -- --maxWorkers=4
+python -B -m unittest discover -s tests -p test_show_plan.py
+python -B -m unittest discover -s tests -p test_arena_reload.py
+python -B -m unittest discover -s tests -p test_interaction_max.py
+python -B scripts/smoke_cad_accents.py --gguf "<local GGUF>" --evidence "<directory>"
+node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 5266 --strictPort
+```
+
+With that preview running, use a second terminal.
+
+```text
+python -B scripts/smoke_cad_accents.py http://127.0.0.1:5266/ --evidence "<directory>"
+python -B scripts/smoke_programming.py http://127.0.0.1:5266/
+python -B scripts/smoke_mode_impact.py http://127.0.0.1:5266/ --evidence "<directory>"
+npm run lab -- --all --out "<directory>"
+```
+
+At `de04d6f` the build and 5,345 tests across 547 files passed. The three preview checks passed, including the 400-fixture Nightfall review. The incompatible wash was refused, the Rivale 65 → 42 substitution moved fixed gobo byte 24 from U1.035 to U1.024 and released 23 slots. Undo and redo matched both saves. Python regression checks passed for 68 plan cases, four Resolume cases and four Max cases. These are software checks, with no new native editor reloads.
+
+### Touring laboratory follow-up
+
+On two runs the simulated 200,000-pixel wall missed its first 25 ms cycle at 53.99 and 54.20 ms. Verification alone took 39.07 and 39.35 ms. In `f3a5c6b` a separate comparison loop checks all 600,000 bytes with one profile decision per fixture. The test injects a 128-count error in the last byte on frame zero and verifies the fixture ID, error and first mismatch. The build and 5,346 tests across 547 files passed. Three fresh processes running `npm run lab -- --rig wall --strict-timing` each completed 320 frames with zero overruns. Their worst cycles took 20.15, 18.67 and 21.53 ms.
+
+To repeat the comparison, save `npm run lab -- --all --out "<baseline>"` on `de04d6f`, then run `npm run lab -- --all --strict-timing --baseline "<baseline>" --out "<new directory>"` on `f3a5c6b`. The lab compares cue times and output hashes, counts full cycles above 25 ms and reports frame preparation separately.
+
+**Both strict runs failed timing on the 400-fixture rigs.** All five simulations matched baseline cue hashes and times in both runs. The 120-pixel strip, theatre and wall each had zero overruns. The theatre sample exercised no motor travel. For each touring chart the lab ran 7,309 frames. Counts below show the first run and repeat.
+
+| Rig | Full cycles over 25 ms | Frames late before verification | Worst cycle (ms) | Unmapped slots held off |
+| --- | --- | --- | --- | --- |
+| Compact, 93 universes | 41 / 3 | 28 / 2 | 427.68 / 30.84 | 1,272 |
+| Extended, 101 universes | 1 / 1 | 0 / 0 | 25.86 / 25.70 | 2,280 |
+
+The worst compact frame was tick 4914 in cue 23, with 418.34 ms in rendering and 0.47 ms in verification. On repeat that cue peaked at 10.30 ms and the worst frame moved to cue 31. This does not isolate a cause or establish sustained physical playback.
+
+**Next.** Profile rendering, allocation and host scheduling at the slow frames and compare prepared playback under the same 25 ms limit. Review unmapped slots against the fixture manuals. Repeat the transfer with new receivers, changed routing, a reparented truss and the focus, cell, fade and wall edits together. Return an independently edited Spotlight drawing and compare measured emitter behavior. The native project matrix, broader model and human review, independent hosts, gateway captures and venue tests remain open. Physical lasers and pyrotechnics stay disabled.
+
 ## Cycle 46 · Rehearse the revised Nightfall rig
 
 - **Returning designers.** The previous build could delete a 400-fixture autosave with an edited rig and a pinned fade. Both the homepage and explicit Showcase link now keep the earlier project in its own slot. Use **Resume saved show** and **Back to Showcase** to move between editions. In isolated Chrome, both editions retained independent edits, pins, a fixture label and the earlier running order. This cannot recover a save that has already been deleted.
