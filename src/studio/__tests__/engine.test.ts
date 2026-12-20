@@ -29,6 +29,37 @@ function rig(fixtures: Fixture[], layers: Layer[]) {
   return { engine, render, show, cue };
 }
 
+it('quantizes a layer only for its current use, including masked bottoms and changing palette overrides', () => {
+  const left = fixture('spot', 'center', 0.2);
+  const right = fixture('spot', 'center', 0.8);
+  const base = solid('#204080', { mask: [left.id] });
+  const ink = solid('#fc6037', { blend: 'screen', level: .5 });
+  const { cue, render } = rig([left, right], [ink, base]);
+  const read = () => {
+    const { rgb } = render();
+    return [left, right].map(f => [...rgb.get(f.id)!]);
+  };
+  for (const level of [.5, .11, .93, 0]) {
+    ink.level = level;
+    const rgb = [252, 96, 55].map(channel => Math.fround(channel / 255) * level);
+    expect(read()).toEqual([
+      [32, 64, 128].map((v, i) => Math.round(v + (255 - v) * rgb[i])),
+      rgb.map(v => Math.round(255 * v)),
+    ]);
+  }
+  ink.level = 1;
+  ink.blend = 'multiply';
+  expect(read()[1]).toEqual([0, 0, 0]);
+  ink.blend = 'normal';
+  cue.arc = { palette: 'orchid', shape: 'steady', motion: 100, width: 100, level: 100 };
+  const graded = read();
+  expect(graded[0]).not.toEqual(graded[1]);
+  ink.keepColor = true;
+  expect(read()).toEqual([[252, 96, 55], [252, 96, 55]]);
+  ink.keepColor = false;
+  expect(read()).toEqual(graded);
+});
+
 it('matches scalar blending and fader rounding across large tile and gain changes', () => {
   const tile = fixture('matrix', 'center', 0.5, 0.5, 0.5, { ledCount: 10000 });
   const reference = fixture('spot', 'center');

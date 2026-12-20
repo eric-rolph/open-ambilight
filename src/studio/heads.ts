@@ -100,8 +100,8 @@ export function aimAtPoint(f: Fixture, v: Venue, point: Point): { pan: number; t
 
 function zoomLimit(f: Fixture, value: number) {
   if (!f.personality || (!f.personality.catalog && !f.personality.channels.some((c) => c.role === 'zoom' && c.range))) return value;
-  const [a, b] = zoomRange(f.personality);
-  return clamp(value, Math.min(a, b), Math.max(a, b));
+  const range = zoomRange(f.personality);
+  return clamp(value, Math.min(range[0], range[1]), Math.max(range[0], range[1]));
 }
 
 /** A stored focus must actually intersect the target. Do not project an
@@ -239,7 +239,8 @@ export function targetPose(
     keyedZoom = false;
   // An active focus path on a compatible head has first priority. Otherwise
   // explicit motion wins, followed by masked and grouped automatic looks.
-  for (const row of layers) {
+  for (let i = 0; i < layers.length; i++) {
+    const row = layers[i];
     const l = row.layer;
     if (!l.level || !(row.mask ? row.mask.has(f.id) : l.target === 'all' || l.target === f.group)) continue;
     const score = movementPriority(l, !l.focusPath?.active || pathMover(f));
@@ -353,7 +354,8 @@ export function targetPose(
     // Never steer the stage key or sandstone specials out to the crowd.
     // The physical yoke holds the programmed focus, including during fades.
     if (!preview || saved || f.focus === 'Key light' || base.tilt < -40 || f.kind === 'spot') {
-      return keyed ? out : { ...out, zoom: l.zoom ?? f.zoom };
+      if (!keyed) out.zoom = l.zoom ?? f.zoom;
+      return out;
     }
     const fly = aerialPose(
       path,
@@ -401,13 +403,14 @@ export function targetPose(
                   : Math.sin(theta);
     const deflection = stroke * travel * (12 + 30 * l.spread);
     const range = tiltLimit(f);
-    if (battenSign(f))
-      return {
-        ...out,
-        pan: clamp(base.pan + deflection, keyed ? -range : -180, keyed ? range : 180),
-        tilt: base.tilt,
-      };
-    return { ...out, pan: 0, tilt: clamp(base.tilt + deflection, keyed ? -range : -90, keyed ? range : 90) };
+    if (battenSign(f)) {
+      out.pan = clamp(base.pan + deflection, keyed ? -range : -180, keyed ? range : 180);
+      out.tilt = base.tilt;
+    } else {
+      out.pan = 0;
+      out.tilt = clamp(base.tilt + deflection, keyed ? -range : -90, keyed ? range : 90);
+    }
+    return out;
   }
   if (chosen.fan && !l.movement && l.phase === undefined && l.travel === undefined && layers.length === 1) {
     out.pan = clamp(out.pan + (f.x * 2 - 1) * chosen.fan.pan, -180, 180);
@@ -509,7 +512,7 @@ export function targetPose(
     // Remove the stage-wide bank offsets, leaving a local path in metres
     // at the stored height. Scale travel about the point.
     const offset = orbitPoint(f, v, point, anchor, (x - center) * 2.3, (depth - back) * 2.3, travel);
-    return { ...out, ...offset };
+    return Object.assign(out, offset);
   }
   // Preserve a non-zero depth offset through the pivot. This avoids the
   // pan singularity of a beam passing directly through vertical.
@@ -649,7 +652,7 @@ export class HeadDrive {
   private priorTilt = 0;
   constructor(private position: Aim) {}
 
-  update(goal: Aim, now: number | undefined, zoom?: ZoomSample, travel?: LensTravel) {
+  update(goal: Aim, now: number | undefined, zoom?: ZoomSample, travel?: LensTravel, ownGoal = false) {
     const prior = this.clock;
     const previousZoom = this.priorZoom;
     this.priorZoom = zoom;
@@ -684,7 +687,9 @@ export class HeadDrive {
     // Preserve the exact substep sequence, including the fractional last step.
     let { pan, tilt } = old;
     let { panRate, tiltRate } = this;
-    const next = { ...goal };
+    // A detached renderer can transfer a fresh goal after its last read.
+    // Retained frames, recall poses and the preview drive never share it.
+    const next = ownGoal && old !== goal ? goal : { ...goal };
     if (oldZoom !== undefined && targetZoom !== undefined) {
       const response = 1 - Math.exp(-dt * 11);
       const error = targetZoom - oldZoom;

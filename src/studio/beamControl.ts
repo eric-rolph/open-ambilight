@@ -53,7 +53,8 @@ const unit = (n: number) => Math.max(0, Math.min(1, n));
 /** Returns a full native word when the map owns a fine channel. */
 export function beamByte(map: BeamMap, value: number) {
   if (map.stops) return map.stops[Math.round(unit(value) * (map.stops.length - 1))];
-  const [lo, hi, from, to] = map.range!;
+  const r = map.range!;
+  const lo = r[0], hi = r[1], from = r[2], to = r[3];
   return Math.round(lo + (hi - lo) * unit((value - from) / (to - from)));
 }
 
@@ -62,7 +63,8 @@ export function beamLevel(map: BeamMap, value: number) {
     const index = map.stops.indexOf(value);
     return index === -1 ? undefined : index / (map.stops.length - 1);
   }
-  const [lo, hi, from, to] = map.range!;
+  const r = map.range!;
+  const lo = r[0], hi = r[1], from = r[2], to = r[3];
   if (value < lo || value > hi) return;
   return from + ((to - from) * (value - lo)) / (hi - lo);
 }
@@ -75,7 +77,9 @@ export function beamDefault(mode: Personality, map: BeamMap) {
 
 /** A blend begins/ends at the actual chosen stationary stop when there is no cue value. */
 export function beamDefaults(mode: Personality, aim: Aim) {
-  for (const map of beamControls(mode)) {
+  const controls = beamControls(mode);
+  for (let i = 0; i < controls.length; i++) {
+    const map = controls[i];
     if (aim[map.key] === undefined && mode.channels[map.slot].value)
       aim[map.key] = beamDefault(mode, map);
   }
@@ -83,7 +87,9 @@ export function beamDefaults(mode: Personality, aim: Aim) {
 
 /** Match the attainable aperture and discrete stops after all bus and cue fades. */
 export function fitBeam(mode: Personality, aim: Aim) {
-  for (const map of beamControls(mode)) {
+  const controls = beamControls(mode);
+  for (let i = 0; i < controls.length; i++) {
+    const map = controls[i];
     const n = aim[map.key];
     if (n !== undefined) aim[map.key] = beamLevel(map, beamByte(map, n));
   }

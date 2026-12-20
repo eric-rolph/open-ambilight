@@ -191,6 +191,42 @@ describe('standalone show player', () => {
     }
   });
 
+  it('retains independent motor frames through a timed cut, a blackout and a seek', () => {
+    const s = rig();
+    const motor = applyPersonality(fixture('moving_head', 'truss', .28, .15, .6, { id:'motor' }),
+      factory.find(p => p.catalog === 'rivale-65')!, true);
+    motor.zoomRate = 8;
+    s.fixtures = [motor];
+    s.cues.forEach((cue, i) => {
+      Object.assign(cue.layers[0], {
+        movement: i === 1 ? 'flyout' : 'circle', zoom: i === 1 ? 28 : 9,
+        iris: .9 - i * .12, frost: .03 * i, gobo: 'open',
+      });
+    });
+    const source = structuredClone(s);
+    const stage = new PlayerCore(s, 'timeline', silence);
+    const output = new PlayerCore(s, 'timeline', silence, 'output');
+    const prior = [];
+    for (const ms of [0, 25, 50, 3980, 4000, 4025, 4200, 4400, 4425, 4450, 4475, 4500]) {
+      for (const p of [stage, output]) {
+        if (!ms) p.command('go', ms);
+        if (ms === 4200) p.command('blackout', ms);
+        if (ms === 4400) p.command('restore', ms);
+        if (ms === 4450) p.command('seek', ms, 9);
+      }
+      const expected = stage.tick(ms);
+      const frame = output.tick(ms);
+      expect(frame.aim).toEqual(expected.aim);
+      expect(frame.rgb).toEqual(expected.rgb);
+      const held = frame.aim.get('motor')!;
+      expect(held).toBeDefined();
+      prior.push({ held, copy:structuredClone(held) });
+    }
+    for (const { held, copy } of prior) expect(held).toStrictEqual(copy);
+    expect(new Set(prior.map(r => r.held.zoom)).size).toBeGreaterThan(2);
+    expect(s).toEqual(source);
+  });
+
   it('matches a rotated batten on an interrupted GO with a linked movement fader', () => {
     const s = rig();
     const bar = applyPersonality(fixture('moving_head', 'truss', .35, .25, .6,

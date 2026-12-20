@@ -114,6 +114,9 @@ export function motionTable(
     };
   }
   const [anchor, saturation, value] = rgbToHsv(...colors[0]);
+  const fanTint = effect === 'fan' ? 0.16 * Math.sin(turns === undefined ? 1.6 * t : tau * turns) : 0;
+  const lead = effect === 'mirror' ? wave(turns === undefined ? 0.32 * t : 2 * turns) : 0;
+  const envelopeLeft = effect === 'mirror' ? wave(turns ?? 0.16 * t) : 0;
   for (let i = 0; i < samples; i++) {
     const u = i / (samples - 1);
     let pigment = 0,
@@ -149,7 +152,7 @@ export function motionTable(
       case 'fan': {
         const side = Math.abs(2 * u - 1);
         const bars = wave(side * (2.65 + 1.4 * spread - 1.22 * rise) - rise * 0.34);
-        pigment = clamp(0.09 + side * 0.82 + 0.16 * Math.sin(turns === undefined ? 1.6 * t : tau * turns));
+        pigment = clamp(0.09 + side * 0.82 + fanTint);
         light = 0.1 + 0.77 * bars ** 2 + 0.13 * rise;
         break;
       }
@@ -162,11 +165,10 @@ export function motionTable(
         break;
       }
       case 'mirror': {
-        const lead = wave(turns === undefined ? 0.32 * t : 2 * turns);
         const left = u < 0.5;
         const distance = Math.abs(2 * u - 1);
         const call = left ? lead : 1 - lead;
-        const envelope = left ? wave(turns ?? 0.16 * t) : 1 - wave(turns ?? 0.16 * t);
+        const envelope = left ? envelopeLeft : 1 - envelopeLeft;
         const echo = bell(distance - call, 0.12 + spread * 0.23);
         pigment = left ? 0.38 * distance : 1 - 0.38 * distance;
         light = 0.05 + (0.32 + 0.63 * envelope) * echo;

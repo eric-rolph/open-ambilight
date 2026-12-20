@@ -143,7 +143,9 @@ export class PlayerRenderer {
     for (const a of frame.aim.values())
       if (
         (a.framing !== undefined && !validFraming(a.framing)) ||
-        ![a.pan, a.tilt, a.zoom ?? 0, a.focusDistance ?? 0, a.iris ?? 1, a.frost ?? 0].every(Number.isFinite)
+        !Number.isFinite(a.pan) || !Number.isFinite(a.tilt) ||
+        !Number.isFinite(a.zoom ?? 0) || !Number.isFinite(a.focusDistance ?? 0) ||
+        !Number.isFinite(a.iris ?? 1) || !Number.isFinite(a.frost ?? 0)
       )
         throw Error('Non-finite motor target. Playback stopped.');
     // During blackout PlayerCore freezes motion, retaining the last rendered targets.

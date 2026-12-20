@@ -40,6 +40,7 @@ type RenderLayer = Motion & {
   mask?: Set<string>;
   lut: Float32Array;
   overBlack: Uint8Array;
+  blackReady?: boolean;
   additiveExact?: boolean;
   amount: number;
   local: boolean;
@@ -148,6 +149,17 @@ function table(
   if (motion) return { layer: l, lut, overBlack, amount, local: false, ...motion, turns };
   const speed = t * l.speed;
   const local = localEffect(l.effect);
+  if (l.effect === 'solid') {
+    // Palette overrides can still replace this constant field with a gradient.
+    // Keep the same Float32 rounding before any subsequent blend.
+    const [r, g, b] = hexToRgb(l.colors[0]);
+    for (let j = 0; j < lut.length; j += 3) {
+      lut[j] = r;
+      lut[j + 1] = g;
+      lut[j + 2] = b;
+    }
+    return { layer: l, lut, overBlack, amount, local, field: 'stage', turns };
+  }
   const c = l.colors.map(hexToRgb);
   const concert = (l.effect === 'concert' ? engine : undefined)?.render(
     samples,
@@ -208,9 +220,6 @@ function table(
       case 'blinders':
         light = (0.5 + 0.5 * Math.cos((angle ?? speed * 2.2) - Math.abs(u - 0.5) * l.spread * 4)) ** 3;
         v = 0.65 * light;
-        break;
-      case 'solid':
-        v = 0;
         break;
       case 'pulse':
         light = 0.5 + 0.5 * Math.cos((angle ?? speed * 4) + u * tau * l.spread);
@@ -391,12 +400,17 @@ function arcPose(
   const aim = targetPose(f, show.venue, rank, cue, look.rows, time, audio, preview);
   if (cue.arc && f.optic !== 'hybrid' && f.enabled) {
     const { width, motion } = cue.arc;
-    if (width < 100 && look.rows.some((r) => r.layer.level && applies(r, f))) {
-      const range = f.personality ? zoomRange(f.personality) : undefined;
-      const min = range ? Math.min(range[0], range[1]) : 2;
-      const max = range ? Math.max(range[0], range[1]) : 60;
-      const zoom = clamp(aim.zoom ?? lens(f), min, max);
-      aim.zoom = min + (zoom - min) * (width / 100);
+    if (width < 100) {
+      for (let i = 0; i < look.rows.length; i++) {
+        const row = look.rows[i];
+        if (!row.layer.level || !applies(row, f)) continue;
+        const range = f.personality ? zoomRange(f.personality) : undefined;
+        const min = range ? Math.min(range[0], range[1]) : 2;
+        const max = range ? Math.max(range[0], range[1]) : 60;
+        const zoom = clamp(aim.zoom ?? lens(f), min, max);
+        aim.zoom = min + (zoom - min) * (width / 100);
+        break;
+      }
     }
     if (motion < 100 && f.personality && !f.optic) {
       const pan = (f.personality.panRange ?? 360) / 2,
@@ -473,9 +487,23 @@ function projection(...args: Parameters<typeof project>): Projection {
   return { ...full, runs: repeatedSamples(full) };
 }
 
+// Most rows only blend into an existing image. Only a bottom layer or a
+// large additive run needs bytes. The flag belongs to this read, never to
+// the reusable table, which may represent a different cue age next tick.
+function overBlack(row: RenderLayer) {
+  const pixels = row.overBlack;
+  if (!row.blackReady) {
+    if (row.layer.blend === 'multiply') pixels.fill(0);
+    else for (let j = 0; j < pixels.length; j++)
+      pixels[j] = Math.min(255, Math.round(255 * (row.lut[j] * row.amount)));
+    row.blackReady = true;
+  }
+  return pixels;
+}
+
 function copyLayer(out: Uint8Array, row: RenderLayer, maps: Projection) {
   const indices = row.local ? maps.local : maps[row.field];
-  const pixels = row.overBlack;
+  const pixels = overBlack(row);
   for (let i = 0, j = 0; i < indices.length; i++, j += 3) {
     const at = indices[i];
     out[j] = pixels[at];
@@ -505,7 +533,7 @@ function compositeLayer(out: Uint8Array, row: RenderLayer, maps: Projection) {
       }
     }
     if (row.additiveExact) {
-      const add = row.overBlack;
+      const add = overBlack(row);
       for (let i = 0, j = 0; i < indices.length; i++, j += 3) {
         const at = indices[i];
         out[j] = Math.min(255, out[j] + add[at]);
@@ -817,12 +845,6 @@ export class ShowEngine {
         const row = table(source, audio, p.time, age, entry, bpm, pace, all.length === 1);
         if (source.focusPath?.active) row.pathAim = focusPathFrame(source.focusPath, age);
         if (mapped) finishPalette(row, arc!.palette === 'rainbow', p.time, singleStrip);
-        // Every blend except Multiply has the same result over a black
-        // background. Quantize it once per sample instead of once per LED.
-        if (l.blend === 'multiply') row.overBlack.fill(0);
-        else
-          for (let j = 0; j < row.overBlack.length; j++)
-            row.overBlack[j] = Math.min(255, Math.round(255 * (row.lut[j] * row.amount)));
         if (l.mask) {
           if (!this.masks.has(l.mask)) this.masks.set(l.mask, new Set(l.mask));
           row.mask = this.masks.get(l.mask);
@@ -1029,25 +1051,27 @@ export class ShowEngine {
         (overlay && layers.rows.some((row) => row.layer.liveOverlay && applies(row, f))) ||
         (prevOverlay && prev.rows.some((row) => row.layer.liveOverlay && applies(row, f)))
       );
-      const pose = (preview: boolean) => {
-        if (!rank) return;
-        const aim = arcPose(f, show, rank, cue, layers, time, p.audio, preview);
+      let preview: Aim | undefined, physical: Aim | undefined;
+      // Skip the visual pass on detached output. Keep the two passes distinct
+      // when an operator, recall buffer or stage can observe either pose.
+      if (rank) for (let pass = singlePose ? 1 : 0; pass < 2; pass++) {
+        const visual = pass === 0;
+        const aim = arcPose(f, show, rank, cue, layers, time, p.audio, visual);
         if (landAt > time && timing?.row?.position) {
-          const target = arcPose(f, show, rank, cue, landing, landAt, p.audio, preview);
+          const target = arcPose(f, show, rank, cue, landing, landAt, p.audio, visual);
           aim.pan = target.pan;
           aim.tilt = target.tilt;
         }
         const from = held
-          ? preview
+          ? visual
             ? held.preview
             : held.physical
-          : prev && previous && arcPose(f, show, rank, previous, prev, time, p.audio, preview);
-        if (!from) return aim;
-        if (marks && !held && !overridden) marks.depart(ordinal, from, preview);
-        return blendPose(f, from, aim, timing?.position ?? mix, timing?.beam, timing?.detail);
-      };
-      let preview = singlePose ? undefined : pose(true);
-      let physical = pose(false);
+          : prev && previous && arcPose(f, show, rank, previous, prev, time, p.audio, visual);
+        if (from && marks && !held && !overridden) marks.depart(ordinal, from, visual);
+        const pose = from ? blendPose(f, from, aim, timing?.position ?? mix, timing?.beam, timing?.detail) : aim;
+        if (visual) preview = pose;
+        else physical = pose;
+      }
       if (singlePose) preview = physical;
       let motionOverride = false;
       const { maps } = this.spatial.get(f.id)!;
@@ -1269,7 +1293,7 @@ export class ShowEngine {
           probe.goal = samplePose(goal);
           probe.pickup = !!pickup;
         }
-        const motors = this.outputDrives.get(f.id)!.update(goal, p.motionTime, zoom, lensTravel);
+        const motors = this.outputDrives.get(f.id)!.update(goal, p.motionTime, zoom, lensTravel, singlePose);
         this.outputAim.set(f.id, motors);
         if (stage) {
           const visual = this.drives.get(f.id)!.update(
@@ -1324,7 +1348,7 @@ export class ShowEngine {
         return true;
       }
       if (image && !crop) {
-        image.set(f, bottom.overBlack, bottom.local ? maps.local : maps[bottom.field], balance, tracked);
+        image.set(f, overBlack(bottom), bottom.local ? maps.local : maps[bottom.field], balance, tracked);
         return true;
       }
       copyLayer(out, bottom, projected);
