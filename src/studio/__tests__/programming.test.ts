@@ -10,8 +10,59 @@ import { setKept, fieldKept, fieldSource, templateSources, recordEdits } from '.
 import { planContext } from '../showPlan';
 import { compileProduction } from '../productionScore';
 import { exportBundle, parseBundle } from '../bundleData';
-import { assertProgramKept, rebuildProgram, layerPreserves } from '../programming';
+import { assertProgramKept, rebuildProgram, layerPreserves, cuePreserves, protectedDesign, reviewProgram } from '../programming';
 import { visibleColors } from '../arcColor';
+
+it('carries uncredited stage settings through two drafts until an operator releases them', () => {
+  const cue = createShow().cues[0];
+  cue.layers = [cue.layers[0]];
+  const layer = cue.layers[0];
+  delete cue.program;
+  delete layer.program;
+  const draft = structuredClone(cue);
+  const stage = {twilight:0, wallMix:{imag:0}, projection:{enabled:false}, kinetic:{pod:{liftY:-0.25, pitch:0, roll:0}}};
+  const optics = {strobe:{mode:'open' as const,rate:0}, panSpin:0, tiltSpin:-0.25};
+  Object.assign(draft, {twilight:1,wallMix:{imag:1},projection:{enabled:true}});
+  Object.assign(draft.layers[0], {panSpin:0.5,tiltSpin:0.5,strobe:{mode:'pulse',rate:4}});
+  Object.assign(layer, optics);
+  expect(protectedDesign(cue)).toBe(true);
+  Object.assign(cue, stage);
+  const [once] = rebuildProgram([cue], [draft]);
+  const [again] = rebuildProgram([once], [draft], 'assistant');
+  expect(again).toMatchObject(stage);
+  expect(again.layers[0]).toMatchObject(optics);
+  expect(fieldSource(again,'projection')).toBeUndefined();
+  expect(reviewProgram([cue],[again],120,120).ok).toBe(true);
+  expect(reviewProgram([cue],[draft],120,120).ok).toBe(false);
+  setKept(again,'projection',false);
+  setKept(again.layers[0],'panSpin',false);
+  const [released] = rebuildProgram([again],[draft]);
+  expect(released.projection).toEqual({enabled:true});
+  expect(released.layers[0]).toMatchObject({...optics,panSpin:0.5});
+  expect(released.wallMix).toEqual({imag:0});
+  expect(cuePreserves(released).has('projection')).toBe(false);
+  expect(cue.projection).toEqual({enabled:false});
+});
+
+it('leaves generated stage controls open to change while respecting deliberate removals', () => {
+  const show = createShow();
+  templateSources(show);
+  const cue = show.cues[0], layer = cue.layers[0];
+  cue.twilight = 0;
+  layer.panSpin = 0;
+  expect(cuePreserves(cue).has('twilight')).toBe(false);
+  expect(layerPreserves(layer).has('panSpin')).toBe(false);
+  const draft = structuredClone(cue);
+  draft.projection = {enabled:true};
+  draft.layers[0].strobe = {mode:'pulse',rate:3};
+  setKept(cue,'projection',true);
+  setKept(layer,'strobe',true);
+  const [next] = rebuildProgram([cue],[draft]);
+  expect(next.projection).toBeUndefined();
+  expect(next.layers[0].strobe).toBeUndefined();
+  expect(fieldKept(next,'projection')).toBe(true);
+  expect(fieldKept(next.layers[0],'strobe')).toBe(true);
+});
 
 it.each(['Lead', 'Gather'])('keeps the protected %s on a shared target when regrading the palette', role => {
   const cue = createShow().cues[0];

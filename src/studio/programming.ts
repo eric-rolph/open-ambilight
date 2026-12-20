@@ -12,6 +12,12 @@ import { pathMover } from './focusPath';
 import { isLamp, movementPriority, pathFor } from './heads';
 import { pixelInput, pixelKind, pixelOn } from './pixelLook';
 
+// Earlier show files can contain explicit zeroes and disabled states without
+// a field author. Keep them until released. Factory shows have templateSources.
+const optionalLayerControls = ['focusPath','strobe','panSpin','tiltSpin'] as const;
+const optionalCueControls = ['marks','trigger','balance','videoCall','pixels','pixelTracks',
+  'kinetic','twilight','wallMix','projection'] as const;
+
 export function layerPreserves(l: Layer) {
   const keys = new Set<string>(layerKeys.filter(k => fieldKept(l,k)));
   if (l.keepColor && !l.program?.released?.includes('colors')) { keys.add('colors'); keys.add('keepColor'); }
@@ -20,7 +26,8 @@ export function layerPreserves(l: Layer) {
     for (const key of Object.keys(l.links) as LibraryKind[])
       for (const slot of linkedFields[key] ?? []) keys.add(slot);
   }
-  if (l.focusPath && !fieldSource(l,'focusPath') && !l.program?.released?.includes('focusPath')) keys.add('focusPath');
+  for (const k of optionalLayerControls)
+    if (l[k] !== undefined && !fieldSource(l,k) && !l.program?.released?.includes(k)) keys.add(k);
   if (l.liveOverlay) for (const k of layerKeys) keys.add(k);
   return keys;
 }
@@ -30,7 +37,7 @@ export function cuePreserves(c: Cue) {
   // Older projects have no edit history. Honor explicit controls without
   // assuming that a generated effect, mask or default fade is a human trim.
   if (Object.keys(c.focus).length && !fieldSource(c,'focus') && !c.program?.released?.includes('focus')) keys.add('focus');
-  for (const k of ['marks','trigger','balance','videoCall','pixels','pixelTracks'] as const)
+  for (const k of optionalCueControls)
     if (c[k] !== undefined && !fieldSource(c,k) && !c.program?.released?.includes(k)) keys.add(k);
   // A regenerated score does not recreate the existing programmer pools or
   // external cue addresses. Keep adopted links until explicitly released,
@@ -129,9 +136,10 @@ export function rebuildLayers(cue: Cue, generated: Layer[], author: Author, reso
 
 class LayerLimit extends Error {}
 export function protectedDesign(c: Cue) {
-  if (!c.program && !c.arc?.locked && !Object.keys(c.focus).length && !c.marks && !c.trigger &&
-      !c.balance && !c.videoCall && !c.pixels && !c.pixelTracks && !c.recipes && !c.callNumber &&
-      !c.layers.some(l => l.program || l.links || l.focusPath || l.liveOverlay || l.keepColor)) return false;
+  if (!c.program && !c.arc?.locked && !Object.keys(c.focus).length && !c.recipes && !c.callNumber &&
+      !optionalCueControls.some(k => c[k] !== undefined) &&
+      !c.layers.some(l => l.program || l.links || l.liveOverlay || l.keepColor ||
+        optionalLayerControls.some(k => l[k] !== undefined))) return false;
   return !!c.arc?.locked || !!cuePreserves(c).size || c.layers.some(l => layerPreserves(l).size > 0);
 }
 export function programPreviewReason(cues: readonly Cue[]) {
