@@ -7,13 +7,14 @@ import { touringChart, type Chart } from './touring';
 // Fixture-local coordinates and expectations, independent of the patch
 // compiler, encoder and console decoder. These are software chart checks.
 type Role = 'panSpin' | 'tiltSpin' | 'strobe' | 'strobeDuration' | 'beamDimmer';
-type Probe = { address: number; channel: Channel; role: Role; open?: Chart['open'] };
+type Probe = { address: number; channel: Channel; role: Role; open?: Chart['open']; fallback?: Fixture['strobe'] };
 export function accentProbes(f: Fixture) {
   const probes: Probe[] = [];
   f.personality?.channels.forEach((channel, i) => {
     const role = channel.role;
     if (role === 'panSpin' || role === 'tiltSpin' || role === 'strobe' || role === 'strobeDuration' || role === 'beamDimmer')
-      probes.push({ role, channel, address: f.dmxChannel + i, open: role === 'strobe' ? touringChart(f.personality!)?.open : undefined });
+      probes.push({ role, channel, address: f.dmxChannel + i, fallback: f.strobe,
+        open: role === 'strobe' ? touringChart(f.personality!)?.open : undefined });
   });
   // A missing shutter also suppresses duration. Diagnose the shutter first,
   // regardless of where the two slots sit on the personality.
@@ -32,13 +33,13 @@ export type AccentError = {
   reason: string;
 };
 
-const labels: Record<Role,string> = {
+export const accentLabels: Record<Role,string> = {
   panSpin:'Pan spin', tiltSpin:'Tilt spin', strobe:'Shutter rate', strobeDuration:'Duration', beamDimmer:'Hybrid tube',
 };
 
 export function accentProblem(universe: number, error: AccentError) {
   const position = 'U' + universe + '.' + String(error.address).padStart(3, '0');
-  const context = (error.blackout ? 'Blackout · ' : '') + labels[error.role] + ' · ' + position;
+  const context = (error.blackout ? 'Blackout · ' : '') + accentLabels[error.role] + ' · ' + position;
   const units = error.role === 'strobe' ? ' Hz' : '';
   const display = (n: number | null) => n === null ? 'inactive' : String(+n.toFixed(5)) + units;
   const at = context + ' · ' + error.tick * cycleMs + ' ms · ' + error.reason;
@@ -68,12 +69,15 @@ export function checkAccents(
   const flashing = powered && spec && spec.mode !== 'open' && spec.rate > 0;
   let first = previous;
   let skipReadback = false;
-  for (const { role, channel, address, open } of probes) {
+  for (const { role, channel, address, open, fallback } of probes) {
     const encoded = slots[address - 1];
     let expected: number | null = 0, value: number | undefined, received: number | undefined;
     let issue = '';
     if (role === 'strobe') {
-      received = read?.strobe?.mode === 'open' ? undefined : read?.strobe?.rate;
+      // On a lit fixture an absent Open can expose a local flash to the
+      // renderer. Don't substitute a matching default for an absent rate.
+      const effective = read?.strobe ?? (powered && !flashing ? fallback : undefined);
+      received = effective && effective.mode !== 'open' && effective.rate !== 0 ? effective.rate : undefined;
       if (flashing) {
         const range = channel.range;
         if (!range) {

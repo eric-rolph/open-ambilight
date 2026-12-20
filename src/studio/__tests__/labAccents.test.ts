@@ -84,6 +84,26 @@ it('detects a stale motor at Stop on valid packets', () => {
   } finally { mock.mockRestore(); }
 });
 
+it('detects a receiver losing Open and exposing the saved fixture flash', () => {
+  const input = study('ayrton-cobra-39');
+  input.plan.show.fixtures[0].strobe = {mode:'random', rate:12};
+  expect(lab(input).result.mismatches).toEqual([]);
+  const paint = receiver.paintConsole;
+  const mock = vi.spyOn(receiver, 'paintConsole').mockImplementation((...args) => {
+    const frame = paint(...args);
+    const lamp = frame.aim.get('lamp')!;
+    if (lamp.strobe?.mode === 'open') delete lamp.strobe;
+    return frame;
+  });
+  try {
+    const r = lab(input);
+    expect(r.result.accents).toMatchObject({byteErrors:0, receiverErrors:40});
+    expect(r.result.mismatches[0].accent).toMatchObject({
+      role:'strobe',tick:40,expected:15,encoded:15,expectedValue:null,received:12,
+    });
+  } finally { mock.mockRestore(); }
+});
+
 it('does not let zero RGB hide a hot tube during emergency blackout', () => {
   const encode = transport.encodeDmx;
   const mock = vi.spyOn(transport, 'encodeDmx').mockImplementation((...args) => {

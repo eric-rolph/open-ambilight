@@ -161,7 +161,8 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
             .map(
               (
                 f,
-              ) => `<details open><summary>${faultLabels[f.fault.kind]} · ${esc(f.target)} · ${!f.triggered ? 'No motion' : !f.affected ? 'No observed change' : f.affected + ' of ' + f.exposed + ' affected'}</summary>${f.triggered ? `<p>Injected at ${ms(f.fault.start * 25)} for ${f.fault.duration * 25} ms · ${f.failureFrames} changed frames · Rejoin ${ms(f.rejoinedMs)} · Output difference up to ${pct(f.worstLevel)}</p>` : ''}
+              ) => `<details open><summary>${faultLabels[f.fault.kind]} · ${esc(f.target)} · ${!f.triggered ? 'No motion' : !f.affected ? 'No observed change' : f.affected + ' of ' + f.exposed + ' affected'}</summary>${f.triggered ? `<p>Injected at ${ms(f.fault.start * 25)} for ${f.fault.duration * 25} ms · ${f.failureFrames} changed frames · Rejoin ${ms(f.rejoinedMs)} · RGB level difference up to ${pct(f.worstLevel)}</p>` : ''}
+ ${f.accents.length ? '<p>Changed control samples · ' + f.accents.map(a => esc(a.control) + ' × ' + num(a.samples)).join(' · ') + '</p>' : ''}
  ${
    f.impacts.length
      ? table(
@@ -178,8 +179,9 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
  }${
    f.examples.length
      ? table(
-         ['Fixture', 'First difference', 'RGB error', 'Aim error'],
-         f.examples.map((e) => [e.fixture, ms(e.firstMs), e.peakColorError, e.aimError.toFixed(2) + '°']),
+         ['Fixture', 'First difference', 'RGB error', 'Aim error', ...(f.accents.length ? ['Controls'] : [])],
+         f.examples.map((e) => [e.fixture, ms(e.firstMs), e.peakColorError, e.aimError.toFixed(2) + '°',
+           ...(f.accents.length ? [e.accents.join(', ') || '—'] : [])]),
        )
      : ''
  }</details>`,

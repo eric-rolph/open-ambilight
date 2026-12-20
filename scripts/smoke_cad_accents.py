@@ -350,6 +350,25 @@ def run(page, base, evidence, local_model=False):
     assert not errors, errors
     print('PASS restored rate cleared the conflict and changed the first cue fingerprint', clean)
 
+    # Force only the tube low on the test receiver for eight frames.
+    q('#rl-kind').select_option('channel')
+    q('#rl-slot').fill('47')
+    q('#rl-byte').fill('0')
+    q('#rl-at').fill('100')
+    q('#rl-length').fill('200')
+    q('#rl-go').click()
+    expect(q('#rl-main')).to_contain_text('Hybrid tube × 8', timeout=60000)
+    expect(q('#rl-main')).to_contain_text('RGB level difference up to 0.0%')
+    capture('tube-fault')
+    result = json.loads(export('#rl-save'))
+    assert not result['flags'] and not result['result']['mismatches']
+    assert [c['hash'] for c in restored['cues']] == [c['hash'] for c in result['cues']]
+    fault, = result['failures']
+    assert fault['affected'] == 1 and fault['rejoinedMs'] == 300
+    assert fault['accents'] == [{'control': 'Hybrid tube', 'samples': 8}]
+    assert not errors, errors
+    print('PASS isolated U1.047 tube fault detected without RGB changes or damage to playback')
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

@@ -4,6 +4,8 @@ import type { Frame } from './engine';
 import { paintConsole } from './consoleInput';
 import { receiveRig } from './virtualRig';
 import { rateAxes } from './fixtureRates';
+import { accentLabels } from './rigAccents';
+import type { Aim } from './heads';
 
 export const faultLabels = {
   hold: 'Hold last universe',
@@ -86,6 +88,17 @@ export const levelOf = (rgb: Uint8Array) => {
   return sum / (85 * rgb.length);
 };
 
+// Compare decoded controls, not raw DMX deltas. A shutter change can also
+// release duration, and aliases on the same chart can decode identically.
+function changedAccents(a: Aim, b: Aim, changed: string[]) {
+  if (a.panSpin !== b.panSpin) changed.push(accentLabels.panSpin);
+  if (a.tiltSpin !== b.tiltSpin) changed.push(accentLabels.tiltSpin);
+  if (a.strobe?.mode !== b.strobe?.mode || a.strobe?.rate !== b.strobe?.rate)
+    changed.push(accentLabels.strobe);
+  if (a.strobe?.duty !== b.strobe?.duty) changed.push(accentLabels.strobeDuration);
+  if (a.strobeTube !== b.strobeTube) changed.push(accentLabels.beamDimmer);
+}
+
 // Failure is injected into a separate receiver for exactly the affected rows.
 // No corrupt frame is returned to the player or exposed to an output transport.
 export function faultProbe(show: Show, patch: Patch, spec: LabFault, total: number) {
@@ -102,9 +115,11 @@ export function faultProbe(show: Show, patch: Patch, spec: LabFault, total: numb
   let pending = f.kind === 'stuck' && !!f.onMotion;
   const history = new Map<number, Uint8Array>();
   const errors: { tick: number; count: number; delta: number }[] = [];
+  const accentSamples = new Map<string, number>();
+  const accents: string[] = [];
   const affected = new Map<
     string,
-    { fixture: string; firstMs: number; peakColorError: number; aimError: number }
+    { fixture: string; firstMs: number; peakColorError: number; aimError: number; accents: string[] }
   >();
   let failureFrames = 0,
     changedSlots = 0,
@@ -168,8 +183,12 @@ export function faultProbe(show: Show, patch: Patch, spec: LabFault, total: numb
         for (let j = 0; j < a.length; j++) rgb = Math.max(rgb, Math.abs(a[j] - b[j]));
         const angle =
           fault && f.kind === 'lost' ? 0 : Math.max(Math.abs(p.pan - q.pan), Math.abs(p.tilt - q.tilt));
-        const extra =
-          (!fault || (f.kind !== 'lost' && f.kind !== 'offline')) &&
+        const connected = !fault || (f.kind !== 'lost' && f.kind !== 'offline');
+        // No reliable control readback is available for an offline or
+        // undecodable unit. Keep counting raw bytes and undecoded frames.
+        accents.length = 0;
+        if (connected && !unresolved.has(id)) changedAccents(p, q, accents);
+        const extra = connected &&
           (p.zoom !== q.zoom ||
             p.frost !== q.frost ||
             p.iris !== q.iris ||
@@ -181,7 +200,7 @@ export function faultProbe(show: Show, patch: Patch, spec: LabFault, total: numb
             p.secondGobo !== q.secondGobo ||
             JSON.stringify(p.native) !== JSON.stringify(q.native) ||
             JSON.stringify(p.framing) !== JSON.stringify(q.framing));
-        if (!rgb && !angle && !extra && !unresolved.has(id)) continue;
+        if (!rgb && !angle && !extra && !accents.length && !unresolved.has(id)) continue;
         count++;
         if (unresolved.has(id)) undecoded++;
         delta += levelOf(b) - levelOf(a);
@@ -190,7 +209,12 @@ export function faultProbe(show: Show, patch: Patch, spec: LabFault, total: numb
           firstMs: tick * 25,
           peakColorError: 0,
           aimError: 0,
+          accents: [],
         };
+        for (const control of accents) {
+          accentSamples.set(control, (accentSamples.get(control) ?? 0) + 1);
+          if (!prior.accents.includes(control)) prior.accents.push(control);
+        }
         prior.peakColorError = Math.max(prior.peakColorError, rgb);
         prior.aimError = Math.max(prior.aimError, angle);
         affected.set(id, prior);
@@ -222,6 +246,7 @@ export function faultProbe(show: Show, patch: Patch, spec: LabFault, total: numb
         rejoinedMs: recovered < 0 ? null : recovered * 25,
         failureFrames,
         changedSlots,
+        accents: Array.from(accentSamples, ([control, samples]) => ({ control, samples })),
         undecoded,
         worstLevel,
         examples: [...affected.values()].slice(0, 20),
