@@ -200,6 +200,10 @@ function customMode(
           ...(global.strobeDuration !== undefined ? { duty: Math.max(0.04, Math.min(0.95, read(global.strobeDuration) / 255)) } : {}),
         };
       } else return 'Unrecognized shutter state';
+    } else if (fixture.strobe) {
+      // An unassigned shutter in the stage preview inherits the fixture's
+      // saved flash. A received Open must override that local programming.
+      aim.strobe = { mode: 'open', rate: 0 };
     }
   }
   if (global.beamDimmer !== undefined) {
@@ -321,6 +325,12 @@ export function paintConsole(
     aim.framing = f.framing;
     aim.focusDistance = f.focusDistance;
     aim.gobo = f.gobo;
+    // These overrides belong to the current packet. The decoder only writes
+    // active values, and short or expired packets can skip decoding entirely.
+    if (aim.strobe !== undefined) delete aim.strobe;
+    if (aim.strobeTube !== undefined) delete aim.strobeTube;
+    if (aim.panSpin !== undefined) delete aim.panSpin;
+    if (aim.tiltSpin !== undefined) delete aim.tiltSpin;
     delete aim.fixedGobo;
     delete aim.indexedGobo;
     delete aim.secondGobo;
