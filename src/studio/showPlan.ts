@@ -46,7 +46,7 @@ import {
   styles,
   type Style,
 } from './score';
-import { alignedMusic, inferMoment, parseSections, scorePassages, type Pickup } from './sectionScore';
+import { sectionMusic, inferMoment, parseSections, scorePassages, scoreRecording, type Pickup } from './sectionScore';
 import type { SongMap, Scene } from './songScan';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
@@ -107,9 +107,10 @@ function rescore(show: Show, name: string, map?: SongMap): Step {
   const style = name as Style,
     groups = activeRoles(show.fixtures);
   if (!groups.length) throw Error('Enable a group of fixtures for the score first.');
-  const matching = alignedMusic(show,map);
+  const matching = sectionMusic(show, map);
+  if (matching?.hits?.length) return scoreRecording(show, style, matching);
   const moments = matching?.moments ?? show.cues.map(inferMoment);
-  const concept = musicScore(style, 0, show.bpm, moments, groups, matching ? map?.profile : undefined);
+  const concept = musicScore(style, 0, show.bpm, moments, groups, matching?.profile);
   const counts = new Map<Scene, number>();
   const recolor: number[] = [];
   let locked = 0,

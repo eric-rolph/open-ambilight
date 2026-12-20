@@ -304,6 +304,12 @@ cue 1 add layer truss Twin tracers
 cue 1 layer 1 effect tracer, cyan, pink, signal kick, blend add
 ```
 
+### Follow the song through a change of rig
+
+Try `rescore velvet` on Nightfall. With matching hit analysis a single style now uses the same phrase timing, accents and lead-ins as **Score by section**. A pickup borrows a color from an upcoming cue. In the production review, choose **Keep original lighting for this cue** on a drop to update the generated pickups leading into it. Protected colors stay fixed.
+
+The review says **Four stems** when separated instrument data is available. The bundled Nightfall analysis requires a matching recording ID, duration and cue positions. Moving a cue can invalidate the alignment. Check the evidence shown in the review before judging timing, then rehearse the revised show in the [touring rig lab](touring-lab.md).
+
 ### Make room for a larger touring mode
 
 Move the selected addresses past the rest of the patch before increasing the channel count. **Check the new addresses.** These eight fixtures start muted after the swap.

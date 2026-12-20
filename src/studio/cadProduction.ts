@@ -1,4 +1,4 @@
-import { alignedMusic, followPickups, sectionCommand, sectionData, sectionMusic, type Passage } from './sectionScore';
+import { followPickups, sectionCommand, sectionData, sectionMusic, type Passage } from './sectionScore';
 import { scoreWall, sectionScreen } from './sectionWall';
 import { applyAimHolds, assertWidthsKept } from './cadAimHold';
 import { routedReplacements, rehearsalIds, spareIds, type CadAdaptation } from './cadAdapt';
@@ -26,7 +26,7 @@ export function readScoreStyle(reply: unknown): Style {
   throw Error('The model did not suggest a single supported style. Choose a score manually or try again.');
 }
 
-export const matchingMusic = alignedMusic;
+export const matchingMusic = sectionMusic;
 
 // Only numerical music and equipment summaries leave the editor with the
 // operator's brief. No show names, file paths, IDs or channel addresses.
@@ -113,11 +113,10 @@ export function prepareProduction(
   const affected = rehearsalIds(choices, adaptations);
   const planned = spareIds(adaptations);
   const design = virtualReplacements(active, equipment, affected, planned);
-  const music = matchingMusic(equipment, map);
   if (style && sections) throw Error('Use a single style or a section score.');
   const line = sections ? sectionCommand(sections, design.cues.length) : style ? 'rescore ' + style : '';
   const plan = line
-    ? buildPlan(design, { cue: 0, layer: 0, fixture: -1 }, line, sections ? map : music, 'cad-score-v1')
+    ? buildPlan(design, { cue: 0, layer: 0, fixture: -1 }, line, map, 'cad-score-v1')
     : undefined;
   // The worker may audition muted replacements but only programming is
   // transferred. Store the musical evidence for recomputing rejected cues.

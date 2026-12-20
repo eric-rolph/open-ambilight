@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { neutralArc } from '../arcLook';
 import { attributeSource } from '../attributeSource';
-import { activeFixtureIds, chooseProductionCues, prepareProduction, readScoreStyle, virtualReplacements } from '../cadProduction';
+import { activeFixtureIds, chooseProductionCues, prepareProduction, productionContext, readScoreStyle, virtualReplacements } from '../cadProduction';
+import { recordingMap } from '../nightfallRecording';
 import { serializeNative } from '../fixtureStorage';
 import type { Cue } from '../model';
 import { bankFixtures, banks, productionNightfall } from '../nightfallRig';
@@ -83,6 +84,29 @@ it('rescores the returned Red Rocks rig around operator edits and tracked cell r
   expect(() => chooseProductionCues(review, new Set([4]))).toThrow(/cue/i);
   expect(show.cues).toEqual(generated);
   expect(serializeNative(cad)).toBe(original);
+});
+
+it('uses the same aligned stems, hit accents and editable pickups for a single style and a passage', () => {
+  const show = productionNightfall(false, 'redrocks');
+  const map = recordingMap();
+  const score = (music?: typeof map) => prepareProduction(show, new Map(), 'velvet', music);
+  const whole = score();
+  const section = prepareProduction(show, new Map(), '', map, undefined, [{end: 32, style:'velvet'}]);
+  expect(whole.summary).toContain('Four stems');
+  expect(productionContext(show)).toContain('Music [seconds,scene,energy,bass]');
+  expect(whole.pickups.some(p => p.target === 11)).toBe(true);
+  expect(whole.pickups).toEqual(section.pickups);
+  const timing = (review: typeof whole) => review.show.cues.map(c => c.layers.map(l =>
+    [l.name, l.target, l.colors, l.level, l.choreography, l.mask]));
+  expect(timing(whole)).toEqual(timing(section));
+  expect(whole.show.cues.map(c => c.scoreOrigin)).toEqual(show.cues.map(c => c.scoreOrigin));
+  const kept = chooseProductionCues(whole, new Set([11]));
+  expect(kept.cues[11]).toEqual(show.cues[11]);
+  map.moments[11].time += .5;
+  expect(productionContext(show, map)).toContain('No aligned analysis');
+  expect(score(map).pickups).toEqual([]);
+  show.cues[11].time += .5;
+  expect(score().pickups).toEqual([]);
 });
 
 it('uses musical evidence only while the map still matches the reviewed timeline', () => {

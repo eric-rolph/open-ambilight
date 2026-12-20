@@ -455,8 +455,18 @@ export function followPickups(cues: Cue[], pickups: Pickup[]) {
 // Compose only requested layers. All sections share the same scene counts,
 // musical clock, measured hit positions and phrase-return history.
 export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
+  return compose(show, parts, sectionMusic(show, map), true);
+}
+
+// A single style uses the same phrase history and hit timing. It doesn't
+// create a new section, change a saved suggestion pin or move the selection.
+export function scoreRecording(show: Show, style: Style, music: SongMap) {
+  const result = compose(show, [{end: show.cues.length, style}], music, false);
+  return { title: 'Rescore around protected edits', detail: result.detail, pickups: result.pickups };
+}
+
+function compose(show: Show, parts: Passage[], music: SongMap | undefined, sections: boolean) {
   const requested = expandSections(parts, show.cues.length);
-  const music = sectionMusic(show, map);
   const rows = parts.some((p) => p.wall) ? sectionData(show, parts, music) : undefined;
   const originalHolds = rows && sectionScreen(show).locked;
   const moments = music?.moments ?? show.cues.map(inferMoment);
@@ -526,10 +536,9 @@ export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
     const first = show.cues[parts[n - 1]?.end ?? 0];
     const style = part.style;
     if (style === 'keep') continue;
-    show.cues[i] = {
-      ...cue,
-      layers,
-      scoreOrigin: {
+    show.cues[i] = { ...cue, layers };
+    if (sections) {
+      show.cues[i].scoreOrigin = {
         style,
         author: part.author ?? 'operator',
         section: first.id,
@@ -538,8 +547,8 @@ export function scorePassages(show: Show, parts: Passage[], map?: SongMap) {
         scene: moments[i].scene,
         analysis: music?.study ? 'stems' : music ? 'mix' : 'estimated',
         ...(part.pinned ? { pinned: true } : {}),
-      },
-    };
+      };
+    }
     if (surfaces && part.pixels) {
       // Check the original paint too, before rebuilding can change routing.
       const original = sectionPixelEligibility(cue, surfaces);
