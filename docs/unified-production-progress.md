@@ -20,6 +20,82 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 48 · Rehearse the rig change and recover the musical accents
+
+**Open.** Started at `5f9e737`. Three complementary software rehearsals exercised portions of steps 1–7. The small generated drawing, two-fixture Studio revision and 400-fixture Nightfall transfer are separate cases. None establishes the entire acceptance rehearsal. The public show and its media are unchanged.
+
+### Protect the operator across the revision
+
+- **Routing** (`bbd7fa9`). Moving a Cobra out of its group, swapping to MegaPointe and moving back bypassed the direct replacement check. The same protected instructions requested 24 Hz and two spin axes, but the destination declared 1–20 Hz and no equivalent rotation. Drafts now check final receivers and winning layers, including new, muted and linked receivers. Six cases cover this bypass, a generic shutter, a masked-out addition and partial or complete operator release.
+- **Mixed MVR** (`8c607b0`). The generated return strips Studio metadata, reparents a fixture under a group on the other identically named truss, translates it by 250 mm, retires one light and adds a muted rail. The test distinguishes a 0 / 150 / 450 mm shared, local and returned focus, rejects the unresolved and stale reviews, refuses a wash and accepts a Rivale 65 → 42. A separate 0.5 m lift checked attachment. The 12° / 6° operator focus, tracked wheel, 1.25 s fade, second cell override, restore and wall edits survived Ice before and Velvet after reconciliation.
+- **Comparison and history.** After 160 history frames, 51 paired samples from 4.000 to 5.250 s checked the wall design state, the wheel byte 24 moving from U1.035 to U1.024, and matching RGB on U1.069–071. The cell went from 0/255/0 through 0/128/77 to 0/0/153 and subsequently restored green. One undo restored the serialized show, redo matched the approved show and reimport of both the incoming file and a fresh export made zero changes with zero unresolved items. This uses a shared clock and deterministic styles. No native editor or image comparison was involved.
+
+### Inspect the fixture instructions and the returned frame
+
+- **Console preview** (`b71e221`). Reusing a frame left earlier spin, tube and shutter values active. Eight initially failing two-universe tests now cover independent releases, a local flash overridden by Open, all-zero, missing, truncated and expired data, blackout, isolation and recovery.
+- **Controls** (`58b74a5`, `24d1666`, `161bba0`). The virtual rig compares per-slot expectations against encoded bytes and software readback of rate, duration, tube and both spin axes. It checks blackout separately. Review found that an omitted Open can expose the local flash and that control-only faults were counted as zero affected units. Injection now detects both. In the missing Open regression, 40 receiver errors were previously missed. A corrupted shutter suppresses further dependent receiver attribution on that fixture and tick, while the raw slot checks continue. Missing and undecodable receivers do not provide independent control evidence.
+- **Unresolved chart conflict.** The bundled JDC1 Normal 23 and SPix 68 profiles assign byte 250 to both the top of the flash range and Open. The CAD check blocks affected transfers at 24.95 and 25 Hz. It accepts 24.9 Hz on this check. Existing programming can still encode byte 250. No manufacturer's chart was reinterpreted. Obtain the exact revision and bench evidence before relying on those settings. A narrow 13–13.005 Hz custom range now uses its full declared span.
+- **Chrome and CLI.** Repeated the Studio inspector, 250 mm merge, incompatible and compatible decisions, 69-address export, operator ownership and full undo/redo checks. A separate virtual copy at 25 Hz produced 640 disputed samples and a visible U1.045 warning at 320, 390 and 1440 px. The first layout clipped the text in a scrolling table. The warning now wraps above patch coverage. Restoring 13 Hz cleared it, changed the first cue fingerprint and passed 28,800 channel samples including 1,960 active, plus 42 blackout checks. The command line exited 1 for the conflict and 0 for the corrected copy. Forcing U1.047 to zero from 100 to 300 ms identified eight tube differences with unchanged RGB and clean cue fingerprints. Rejoin was at 300 ms.
+
+### Full recording transfer
+
+The five original lab patches have zero mapped samples of these five controls. The new `lab:transfer` case (`ba3abf3`) starts a separate Red Rocks study with a COLOR STRIKE M and Cobra at floor positions 170 and 172. These replace two untracked Lucius positions in the test setup only. They are not proposed equivalents. The script inserts protected instructions, rejects JDC1 Easy, prepares JDC1 Normal with a Velvet rescore, then verifies one undo, redo and muted reload. It uses no physical output.
+
+**A musical regression surfaced.** The single-style command skipped the hit and anticipation layers used by section scoring. Even manually supplying the aligned recording map left the second drop and finale dimmer. `5936bb0` shares the section composer for aligned hit data, includes matching Nightfall analysis in the production brief and keeps editable pickups without overwriting section history. Tests reject stale alignment. The rehearsal generated 16 pickup links and changed all 32 cues. The table shows changes in mean simulated fixture RGB level, in percentage points, over seven frames before and eight after each marker.
+
+| Velvet direction | Cue 7 drop | Cue 12 drop | Cue 23 drop | Cue 28 finale |
+| --- | ---: | ---: | ---: | ---: |
+| Previous single style, cue structure | +22.99 | −7.84 | +25.07 | −7.02 |
+| Previous single style, supplied analysis | +22.03 | −4.75 | +23.60 | −4.01 |
+| Revised single style, matching stem and hit analysis | +21.09 | +15.25 | +22.95 | +14.52 |
+
+All eight measured marker checks passed on both final runs. This compares timing and intensity for one arrangement, without any human artistic rating or new model inference. The exact cue times match the marker times. That says nothing about end-to-end latency.
+
+- **First drop at 30.205045 s.** After 1,209 history frames the shutter, duration and tube moved from U22.074/084/081 with bytes 128/92/184 to U22.073/072/075 with 132/92/184 in audition. The reopened muted replacement emitted 0/0/0 in simulation. U22.210–212 retained 159/225/15. At 38.454125 s after the following fade both shutters read 255/0/0 for those three functions and the Cobra read 0/0/15. Duration acts on different emitters in the two modes.
+- **Full virtual run.** Both 7,309-frame runs on 400 virtual units and 101 universes matched cue times and fingerprints. Each had 43,854 control samples including 1,586 active, 192 blackout checks, zero byte, receiver or range errors, and 2,277 slots held off. All five standard faults and three control faults recovered. A rate shift on U22.073 and tube loss on U22.075 at 30.225 s rejoined at 30.425 s. Stale spin on U22.210 at 38.475 s rejoined at 38.675 s. Each affected one fixture over eight frames without changing RGB or absolute aim. The scheduled workflow now includes the functional test. No hosted run was performed here.
+
+### Timing remains open
+
+The detached player and lab skip a duplicate visual pose calculation on plain playback (`431bbbb`). Studio and CAD keep both views. Regression checks compare output on motor travel, sweeps, spin, flash, interrupted GO, linked movement, seeks and blackout. A prepared compact run under Node CPU and GC tracing before and after the optimization kept the same cue fingerprints. Elapsed simulation time fell from 37.24 to 31.48 s. Process-wide reported allocations fell from 14.81 to 9.67 GB. Total GC pause time rose from 323 to 558 ms. The traces do not establish a cause for individual scheduling stalls.
+
+| Local run | Frames | Full cycles over 25 ms | Late before receiver | Worst full cycle |
+| --- | ---: | ---: | ---: | ---: |
+| Five standard rigs, prepared | 24,538 | 0 | 0 | 19.46 ms |
+| Five standard rigs, cold | 24,538 | 1 | 1 | 35.27 ms |
+| Chrome prepared, extended Nightfall | 7,309 | 0 | 0 | 22.80 ms |
+| New transfer, prepared | 7,309 | 0 | 0 | 9.36 ms |
+| New transfer, prepared repeat | 7,309 | 1 | 0 | 25.72 ms |
+
+The two standard runs matched all five `de04d6f` baselines. The theatre had no motor travel. Compact and extended kept 1,272 and 2,280 slots off. **Cold strict timing failed** on extended at 169.175 s, with 32.67 ms before verification. **The strict transfer repeat also failed** at 164.800 s, with 21.36 ms before verification, including 19.71 ms encoding. Full-cycle transfer p99 was 6.74 then 7.37 ms. No threshold was relaxed. The lab samples offline CPU cost, not physical frame delivery.
+
+### Reproduction and limits
+
+Use Node 22.23.5, Python 3.13, Playwright, Chrome and the `VITE_WEBGL_TEST_CHROME` setting from cycle 47. Use separate empty directories outside the repository. The production build and 5,383 tests in 552 files passed. The 68 show-plan, four Resolume and four Max software regressions passed. The isolated browser checks also exercised cancel, baseline comparison, cue timing, strip fault, 400-fixture Nightfall, Sandstone and a blacked-out preview handoff. These are local runs.
+
+```text
+npm run build
+npm test -- --maxWorkers=4
+python -B -m unittest discover -s tests -p test_show_plan.py
+python -B -m unittest discover -s tests -p test_arena_reload.py
+python -B -m unittest discover -s tests -p test_interaction_max.py
+node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 5266 --strictPort
+```
+
+Use a second terminal for Chrome, then close the preview. For the two standard comparisons use the cycle 47 five-patch baseline. Run each timing command in its own process. The conflict case is expected to exit 1.
+
+```text
+python -B scripts/smoke_cad_accents.py http://127.0.0.1:5266/ --evidence "<browser>"
+python -B scripts/smoke_rig_lab.py http://127.0.0.1:5266/ "<lab-browser>"
+npm run lab -- --show "<browser>/conflict.show.json" --strict-timing --out "<conflict>"
+npm run lab -- --show "<browser>/restored.show.json" --strict-timing --out "<restored>"
+npm run lab -- --all --prepare --strict-timing --baseline "<baseline>" --out "<prepared>"
+npm run lab -- --all --strict-timing --baseline "<baseline>" --out "<cold>"
+npm run lab:transfer -- --strict-timing --out "<existing directory>/first.json"
+npm run lab:transfer -- --strict-timing --out "<existing directory>/repeat.json"
+```
+
+**Next.** Capture allocation and scheduler events on the same timebase as the late frames. Exercise measured rescoring with other recordings, native returned drawings and a real model in one rehearsal. Verify calibrated shutter and emitter behavior against authoritative mode revisions. Independent hosts, physical gateways, vendor application round trips, venue and human signoff remain open. Physical laser and pyrotechnic output remain disabled.
+
 ## Cycle 47 · Keep operator stops through a rig revision
 
 **Scope.** Started at `fb1aae2`. This is a partial rehearsal of steps 1–7 in Studio, with a generated MVR revision and simulated output. All 21 requirements remain open.
