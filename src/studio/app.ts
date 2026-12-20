@@ -2043,16 +2043,14 @@ function update(el: HTMLInputElement, final: boolean) {
         else if (k === 'zoom') active().zoom = +value;
         else active().gobo = value;
       } else if (k === 'panSpin' || k === 'tiltSpin') {
-        if (Math.abs(+value) < 0.01) delete active()[k];
-        else active()[k] = +value;
+        panel.setSpin(active(), k, +value);
       } else Object.assign(active(), { [k]: value });
       if (k === 'effect' && value === 'rainbow') editedColor(cue(), active());
       break;
     case 'strobe': {
       const l = active();
       if (k === 'mode') {
-        if (value === 'open') delete l.strobe;
-        else l.strobe = { mode: value, rate: l.strobe?.rate || 12, duty: l.strobe?.duty ?? 0.28, tube: l.strobe?.tube ?? 0.85 };
+        panel.setShutter(l, value);
       } else if (l.strobe) {
         (l.strobe as unknown as Record<string, number>)[k] = +value;
       }
@@ -3872,6 +3870,13 @@ async function act(action: string, reviewed?: Director) {
       return location.assign('./?show=setlist&at=45.3');
     case 'palettes':
       return editProduction('palettes', v ? i : undefined);
+    case 'stopSpin':
+    case 'inheritSpin':
+      if (deskInput.active || (v !== 'panSpin' && v !== 'tiltSpin')) return;
+      hold();
+      panel.setSpin(active(), v, a === 'stopSpin' ? 0 : 'inherit');
+      commit();
+      return;
     case 'clearMark':
       hold();
       unlinkLayer(active(), 'point');
@@ -5308,7 +5313,7 @@ for (const name of ['input', 'change'])
   });
 document.addEventListener('focusin', (e) => {
   const key = (e.target as HTMLElement).dataset.key ?? '';
-  if (/^(layer\.|color\.|aim\.|fixture\.)/.test(key)) hold();
+  if (/^(layer\.|strobe\.|color\.|aim\.|fixture\.)/.test(key)) hold();
 });
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.isComposing) return;
