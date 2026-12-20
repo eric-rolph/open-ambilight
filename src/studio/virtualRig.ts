@@ -117,6 +117,19 @@ export function receiveRig(data: Uint8Array, patch: Patch, rx: Receiver) {
   }
 }
 
+// Keep this hot loop separate from the cue and optics checks. On a large wall
+// the first frame alone compares 600,000 bytes. Check every one, even in black.
+function comparePixels(src: Uint8Array, dst: Uint8Array, dimmer: boolean) {
+  const intensity = dimmer ? Math.max(src[0], src[1], src[2]) : 0;
+  let delta = 0, peak = 0;
+  for (let k = 0; k < src.length; k++) {
+    const received = dst[k];
+    peak = Math.max(peak, received);
+    delta = Math.max(delta, Math.abs(received - (dimmer ? intensity : src[k])));
+  }
+  return { delta, peak };
+}
+
 export function rehearseRig(
   { plan, bins = new Uint8Array(), prepare = false }: RigInput,
   progress?: (fraction: number) => void,
@@ -194,13 +207,8 @@ export function rehearseRig(
       const { fixture: f, id, custom } = patch.rows[i];
       const src = frame.rgb.get(id), dst = returned.rgb.get(id)!;
       const s = stats[i];
-      let delta = 0, peak = 0;
       if (!src || src.length !== dst.length) throw Error('Missing fixture buffer for ' + f.name);
-      for (let k = 0; k < src.length; k++) {
-        const value = !custom && f.profile === 'dimmer' ? Math.max(src[0], src[1], src[2]) : src[k];
-        peak = Math.max(peak, dst[k]);
-        delta = Math.max(delta, Math.abs(dst[k] - value));
-      }
+      const { delta, peak } = comparePixels(src, dst, !custom && f.profile === 'dimmer');
       if (peak > 0) {
         lit++;
         if (s.firstLit < 0) s.firstLit = tick / rigHz;

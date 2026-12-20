@@ -34,6 +34,27 @@ it('rehearses two holds and a burst interruption without changing or arming a sp
   expect(s).toEqual(source);
 });
 
+it('checks the final color byte of a large wall on its first frame', () => {
+  const s = createShow('wall');
+  s.cues = s.cues.slice(0, 1);
+  s.duration = 1;
+  const last = s.fixtures.at(-1)!;
+  const real = receiver.paintConsole;
+  const decoder = vi.spyOn(receiver, 'paintConsole').mockImplementationOnce((...args) => {
+    const frame = real(...args);
+    const pixels = frame.rgb.get(last.id)!;
+    pixels[pixels.length - 1] ^= 128;
+    return frame;
+  });
+  try {
+    const r = rehearseRig({ plan: { show: s, audio: 'clock', mode: 'timeline', sensitivity: 1 } });
+    expect(r).toMatchObject({ frames: 40, universes: 1177, darkErrors: 0,
+      mismatches: [{ id: last.id, firstMismatch: 0, maxColorError: 128 }] });
+  } finally {
+    decoder.mockRestore();
+  }
+});
+
 it('rehearses tracked macro and dual wheel moves through darkness without false readback errors', () => {
   const s = show();
   s.fixtures = [applyPersonality(fixture('moving_head', 'truss'),touringModes().find(m=>m.catalog==='lucius-43')!, true)];
