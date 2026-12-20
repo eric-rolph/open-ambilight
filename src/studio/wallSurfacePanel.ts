@@ -36,13 +36,13 @@ export function kineticHoistMarkup(piece: SetPiece | undefined, show: Show): str
   const k = piece.kinetic;
   const motionValue = k ? k.motion : 'off';
   const motionOpts = opts({ off: 'Static (no hoist)', ...kineticMotions }, motionValue);
-  const warnings = auditKineticSpeeds(show);
-  const pieceWarnings = warnings.filter((w) => w.pieceId === piece.id);
-  const auditNote = pieceWarnings.length
-    ? `<small class="sc-error">⚠ ${pieceWarnings.length} cue move${pieceWarnings.length === 1 ? '' : 's'} exceed ${pieceWarnings[0].limitMs} m/s (peak ${Math.max(...pieceWarnings.map((w) => w.requiredSpeedMs))} m/s)</small>`
-    : k
-      ? `<small>Hoist speeds within ${k.maxHoistSpeed ?? 1.5} m/s rehearsal limit · Simulation only</small>`
-      : '';
+  const warnings = auditKineticSpeeds(show, piece.id);
+  const peak = warnings.reduce<typeof warnings[number] | undefined>(
+    (max, w) => !max || max.requiredSpeedMs < w.requiredSpeedMs ? w : max, undefined,
+  );
+  const auditNote = peak
+    ? `<small class="sc-error">⚠ ${warnings.length} cue move${warnings.length === 1 ? ' exceeds' : 's exceed'} ${peak.limitMs} m/s · Cue ${peak.cueIndex + 1} peaks near ${peak.requiredSpeedMs} m/s</small>`
+    : '<small>No sampled cue translation exceeded the rehearsal limit.</small>';
   return `<details class="sc-kinetic" data-sc="kinetic-box" ${k ? 'open' : ''}>
     <summary>${icon('Activity', 15)} Kinetic hoist automation <small>${k ? esc(kineticMotions[k.motion]) : 'Off'}</small></summary>
     <label class="sc-flex">Motion<select data-kn="motion" class="sc-fill">${motionOpts}</select></label>
@@ -59,6 +59,7 @@ export function kineticHoistMarkup(piece: SetPiece | undefined, show: Show): str
           <div class="sc-flex">${auditNote}<button type="button" data-kn-act="psn">${icon('Download', 14)}PSN JSON</button></div>`
         : '<small>Animate this truss or pod and move all hung fixtures &amp; attached LED faces in 3D lockstep.</small>'
     }
+    ${k ? '<small>Simulation only · Estimated cue translation at the center. Excludes procedural motion, rotation and chain travel.</small>' : ''}
   </details>`;
 }
 

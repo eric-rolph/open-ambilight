@@ -2,7 +2,7 @@ import { activeFit, prismOptics, emptyBasis, splitSlopes, facetBasis } from '../
 import { BodyStage } from './bodyStage';
 import type { Frame } from '../engine';
 import { clamp, cueAt, type Show, type Fixture } from '../model';
-import { evaluateKineticSet, hasKineticRig, type KineticEvaluation } from '../kineticRig';
+import { kineticAt, hasKineticRig, type KineticEvaluation } from '../kineticRig';
 import { WallSurfacesRenderer } from './wallSurfacesGpu';
 import type { WallFeedRole } from '../wallSurfaces';
 import { hexToRgb } from '../../engine/math';
@@ -499,13 +499,7 @@ export class Renderer {
     let kinetic: KineticEvaluation | undefined;
     let activeLamps = this.lamps;
     if (kineticActive) {
-      const idx = cueAt(show.cues, airTime);
-      const curr = show.cues[idx];
-      const prev = idx > 0 ? show.cues[idx - 1] : undefined;
-      // Physical chain hoists never teleport on 0s lighting snap cues: enforce realistic >= 3.2s S-curve glide
-      const hoistDuration = Math.max(curr?.fade ?? 0, 3.2);
-      const mix = curr ? clamp((airTime - curr.time) / hoistDuration) : 1;
-      kinetic = evaluateKineticSet(show, airTime, curr, prev, mix);
+      kinetic = kineticAt(show, airTime, this.kineticIds);
       for (const id of kinetic.deltas.keys()) {
         if (!this.kineticIds.has(id)) {
           this.kineticIds.add(id);

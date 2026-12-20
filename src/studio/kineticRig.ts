@@ -95,6 +95,57 @@ function sCurve(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+const axes = ['liftY', 'slideX', 'slideZ', 'pitch', 'roll', 'yaw'] as const;
+const rest: Required<KineticPose> = { liftY: 0, slideX: 0, slideZ: 0, pitch: 0, roll: 0, yaw: 0 };
+const glideTime = (cue: Cue) => Math.max(3.2, cue.fade);
+const poseOf = (cue: Cue | undefined, id: string) =>
+  cue?.kinetic && Object.hasOwn(cue.kinetic, id) ? cue.kinetic[id] : undefined;
+
+function changed(a: KineticPose, b: KineticPose): boolean {
+  if (a === b) return false;
+  for (const axis of axes) if ((a[axis] ?? 0) !== (b[axis] ?? 0)) return true;
+  return false;
+}
+
+/**
+ * A new destination crossfades from the outgoing trajectory. Both position
+ * and velocity stay continuous through an interruption. At any time this is
+ * a convex combination of requested poses, with no extrapolation on reversals.
+ * Walk backwards to the most recent settled change, independent of seek history.
+ * Skipping repeated targets lets a return to neutral span several cues.
+ */
+function timelinePose(cues: Cue[], index: number, time: number, id: string, velocity = false): KineticPose {
+  let remaining = 1;
+  let remainingRate = 0;
+  let blended: Required<KineticPose> | undefined;
+  for (let i = index; i >= 0; i--) {
+    const cue = cues[i];
+    const target = poseOf(cue, id) ?? rest;
+    if (i && !changed(target, poseOf(cues[i - 1], id) ?? rest)) continue;
+    const duration = glideTime(cue);
+    const u = i ? clamp01((time - cue.time) / duration) : 1;
+    const mix = sCurve(u);
+    if (mix === 1 && !blended) return velocity ? rest : target;
+    blended ??= { ...rest };
+    // Differentiate the same weights for the cue-speed review, including
+    // the outgoing movement's velocity when a cue interrupts a glide.
+    const rate = velocity ? remainingRate * mix + remaining * (6 * u * (1 - u)) / duration : 0;
+    const weight = velocity ? rate : remaining * mix;
+    blended.liftY += weight * (target.liftY ?? 0);
+    blended.slideX += weight * (target.slideX ?? 0);
+    blended.slideZ += weight * (target.slideZ ?? 0);
+    if (!velocity) {
+      blended.pitch += weight * (target.pitch ?? 0);
+      blended.roll += weight * (target.roll ?? 0);
+      blended.yaw += weight * (target.yaw ?? 0);
+    }
+    if (mix === 1) break;
+    remainingRate -= rate;
+    remaining *= 1 - mix;
+  }
+  return blended ?? rest;
+}
+
 function proceduralOffset(k: KineticConfig, beat: number, sideSign: number): Required<KineticPose> {
   const tau = Math.PI * 2;
   const speed = k.speed ?? 1;
@@ -212,10 +263,18 @@ function inverseTransform(p: SetPiece, center: Point3, worldPt: Point3): Point3 
   return [x, y, z];
 }
 
-/**
- * Evaluate live animated set pieces and propagate 3D rigid transforms to all
- * fixtures hung on moving trusses/pods.
- */
+/** Evaluate show time directly, including poses on otherwise static set pieces. */
+export function kineticAt(show: Show, time: number, kineticIds?: ReadonlySet<string>) {
+  const index = show.cues.findLastIndex((c) => c.time <= time);
+  return movePieces(show, time, (piece) => {
+    if (index < 0) return;
+    if (!piece.kinetic && !(kineticIds ? kineticIds.has(piece.id) : show.cues.some((c) => poseOf(c, piece.id))))
+      return;
+    return timelinePose(show.cues, index, time, piece.id);
+  });
+}
+
+/** Explicit cue/previous/mix parameters inspect isolated authored targets. */
 export function evaluateKineticSet(
   show: Show,
   time: number,
@@ -223,40 +282,41 @@ export function evaluateKineticSet(
   previous?: Cue,
   mix = 1,
 ): KineticEvaluation {
+  if (!cue && !previous) return kineticAt(show, time);
+  const t = sCurve(mix);
+  return movePieces(show, time, (piece) => {
+    const to = poseOf(cue, piece.id);
+    const from = poseOf(previous, piece.id);
+    if (!previous || (!from && !to)) return to;
+    const target = { ...rest };
+    for (const axis of axes) {
+      const a = from?.[axis] ?? 0;
+      target[axis] = a + ((to?.[axis] ?? 0) - a) * t;
+    }
+    return target;
+  });
+}
+
+/** Propagate the resulting rigid transform to the attached fixtures once. */
+function movePieces(show: Show, time: number, pose: (piece: SetPiece) => KineticPose | undefined): KineticEvaluation {
   const pieces = show.set ?? [];
   const deltas = new Map<string, Required<KineticPose>>();
   if (!pieces.length) return { set: pieces, fixtures: show.fixtures, deltas };
 
   const beat = (time * show.bpm) / 60;
-  const t = sCurve(mix);
   const byId = new Map(show.fixtures.map((f) => [f.id, f]));
   const updatedFixtures = new Map<string, Fixture>();
   const { width: W, height: H, depth: D } = show.venue;
 
   const animatedSet = pieces.map((piece) => {
-    const cueTarget = cue?.kinetic?.[piece.id];
-    const prevTarget = previous?.kinetic?.[piece.id];
-    if (!piece.kinetic && !cueTarget && !prevTarget) return piece;
+    const target = pose(piece);
+    if (!piece.kinetic && !target) return piece;
 
     const sideSign = piece.x < W * 0.5 - 0.05 ? -1 : piece.x > W * 0.5 + 0.05 ? 1 : 1;
-    const proc = piece.kinetic
+    const delta = piece.kinetic
       ? proceduralOffset(piece.kinetic, beat, sideSign)
-      : { liftY: 0, slideX: 0, slideZ: 0, pitch: 0, roll: 0, yaw: 0 };
-
-    const interp = (k: keyof KineticPose) => {
-      const a = prevTarget?.[k] ?? 0;
-      const b = cueTarget?.[k] ?? 0;
-      return (previous ? a + (b - a) * t : b) + proc[k];
-    };
-
-    const delta: Required<KineticPose> = {
-      liftY: interp('liftY'),
-      slideX: interp('slideX'),
-      slideZ: interp('slideZ'),
-      pitch: interp('pitch'),
-      roll: interp('roll'),
-      yaw: interp('yaw'),
-    };
+      : { ...rest };
+    for (const axis of axes) delta[axis] += target?.[axis] ?? 0;
     deltas.set(piece.id, delta);
 
     const moved: SetPiece = {
@@ -311,44 +371,53 @@ export interface KineticSpeedWarning {
 }
 
 /**
- * Audit every cue-to-cue kinetic hoist transition against each piece's maxHoistSpeed
- * (default 1.5 m/s, matching typical CyberHoist / Tait Navigator venue limits).
+ * Estimate peak cue translation at the piece origin. This is not a chain
+ * speed or safety calculation. It excludes procedural oscillation, angular
+ * travel, suspension geometry and the individual hung fixtures.
  */
-export function auditKineticSpeeds(show: Show): KineticSpeedWarning[] {
+export function auditKineticSpeeds(show: Show, onlyId?: string): KineticSpeedWarning[] {
   const warnings: KineticSpeedWarning[] = [];
-  const pieces = new Map((show.set ?? []).map((p) => [p.id, p]));
-  for (let i = 1; i < show.cues.length; i++) {
-    const prev = show.cues[i - 1];
-    const curr = show.cues[i];
-    const ids = new Set([
-      ...Object.keys(prev.kinetic ?? {}),
-      ...Object.keys(curr.kinetic ?? {}),
-    ]);
-    const window = Math.max(0.1, curr.fade || (curr.time - prev.time));
-    for (const id of ids) {
-      const piece = pieces.get(id);
-      if (!piece) continue;
-      const a = prev.kinetic?.[id];
-      const b = curr.kinetic?.[id];
-      const dist = Math.hypot(
-        (b?.slideX ?? 0) - (a?.slideX ?? 0),
-        (b?.liftY ?? 0) - (a?.liftY ?? 0),
-        (b?.slideZ ?? 0) - (a?.slideZ ?? 0),
-      );
-      const speed = dist / window;
+  for (const piece of show.set ?? []) {
+    const id = piece.id;
+    if (onlyId !== undefined && id !== onlyId) continue;
+    const changes = [0];
+    for (let i = 1; i < show.cues.length; i++) {
+      if (changed(poseOf(show.cues[i], id) ?? rest, poseOf(show.cues[i - 1], id) ?? rest)) changes.push(i);
+    }
+    for (let j = 1; j < changes.length; j++) {
+      const i = changes[j];
+      const cue = show.cues[i];
+      const prior = show.cues[changes[j - 1]];
+      const duration = glideTime(cue);
+      const end = Math.min(cue.time + duration, show.cues[changes[j + 1]]?.time ?? show.duration);
+      const speedAt = (time: number) => {
+        const v = timelinePose(show.cues, i, time, id, true);
+        return Math.hypot(v.slideX ?? 0, v.liftY ?? 0, v.slideZ ?? 0);
+      };
+      // Uninterrupted S curves peak exactly halfway through. Short changes
+      // can truncate that peak, so bound the check to the time actually played.
+      let speed = speedAt(Math.min(end, cue.time + duration / 2));
+      if (j > 1 && prior.time + glideTime(prior) > cue.time) {
+        // Sample the overlap including incoming and outgoing velocities. Short
+        // lighting cues need fewer samples than a complete 3.2 s glide.
+        const until = Math.min(end, prior.time + glideTime(prior));
+        const subdivisions = Math.max(2, Math.min(64, Math.ceil((until - cue.time) / 0.05)));
+        for (let n = 0; n <= subdivisions; n++)
+          speed = Math.max(speed, speedAt(cue.time + (until - cue.time) * n / subdivisions));
+      }
       const limit = piece.kinetic?.maxHoistSpeed ?? 1.5;
       if (speed > limit + 1e-6) {
         warnings.push({
           pieceId: id,
           pieceName: piece.name,
           cueIndex: i,
-          requiredSpeedMs: Number(speed.toFixed(2)),
+          requiredSpeedMs: Math.ceil(speed * 1000 - 1e-9) / 1000,
           limitMs: limit,
         });
       }
     }
   }
-  return warnings;
+  return warnings.sort((a, b) => a.cueIndex - b.cueIndex);
 }
 
 export interface PsnTrackerSnapshot {
