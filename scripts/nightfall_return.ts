@@ -20,7 +20,8 @@ import { readCadReview, saveCadReview } from '../src/studio/cadReviewFile';
 import { cadTimeline } from '../src/studio/cadTimeline';
 import { reviseWall } from '../src/studio/cadWallSource';
 import { hang } from '../src/studio/hanging';
-import { History } from '../src/studio/history';
+import { History, ReviewStorageError } from '../src/studio/history';
+import { serializeAutosave } from '../src/studio/fixtureStorage';
 import { validateShow, type Show } from '../src/studio/model';
 import { children, lightingLayerId, readScene, stableUuid } from '../src/studio/mvr';
 import { replaceScene } from '../src/studio/mvrArchive';
@@ -75,7 +76,7 @@ async function suggest(rig: Show, expected: string) {
 }
 
 function program(source: Show) {
-  const h = new History(structuredClone(source));
+  const h = new History(structuredClone(source), 'rehearsal');
   const s = h.show, head = s.fixtures[0], rail = s.fixtures[320];
   head.mvr!.focusPoint!.world[9] = 150;
   s.cues[0].focus[head.id] = {pan: 12, tilt: 6};
@@ -91,6 +92,7 @@ function program(source: Show) {
     { ...edit, attr: 'cell:2:level', value: .6, operation: 'only', index: 1 },
   ]);
   h.commit('operator');
+  assert(h.saved);
   return h.show;
 }
 
@@ -122,6 +124,20 @@ function checkProgram(s: Show, mode: string) {
 }
 
 async function run() {
+  // Keep every CLI edit out of Node's optional disk store. Chrome tests
+  // exercise the actual browser workspace, recovery journal and reload.
+  let stored: string | null = null;
+  let denied = false;
+  Object.defineProperty(globalThis, 'localStorage', { configurable:true, value:{
+    length:1,
+    key: () => 'rehearsal',
+    getItem: () => stored,
+    setItem(key: string, value: string) {
+      assert.equal(key, 'rehearsal');
+      if (denied) throw new DOMException('Simulated storage denial', 'SecurityError');
+      stored = value;
+    },
+  } });
   const source = drawingBase(productionNightfall(false, 'redrocks'));
   const original = archive(source), incoming = drawing(source);
   save('base.mvr', original);
@@ -133,7 +149,10 @@ async function run() {
   save('local.show.json', before);
   const local = validateShow(JSON.parse(before));
   checkProgram(local, 'rivale-65');
-  const history = new History(local);
+  stored = serializeAutosave(local);
+  denied = true;
+  const journal: string[] = [];
+  const history = new History(local, 'rehearsal', (_text, _show, action) => journal.push(action));
   assert(serializeTourShow(local) === before, 'Local file changed on reopen');
   const base = await inspectMvr(original, local.venue, local);
   const revised = await inspectMvr(incoming, local.venue, local);
@@ -205,13 +224,23 @@ async function run() {
   const samples = compare(local, preview);
   assert.equal(head.enabled, false);
   assert(serializeTourShow(history.show) === before, 'Review mutated local programming');
-  history.show = approved;
-  history.commit();
+  assert.throws(() => history.applyReviewed(approved), ReviewStorageError);
+  assert.equal(serializeTourShow(history.show), before);
+  assert.equal(stored, serializeAutosave(local));
+  assert(!history.undoable && !history.redoable && !journal.length);
+  denied = false;
+  history.applyReviewed(approved);
   const after = serializeTourShow(history.show);
+  assert.equal(after, serializeTourShow(approved));
+  assert.equal(stored, serializeAutosave(approved));
+  history.applyReviewed(approved);
+  assert.deepEqual(journal, ['edit']);
   history.move(false);
   assert(!history.undoable && serializeTourShow(history.show) === before, 'Undo changed programming');
   history.move(true);
   assert(serializeTourShow(history.show) === after, 'Redo changed programming');
+  assert.deepEqual(journal, ['edit', 'undo', 'redo']);
+  assert.equal(stored, serializeAutosave(approved));
   const reopened = validateShow(JSON.parse(after));
   checkProgram(reopened, 'rivale-42');
   assert.deepEqual(reopened.cues[11], score.equipment.cues[11]);
@@ -249,7 +278,8 @@ async function run() {
     scope: 'Synthetic CAD and isolated software playback. No native editor, physical output or human signoff.',
     requests: replies ? 'external test driver' : 'fixed commands', selected, fixtures: approved.fixtures.length,
     universes: score.universes, channels: score.channels, proposedCues: score.changed.size, keptAt: approved.cues[11].time,
-    changedLooks, playback, publicHang,
+    approvedSha256: createHash('sha256').update(after).digest('hex'),
+    changedLooks, playback, publicHang, journal,
     aimReview: {skipped: revision.impact.skipped, adjusted: revision.impact.adjusted},
     pickups: score.pickups.length, lockedCabinets: result.report.locked, dxMm: worldDx,
     ...samples,

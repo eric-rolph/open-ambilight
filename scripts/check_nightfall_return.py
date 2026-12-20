@@ -146,6 +146,10 @@ def main():
         if studio.returncode != 0:
             raise RuntimeError('Studio rejected the rehearsal. No fallback commands were substituted.')
         evidence['studio'] = json.loads(output, object_pairs_hook=_unique_fields)
+    if hashlib.sha256((out / 'approved.show.json').read_bytes()).hexdigest() != evidence['studio']['approvedSha256']:
+        raise RuntimeError('The approved file differs from the rehearsed show.')
+    if evidence['studio'] != json.loads((out / 'rehearsal.json').read_bytes(), object_pairs_hook=_unique_fields):
+        raise RuntimeError('The saved rehearsal does not match the Studio report.')
     evidence['drawing'] = verify_nightfall_return(*((out / (p + '.mvr')).read_bytes()
                                                     for p in ('base', 'incoming', 'approved')))
     with (out / 'verified.json').open('x', encoding='utf-8') as report:

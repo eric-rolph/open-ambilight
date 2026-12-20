@@ -183,8 +183,20 @@ def exercise(page, site, folder):
         q(button).click()
         matches(expected)
     page.wait_for_function('reviewProbe.snapshots === 3')
+    # Reload the real workspace autosave. The original CAD return and a
+    # fresh export must both be idempotent against that restored version.
+    page.reload(wait_until='domcontentloaded')
+    matches('approved')
+    for filename in ('incoming.mvr', 'approved.mvr'):
+        open_file('[data-act=files]:visible', 'importMvr', filename)
+        expect(q('[data-mi=cad]')).to_have_attribute('aria-pressed', 'true')
+        expect(q('#mi-summary')).to_contain_text('399 verified fixtures · 0 to update')
+        expect(q('#mi-apply')).to_be_disabled()
+        page.keyboard.press('Escape')
+        expect(q('#dialog')).to_be_hidden()
+        matches('approved')
     assert not issues, issues
-    print('PASS Studio draft reload, 31 changed cues, retained cue 12, denied read and write, retry, undo and redo.')
+    print('PASS Studio draft reload, 31 changed cues, retained cue 12, denied read and write, retry, undo, redo, reload and two unchanged drawing returns.')
 
 
 def main():
