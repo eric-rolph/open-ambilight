@@ -532,6 +532,7 @@ export function openWorkerDesk(
       mode: stack() ? 'stack' : 'timeline',
       rate: rate(),
       audio: measured ? 'clock' : recording ? 'recording' : demo ? 'nightfall' : 'clock',
+      measured,
       bins,
       sensitivity: audio.sensitivity,
     };

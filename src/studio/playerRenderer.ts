@@ -4,7 +4,7 @@ import { PlayerCore, type ExternalPosition } from './playerCore';
 import { createPlayerProbe, PLAYER_AUDIO_BINS, PLAYER_AUDIO_HZ } from './playerAudio';
 import { encodeDmx } from './patch';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
-import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
+import { matchesNightfallRecording, recordingAnalysis } from './nightfallRecording';
 import type { PlayerPlan } from './playerPackage';
 
 /** Shared by the portable player and Studio's silent snapshot transport.
@@ -16,7 +16,7 @@ export function snapshotProbe(
   sensitivity: number,
 ) {
   const probe = createPlayerProbe(bins, sensitivity);
-  const measured = show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
+  const measured = matchesNightfallRecording(show);
   if (!measured) return { sample: probe, measured };
   const duration = bins.length / (PLAYER_AUDIO_BINS * PLAYER_AUDIO_HZ);
   if (Math.abs(duration - show.duration) > 0.13) throw Error('Recording length does not match the show.');
@@ -24,6 +24,15 @@ export function snapshotProbe(
   const sample = (t: number) =>
     t >= 0 && t < duration ? recordingAnalysis(t, gain) : EMPTY_AUDIO_ANALYSIS;
   return { sample, measured };
+}
+
+/** Only Studio can request the bundled analysis without supplying audio.
+ * Never infer that choice from a show hash or write it into a portable plan. */
+export function studioSignal(plan: PlayerPlan, bins: Uint8Array, measured = false) {
+  if (typeof measured !== 'boolean' || (measured && (
+    !matchesNightfallRecording(plan.show) || plan.audio !== 'clock' || bins.length
+  ))) throw Error('Measured Nightfall rehearsal requires a matching show on the clock without spectrum data.');
+  return measured ? (t: number) => recordingAnalysis(t, plan.sensitivity) : playerSignal(plan, bins);
 }
 
 export function playerSignal({ show, audio, sensitivity }: PlayerPlan, bins: Uint8Array) {

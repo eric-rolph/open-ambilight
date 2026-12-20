@@ -7,9 +7,9 @@ import { zoomRange } from './touring';
 import type { Frame } from './engine';
 import { encodeDmx, type Patch } from './patch';
 import { PlayerCore } from './playerCore';
-import { playerSignal } from './playerRenderer';
+import { studioSignal } from './playerRenderer';
 import type { PlayerPlan } from './playerPackage';
-import { matchesNightfallRecording, recordingAnalysis } from './nightfallRecording';
+import { matchesNightfallRecording } from './nightfallRecording';
 import { prepareTimeline } from './prepareTimeline';
 import { accentProbes, accentTotals, checkAccents, type AccentError } from './rigAccents';
 import { cycleMs, rigHz, RigTiming } from './rigTiming';
@@ -146,11 +146,7 @@ export function rehearseRig(
   const setup = performance.now();
   const { show } = plan;
   const linked = matchesNightfallRecording(show);
-  if (typeof measured !== 'boolean' || (measured && (!linked || plan.audio !== 'clock' || bins.length)))
-    throw Error('Measured Nightfall rehearsal requires a matching show on the timeline clock without spectrum data.');
-  // The hash identifies a score. The caller selects its source. Portable
-  // recordings still go through the player's spectrum validation.
-  const signalForRun = () => measured ? (t: number) => recordingAnalysis(t, plan.sensitivity) : playerSignal(plan, bins);
+  const signalForRun = () => studioSignal(plan, bins, measured);
   const preparationFrames = prepare
     ? prepareTimeline(show, rigHz, () => new PlayerCore(show, 'timeline', signalForRun(), 'output')) : 0;
   const signal = signalForRun();

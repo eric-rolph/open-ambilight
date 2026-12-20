@@ -1,5 +1,5 @@
 import type { Show } from './model';
-import { recordingHash, recordingLength } from './nightfallRecording';
+import { matchesNightfallRecording, recordingHash } from './nightfallRecording';
 import type { TraceMusicData, TraceSource } from './outputTrace';
 
 // Custom walls may follow only a spectrum shared by both recordings.
@@ -15,10 +15,8 @@ export function rehearsalSignal(source: Show, left: Show, right: Show, shared?: 
   const matches = (s: Show) => s.beatSha256 === source.beatSha256 &&
     (shared?.audio === 'recording' ? s.duration === source.duration : Math.abs(s.duration - source.duration) < 0.001);
   if (shared && matches(left) && matches(right)) return shared;
-  const nightfall = (s: Show) => s.beatSha256 === recordingHash &&
-    Math.abs(s.duration - recordingLength) < 0.001;
   return {
-    audio: !shared && nightfall(left) && nightfall(right) ? 'measured' : 'clock',
+    audio: !shared && matchesNightfallRecording(left) && matchesNightfallRecording(right) ? 'measured' : 'clock',
     sensitivity: shared?.sensitivity ?? 1,
   };
 }

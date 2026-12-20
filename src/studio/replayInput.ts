@@ -1,5 +1,5 @@
 import type { Show } from './model';
-import { recordingHash, recordingLength } from './nightfallRecording';
+import { matchesNightfallRecording } from './nightfallRecording';
 import type { TraceMusicData } from './outputTrace';
 import { PLAYER_AUDIO_MAX_BYTES } from './playerAudio';
 import { PLAYER_AUDIO_BINS, PLAYER_AUDIO_HZ } from './playerAudioSpectrum';
@@ -19,7 +19,7 @@ export function checkReplayInput(music: TraceMusicData, ...shows: Show[]) {
       'A valid timeline is required.');
     check(!!s.fixtures?.length, 'Patch at least one fixture on each timeline.');
     if (music.audio === 'measured')
-      check(s.beatSha256 === recordingHash && Math.abs(s.duration - recordingLength) < .001,
+      check(matchesNightfallRecording(s),
         'Nightfall analysis must match the timeline.');
     if (music.audio === 'recording') {
       const b = music.bins;

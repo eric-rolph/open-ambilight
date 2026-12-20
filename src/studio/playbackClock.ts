@@ -1,13 +1,12 @@
 import { PlayerCore } from './playerCore';
 import type { PlayerPlan } from './playerPackage';
-import { playerSignal } from './playerRenderer';
-import { recordingAnalysis, recordingLength, recordingHash } from './nightfallRecording';
+import { studioSignal } from './playerRenderer';
 import { encodeDmx, type Patch } from './patch';
 import type { Frame } from './engine';
 import type { RoutePlan } from './dmxRoutes';
 import { checkSavedLightingMode } from './fixtureImport';
 
-export type ClockSetup = PlayerPlan & { rate: 40 | 44; bins?: Uint8Array };
+export type ClockSetup = PlayerPlan & { rate: 40 | 44; bins?: Uint8Array; measured?: boolean };
 export type PlaybackRequest =
   | { kind: 'init'; setup: ClockSetup; locate?: { time: number; index: number } }
   | { kind: 'command'; action: string; value?: number }
@@ -122,7 +121,7 @@ export class PlaybackClock {
   }
 }
 
-export function playbackCore({ show, mode, audio, bins, sensitivity }: ClockSetup) {
+export function playbackCore({ show, mode, audio, bins, sensitivity, measured = false }: ClockSetup) {
   if (
     !['clock', 'nightfall', 'recording'].includes(audio) ||
     !Number.isFinite(sensitivity) ||
@@ -138,8 +137,7 @@ export function playbackCore({ show, mode, audio, bins, sensitivity }: ClockSetu
     (n > 0 && Math.abs(n / (256 * 40) - show.duration) > 0.13)
   )
     throw Error('Invalid recording length.');
-  const measured = show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
-  if (!measured && audio === 'recording' && !bins?.length) throw Error('Missing recording data.');
+  if (audio === 'recording' && !bins?.length) throw Error('Missing recording data.');
   if (
     !measured &&
     mode === 'stack' &&
@@ -150,9 +148,7 @@ export function playbackCore({ show, mode, audio, bins, sensitivity }: ClockSetu
   return new PlayerCore(
     show,
     mode,
-    measured
-      ? (t) => recordingAnalysis(t, sensitivity)
-      : playerSignal({ show, mode, audio, sensitivity }, bins ?? new Uint8Array()),
+    studioSignal({ show, mode, audio, sensitivity }, bins ?? new Uint8Array(), measured),
   );
 }
 

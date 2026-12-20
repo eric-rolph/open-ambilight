@@ -127,7 +127,7 @@ describe('worker output and stage preview', () => {
 
   it('matches portable player DMX through GO, blackout, restore and stop on the 400-fixture rig', () => {
     const plan = { ...setup(), show: productionNightfall(false, 'redrocks') };
-    const core = playbackCore(plan);
+    const core = playbackCore({ ...plan, measured: true });
     const { patch } = core;
     const reference = new PlayerRenderer(
       { ...plan, audio: 'recording' },

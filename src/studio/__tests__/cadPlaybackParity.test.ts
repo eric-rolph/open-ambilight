@@ -11,6 +11,7 @@ import { tracePlayer } from '../outputTrace';
 import { factory } from '../patchCommands';
 import { applyPersonality } from '../personalities';
 import { PlayerRenderer } from '../playerRenderer';
+import { outputFrame, playbackCore } from '../playbackClock';
 import { createShow, fixture, makeLayer } from '../presets';
 import { exampleInput, runLab } from '../rigLab';
 import { editTrackingBatch } from '../tracking';
@@ -35,11 +36,17 @@ it.each(['clock', 'nightfall', 'recording'] as const)('respects an explicit %s p
   const plan = { ...bassProbe(), audio };
   const bins = new Uint8Array(audio === 'recording' ? 7309 * 256 : 0);
   const player = new PlayerRenderer(plan, bins);
+  const worker = playbackCore({ ...plan, rate:40, bins });
+  worker.command('go', 0);
+  let wire: Uint8Array<ArrayBuffer> | undefined;
   const report = rehearseRig({ plan, bins }, undefined, (packet, tick) => {
     const other = player.sample(tick * 25, tick === 0 ? { action: 'go' } : undefined);
     if (other.error) throw Error(other.error);
     if (other.packet.length !== packet.length || packet.some((v, i) => v !== other.packet[i]))
       throw Error('The portable player and rig differ at tick ' + tick);
+    wire = outputFrame(worker, tick * 25, wire);
+    if (wire.length !== packet.length || packet.some((v, i) => v !== wire![i]))
+      throw Error('The playback worker and rig differ at tick ' + tick);
   });
   expect(report.signal).toBe(audio === 'recording' ? 'Nightfall measured' : audio);
   expect(report.frames).toBe(7309);
@@ -60,11 +67,14 @@ it('scores measured markers only on explicit Nightfall rehearsals and validates 
   expect(measured.result.maxLit).toBe(1);
   expect(compareLab(measured, silent).incompatible).toEqual(['signal']);
   const recording = { ...plan, audio: 'recording' as const };
+  expect(() => playbackCore({ ...recording, rate:40 })).toThrow(/recording data/i);
+  expect(() => playbackCore({ ...plan, rate:40, measured:true, audio:'nightfall' })).toThrow(/measured Nightfall/i);
   expect(() => rehearseRig({ plan: recording })).toThrow(/spectrum length/i);
   expect(() => rehearseRig({ plan: recording, bins: new Uint8Array(256) })).toThrow(/recording length/i);
   expect(() => rehearseRig({ plan: recording, measured: true })).toThrow(/measured Nightfall/i);
   expect(() => rehearseRig({ plan, measured: true, bins: new Uint8Array(256) })).toThrow(/measured Nightfall/i);
   plan.show.duration = 120;
+  expect(() => playbackCore({ ...plan, rate:40, measured:true })).toThrow(/measured Nightfall/i);
   expect(() => rehearseRig({ plan, measured: true })).toThrow(/measured Nightfall/i);
   plan.show.duration = recordingLength;
   plan.show.beatSha256 = 'a'.repeat(64);

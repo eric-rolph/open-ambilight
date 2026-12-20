@@ -44,7 +44,7 @@ async function check() {
   assert.equal(show.fixtures.length, 400);
   delete show.wallScore;
   const [bare, withWall] = [show, revised].map(s => playbackCore({
-    mode: 'timeline', audio: 'clock', rate: 40, sensitivity: 1, show: s,
+    mode: 'timeline', audio: 'clock', measured: true, rate: 40, sensitivity: 1, show: s,
   }));
   assert.equal(bare.patch.universes.length, 101);
   const hash = createHash('sha256');
