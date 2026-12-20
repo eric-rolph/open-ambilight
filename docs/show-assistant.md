@@ -358,6 +358,14 @@ cue 7 fixture 1-4 indexedgobo 2@reverse25 only
 
 The equivalent command is `fixtures 1-4 substitute rivale-42`. Append `slots 168` for a 168-slot limit and `fine` to require all fine controls. Together those limits rule out this particular replacement. Supplied limits stay in the editable step and are rechecked on replay. It preserves addresses and requires compatible programming, including exact wheel translations. The separate manual `swap` command resets profile settings to factory defaults and can repack the selected addresses. It requires confirmation.
 
+### Keep a stop or a steady light through a fixture change
+
+In **Movement & optics**, use **Stop** for each axis you want to stop spinning. Choose **Open** under **Strobe / Shutter** to hold the light steady. A new shutter setting starts with the hybrid tube at zero. Raise **Hybrid strobe tube** separately if the fixture has that emitter. **Inherit** gives the control back to lower layers or the fixture default. These are layer instructions. Check the active playback and its fader in the channel comparison.
+
+When changing modes, compare the shutter rate, duration, tube and each spin axis. Studio blocks a change that would drop a programmed output, start driving a previously unmapped control or clip a flash rate. This also applies to manual swaps. Read the named cue or playback in the error and review that instruction or select another mode. A muted fixture can still have programming.
+
+For example, the COLOR STRIKE M 30-channel mode and the JDC1 Normal 23-channel mode both have a duration slot. One names the beam, the other the plates. Check the intended emitter and pulse shape in rehearsal even when the percentages match. The channel review shows the mapped bytes, which cannot establish physical equivalence.
+
 ## Audition colors
 
 Try this on the first drop of [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/). Press **Ctrl+K** or **Cmd+K**, open **Direct the lights** and choose **Audition colors**. Preview any unfinished steps first. Your working draft becomes the left picture.

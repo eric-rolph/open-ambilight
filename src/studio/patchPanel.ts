@@ -1,5 +1,6 @@
 import { SYNTH_STUDY } from './nightfall';
 import { comparePlacement } from './patchCompare';
+import { checkAccentPatch } from './cadAccents';
 import { parameterCount } from './dmxParameters';
 import { remapDesk } from './deskRig';
 import { previewCue } from './patchSample';
@@ -456,6 +457,7 @@ export function openPatchStudio(source: Show, save: (show: Show) => void, option
     if (!snap.patch.valid) throw Error(snap.patch.errors[0]);
     if (source.desk) remapDesk(source, snap.fixtures);
     const show = validateShow({ ...source, fixtures: snap.fixtures });
+    checkAccentPatch(source, new Map(snap.fixtures.map(f => [f.id, f])));
     serializeTourShow(show);
     return show;
   }

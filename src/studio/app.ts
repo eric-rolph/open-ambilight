@@ -2,6 +2,7 @@ import { clearBodies } from './bodyLibrary';
 import { callIndex, callLabel, reconcileCalls } from './callNumbers';
 import { serializeTourShow } from './tourShow';
 import { checkMeasuredMode, motorTargets, rateKeys, setMotorRates, type MotorRates } from './fixtureRates';
+import { checkAccentPatch } from './cadAccents';
 import { openReferenceStudio } from './referencePanel';
 import { readReferencePreview } from './referenceProbe';
 import { filmKey } from './referenceStudies';
@@ -5052,6 +5053,7 @@ async function act(action: string, reviewed?: Director) {
       notLive();
       const fixtures = profileDesk.apply(s);
       const next = validateShow({ ...s, fixtures });
+      checkAccentPatch(s, new Map(fixtures.map(unit => [unit.id, unit])));
       dialog.close();
       s = history.show = next;
       if (mode !== 'design' || !editNumber) switchMode('patch');
@@ -5063,6 +5065,7 @@ async function act(action: string, reviewed?: Director) {
       if (f) {
         notLive();
         checkMeasuredMode(f, { ...f, personality: undefined });
+        checkAccentPatch(s, new Map([[f.id, { ...f, personality: undefined }]]));
         delete f.personality;
         f.enabled = false;
         if (f.profile === 'head') f.ledCount = 1;

@@ -20,6 +20,7 @@ import { trimFixtureTiming } from './fixtureTimingRefs';
 import { parseModeLine, enforceLimits, type ModeLimits } from './modeLimits';
 import { reviewMode } from './modeReview';
 import { cadReplacements } from './cadReplacements';
+import { checkAccentPatch } from './cadAccents';
 import { rowAttributes } from './tracking';
 
 type Group = Fixture['group'];
@@ -284,6 +285,7 @@ function swap(show: Show, indices: number[], p: Personality): Change {
     repacked = true;
   }
   verify(show, fixtures);
+  checkAccentPatch(show, new Map(fixtures.map(f => [f.id, f])));
   mergeRig(show, fixtures);
   show.fixtures = fixtures;
   return {

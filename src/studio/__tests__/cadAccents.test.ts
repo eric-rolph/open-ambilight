@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adaptationPlan } from '../cadAdapt';
+import { checkAccentPatch } from '../cadAccents';
 import { cadChannelSource } from '../cadChannelSource';
 import { caution } from '../cadModeDescription';
 import { reviewCadModes } from '../cadModeFit';
@@ -12,6 +13,8 @@ import { sampleCadCue } from '../mvrCadPreview';
 import { factory } from '../patchCommands';
 import { applyPersonality } from '../personalities';
 import { createShow, fixture, makeLayer } from '../presets';
+import { applyRigCommand } from '../rigCommands';
+import { buildPlan } from '../showPlan';
 
 const strike = 'color-strike-m-30';
 const normal = 'jdc1-normal-23';
@@ -45,8 +48,32 @@ describe('CAD shutter, hybrid tube and continuous motor control', () => {
     expect(report.groups[0].lost).toEqual(expect.arrayContaining(['strobe', 'strobeDuration', 'beamDimmer']));
     expect(cadProgramPreflight(s, 'left', easy, new Map())).toMatch(/Cue 1.*strobe/i);
     expect(() => cadReplacements(s, swap(easy))).toThrow(/strobe/i);
+    for (const verb of ['swap', 'substitute']) {
+      const cmd = 'fixtures 1 ' + verb + ' ' + easy;
+      expect(() => applyRigCommand(s, cmd)).toThrow(/strobe/i);
+      expect(() => buildPlan(s, {cue:0, layer:0, fixture:0}, cmd)).toThrow(/strobe/i);
+    }
     expect(() => adaptationPlan(s, 'left', easy, new Map())).toThrow(/Protected Layer.*strobe/i);
     expect(s).toEqual(original);
+  });
+
+  it('checks direct Patch edits, rejecting an unmapped reset and unverified, duplicate or narrowed rates', () => {
+    const s = show();
+    const f = structuredClone(s.fixtures[0]);
+    const check = () => checkAccentPatch(s, new Map([[f.id, f]]));
+    const p = f.personality!;
+    delete p.catalog;
+    f.name = 'Relabeled';
+    expect(check).not.toThrow();
+    const shutter = p.channels.find(ch => ch.role === 'strobe')!;
+    shutter.range = [10, 100, 1, 10];
+    expect(check).toThrow(/1–10 Hz/);
+    delete shutter.range;
+    expect(check).toThrow(/verified strobe/);
+    p.channels.push({...shutter});
+    expect(check).toThrow(/multiple slots/);
+    delete f.personality;
+    expect(check).toThrow(/strobe/i);
   });
 
   it('traces the programmed bytes on both charts and identifies the protected operator', () => {

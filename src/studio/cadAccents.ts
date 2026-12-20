@@ -1,4 +1,6 @@
-import type { Fixture, Layer } from './model';
+import { callNumber } from './callNumbers';
+import { inventory, layerUnits } from './equipment';
+import type { Cue, Fixture, Layer, Show } from './model';
 import { slotAddress } from './outputReview';
 import type { Channel } from './personalities';
 import { encodeSpinByte, encodeStrobeByte, strobeModes } from './strobe';
@@ -107,4 +109,36 @@ export function cadAccentChanges(from: Fixture, to: Fixture, item: Instructions)
     trace(axis, byte !== 0, () => byte);
   }
   return changes;
+}
+
+/** One policy for CAD, Patch Studio, direct profile edits and rig commands.
+ * Check stable IDs only. A parked mode can still be used after approval.
+ * Ignore unrelated label, addressing and optical changes to a saved chart. */
+export function checkAccentPatch(show: Show, proposed: ReadonlyMap<string, Fixture>) {
+  const map = (unit: Fixture) => unit.personality?.channels
+    .flatMap((ch, i) => isAccentRole(ch.role) ? [[i, ch.role, ch.range, ch.value]] : []) ?? [];
+  const changed = show.fixtures.filter(f => {
+    const to = proposed.get(f.id);
+    if (!to || to.personality === f.personality) return false;
+    if (to.personality?.catalog !== f.personality?.catalog) return true;
+    return JSON.stringify(map(f)) !== JSON.stringify(map(to));
+  });
+  if (!changed.length) return;
+  let receivers: ReturnType<typeof inventory> | undefined;
+  function check(f: Fixture, item: Instructions, where: string) {
+    const issue = cadAccentChanges(f, proposed.get(f.id)!, item).find(row => row.blocked);
+    if (issue) throw Error([where, f.name, issue.detail, issue.blocked].join(' · '));
+  }
+  for (const f of changed) if (f.strobe) check(f, f, 'Fixture default');
+  function review(cue: Cue, where: string) {
+    for (const layer of cue.layers) {
+      if (!layer.strobe && layer.panSpin === undefined && layer.tiltSpin === undefined) continue;
+      receivers ??= inventory(changed.map(f => ({ ...f, enabled: true })));
+      for (const { f } of layerUnits(receivers, layer)) check(f, layer, where + ' · ' + layer.name);
+    }
+  }
+  show.cues.forEach((cue, i) => review(cue, 'Cue ' + callNumber(cue, i)));
+  for (const x of show.executors ?? [])
+    if (x.trackingPriority === undefined)
+      x.steps.forEach((cue, i) => review(cue, 'Playback ' + x.slot + ' step ' + (i + 1)));
 }

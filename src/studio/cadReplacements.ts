@@ -1,7 +1,7 @@
 import { activeBlades } from './bladeCalibration';
-import { cadAccentChanges } from './cadAccents';
+import { checkAccentPatch } from './cadAccents';
 import { callNumber } from './callNumbers';
-import { capabilities, capabilityNames, equipment, inventory, layerUnits } from './equipment';
+import { capabilities, capabilityNames, equipment } from './equipment';
 import { battenSign } from './fixtureAxis';
 import { rateAxes } from './fixtureRates';
 import { goboSlots, goboWheels, matchingDetent, wheelNames } from './goboSlots';
@@ -198,13 +198,7 @@ export function cadRecipeChanged(prior: CookedMembers, current: CookedMembers) {
  * token once and defer the writes until all dependencies pass. */
 function reviewProgram(show: Show, before: Rig, after: Rig) {
   const changes: { stack: Cue[]; index: number; cue: Cue }[] = [];
-  const changed = Array.from(before.values()).filter((f) => f !== after.get(f.id));
-  let receivers: ReturnType<typeof inventory> | undefined;
-  function checkAccents(f: Fixture, item: Parameters<typeof cadAccentChanges>[2], where: string) {
-    const issue = cadAccentChanges(f, after.get(f.id)!, item).find((row) => row.blocked);
-    if (issue) throw Error([where, f.name, issue.detail, issue.blocked].join(' · '));
-  }
-  for (const f of changed) if (f.strobe) checkAccents(f, f, 'Fixture default');
+  checkAccentPatch(show, after);
   function checkAttribute(id: string, where: string, attr: Attribute, value?: unknown, move?: Instruction) {
     const to = after.get(id)!;
     if (to === before.get(id)) return;
@@ -212,14 +206,8 @@ function reviewProgram(show: Show, before: Rig, after: Rig) {
       apertureTransferIssue(before.get(id)!.personality, to.personality, attr, value);
     if (issue) throw Error(where + ' · ' + to.name + ' · ' + attributeLabel(attr) + ' · ' + issue);
   }
-  function review(stack: Cue[], index: number, where: string, playback?: number, trackingOnly = false) {
+  function review(stack: Cue[], index: number, where: string, playback?: number) {
     const cue = stack[index];
-    if (!trackingOnly) for (const layer of cue.layers) {
-      if (!layer.strobe && layer.panSpin === undefined && layer.tiltSpin === undefined) continue;
-      // Include dormant instructions, even when a replacement is muted for review.
-      receivers ??= inventory(changed.map((f) => ({ ...f, enabled: true })));
-      for (const { f } of layerUnits(receivers, layer)) checkAccents(f, layer, where + ' · ' + layer.name);
-    }
     let tracking = cue.tracking;
     for (const [id, pose] of Object.entries(cue.focus)) {
       const from = before.get(id)!, to = after.get(id)!;
@@ -274,7 +262,7 @@ function reviewProgram(show: Show, before: Rig, after: Rig) {
   }
   show.cues.forEach((cue, i) => review(show.cues, i, 'Cue ' + callNumber(cue, i)));
   for (const x of show.executors ?? [])
-    x.steps.forEach((_, i) => review(x.steps, i, 'Playback ' + x.slot + ' step ' + (i + 1), x.slot, x.trackingPriority !== undefined));
+    x.steps.forEach((_, i) => review(x.steps, i, 'Playback ' + x.slot + ' step ' + (i + 1), x.slot));
   show.take?.forEach(({ target, action }, i) => {
     if (target && target.attr !== 'all')
       checkAttribute(target.fixture, 'Take event ' + (i + 1) + ' ' + action, target.attr);
