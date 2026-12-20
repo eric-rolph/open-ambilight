@@ -2,7 +2,7 @@
  * can be checked against the two bridge encoders with scripts/check_wire.py. */
 import { readFileSync, writeFileSync, openSync, writeSync, closeSync } from 'node:fs';
 import { validateShow } from '../src/studio/model';
-import { nightfallAtRedRocks, nightfallRecordingShow } from '../src/studio/nightfallRecording';
+import { matchesNightfallRecording, nightfallAtRedRocks, nightfallRecordingShow } from '../src/studio/nightfallRecording';
 import { trackingStudy } from '../src/studio/trackingStudy';
 import { productionNightfall } from '../src/studio/nightfallRig';
 import { makeExecutor } from '../src/studio/executorDesign';
@@ -59,7 +59,10 @@ const show = input === 'nightfall' ? nightfallRecordingShow()
   : validateShow(JSON.parse(readFileSync(input, 'utf8').replace(/^\uFEFF/, '')));
 const fd = capture ? openSync(capture, 'wx') : undefined;
 try {
-  const report = rehearseRig({ plan: { show, sensitivity: 1, audio: input === 'stress' ? 'nightfall' : 'clock', mode: 'timeline' } }, undefined,
+  const report = rehearseRig({
+    plan: { show, sensitivity: 1, audio: input === 'stress' ? 'nightfall' : 'clock', mode: 'timeline' },
+    measured: input !== 'stress' && matchesNightfallRecording(show),
+  }, undefined,
     fd === undefined ? undefined : data => {
       const size = Buffer.alloc(4);
       size.writeUInt32BE(data.length);

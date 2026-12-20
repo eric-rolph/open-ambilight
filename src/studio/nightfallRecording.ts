@@ -17,6 +17,10 @@ import learned from './nightfallStudy.json';
 export const recordingHash = features.sha256;
 export const recordingLength = 182.72;
 
+export function matchesNightfallRecording(show: Pick<Show, 'beatSha256' | 'duration'>) {
+  return show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
+}
+
 // Build positions around the scored fixture IDs. The study sorts its own
 // fixture list by house/tour ownership. Nightfall keeps its cue and wall order.
 export function nightfallAtRedRocks(): Show {

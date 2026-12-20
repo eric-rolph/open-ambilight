@@ -120,7 +120,7 @@ const injected = [
   injection(210, 159, release.time), // Stale positive spin after Stop
 ];
 const report = runLab({
-  input: { plan: { show: preview, mode: 'timeline', audio: 'clock', sensitivity: 1 }, prepare: true },
+  input: { plan: { show: preview, mode: 'timeline', audio: 'clock', sensitivity: 1 }, measured: true, prepare: true },
   faults: [...defaultFaults(preview, patch), ...injected],
 });
 const { result: r } = report;
@@ -131,6 +131,7 @@ const summary = { transfer, frames: r.frames, universes: r.universes, accents: r
 console.log(JSON.stringify(summary));
 if (values.out) writeFileSync(values.out, JSON.stringify({ ...report, transfer }, null, 2), { flag: 'wx' });
 assert.equal(r.frames, 7309);
+assert.equal(r.signal, 'Nightfall measured');
 assert.equal(r.universes, 101);
 assert.equal(r.accents.samples, 6 * r.frames);
 assert.equal(r.accents.blackouts, 6 * 32);

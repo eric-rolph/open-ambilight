@@ -8,7 +8,7 @@ import type { Show } from './model';
 import { createShow } from './presets';
 import { activePhotometry, photometricReading, referencePhotometry } from './photometry';
 import { productionNightfall } from './nightfallRig';
-import { recordingMap, recordingHash, recordingLength } from './nightfallRecording';
+import { recordingMap } from './nightfallRecording';
 import { rehearseRig, type RigInput } from './virtualRig';
 import { compareCapture, type LabCapture } from './labCapture';
 import { faultProbe, type LabFault, levelOf, spansOf } from './labFaults';
@@ -41,7 +41,7 @@ export function exampleInput(key: Exclude<LabRig, 'current'>): RigInput {
     show.cues[1].time = 4;
     show.duration = 8;
   }
-  return { plan: { show, mode: 'timeline', sensitivity: 1, audio: tour ? 'clock' : 'nightfall' } };
+  return { plan: { show, mode: 'timeline', sensitivity: 1, audio: tour ? 'clock' : 'nightfall' }, measured: tour };
 }
 
 export function defaultFaults(show: Show, patch: Patch) {
@@ -259,7 +259,6 @@ export function runLab(
   if (faults.length > 8) throw Error('Use at most eight independent faults per run.');
   const probes = faults.map((f) => faultProbe(show, patch, f, total));
   const observed = capture && compareCapture(capture, total, patch);
-  const measured = show.beatSha256 === recordingHash && Math.abs(recordingLength - show.duration) < 0.001;
   const meters = show.cues.map((q) => cueMeter(q.name, q.time));
   const bins = Math.min(720, total);
   const trace = Array.from({ length: bins }, () => ({
@@ -393,6 +392,7 @@ export function runLab(
     universe: u,
     changing: varied.subarray(i * 512, (i + 1) * 512).reduce((a, b) => a + b, 0),
   }));
+  const measured = result.signal === 'Nightfall measured';
   const music = musicCheck(show, measured, levels, custom);
   // Reconstruct the exact intensity change for each affected event, including
   // faults that begin just before cue entry and leave a stale look on the beat.

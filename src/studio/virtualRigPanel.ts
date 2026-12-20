@@ -55,7 +55,8 @@ export async function prepareRig(snapshot: Show, audio: StudioAudio, signal: Abo
   const source = rehearsalMusic(snapshot, audio);
   if (source.audio === 'recording')
     input.bins = source.bins ?? await preparePlayerAudio(source.file, signal, progress);
-  input.plan.audio = source.audio === 'measured' ? 'clock' : source.audio;
+  if (source.audio === 'measured') input.measured = true;
+  else input.plan.audio = source.audio;
   return input;
 }
 

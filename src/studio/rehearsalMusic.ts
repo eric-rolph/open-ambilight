@@ -1,6 +1,6 @@
 import type { StudioAudio } from './audio';
 import type { Show } from './model';
-import { recordingHash, recordingLength } from './nightfallRecording';
+import { matchesNightfallRecording } from './nightfallRecording';
 import { matchesRecording } from './songTiming';
 
 type Transport = Pick<StudioAudio, 'source' | 'pickedFile' | 'duration' | 'fileBuffer' | 'silentClock'> & {
@@ -15,8 +15,7 @@ type Music =
  * Stored bins already represent the recorded track. Never mix an unrelated
  * file into the listen path or silently replace a linked score with the demo. */
 export function rehearsalMusic(show: Show, transport: Transport, live = false): Music {
-  if (show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001)
-    return { audio: 'measured' };
+  if (matchesNightfallRecording(show)) return { audio: 'measured' };
   if (live) return { audio: 'clock' };
   if (Math.abs(transport.duration - show.duration) <= 0.1) {
     const track = transport.playerTrack;

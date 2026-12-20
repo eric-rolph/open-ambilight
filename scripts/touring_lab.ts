@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildPatch } from '../src/studio/patch';
 import { validateShow } from '../src/studio/model';
+import { matchesNightfallRecording } from '../src/studio/nightfallRecording';
 import { compareLab, readBaseline } from '../src/studio/labCompare';
 import { defaultFaults, exampleInput, runLab, type LabRig } from '../src/studio/rigLab';
 import type { RigInput } from '../src/studio/virtualRig';
@@ -62,6 +63,7 @@ for (const key of chosen) {
       : exampleInput(key as Exclude<LabRig, 'current'>);
   input.prepare = values.prepare;
   const { show } = input.plan;
+  if (key === 'current') input.measured = matchesNightfallRecording(show);
   const faults = defaultFaults(show, buildPatch(show.fixtures));
   const report = runLab({
     input,
@@ -97,6 +99,7 @@ for (const key of chosen) {
   console.log(
     JSON.stringify({
       key,
+      signal: r.signal,
       fixtures: r.fixtures,
       universes: r.universes,
       frames: r.frames,

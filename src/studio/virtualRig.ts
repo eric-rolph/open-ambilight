@@ -9,13 +9,19 @@ import { encodeDmx, type Patch } from './patch';
 import { PlayerCore } from './playerCore';
 import { playerSignal } from './playerRenderer';
 import type { PlayerPlan } from './playerPackage';
-import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
+import { matchesNightfallRecording, recordingAnalysis } from './nightfallRecording';
 import { prepareTimeline } from './prepareTimeline';
 import { accentProbes, accentTotals, checkAccents, type AccentError } from './rigAccents';
 import { cycleMs, rigHz, RigTiming } from './rigTiming';
 export { rigHz };
 type Receiver = NonNullable<Parameters<typeof paintConsole>[1]>;
-export type RigInput = { plan: PlayerPlan; bins?: Uint8Array; prepare?: boolean };
+export type RigInput = {
+  plan: PlayerPlan;
+  bins?: Uint8Array;
+  prepare?: boolean;
+  /** Offline Nightfall analysis on the timeline clock, without a portable spectrum. */
+  measured?: boolean;
+};
 export type RigReport = ReturnType<typeof rehearseRig>;
 /** Borrowed buffers from the clean receiver, valid only during this callback. */
 export type RigObserver = (tick:number, cue:number, wire:Uint8Array, decoded:Frame, patch:Patch, cpuMs:number, music:number, attack:number, readyMs:number) => void;
@@ -132,14 +138,18 @@ function comparePixels(src: Uint8Array, dst: Uint8Array, dimmer: boolean) {
 }
 
 export function rehearseRig(
-  { plan, bins = new Uint8Array(), prepare = false }: RigInput,
+  { plan, bins = new Uint8Array(), prepare = false, measured = false }: RigInput,
   progress?: (fraction: number) => void,
   capture?: (data: Uint8Array, tick: number) => void,
   observe?: RigObserver,
 ) {
   const setup = performance.now();
   const { show } = plan;
-  const measured = show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
+  const linked = matchesNightfallRecording(show);
+  if (typeof measured !== 'boolean' || (measured && (!linked || plan.audio !== 'clock' || bins.length)))
+    throw Error('Measured Nightfall rehearsal requires a matching show on the timeline clock without spectrum data.');
+  // The hash identifies a score. The caller selects its source. Portable
+  // recordings still go through the player's spectrum validation.
   const signalForRun = () => measured ? (t: number) => recordingAnalysis(t, plan.sensitivity) : playerSignal(plan, bins);
   const preparationFrames = prepare
     ? prepareTimeline(show, rigHz, () => new PlayerCore(show, 'timeline', signalForRun(), 'output')) : 0;
@@ -332,7 +342,8 @@ export function rehearseRig(
   const universes = patch.universes.length;
   return {
     name: show.name, frames, hz: rigHz, duration: show.duration, universes, fixtures: stats.length,
-    signal: measured ? 'Nightfall measured' : plan.audio, customModes: patch.rows.filter(r => r.custom).length,
+    signal: measured || (linked && plan.audio === 'recording') ? 'Nightfall measured' : plan.audio,
+    customModes: patch.rows.filter(r => r.custom).length,
     packetsPerSecond: universes * rigHz, setupMs: begin - setup, preparationFrames, elapsedMs, ...timing.finish(),
     maxLit, darkErrors, positionErrors, wheelSamples, zoomSamples, blackoutsUnderLight: cues.filter(c => c.blackout).length,
     focusSamples: samples.focusDistance, irisSamples: samples.iris, frostSamples: samples.frost,
