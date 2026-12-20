@@ -8,6 +8,7 @@ import { beamControls } from './beamControl';
 import { angles as bladeAngles, frameRoles } from './gdtfFrame';
 import { zoomRange } from './touring';
 import { pixelInput } from './pixelLook';
+import { fieldKept } from './programFields';
 
 export const capabilityNames = {
   color: 'Color',
@@ -131,6 +132,20 @@ export function layerUnits(rig: Inventory, l: Layer) {
   const mask = l.mask ? new Set(l.mask) : undefined;
   return rig.enabled.filter(({ f }) => (mask ? mask.has(f.id) : l.target === 'all' || l.target === f.group));
 }
+
+/** A sub-2° base angle requires a known, adjustable lens on every receiver. */
+export function generatedZoomRange(units: Inventory['enabled']) {
+  let lo = 0.5, hi = 60, mapped = false;
+  for (const { f, range } of units) {
+    if (!range || f.accessory?.angle !== undefined) lo = Math.max(lo, 2);
+    if (!range) continue;
+    mapped = true;
+    lo = Math.max(lo, range[0]);
+    hi = Math.min(hi, range[1]);
+  }
+  if (mapped && lo <= hi) return [lo, hi] as const;
+}
+
 function needsMotion(l: Layer) {
   if (l.focusPath?.active || l.point) return true;
   if (l.movement && l.movement !== 'auto') return l.movement !== 'hold';
@@ -232,23 +247,25 @@ export function gaps(rig: Inventory, l: Layer) {
 // Only operate on newly generated layers. A shared layer can still serve mixed
 // equipment. The rehearsal renderer independently fits each receiving fixture.
 export function fitGenerated(cues: Cue[], rig: Inventory) {
-  for (const cue of cues)
+  for (const cue of cues) {
+    if (cue.arc?.locked || fieldKept(cue, 'layers')) continue;
     for (const l of cue.layers) {
+      if (l.liveOverlay) continue;
       const units = layerUnits(rig, l);
       if (!units.length) {
-        l.enabled = false;
+        if (!fieldKept(l, 'enabled')) l.enabled = false;
         continue;
       }
       const has = (k: Capability) => units.some((u) => u.controls[k]);
       const moving = has('pan') || has('tilt');
       const color = has('color');
-      if (!moving) {
-        l.movement = 'hold';
-        delete l.travel;
-        delete l.point;
-        delete l.focusPath;
+      if (!moving && !l.links?.move) {
+        if (!fieldKept(l, 'movement')) l.movement = 'hold';
+        if (!fieldKept(l, 'travel')) delete l.travel;
+        if (!fieldKept(l, 'point') && !l.links?.point) delete l.point;
+        if (!fieldKept(l, 'focusPath')) delete l.focusPath;
       }
-      if (!color)
+      if (!color && !fieldKept(l, 'colors') && !l.links?.color)
         l.colors = l.colors.map(
           (c) =>
             '#' +
@@ -257,28 +274,31 @@ export function fitGenerated(cues: Cue[], rig: Inventory) {
               .padStart(2, '0')
               .repeat(3),
         ) as Layer['colors'];
-      delete l.gobo;
-      if (!has('focus')) delete l.focusDistance;
-      if (!has('framing')) delete l.framing;
-      const keys = l.choreography?.keys ?? [];
+      const keys = fieldKept(l, 'choreography') ? [] : l.choreography?.keys ?? [];
       for (const key of keys) {
         if (!moving) delete key.travel;
         if (!color) delete key.hue;
       }
+      if (l.links?.beam) continue;
+      if (!fieldKept(l, 'gobo')) delete l.gobo;
+      if (!has('focus') && !fieldKept(l, 'focusDistance')) delete l.focusDistance;
+      if (!has('framing') && !fieldKept(l, 'framing')) delete l.framing;
       for (const k of ['zoom', 'iris', 'frost'] as const) {
         if (!has(k)) {
-          delete l[k];
+          if (!fieldKept(l, k)) delete l[k];
           for (const key of keys) delete key[k];
         }
       }
-      const ranges = units.flatMap((x) => (x.range ? [x.range] : []));
-      if (ranges.length) {
-        const lo = Math.max(2, ...ranges.map((r) => r[0])),
-          hi = Math.min(60, ...ranges.map((r) => r[1]));
-        if (lo <= hi)
-          for (const v of [l, ...keys]) if (v.zoom !== undefined) v.zoom = Math.min(hi, Math.max(lo, v.zoom));
+      const range = generatedZoomRange(units);
+      if (range) {
+        const [lo, hi] = range;
+        if (l.zoom !== undefined && !fieldKept(l, 'zoom')) l.zoom = Math.min(hi, Math.max(lo, l.zoom));
+        // Explicit keys retain the portable 2° minimum. Narrow keys inherit the layer lens.
+        if (hi >= 2)
+          for (const key of keys) if (key.zoom !== undefined) key.zoom = Math.min(hi, Math.max(2, lo, key.zoom));
       }
     }
+  }
   return cues;
 }
 

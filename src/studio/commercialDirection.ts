@@ -14,7 +14,9 @@ import type { CueProjection, Formation, Motif } from './projection';
 import type { Direction } from './score';
 import type { Moment, Scene } from './songScan';
 import type { WallSurfaceMix } from './wallSurfaces';
-import { equipment } from './equipment';
+import { generatedZoomRange, inventory, layerUnits } from './equipment';
+import { fieldKept } from './programFields';
+import { isHousePath } from './aerial';
 
 const DROP_LASER_CYCLE: ReadonlyArray<{ formation: Formation; motif: Motif; count: number; depth: number; radius: number }> = [
   { formation: 'foh', motif: 'wave', count: 8, depth: 0.45, radius: 0.30 },
@@ -134,17 +136,7 @@ export function directCommercialStage(
   const contrast = direction?.contrast ?? 0.65;
   const motion = direction?.motion ?? 0.7;
 
-  // Detect installed commercial capabilities without inventing unsupported fixture attributes
-  const strobeFixtureIds = new Set(
-    show.fixtures
-      .filter((f) => f.enabled && f.personality?.channels.some((ch) => ch.role === 'strobe'))
-      .map((f) => f.id),
-  );
-  const hasRazorOptics = show.fixtures.some((f) => {
-    if (!f.enabled) return false;
-    const range = equipment(f).range;
-    return !!range && range[0] <= 1.2;
-  });
+  const rig = inventory(show.fixtures);
 
   let dropCount = 0;
 
@@ -155,10 +147,11 @@ export function directCommercialStage(
     const energy = m?.energy ?? 0.5;
     const isDrop = scene === 'drop' || scene === 'finale';
     const currentDrop = isDrop ? dropCount++ : dropCount;
+    if (cue.arc?.locked) return;
     const cuesHighlights: string[] = [];
 
     // 1. Outdoor Sky Twilight Progression
-    if (outdoor && cue.twilight === undefined) {
+    if (outdoor && cue.twilight === undefined && !fieldKept(cue, 'twilight')) {
       cue.twilight = sceneSkyTwilight(scene, progress);
       if (cue.twilight >= 0.55) cuesHighlights.push('Golden hour sky');
       else if (cue.twilight >= 0.15) cuesHighlights.push('Canyon twilight');
@@ -166,7 +159,7 @@ export function directCommercialStage(
     }
 
     // 2. Kinetic Hoist Choreography
-    if (kineticPieces.length && !cue.kinetic && motion > 0.1) {
+    if (kineticPieces.length && !cue.kinetic && motion > 0.1 && !fieldKept(cue, 'kinetic')) {
       const map: Record<string, KineticPose> = {};
       kineticPieces.forEach((piece, idx) => {
         map[piece.id] = sceneKineticPose(scene, piece.kind, idx, kineticPieces.length, currentDrop);
@@ -179,7 +172,7 @@ export function directCommercialStage(
     }
 
     // 3. Multi-Surface LED Wall Restraint & Reveal
-    if (hasWalls && !cue.wallMix) {
+    if (hasWalls && !cue.wallMix && !fieldKept(cue, 'wallMix')) {
       cue.wallMix = sceneWallMix(scene, energy);
       if (scene === 'intro' || scene === 'breakdown' || scene === 'suspense') {
         cuesHighlights.push('LED walls held dark for negative space');
@@ -189,7 +182,7 @@ export function directCommercialStage(
     }
 
     // 4. Per-Cue 3D Laser Formation & Motif Progression
-    if (hasLasers && !cue.projection) {
+    if (hasLasers && !cue.projection && !fieldKept(cue, 'projection')) {
       if (scene === 'intro' || scene === 'breakdown' || scene === 'suspense' || scene === 'outro') {
         cue.projection = { enabled: false };
       } else if (isDrop) {
@@ -209,45 +202,70 @@ export function directCommercialStage(
     }
 
     // 5. Commercial Strobe / Hybrid Tube, 360° Spin & Razor 0.6° Beams
-    if (contrast >= 0.35 && cue.layers.length) {
+    if (contrast >= 0.35 && !fieldKept(cue, 'layers') && (scene === 'build' || scene === 'breakdown' || isDrop)) {
       for (const layer of cue.layers) {
-        if (!layer.enabled || layer.level <= 0 || layer.name === 'Shadow') continue;
-        // Narrow 0.6° razor beams during tension builds & intimate breakdowns when rig supports them
-        if (hasRazorOptics && (scene === 'build' || scene === 'breakdown') && layer.zoom !== undefined && layer.zoom <= 8) {
-          layer.zoom = scene === 'build' ? 0.6 : 1.5;
+        if (!layer.enabled || layer.liveOverlay || layer.level <= 0 || layer.name === 'Shadow') continue;
+        // A shared layer broadcasts to every receiver. Keep the mask intact and
+        // require the relevant mapping on all receivers, independently per axis.
+        const units = layerUnits(rig, layer);
+        if (!units.length) continue;
+        if (
+          (scene === 'build' || scene === 'breakdown') && layer.zoom !== undefined && layer.zoom <= 8 &&
+          !layer.links?.beam && !fieldKept(layer, 'zoom') && !fieldKept(layer, 'choreography')
+        ) {
+          const range = generatedZoomRange(units);
+          if (range && range[0] <= 1.2) {
+            const angle = Math.min(range[1], Math.max(range[0], scene === 'build' ? 0.6 : 1.5));
+            // A fully keyed figure would mask the new base angle. Only link
+            // its tightest keys to the base, preserving the wider sweeps.
+            const keys = layer.choreography?.keys;
+            if (keys?.length && keys.every((k) => k.zoom !== undefined)) {
+              const tightest = Math.min(...keys.map((k) => k.zoom!));
+              for (const k of keys) if (k.zoom === tightest) delete k.zoom;
+            }
+            layer.zoom = angle;
+          }
         }
         // Continuous 360° pan/tilt spin on lead mover layers during high-energy finale/drops
         if (
           motion >= 0.5 &&
           (scene === 'finale' || (scene === 'drop' && currentDrop % 2 === 1)) &&
           layer.movement &&
-          layer.movement !== 'hold' &&
-          layer.panSpin === undefined &&
+          layer.movement !== 'auto' && layer.movement !== 'hold' && !isHousePath(layer.movement) &&
+          !layer.links?.move && !layer.links?.point && !layer.focusPath?.active && !layer.point &&
+          !fieldKept(layer, 'movement') && !units.some(({ f }) => Object.hasOwn(cue.focus, f.id)) &&
           /^(Lead|Sky|Accent)/i.test(layer.name)
         ) {
-          layer.panSpin = scene === 'finale' ? 0.32 : 0.22;
-          if (scene === 'finale') layer.tiltSpin = 0.12;
+          if (layer.panSpin === undefined && !fieldKept(layer, 'panSpin') &&
+              units.every(({ f, controls }) => controls.pan && f.personality?.channels.some((ch) => ch.role === 'panSpin')))
+            layer.panSpin = scene === 'finale' ? 0.32 : 0.22;
+          if (scene === 'finale' && layer.tiltSpin === undefined && !fieldKept(layer, 'tiltSpin') &&
+              units.every(({ f, controls }) => controls.tilt && f.personality?.channels.some((ch) => ch.role === 'tiltSpin')))
+            layer.tiltSpin = 0.12;
         }
         // Deterministic hybrid strobe/thunder hits on strobe-capable layers during builds & drops
         if (
-          strobeFixtureIds.size &&
+          (direction?.accents ?? 'concert') === 'concert' &&
           (scene === 'build' || isDrop) &&
-          !layer.strobe &&
+          !layer.strobe && !fieldKept(layer, 'strobe') &&
           (layer.effect === 'strobe' || layer.effect === 'impact' || layer.effect === 'thunder' || layer.signal === 'kickOnset' || layer.signal === 'snareOnset')
         ) {
-          layer.strobe =
-            scene === 'build'
-              ? { mode: 'pulse', rate: 10, duty: 0.34, tube: 0.85 }
-              : scene === 'finale'
-                ? { mode: 'thunder', rate: 14, duty: 0.3, tube: 1.0 }
-                : { mode: 'pulse', rate: 12, duty: 0.36, tube: 0.92 };
+          const rate = scene === 'build' ? 10 : scene === 'finale' ? 14 : 12;
+          if (!units.every(({ f }) => !f.strobe && f.personality?.channels.some(({ role, range }) =>
+            role === 'strobe' && range && range[2] <= rate && rate <= range[3]))) continue;
+          layer.strobe = { mode: scene === 'finale' ? 'thunder' : 'pulse', rate };
+          if (units.every(({ f }) => f.personality?.channels.some((ch) => ch.role === 'strobeDuration')))
+            layer.strobe.duty = scene === 'build' ? 0.34 : scene === 'finale' ? 0.3 : 0.36;
+          if (units.every(({ f }) => f.personality?.channels.some((ch) => ch.role === 'beamDimmer')))
+            layer.strobe.tube = scene === 'build' ? 0.85 : scene === 'finale' ? 1 : 0.92;
         }
       }
     }
 
-    if (cuesHighlights.length) {
+    if (cuesHighlights.length && !fieldKept(cue, 'notes')) {
       const line = 'AI Stage Direction · ' + cuesHighlights.join(' · ');
-      cue.notes = cue.notes ? `${cue.notes}\n${line}` : line;
+      const notes = cue.notes ? `${cue.notes}\n${line}` : line;
+      if (notes.length <= 4000 && !cue.notes?.split('\n').includes(line)) cue.notes = notes;
     }
   });
 }
