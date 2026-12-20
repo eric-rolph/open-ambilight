@@ -104,6 +104,23 @@ it('lands exactly on a fractional GO and carries only the elapsed travel into th
   expect(snapped.current.motorBefore.aim.get('head')!.zoom).toBe(36);
 });
 
+it('keeps fractional marks inside the cue and preserves their phase next to a frame boundary', () => {
+  const show = rig(1, 0.133);
+  for (const fraction of [1 - 5 * Number.EPSILON, 0.0250000011 / .133, .0249999989 / .133]) {
+    const run = cadTimeline(show, show, 2, music, fraction, true);
+    for (;;) {
+      const point = run.current;
+      expect(point.at).toBeLessThan(show.duration);
+      expect([...point.before.rgb.get('head')!]).toEqual([0, 0, 255]);
+      const reopened = cadTimeline(show, show, 2, music, point.fraction, true);
+      expect(reopened.current).toEqual(point);
+      expect(reopened.channels()).toEqual(run.channels());
+      if (point.last) break;
+      expect(run.next().at - point.at).toBeCloseTo(.025, 12);
+    }
+  }
+});
+
 it('counts only selected-cue beam observations and surfaces an in-flight difference hidden by direct seek', () => {
   const before = rig(1.001), after = structuredClone(before);
   after.cues[0].layers[0].zoom = 22;
@@ -176,6 +193,11 @@ it('recreates scan ticks and off-grid loop marks in the worker, with identical t
     const lap = pass();
     expect(lap[0]).toMatchObject({ sample: { age: expect.closeTo(0.133, 10) } });
     expect(lap[3]).toMatchObject({ sample: { age: expect.closeTo(0.183, 10) } });
+    const channels = send({ kind: 'channels', request: 9 });
+    // Reopening the mark must reconstruct the same physical history, not
+    // only land on the same song time with a different motor trajectory.
+    expect(send({ kind: 'locate', fraction: 0.183 / 4.137 }, true)).toEqual(lap[3]);
+    expect(send({ kind: 'channels', request: 9 })).toEqual(channels);
     expect(pass()).toEqual(lap);
     expect(send({ kind: 'replay', tick: -1 })).toHaveProperty('error');
     expect(send({ kind: 'channels', request: 9 })).toHaveProperty('error');

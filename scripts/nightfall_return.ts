@@ -411,7 +411,16 @@ function compare(local: Show, preview: Show) {
   }
   assert(positions.from.size > 1 && positions.to.size > 1);
   const panValues = [positions.from.size, positions.to.size];
-  return { fadeFrames:51, history:fade.current.historyFrames, panValues, wallFrames:31, checkpoints };
+  const marked = cadTimeline(local, preview, 1, music, .035, true);
+  const stepped = marked.next();
+  const located = cadTimeline(local, preview, 1, music, stepped.fraction, true);
+  assert.equal(located.current.at, stepped.at);
+  const resumed = marked.channels();
+  assert.deepEqual(located.channels(), resumed, 'Channel values changed when reopening the comparison mark');
+  for (const key of ['before','after','motorBefore','motorAfter'] as const)
+    assert.deepEqual(located.current[key], stepped[key], 'Drift in ' + key + ' at a fractional mark');
+  return { fadeFrames:51, history:fade.current.historyFrames, panValues, wallFrames:31, checkpoints,
+    fractionalSeek: { at: stepped.at, bytes: resumed.data.byteLength } };
 }
 
 function readCell(packet: ReturnType<ReturnType<typeof cadTimeline>['channels']>) {

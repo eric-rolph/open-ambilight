@@ -39,11 +39,17 @@ export function cadTimeline(
   // Exact loop marks can be inside the last 0.001% of a long cue.
   const requested = Math.max(0, fraction) * duration;
   const mark = start + requested < end ? requested : duration - Math.min(duration * 1e-5, 1 / PLAYER_RATE);
-  // A loop mark or scan jump can arrive via (age / duration) * duration.
-  // Restore the exact frame index so it cannot create a second tiny step.
-  const nearest = Math.round(mark * PLAYER_RATE);
-  const onGrid = fromStart && Math.abs(nearest / PLAYER_RATE - mark) <= epsilon && start + nearest / PLAYER_RATE < end;
-  const offset = onGrid ? nearest / PLAYER_RATE : mark;
+  // If a mark is between frames, put the partial interval immediately
+  // after GO. Every subsequent step shares that phase. Ending the seek
+  // with a partial interval would reconstruct a different motor history
+  // on returning to a stepped mark. Quantize once to nanoseconds so the
+  // fraction round trip cannot add a tiny step or round into the next GO.
+  const frameNs = frameMs * 1e6;
+  const lastNs = Math.max(0, Math.floor(duration * 1e9) - 1);
+  const markNs = fromStart ? Math.min(Math.round(mark * 1e9), lastNs) : 0;
+  const whole = Math.floor(markNs / frameNs);
+  const phaseMs = (markNs % frameNs) / 1e6;
+  const offset = fromStart ? markNs / 1e9 : mark;
   // Keep both views for this exact motor history. Toggling aim is a redraw,
   // never a new seek. The worker clones shared RGB buffers only once per tick.
   const origin = fromStart ? 0 : start + offset;
@@ -51,9 +57,9 @@ export function cadTimeline(
     b = tracePlayer({ ...after, outputAimPreview: false }, music, origin);
   const historyFrames = fromStart ? cadFrames(start) : 0;
   const goMs = start * 1000;
-  const anchorMs = fromStart ? (onGrid ? goMs : goMs + offset * 1000) : 0;
+  const anchorMs = fromStart ? goMs + phaseMs : 0;
   if (fromStart) {
-    const local = cadFrames(offset);
+    const local = whole + (phaseMs > 0 ? 1 : 0);
     const total = historyFrames + local;
     let done = 0,
       previous = 0;
@@ -75,19 +81,21 @@ export function cadTimeline(
       a.player.command('seek', goMs, start);
       b.player.command('seek', goMs, start);
     }
-    for (let i = 0; i < local; i++) advance(goMs + i * frameMs);
+    if (phaseMs > 0) advance(goMs);
+    for (let i = 0; i < whole; i++) advance(anchorMs + i * frameMs);
     if (!total) progress?.(1);
   }
   const compare = instantTrace(a.patch, b.patch);
   let tick = 0;
   let left: Uint8Array, right: Uint8Array;
   function sample() {
-    const ms = anchorMs + ((onGrid ? nearest : 0) + tick) * frameMs;
+    const ms = anchorMs + (whole + tick) * frameMs;
     left = a.read(ms);
     right = b.read(ms);
     const status = a.player.status();
     const age = status.time - start;
-    const last = offset + (tick + 1) / PLAYER_RATE >= duration - epsilon;
+    const last = fromStart ? markNs + (tick + 1) * frameNs > lastNs
+      : offset + (tick + 1) / PLAYER_RATE >= duration - epsilon;
     return {
       fromStart,
       historyFrames,
