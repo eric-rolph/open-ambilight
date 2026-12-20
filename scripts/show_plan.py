@@ -1802,6 +1802,8 @@ def _select_score_style(data, model, complete, model_error):
     # in a long production reference even for contrasting artistic requests.
     brief = data["brief"]
     request = ("Reference:\n" + data["context"] + "\n\nDirector brief: " + brief + "\n" + STYLE_GUIDE +
+               '\nReply only with {"commands":["rescore STYLE"]}. Replace the whole string with one exact choice '
+               'from this JSON list. Omit all descriptions, explanations and Markdown.\n' + json.dumps(allowed) +
                "\nReturn one command based on this brief: " + brief)
     response = complete({
         "model": model,

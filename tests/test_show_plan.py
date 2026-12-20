@@ -171,6 +171,8 @@ class ProductionRescoreTests(unittest.TestCase):
         self.assertEqual((commands["minItems"], commands["maxItems"]), (1, 1))
         styles = "prism nocturne inferno chrome lagoon candy velvet ice".split()
         self.assertCountEqual(commands["items"]["enum"], ["rescore " + style for style in styles])
+        self.assertIn(json.dumps(commands["items"]["enum"]), user["content"])
+        self.assertIn('{"commands":["rescore STYLE"]}', user["content"])
         # The aesthetic guide and the constrained vocabulary must agree.
         for message in (system, user):
             guide = re.findall(r"^(rescore [a-z]+) = .+$", message["content"], re.MULTILINE)

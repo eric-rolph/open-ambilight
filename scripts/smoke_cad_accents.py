@@ -8,7 +8,49 @@ import subprocess
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
+from smoke_mvr_reconcile import moved
 from smoke_tracking_depth import download
+
+
+def offline_completion(path):
+    """For this rehearsal only, run the Director's exact prompt on local weights.
+
+    Test the Studio/Director route and real inference without a model server.
+    The model must produce valid JSON unassisted. No retries or fallback.
+    """
+    import os
+    os.environ.update(HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', HF_HUB_DISABLE_TELEMETRY='1')
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from ai_director import ModelError
+    from model_providers import _unique_fields
+    from time import perf_counter
+    path = path.resolve(strict=True)
+    if path.suffix.lower() != '.gguf':
+        raise ValueError('Supply a single local GGUF model.')
+    options = dict(gguf_file=path.name, local_files_only=True, trust_remote_code=False)
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    tokenizer = AutoTokenizer.from_pretrained(str(path.parent), **options)
+    model = AutoModelForCausalLM.from_pretrained(
+        str(path.parent), **options, dtype=torch.float16 if device == 'cuda' else torch.float32,
+    ).to(device).eval()
+    print('In-process Transformers', model.config.model_type, path.name, device, flush=True)
+
+    @torch.inference_mode()
+    def complete(payload):
+        if payload['response_format']['json_schema']['name'] != 'production_rescore':
+            raise ModelError('Only single-style rescore requests are supported in this test.')
+        started = perf_counter()
+        inputs = tokenizer.apply_chat_template(
+            payload['messages'], add_generation_prompt=True, return_tensors='pt', return_dict=True,
+        ).to(device)
+        ids = model.generate(**inputs, do_sample=False, max_new_tokens=payload['max_tokens'],
+                             pad_token_id=tokenizer.eos_token_id)
+        answer = tokenizer.decode(ids[0, inputs['input_ids'].shape[-1]:], skip_special_tokens=True)
+        print(f'Local inference {perf_counter() - started:.2f} s, raw answer {answer[:256]!r}', flush=True)
+        return json.loads(answer, object_pairs_hook=_unique_fields)
+
+    return complete
 
 
 def fixture_study():
@@ -39,12 +81,29 @@ def fixture_study():
     """], cwd=Path(__file__).resolve().parents[1])
 
 
-def run(page, base, evidence):
+def run(page, base, evidence, local_model=False):
     q = page.locator
     errors = []
-    page.context.route('**/*', lambda route: route.continue_() if (
-        route.request.method in ('GET', 'HEAD') and route.request.url.startswith(base)
-        and '/api/' not in route.request.url) else route.abort())
+    prompts = []
+    direct = 'http://127.0.0.1:5193/api/direct'
+
+    def restrict(route):
+        req = route.request
+        if local_model and req.url == direct and req.method in ('OPTIONS', 'POST'):
+            if req.method == 'POST':
+                data = req.post_data_json
+                assert data['task'] == 'plan'
+                text = data['context']
+                assert '"strobeHzMapped":2' in text and '"panSpin":1' in text
+                assert 'Protected layer controls by count' in text
+                assert not any(word in text for word in ('Downbeat', 'head1', 'Shutter rehearsal', 'dmxChannel'))
+                prompts.append(text)
+            return route.continue_()
+        if req.method in ('GET', 'HEAD') and req.url.startswith(base) and '/api/' not in req.url:
+            return route.continue_()
+        return route.abort()
+
+    page.context.route('**/*', restrict)
     page.context.route_web_socket('**/*', lambda ws: ws.on_message(lambda _: None))
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.set_default_timeout(12000)
@@ -105,10 +164,13 @@ def run(page, base, evidence):
     q(files).first.click()
     with page.expect_file_chooser() as picker:
         q('#dialog [data-act=importMvr]').click()
-    picker.value.set_files(dict(name='Return.mvr', mimeType='application/zip', buffer=mvr))
+    picker.value.set_files(dict(name='Return.mvr', mimeType='application/zip', buffer=moved(mvr, 250, True)))
     expect(q('[data-mi=cad]')).to_have_attribute('aria-pressed', 'true')
-    q('#mi-base').set_input_files(dict(name='Base.mvr', mimeType='application/zip', buffer=mvr))
+    q('#mi-base').set_input_files(dict(name='Base.mvr', mimeType='application/zip', buffer=moved(mvr, -50, False)))
     expect(q('#mi-ancestor')).to_contain_text('Base.mvr')
+    expect(q('#mi-summary')).to_contain_text('1 conflict')
+    expect(q('#mi-apply')).to_be_disabled()
+    q('select[data-resolve="0/xyz"]').select_option('returned')
     if not q('#mi-production').evaluate('e => e.open'):
         q('#mi-production summary').first.click()
     q('#mi-unit').select_option(index=0)
@@ -138,6 +200,22 @@ def run(page, base, evidence):
             expect(q('#mi-impact-stage')).to_have_count(0)
             q('#mi-impact-close').press('Enter')
     q('#mi-impact-stage').press('Enter')
+    if local_model:
+        q('#mi-ai summary').click()
+        for brief, style in [
+            ('Cold industrial techno, metallic white with hard angular cuts and mechanical movement.', 'chrome'),
+            ('Light a quiet candlelit acoustic duet for a small theatre. Use warm amber.', 'velvet'),
+        ]:
+            q('#mi-brief').fill(brief)
+            with page.expect_response(direct, timeout=90000) as answer:
+                q('#mi-suggest').click()
+            result = answer.value.json()
+            print('Loopback model reply', result, flush=True)
+            assert result == {'commands': ['rescore ' + style]}
+            expect(q('#mi-score')).to_have_value(style)
+            expect(q('#mi-apply')).to_be_disabled()
+    else:
+        q('#mi-score').select_option('velvet')
     q('#mi-prepare').click()
     expect(q('#mi-ready')).to_contain_text('1 replacement')
     print('PASS blocked missing controls, protected reports and compatible mode staging')
@@ -183,19 +261,34 @@ def run(page, base, evidence):
     approved = download(page)
     assert not approved['fixtures'][0]['enabled']
     assert approved['fixtures'][0]['personality']['catalog'] == 'jdc1-normal-23'
-    assert approved['cues'] == stopped['cues']
+    dx = (approved['fixtures'][0]['x'] - stopped['fixtures'][0]['x']) * stopped['venue']['width']
+    assert abs(dx - .25) < 1e-7, dx
+    assert approved['cues'][1:] != stopped['cues'][1:]
+    for old in stopped['cues'][0]['layers']:
+        layer = next(l for l in approved['cues'][0]['layers'] if l['id'] == old['id'])
+        for key in ('panSpin', 'tiltSpin', 'strobe'):
+            if key in old:
+                assert layer[key] == old[key]
+                if old['name'] != 'Sweep':
+                    assert layer['program']['fields'][key] == 'operator'
     q('#undo').click()
     assert download(page) == stopped
     q('#redo').click()
     assert download(page) == approved
+    assert len(prompts) == (2 if local_model else 0)
     assert not errors, errors
-    print('PASS muted and virtual DMX exports, control ownership, apply, undo and redo')
+    print('PASS three-way 250 mm move, rescore, muted and virtual DMX, ownership, apply, undo and redo')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('url', nargs='?', default='http://127.0.0.1:5266/')
     parser.add_argument('--evidence', type=Path)
+    model = parser.add_mutually_exclusive_group()
+    model.add_argument('--local-model', action='store_true',
+                       help='Serve dist and the local Director. Requires a loopback model at 127.0.0.1:1234.')
+    model.add_argument('--gguf', type=Path,
+                       help='Use an installed GGUF with offline Transformers in the Director test process.')
     args = parser.parse_args()
     address = urlsplit(args.url)
     if (not __debug__ or address.scheme not in ('http', 'https') or address.username is not None
@@ -203,11 +296,30 @@ if __name__ == '__main__':
         parser.error('Use a loopback Studio preview with Python assertions enabled.')
     if args.evidence:
         args.evidence.mkdir(exist_ok=True, parents=True)
-    with sync_playwright() as pw:
+    from contextlib import ExitStack
+    with ExitStack() as resources:
+        if args.local_model or args.gguf:
+            import threading
+            from functools import partial
+            from http.server import ThreadingHTTPServer
+            import ai_director
+            from smoke_direction import Server
+            if args.gguf:
+                # Keep validation and the Director HTTP boundary. Only the
+                # transport to the external model is replaced in this process.
+                from unittest.mock import patch
+                resources.enter_context(patch.object(ai_director, '_complete', offline_completion(args.gguf)))
+            args.url = 'http://127.0.0.1:5191/'
+            server = resources.enter_context(ThreadingHTTPServer(('127.0.0.1', 5191), partial(Server, directory='dist')))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            resources.callback(server.shutdown)
+            director = resources.enter_context(ai_director.serve())
+            resources.callback(director.shutdown)
+        pw = resources.enter_context(sync_playwright())
         browser = pw.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
         try:
             run(browser.new_page(viewport=dict(width=1440, height=940), locale='en-US',
                                  service_workers='block', reduced_motion='reduce'),
-                args.url.rstrip('/') + '/', args.evidence)
+                args.url.rstrip('/') + '/', args.evidence, bool(args.local_model or args.gguf))
         finally:
             browser.close()
