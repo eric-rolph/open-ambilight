@@ -29,14 +29,17 @@ function crowded(namespace: string) {
   return false;
 }
 
-export function saveWorkspace(key: string, text: string, namespace: string): string {
+export function saveWorkspace(key: string, text: string, namespace: string, beforeWrite?: () => void): string {
   let stored = text.length >= 256 * 1024 && crowded(namespace) ? compact(text) : text;
+  beforeWrite?.();
   try {
     localStorage.setItem(key, stored);
   } catch (e) {
     if (stored !== text || !(e instanceof DOMException && e.name === 'QuotaExceededError')) throw e;
     stored = compact(text);
     if (stored === text) throw e;
+    // A different tab may have saved during the first attempt or compression.
+    beforeWrite?.();
     localStorage.setItem(key, stored);
   }
   return stored;

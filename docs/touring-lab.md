@@ -102,6 +102,10 @@ To review the generated material yourself, use a disconnected workspace.
 2. Inspect the focus conflict, new support, Rivale mode and retired apron unit. Prepare the revision. Cue 12 should keep its original lighting. The other 31 looks change. Switch the virtual replacement on to inspect the new wheel address. The protected pan and tilt stay fixed even though the mount moved. Check where the beam lands.
 3. Apply once and compare a saved show with `approved.show.json`. Undo should restore the local file. Redo should restore the approved show. The replacement stays muted. The package does not authorize output.
 
+For a channel check, choose cue 2, start the comparison and expand **DMX channels**. Choose all channels and search for `U1.035`. The original Rivale selects the gobo with byte 24. Follow the control to `U1.024` on the replacement. Its byte is 0 while muted and 24 during virtual audition. Follow it back to check the original programming. This link requires one matching fixture ID and an unambiguous mapped control on both sides. The physical address comparison still shows any other control that took its place.
+
+In from-start comparison, a mark between frames sets the phase of the 25 ms steps after the cue begins. Reopening that position reconstructs the same motion and channel history. The automated check steps from 3.5% through cue 2 and reopens the resulting mark at 7.9952728 seconds. The browser check also denies access to the workspace, restores access and retries the same draft. See [what stays saved](show-files.md#when-apply-cannot-save).
+
 The drawings are synthetic. Studio writes the approved truss and clamp to the public MVR hierarchy. The rehearsal strips Studio metadata, checks the public IDs and verifies that a deliberately misplaced head requires an explicit support correction. Test the receiving editor before relying on that association. The rehearsal checks wall animation parameters, never the rendered picture or a physical LED processor.
 
 ## Compare two playback processes and the packaged player

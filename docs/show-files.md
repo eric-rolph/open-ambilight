@@ -20,6 +20,12 @@ Both sides stop at the shorter running time. If the stage dimensions differ or e
 
 A Studio show contains editable programming and the patch. Carry media, external resources and hardware configuration separately. A single show file has a 16 MiB UTF-8 limit. For larger exchanges, see [production packages](production-exchange.md). This disk workflow requests [exclusive writing](https://developer.mozilla.org/en-US/docs/Web/API/FileSystemFileHandle/createWritable) and rechecks the disk contents and timestamp before committing. External programs can still race the final write. Coordinate edits with collaborators and retain an independent backup.
 
+## When Apply cannot save
+
+Studio checks the workspace it read at startup before accepting a reviewed drawing, assistant draft, tracking edit, file comparison or peer revision. It checks again before retrying a compressed save. If browser storage is blocked or full, the previous show, undo and redo history, linked file and recovery point stay in place. Restore access or free space and retry the open review. A rehearsal peer receives an adoption receipt only after a changed proposal saves.
+
+If another tab saved the show, export any work you need to keep and reopen the latest version before reviewing again. Browser storage has no lock across the final read and write. Use one editing tab per workspace. For ordinary direct edits, Studio can still retain an unsaved change in memory and request a browser fallback copy.
+
 ## Recover a version
 
 Expanded Studio history is separate from the ordinary workspace autosave. Every validated change, undo and redo schedules a browser-local IndexedDB copy from the history image. **Checkpoint** creates a copy even when no values changed. A new version and its retention cleanup are in one [IndexedDB transaction](https://developer.mozilla.org/en-US/docs/Web/API/IDBDatabase/transaction). **Refresh** lists completed writes.

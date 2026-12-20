@@ -355,9 +355,11 @@ const edition = !autoBenchmark && ((!exampleType && home && !home.saved) || (mix
 const projectKey = edition?.key ?? slot;
 let restoredPathExample = false;
 let loadedProject = false;
+let loadedAutosave: string | null | undefined;
 function boot(study = false) {
   try {
     const saved = localStorage.getItem(projectKey);
+    if (!study && saved === null) loadedAutosave = null;
     if (saved && !study) {
       const loaded = validateShow(JSON.parse(workspaceJSON(saved)));
       // Preserve edits in older copies of this demo. An explicit empty
@@ -367,6 +369,7 @@ function boot(study = false) {
         loaded.lyrics = whoElseShow().lyrics;
       if (pathExample) restoredPathExample = true;
       loadedProject = true;
+      loadedAutosave = saved;
       return loaded;
     }
   } catch {
@@ -498,7 +501,8 @@ function boot(study = false) {
 const initialShow = boot();
 if (!loadedProject) templateSources(initialShow);
 const showFiles = new ShowFileStore(projectKey, (message) => toast(message, 6000));
-const history = new History(initialShow, projectKey, showFiles.snapshot);
+const history = new History(initialShow, projectKey, showFiles.snapshot, { autosave: loadedAutosave });
+loadedAutosave = undefined;
 let rehearsalRoom: import('./rehearsalRoom').RehearsalRoom | undefined;
 let s = history.show;
 graphics.hasWall = () => !!linkedWall(s) || (!!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s));
@@ -921,6 +925,19 @@ function commit(redraw = true, rig = false, author: Author | 'saved' = 'operator
     render();
     throw e;
   }
+  finishCommit(redraw, rig);
+}
+// A reviewed proposal must be saved before it can change playback, models,
+// selection or the active design. Do not call commit() a second time.
+function acceptReview(next: Show, author?: Author) {
+  notLive();
+  if (run) throw Error('Exit the set before applying a revision.');
+  s = history.applyReviewed(next, author);
+  engine.invalidateMarks();
+  rehearsalRoom?.committed(s);
+  return s;
+}
+function finishCommit(redraw: boolean, rig: boolean) {
   audio.setLiveDuration(s.duration);
   if (rig) refreshPatch();
   dirty = true;
@@ -930,6 +947,15 @@ function commit(redraw = true, rig = false, author: Author | 'saved' = 'operator
 function replace(next: Show, player?: Awaited<ReturnType<typeof import('./playerPackage').unpackPlayer>>) {
   notLive();
   s = history.show = validateShow(next);
+  loadScene(player);
+  commit(true, true, 'saved');
+}
+function replaceReviewed(next: Show) {
+  acceptReview(next);
+  loadScene();
+  finishCommit(true, true);
+}
+function loadScene(player?: Awaited<ReturnType<typeof import('./playerPackage').unpackPlayer>>) {
   menus.resetTaskGuides();
   showFiles.detach();
   clearBodies();
@@ -947,7 +973,6 @@ function replace(next: Show, player?: Awaited<ReturnType<typeof import('./player
   mode = 'design';
   scene.reset();
   scene.view = 'stage';
-  commit(true, true, 'saved');
 }
 function replaceRig(list: Fixture[], venue: Venue = s.venue) {
   notLive();
@@ -1408,8 +1433,8 @@ function editStack(index = current) {
       notLive();
       if (original !== s || history.changedElsewhere) throw Error('Show changed. Reopen the cue editor.');
       if (JSON.stringify(draft.cues) !== JSON.stringify(s.cues)) {
-        s.cues = draft.cues;
-        commit(true, false, 'saved');
+        acceptReview({ ...s, cues: draft.cues });
+        finishCommit(true, false);
       }
       saved = true;
       if (rehearse) launchAt = selected;
@@ -1629,15 +1654,15 @@ function load(type: string, accept: string, supplied?: File, revisionOnly = fals
         if (dialog.open) throw Error('Finish the current edit before importing the MVR.');
         openMvrImport(f, s, (next, action, bind, replacement, detach, receivers) => {
           unchanged();
-          s = history.show = validateShow(next);
+          // Retargeting existing focus must preserve ownership and release
+          // policy so the next drawing can keep the same deck hit.
+          acceptReview(next, action === 'cad' ? undefined : 'operator');
           bind?.();
           resetScene();
           mode = action === 'rig' ? 'patch' : 'design';
           scene.reset();
           scene.view = 'stage';
-          // A CAD retarget maintains an existing focus. Preserve its authorship
-          // and release policy so the next revision can keep the same deck hit.
-          commit(true, true, action === 'cad' ? 'saved' : 'operator');
+          finishCommit(true, true);
           if (action === 'both' || action === 'rig' || action === 'cad') mvrSource = replacement || detach ? undefined : f;
           if (history.saved) toast(receivers ? 'Applied revision · replacements and receiving fixtures muted · review in Patch' :
             replacement ? 'Applied revision · replacements muted for review in Patch' :
@@ -1696,7 +1721,7 @@ async function exchangeFiles(initial?: Parameters<typeof import('./fileExchangeP
   openFileExchange(s, (next, whole, holdCue) => {
     unchanged();
     if (whole) {
-      replace(next);
+      replaceReviewed(next);
       if(whole === 'stack') {
         switchMode('cues');
         if(history.saved) toast('Rehearsal stack · disabled dimmers. Undo restores the previous show.', 5500);
@@ -1709,7 +1734,7 @@ async function exchangeFiles(initial?: Parameters<typeof import('./fileExchangeP
       if (history.saved) toast('Position reference · disabled fixtures and temporary addresses. Undo restores the previous show.', 5500);
       return;
     }
-    s = history.show = validateShow(next);
+    acceptReview(next, 'operator');
     leaveSignals();
     stopMidi();
     looks.release(true);
@@ -1720,7 +1745,7 @@ async function exchangeFiles(initial?: Parameters<typeof import('./fileExchangeP
     follow = holdCue === undefined;
     layerIndex = 0;
     switchMode('design');
-    commit(true, true);
+    finishCommit(true, true);
     if (history.saved) toast(holdCue===undefined?'File changes applied · Undo restores the previous show.':'Holding cue '+(holdCue+1)+' · Levels applied. Undo restores the previous show.');
   }, (target, f) => safe(() => {
     unchanged();
@@ -2534,18 +2559,17 @@ function directorShow(source: Director) {
 }
 function keepDirector(source: Director) {
   notLive();
-  const next = directorShow(source);
+  const next = acceptReview(directorShow(source));
   const position = source.seconds;
   if (source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
   endDirection();
-  s = history.show = next;
   audio.setLiveDuration(next.duration, position);
   follow = true;
   current = cueAt(s.cues, trackTime());
   previous = undefined;
   layerIndex = 0;
   switchMode('cues');
-  commit(true, false, 'saved');
+  finishCommit(true, false);
   if (history.saved) toast(next.cues.length + ' editable cues saved. Choose Edit look to change one. Undo restores the previous score.');
 }
 function reviewDirectorExit(source: Director, action: string, route: DirectorHandoff) {
@@ -2600,11 +2624,10 @@ function reviewAudience() {
   openAudience(s, {
     save(records) {
       check();
-      s = history.show = validateShow({ ...s, audienceRecords: structuredClone(records) });
-      commit();
+      acceptReview({ ...s, audienceRecords: records }, 'operator');
+      finishCommit(true, false);
       source = s;
       stamp = JSON.stringify(s);
-      if (!history.saved) throw Error('Review updated in memory only. Export your show before closing.');
     },
     view(row, time, mix) {
       check();
@@ -2731,14 +2754,16 @@ function editProduction(
       stamp !== JSON.stringify(s)
     )
       throw Error('The project or track changed. Reopen the editor.');
-    validateShow(next);
     if (whole) {
-      replace(next);
+      replaceReviewed(next);
       return;
     }
     // Mixed-author editors already recorded each accepted operation in their draft.
-    if (!['arc','equipment','marks','paths','balance','palettes','tour','motion','timing','sync'].includes(task))
+    if (!['arc','equipment','marks','paths','balance','palettes','tour','motion','timing','sync'].includes(task)) {
+      next = structuredClone(next);
       recordEdits(base, next, 'operator');
+    }
+    next = acceptReview(next);
     if (source) {
       if (source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
       audio.setLiveDuration(next.duration, source.seconds);
@@ -2746,7 +2771,6 @@ function editProduction(
     previous = undefined;
     solo = undefined;
     cancelLaunch();
-    s = history.show = next;
     follow = true;
     current = cueAt(s.cues, trackTime());
     layerIndex = 0;
@@ -2757,7 +2781,7 @@ function editProduction(
       opened.clear();
     }
     switchMode(task === 'patchStudio' || task === 'rigModes' ? 'patch' : 'design');
-    commit(true, true, 'saved');
+    finishCommit(true, true);
     if (task==='equipment' || task==='projection') {
       if (history.saved) toast(task==='equipment'?'Production updated · Undo restores the previous show':'Virtual projectors saved · Simulation only');
       return;
@@ -2865,7 +2889,7 @@ function editProduction(
           notLive();
           if (chase || history.changedElsewhere || stamp !== JSON.stringify(s))
             throw Error('The project changed. Reopen the palette library.');
-          s = history.show = validateShow(next);
+          acceptReview(next);
           previous = undefined;
           cancelLaunch();
           solo = undefined;
@@ -2875,7 +2899,7 @@ function editProduction(
           layerIndex = slot ? 0 : layer;
           if (slot) playbacks.focusSlot(slot);
           switchMode(slot ? 'live' : 'design');
-          commit(true, false, 'saved');
+          finishCommit(true, false);
           if (history.saved) toast('Palettes applied · Undo restores all links and looks.');
         },
       ),
@@ -3143,7 +3167,7 @@ async function wallEditor(shot?:number, incoming?:File) {
   };
   const save=(next:Show, at?:number)=>{
     verify();
-    s=history.show=validateShow(next);
+    acceptReview(next);
     graphics.clearPreview();
     previous=undefined;
     if (at!==undefined) {
@@ -3155,7 +3179,7 @@ async function wallEditor(shot?:number, incoming?:File) {
       layerIndex=0;
       follow=true;
     }
-    commit(true,false,'saved');
+    finishCommit(true, false);
     if (history.saved) toast((next.wallScore ? 'Wall track saved' : 'Wall track removed')+' · Undo restores the previous show.');
   };
   const picked=audio.pickedFile && reference(audio.pickedFile).sha256;
@@ -3279,7 +3303,7 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
         stamp !== JSON.stringify(s)
       )
         throw Error('The project changed during review. Reopen the assistant to use the current show.');
-      const next = validateShow(plan.show);
+      const next = acceptReview(plan.show);
       if (source) {
         if (!plan.replaces && source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
         audio.setLiveDuration(next.duration, source.seconds);
@@ -3295,7 +3319,6 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
       follow = false;
       cancelLaunch();
       solo = undefined;
-      s = history.show = next;
       current = position.cue;
       layerIndex = position.layer;
       selected = s.fixtures[position.fixture]?.id ?? '';
@@ -3314,8 +3337,7 @@ function assist(guide = false, incomingStep?: string, explain: boolean | URLSear
         playbacks.focusSlot(programmed);
         switchMode('live');
       } else switchMode('design');
-      commit(true, true, 'saved');
-      if (!history.saved) return false;
+      finishCommit(true, true);
       toast(
         'Applied ' +
           plan.steps.length +
@@ -3374,10 +3396,11 @@ function refine() {
         throw Error('The project changed. Reopen Refine before applying.');
       const duration = snapshot?.duration ?? s.duration;
       const bpm = director ? clamp(director.bpm, 40, 240) : s.bpm;
+      next = structuredClone(next);
       detachEdits({ cues: next, library: s.library });
       recordEdits({cues}, {cues:next}, author);
       if (author === 'assistant') guardProgram({cues,fixtures:s.fixtures},{cues:next});
-      const revised = validateShow({
+      acceptReview({
         ...s,
         cues: next,
         ...(director ? savedTiming(audio, director.map?.offset) : {}),
@@ -3393,14 +3416,13 @@ function refine() {
         audio.setLiveDuration(duration, director.seconds);
         endDirection();
       }
-      s = history.show = revised;
       follow = false;
       previous = undefined;
       current = idx;
       layerIndex = j;
       selected = '';
       switchMode('design');
-      commit(true, false, 'saved');
+      finishCommit(true, false);
       toast('Edits applied · Holding ' + cue().name + '. Follow resumes the timeline. Ctrl+Z to undo.', 5100);
     },
   );
@@ -3961,8 +3983,8 @@ async function act(action: string, reviewed?: Director) {
         notLive();
         if (history.changedElsewhere || busy() || s !== base || JSON.stringify(s) !== start)
           throw Error('The show changed. Reopen Sources before applying.');
-        s = history.show = validateShow({...s, cues, executors});
-        commit(true, false, 'saved');
+        acceptReview({...s, cues, executors});
+        finishCommit(true, false);
         if (history.saved) toast('Programming protections saved · Undo to restore');
       });
       return;
@@ -3991,11 +4013,11 @@ async function act(action: string, reviewed?: Director) {
         notLive();
         if(history.changedElsewhere||busy()||s!==base||JSON.stringify(s)!==start)
           throw Error('The show changed during rehearsal. Reopen the programmer before applying.');
-        s=history.show=validateShow(draft);
+        acceptReview(draft, 'operator');
         releaseManual();
         hold();
         current=index;layerIndex=0;previous=undefined;
-        commit();
+        finishCommit(true, false);
         if(history.saved)toast('Programming saved · Undo restores the previous version');
       },close,manualDesk.handoff(base, first));
       return;
@@ -4020,12 +4042,12 @@ async function act(action: string, reviewed?: Director) {
           throw Error('Another tab changed the saved show. Reload Studio before applying your edits.');
         if(chase || stack || run || director || JSON.stringify(s)!==start)
           throw Error('The show changed. Close Tracking and review the project before applying.');
-        s=history.show=validateShow({...s,cues});
+        acceptReview({...s,cues}, 'operator');
         hold();
         current=focus;
         layerIndex=0;
         previous=undefined;
-        commit();
+        finishCommit(true, false);
         if (history.saved) toast('Tracking saved · Holding '+cue().name+'. Follow resumes the timeline.');
       });
       return;
@@ -4331,7 +4353,7 @@ async function act(action: string, reviewed?: Director) {
           return s;
         },
         apply: (show) => {
-          replace(show);
+          replaceReviewed(show);
           if (history.saved) toast('Rehearsal revision applied · Undo restores the previous show.');
         },
       });
@@ -4726,7 +4748,7 @@ async function act(action: string, reviewed?: Director) {
           throw Error('Finish playback, editing and sharing before replacing a show.');
         if (history.changedElsewhere) throw Error('Another tab saved this show. Reopen Studio first.');
         return mode === 'live' ? playbacks.materialize() : s;
-      }, replace, { music: exchangeMusic(s), at: trackTime() });
+      }, replaceReviewed, { music: exchangeMusic(s), at: trackTime() });
     }
     case 'independent': {
       notLive();
@@ -4823,13 +4845,13 @@ async function act(action: string, reviewed?: Director) {
       }
       if (!keep) arranged = rebuildProgram(original,arranged);
       assertProgramKept(original,arranged,s.duration,s.duration,s.fixtures);
-      s = history.show = validateShow({...s,cues:arranged});
+      acceptReview({...s,cues:arranged});
       dialog.close();
       current = cueAt(s.cues, trackTime());
       previous = undefined;
       layerIndex = 0;
       follow = true;
-      commit(true, false, 'saved');
+      finishCommit(true, false);
       return;
     }
     case 'view':

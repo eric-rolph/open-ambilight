@@ -1,4 +1,5 @@
 import { dialog, download, esc, icon, open } from './ui';
+import { ReviewStorageError } from './history';
 import { CadPatchError, cadFields, defaultCad, deliveryEvidence, originalRows, type CadField, type CadChange, type CadChoice } from './mvrCad';
 import { pairingAvailable, type PairingDecisions } from './cadPairing';
 import { pairingPanel } from './cadPairingPanel';
@@ -1090,8 +1091,11 @@ export function openMvrImport(
       } catch (error) {
         el('summary').className = 'mi-alert';
         el('summary').textContent = errorText(error);
-        canApply = false;
-        target.disabled = true;
+        el('summary').scrollIntoView({ block: 'nearest' });
+        // Keep decisions retryable after transient storage loss. A stale
+        // review still needs a fresh drawing and all checks run on retry.
+        if (!(error instanceof ReviewStorageError)) canApply = false;
+        reviewControls();
       }
     };
     refresh();

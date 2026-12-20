@@ -66,6 +66,21 @@ with sync_playwright() as pw:
         e("#rr-review1").click(timeout=15000)
         expect(e("button.project span")).to_have_text(original)
         expect(e("#rr-main")).to_contain_text("400 fixtures")
+        # A refused autosave must leave the peer's proposal open, without
+        # sending an adoption receipt or changing the programmer's show.
+        editor.evaluate("""() => {
+          window.savedWrite = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (k, v) {
+            if (k.startsWith('open-ambilight-studio-6') && v.length > 10000)
+              throw new DOMException('Simulated write denial', 'SecurityError');
+            return window.savedWrite.call(this, k, v);
+          };
+        }""")
+        e("#rr-apply").click()
+        expect(e("#rr-status")).to_contain_text("Allow browser storage")
+        expect(e("button.project span")).to_have_text(original)
+        expect(h("#rr-main")).not_to_contain_text("Adopted")
+        editor.evaluate("() => { Storage.prototype.setItem = window.savedWrite }")
         e("#rr-apply").click()
         expect(e("button.project span")).to_have_text(title)
         expect(h("#rr-main")).to_contain_text("Adopted")
@@ -98,7 +113,7 @@ with sync_playwright() as pw:
         host.keyboard.press("Control+z")
         expect(h("button.project span")).to_have_text(title)
         assert not errors, errors
-        print("PASS 400 fixtures, peer clocks, guarded proposal, conflict, disconnect and undo")
+        print("PASS 400 fixtures, peer clocks, denied adoption, retry, guarded proposal, conflict, disconnect and undo")
     except Exception:
         for page in (host, editor):
             print(page.locator("#rr-status").all_text_contents())

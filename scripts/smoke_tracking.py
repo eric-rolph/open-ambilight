@@ -112,7 +112,7 @@ def rehearse(page):
     expect(other.locator('#tk-percent')).to_have_value('82')
     other.locator('#tk-percent').fill('96')
     q('[data-act=cues]:visible').first.click()
-    q('[data-act=tracking]').click()
+    q('button.box[data-act=tracking]:visible').click()
     cell(2).click()
     q('#tk-percent').fill('54')
     q('#tk-save').click()

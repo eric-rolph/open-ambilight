@@ -71,6 +71,57 @@ def exercise(page, site, folder):
     open_file('button.project', 'open', 'local.show.json')
     expect(q('#dialog')).to_be_hidden()
     matches('local')
+    # Only fault the active autosave in this disposable browser. Observe
+    # actual recovery transactions and leave assistant draft storage alone.
+    page.evaluate("""() => {
+      const keys = Object.keys(localStorage).filter(k => k.startsWith('open-ambilight-studio-6') &&
+        localStorage.getItem(k).length > 10000);
+      if (keys.length !== 1) throw Error('Expected one large show in a fresh profile');
+      const key = keys[0], read = Storage.prototype.getItem, write = Storage.prototype.setItem;
+      const before = read.call(localStorage, key);
+      const probe = window.reviewProbe = { fault: '', blocked: 0, snapshots: 0,
+        unchanged: () => read.call(localStorage, key) === before,
+        conflict: on => write.call(localStorage, key, on ? before + ' ' : before) };
+      for (const [action, fn] of [['getItem', read], ['setItem', write]]) {
+        Storage.prototype[action] = function (k, ...args) {
+          if (this === localStorage && k === key && probe.fault === action) {
+            probe.blocked++;
+            throw new DOMException('Simulated storage denial', 'SecurityError');
+          }
+          return fn.call(this, k, ...args);
+        };
+      }
+      const add = IDBObjectStore.prototype.add;
+      IDBObjectStore.prototype.add = function (row, ...args) {
+        if (this.name === 'revisions' && row.project === key) probe.snapshots++;
+        return add.call(this, row, ...args);
+      };
+    }""")
+
+    def denied(button, warning, action):
+        page.evaluate("action => {reviewProbe.fault = action; reviewProbe.blocked = 0}", action)
+        q(button).click()
+        expect(q(warning)).to_contain_text('Allow browser storage')
+        expect(q(button)).to_be_enabled()
+        assert page.evaluate("""() => {
+          reviewProbe.fault = '';
+          return reviewProbe.blocked > 0 && reviewProbe.unchanged() && !reviewProbe.snapshots;
+        }""")
+
+    page.keyboard.press('Control+k')
+    q('#sa-lines').fill('cue 28 arc lock')
+    q('#sa-review').click()
+    denied('#sa-apply', '#sa-error', 'setItem')
+    expect(q('#sa-lines')).to_have_value('cue 28 arc lock')
+    page.evaluate("reviewProbe.conflict(true)")
+    q('#sa-apply').click()
+    expect(q('#sa-error')).to_contain_text('Another tab changed')
+    assert page.evaluate('!reviewProbe.unchanged() && !reviewProbe.snapshots')
+    page.evaluate("reviewProbe.conflict(false)")
+    q('#sa-cancel').click()
+    expect(q('#dialog')).to_be_hidden()
+    matches('local')
+    print('PASS Assistant refused a denied write and a competing autosave. Cancel restored the source.')
     open_file('[data-act=files]:visible', 'importMvr', 'incoming.mvr')
     expect(q('[data-mi=cad]')).to_have_attribute('aria-pressed', 'true')
     expect(q('#mi-apply')).to_be_disabled()
@@ -90,18 +141,50 @@ def exercise(page, site, folder):
     expect(q('#mi-ready')).to_contain_text('31 cues rescored')
     expect(q('#mi-proof')).to_contain_text('1 original look')
     expect(q('#mi-virtual')).not_to_be_checked()
-    q('#mi-ribbon button').nth(11).click()
-    expect(q('#mi-keep')).to_be_checked()
+    q('#mi-ribbon button').nth(1).click()
+    if not q('#mi-audition').evaluate('e => e.open'):
+        q('#mi-impact').click()
+    q('#mi-start').click()
+    expect(q('#mi-step')).to_be_enabled()
+    q('#mi-channels > summary').click()
+    q('#mi-channel-filter').select_option('all')
+
+    def follow_gobo(virtual):
+        expect(q('#mi-channel-status')).to_contain_text('virtual replacements on' if virtual else 'replacements muted')
+        search = q('#mi-channel-search')
+        search.fill('U1.035')
+        q('button.mi-channel-row').first.click()
+        forward = q('#mi-channel-detail [data-follow=after][data-address="U1.024"]')
+        expect(forward).to_contain_text('Byte 24' if virtual else 'Byte 0 · Muted')
+        forward.click()
+        expect(search).to_have_value('U1.024')
+        back = q('#mi-channel-detail [data-follow=before][data-address="U1.035"]')
+        expect(back).to_contain_text('Byte 24')
+        back.click()
+        expect(search).to_have_value('U1.035')
+
+    follow_gobo(False)
     q('#mi-virtual').check()
     expect(q('#mi-proposed-label')).to_contain_text('virtual replacements on')
+    follow_gobo(True)
+    q('#mi-ribbon button').nth(11).click()
+    expect(q('#mi-keep')).to_be_checked()
+    print('PASS Gobo control follows U1.035 to U1.024 and back with muted and audition bytes.')
+    denied('#mi-apply', '#mi-summary', 'getItem')
+    denied('#mi-apply', '#mi-summary', 'setItem')
+    expect(q('#mi-keep')).to_be_checked()
+    expect(q('#mi-virtual')).to_be_checked()
     q('#mi-apply').click()
     expect(q('#dialog')).to_be_hidden()
     matches('approved')
+    page.wait_for_function('reviewProbe.snapshots === 1')
+    assert page.evaluate('!reviewProbe.unchanged()')
     for button, expected in [('#undo', 'local'), ('#redo', 'approved')]:
         q(button).click()
         matches(expected)
+    page.wait_for_function('reviewProbe.snapshots === 3')
     assert not issues, issues
-    print('PASS Studio draft reload, 31 changed cues, retained cue 12, virtual audition, apply, undo and redo.')
+    print('PASS Studio draft reload, 31 changed cues, retained cue 12, denied read and write, retry, undo and redo.')
 
 
 def main():
@@ -120,7 +203,7 @@ def main():
                     print('Chrome', browser.version)
                     exercise(page, f'http://127.0.0.1:{web.server_port}/', folder)
                 except Exception:
-                    for selector in ['mi-summary', 'mi-review-state', 'mi-ready', 'mi-proof']:
+                    for selector in ['sa-error', 'mi-summary', 'mi-review-state', 'mi-ready', 'mi-proof', 'mi-channel-status', 'mi-channel-detail']:
                         print(selector, page.locator('#' + selector).all_text_contents()[:1])
                     raise
                 finally:

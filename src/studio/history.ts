@@ -2,6 +2,7 @@ import { validateShow, type Show } from './model';
 import { expandDeclarations, serializeAutosave } from './fixtureStorage';
 import { saveWorkspace, workspaceJSON } from './workspaceStorage';
 import { recordEdits, type Author } from './programFields';
+import { detachEdits } from './library';
 
 export const storeKey = 'open-ambilight-studio-6';
 export type SnapshotAction = 'edit' | 'undo' | 'redo' | 'checkpoint';
@@ -83,6 +84,9 @@ export function homeProject(view: string | null, resume = false, isEarlierDemo?:
   };
 }
 
+/** The same reviewed draft may be retried once storage access returns. */
+export class ReviewStorageError extends Error {}
+
 export class History {
   private undoStack: string[] = [];
   private redoStack: string[] = [];
@@ -93,8 +97,15 @@ export class History {
     public show: Show,
     private readonly key = storeKey,
     private readonly snapshot?: SnapshotSink,
+    loaded?: { autosave: string | null | undefined },
   ) {
     this.current = serializeAutosave(validateShow(show));
+    // Boot may take long enough for another tab to save a newer design.
+    // null is a verified empty slot. undefined means the read or parse failed.
+    if (loaded) {
+      this.lastAutosave = loaded.autosave;
+      return;
+    }
     try { this.lastAutosave = localStorage.getItem(this.key); } catch { /* Offline editing still works. */ }
   }
   get changedElsewhere() {
@@ -127,9 +138,12 @@ export class History {
     } catch {
       this.saved = false;
     }
+    this.publish(action);
+  }
+  private publish(action: SnapshotAction) {
     // Pass the immutable validated history image on even if this show no
     // longer fits in localStorage. A secondary store cannot cancel an edit.
-    try { this.snapshot?.(next, this.show, action, this.saved); } catch { /* The workspace remains editable. */ }
+    try { this.snapshot?.(this.current, this.show, action, this.saved); } catch { /* The workspace remains editable. */ }
   }
   cancel() {
     this.show = expandDeclarations(JSON.parse(this.current));
@@ -147,6 +161,50 @@ export class History {
     this.append(this.undoStack);
     this.redoStack.length = 0;
     this.save(value, 'edit');
+  }
+  /** Call after checking the proposal's source against the live show. Unlike
+   * ordinary edits, a reviewed replacement must save before changing the
+   * active show, either history stack or the recovery journal. */
+  applyReviewed(next: Show, author?: Author): Show {
+    if (serializeAutosave(this.show) !== this.current)
+      throw Error('Finish the current edit and reopen the review before applying.');
+    const baseline = this.lastAutosave;
+    if (baseline === undefined)
+      throw Error('Studio could not verify the original autosave. Export the current show and reopen it before applying.');
+    // CAD drafts can share layers with the local show. Detach links and
+    // record ownership only on the candidate, including on a failed retry.
+    const candidate = structuredClone(next);
+    detachEdits(candidate);
+    if (author) recordEdits(JSON.parse(this.current), candidate, author);
+    const value = serializeAutosave(validateShow(candidate));
+    const check = () => {
+      if (localStorage.getItem(this.key) !== baseline)
+        throw Error('Another tab changed the saved show. Reopen Studio and review the changes again.');
+    };
+    let stored: string;
+    try {
+      if (value === this.current && this.saved) {
+        check();
+        return this.show;
+      }
+      stored = saveWorkspace(this.key, value, storeKey, check);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'QuotaExceededError')
+        throw new ReviewStorageError('The revision did not fit in browser storage. Free space and try again. The show is unchanged.');
+      if (error instanceof DOMException && ['SecurityError', 'NotAllowedError'].includes(error.name))
+        throw new ReviewStorageError('Studio could not read or save the review. Allow browser storage and try again. The show is unchanged.');
+      throw error;
+    }
+    this.lastAutosave = stored;
+    this.saved = true;
+    // Persisting an unsaved ordinary edit does not create a second edit.
+    if (value === this.current) return this.show;
+    this.append(this.undoStack);
+    this.redoStack.length = 0;
+    this.current = value;
+    this.show = candidate;
+    this.publish('edit');
+    return candidate;
   }
   move(forward: boolean) {
     const next = (forward ? this.redoStack : this.undoStack).pop();
