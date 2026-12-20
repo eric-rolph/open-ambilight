@@ -7,6 +7,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { XMLSerializer } from '@xmldom/xmldom';
+import { strToU8 } from 'fflate';
 import { projectWallFrame } from '../src/walls/projectFrame';
 import { attributeSource } from '../src/studio/attributeSource';
 import { cadChannel } from '../src/studio/cadChannels';
@@ -17,9 +19,13 @@ import {
 import { readCadReview, saveCadReview } from '../src/studio/cadReviewFile';
 import { cadTimeline } from '../src/studio/cadTimeline';
 import { reviseWall } from '../src/studio/cadWallSource';
+import { hang } from '../src/studio/hanging';
 import { History } from '../src/studio/history';
 import { validateShow, type Show } from '../src/studio/model';
+import { children, lightingLayerId, readScene, stableUuid } from '../src/studio/mvr';
+import { replaceScene } from '../src/studio/mvrArchive';
 import { applyCadRevision, defaultCad } from '../src/studio/mvrCad';
+import { compareMvr } from '../src/studio/mvrCompare';
 import { inspectMvr } from '../src/studio/mvrScene';
 import { recordingMap } from '../src/studio/nightfallRecording';
 import { productionNightfall } from '../src/studio/nightfallRig';
@@ -27,6 +33,7 @@ import { tracePlayer } from '../src/studio/outputTrace';
 import { checkPlaybackOutput, outputFrame, playbackCore } from '../src/studio/playbackClock';
 import { packPlayer, unpackPlayer } from '../src/studio/playerPackage';
 import { PlayerRenderer } from '../src/studio/playerRenderer';
+import { scenicPieceId } from '../src/studio/portablePlot';
 import { fieldKept, fieldSource } from '../src/studio/programFields';
 import { bindWall, projectWall } from '../src/studio/projectWall';
 import { serializeTourShow } from '../src/studio/tourShow';
@@ -225,22 +232,82 @@ async function run() {
   save('approved.mvr', exported);
   for (const plot of [incoming, exported]) {
     const study = await inspectMvr(plot, reopened.venue, reopened);
+    if (plot === exported) {
+      const rig = study.rig!;
+      assert(rig.cadBase && rig.deliveredPlot && rig.hangRevision);
+      assert.equal(rig.currentPlot, rig.deliveredPlot);
+      assert.equal(rig.deliveredHangs?.[stableUuid(head.id)], scenicPieceId(reopened.set![8].id));
+    }
     const repeat = applyCadRevision(reopened, study, { ...defaultCad, hang: true, plotFocus: true });
     assert.equal(repeat.changed, 0);
     assert.equal(repeat.unresolved, 0);
     assert.equal(repeat.show, reopened);
   }
+  const publicHang = await checkPublicHang(reopened, exported);
+  assert.equal(serializeTourShow(reopened), after, 'Support review mutated the approved show');
   const summary = {
     scope: 'Synthetic CAD and isolated software playback. No native editor, physical output or human signoff.',
     requests: replies ? 'external test driver' : 'fixed commands', selected, fixtures: approved.fixtures.length,
     universes: score.universes, channels: score.channels, proposedCues: score.changed.size, keptAt: approved.cues[11].time,
-    changedLooks, playback,
+    changedLooks, playback, publicHang,
     aimReview: {skipped: revision.impact.skipped, adjusted: revision.impact.adjusted},
     pickups: score.pickups.length, lockedCabinets: result.report.locked, dxMm: worldDx,
     ...samples,
   };
   save('rehearsal.json', JSON.stringify(summary, null, 2));
   console.log(JSON.stringify(summary));
+}
+
+// A flat file with no evidence of ownership also produces zero edits. Strip
+// Studio's manifest and force a disagreement that only a public parent can resolve.
+async function checkPublicHang(show: Show, exported: Uint8Array) {
+  const scene = readScene(exported);
+  const metadata = children(scene, 'UserData');
+  assert.equal(metadata.length, 1);
+  scene.removeChild(metadata[0]);
+  const bytes = replaceScene(exported, strToU8(new XMLSerializer().serializeToString(scene)));
+  const study = await inspectMvr(bytes, show.venue, show);
+  assert.deepEqual(study.fixtureErrors, []);
+  assert.deepEqual(study.sceneryErrors, []);
+  const rig = study.rig!;
+  assert(rig.cadMatch && !rig.deliveredHangs && !rig.hangRevision);
+  assert(rig.fixtures.every(f => !f.enabled));
+  const id = show.fixtures[0].id, uuid = stableUuid(id);
+  const row = rig.fixtures.findIndex(f => f.id === uuid);
+  assert(row >= 0);
+  const tour = scenicPieceId(show.set![8].id), clamp = stableUuid('Nightfall touring clamp');
+  assert.deepEqual(rig.cadParents?.[row].map(p => [p.kind, p.uuid]), [
+    ['Layer', lightingLayerId], ['Truss', tour], ['GroupObject', clamp],
+  ], 'Approved MVR must retain the public touring truss and clamp without Studio metadata');
+  const options = { ...defaultCad, hang: true, plotFocus: true };
+  const same = applyCadRevision(show, study, options);
+  assert.equal(same.changed, 0);
+  assert.equal(same.unresolved, 0);
+  assert.equal(same.show, show);
+
+  const wrong = hang(hang(show, 8, [id], 'detach'), 0, [id], 'link');
+  const report = compareMvr(wrong, bytes);
+  assert.equal(report.totals.uuid, show.fixtures.length);
+  assert.equal(report.totals.changed, 1);
+  const unit = report.rows.find(r => r.returned?.uuid === uuid)!;
+  assert.deepEqual(unit.changes, ['Support']);
+  assert.equal(unit.studio?.support?.uuid, scenicPieceId(show.set![0].id));
+  assert.equal(unit.returned?.support?.uuid, tour);
+  assert(unit.returned?.support?.verified);
+  const pending = applyCadRevision(wrong, study, options);
+  assert.equal(pending.unresolved, 1);
+  assert.equal(pending.show, wrong);
+  const correction = { id, from: 0, to: 8 };
+  assert.deepEqual(pending.differences.filter(d => d.unresolved).map(d => d.support), [correction]);
+  const accepted = applyCadRevision(wrong, study, {
+    ...options, decisions: new Map([['0/hang', 'returned' as const]]),
+  });
+  assert.equal(accepted.unresolved, 0);
+  assert.equal(accepted.changed, 1);
+  assert.deepEqual(accepted.hangEdits, [correction]);
+  assert.deepEqual(accepted.show.set, show.set);
+  assert.equal(accepted.show.fixtures[0].enabled, false);
+  return { uuid, tour, clamp, matched: report.totals.uuid, supportChanges: report.totals.changed };
 }
 
 // Render the approved file, never the temporarily enabled audition. The

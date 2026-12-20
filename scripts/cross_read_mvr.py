@@ -43,8 +43,7 @@ def _walk(children, parent, path=()):
                      "supports", "video_screens", "projectors"):
         for node in getattr(children, category):
             world = _compose(node.matrix.matrix, parent)
-            if category in ("fixtures", "focus_points"):
-                yield node, world, path
+            yield node, world, path
             if getattr(node, "child_list", None) is not None:
                 yield from _walk(node.child_list, world, path + ((category, node.uuid.lower()),))
 
@@ -61,6 +60,7 @@ class _Plot:
     mounts: dict = field(default_factory=dict)
     profiles: dict = field(default_factory=dict)
     paths: dict = field(default_factory=dict)
+    supports: dict = field(default_factory=dict)
     focuses: dict = field(default_factory=dict)
     targets: dict = field(default_factory=dict)
     count: int = 0
@@ -72,8 +72,12 @@ def _plot(raw):
     plot = _Plot()
     with ZipFile(BytesIO(raw)) as archive:
         for layer in doc.scene.layers.layers:
-            for f, world, path in _walk(layer.child_list, layer.matrix.matrix):
+            layer_path = (("layers", layer.uuid.lower()),)
+            for f, world, path in _walk(layer.child_list, layer.matrix.matrix, layer_path):
                 key = f.uuid.lower()
+                if not isinstance(f, (pymvr.Fixture, pymvr.FocusPoint)):
+                    plot.supports[key] = (f, world, path)
+                    continue
                 if key in plot.mounts or key in plot.targets:
                     raise ValueError("Duplicate fixture or focus UUID")
                 if isinstance(f, pymvr.FocusPoint):
@@ -123,6 +127,11 @@ def _near(a, b):
                for row, ref in zip(a, b) for x, y in zip(row[:3], ref[:3]))
 
 
+def _nightfall_unit(number):
+    namespace = UUID("bf19c2cd-4161-5d6d-90be-7c3bd26d0fe8")
+    return str(uuid5(namespace, f"fixture/night-amphitheatre-{number}"))
+
+
 def _nightfall_patch():
     # Independent reference for the extended Red Rocks study. Banks start on
     # fresh universes. The two decoder banks use 384 slots per port.
@@ -132,25 +141,53 @@ def _nightfall_patch():
         (169, 24, 22, 7, 68), (321, 48, 26, 5, 89),
         (193, 128, 36, 2, 192), (369, 32, 100, 16, 24),
     ]
-    namespace = UUID("bf19c2cd-4161-5d6d-90be-7c3bd26d0fe8")
-    return {(str(uuid5(namespace, f"fixture/night-amphitheatre-{first + i}")), 0):
+    return {(_nightfall_unit(first + i), 0):
             (universe + i // per, 1 + i % per * width, width)
             for first, count, universe, per, width in banks for i in range(count)}
 
 
-def _supports(raw, ids):
-    # Studio exports flat fixtures and a separate support manifest. Check that
-    # explicitly, without treating it as a public MVR parent relationship.
+def _supports(raw, ids, revision):
+    # The manifest covers all assignments, including the flat fixtures. It
+    # must not stand in for a missing or altered public parent relationship.
     with ZipFile(BytesIO(raw)) as archive:
         root = ElementTree.fromstring(archive.read("GeneralSceneDescription.xml"))
     meta = root.find("./UserData/Data[@provider='Open Ambilight']")
     if meta is None:
         raise ValueError("Missing Studio support manifest")
-    pairs = json.loads(meta.text)["hangs"]["owners"]
+    manifest = json.loads(meta.text)["hangs"]
+    if manifest["version"] != revision:
+        raise ValueError("Unexpected Studio support manifest version")
+    if revision == 2:
+        # The patch reference is bank-ordered, while Studio has always kept
+        # this show's operator rows in ascending unit-number order.
+        order = [_nightfall_unit(i) for i in range(1, 401)]
+        if manifest.get("order") != [uid for uid in order if uid in ids]:
+            raise ValueError("Unexpected Studio console order")
+    pairs = manifest["owners"]
     owners = dict(pairs)
     if len(pairs) != len(owners) or owners.keys() != ids:
         raise ValueError("Incomplete or duplicate Studio support assignments")
     return owners
+
+
+def _tour_mesh(raw, node):
+    """Read the actual file linked by the support, independently of UserData."""
+    with ZipFile(BytesIO(raw)) as archive:
+        root = ElementTree.fromstring(archive.read("GeneralSceneDescription.xml"))
+        ids = [n.get("uuid").lower() for n in root.iter() if "uuid" in n.attrib]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate public object UUID")
+        geometry = node.geometries
+        if not geometry or geometry.symbol or len(geometry.geometry3d) != 1:
+            raise ValueError("Expected one touring truss mesh")
+        link = geometry.geometry3d[0]
+        if (not _near(link.matrix.matrix, pymvr.Matrix(0).matrix)
+                or archive.namelist().count(link.file_name) != 1):
+            raise ValueError("Invalid touring truss mesh link or offset")
+        mesh = archive.read(link.file_name)
+        if not mesh.startswith(b"glTF"):
+            raise ValueError("Expected touring truss GLB")
+        return mesh
 
 
 def verify_nightfall_return(base: bytes, incoming: bytes, approved: bytes):
@@ -163,6 +200,8 @@ def verify_nightfall_return(base: bytes, incoming: bytes, approved: bytes):
     house = "4332cdaf-263c-5917-a653-504cc2c3f2ab"
     tour = "e7c0ebb9-015b-53be-a4e2-9ea12620a351"
     clamp = "773f6162-461b-55dc-8b71-ee139a361753"
+    lighting = (("layers", "16dbdc05-5a90-504a-88bd-d6551e1aecab"),)
+    scenery = (("layers", "bd652228-85b1-5eda-a1ec-a0f6069a0222"),)
     if (original.rows != expected or original.mounts.keys() != {uid for uid, _ in expected}
             or original.count != 7 or original.profiles[key] !=
             ("896e6e5d-e877-5341-96ee-b865d42b3bf3", "Extended 65 ch V117")):
@@ -192,21 +231,47 @@ def verify_nightfall_return(base: bytes, incoming: bytes, approved: bytes):
         if (plot.focuses != {key: focus} or plot.targets.keys() != {focus}
                 or not _near(plot.targets[focus], at(target))):
             raise ValueError(f"Unexpected {stage} plot focus")
-    if external.paths[key] != (("trusses", tour), ("group_objects", clamp)):
-        raise ValueError("Expected the Rivale in its touring truss and clamp")
-    owners = _supports(base, original.mounts.keys())
+    if (set(original.paths.values()) != {lighting} or len(original.supports) != 21
+            or original.supports[tour][2] != scenery
+            or not _near(original.supports[tour][1], at(0, -2600, 12592))):
+        raise ValueError("Unexpected base scenery or fixture ancestry")
+    mesh = _tour_mesh(base, original.supports[tour][0])
+    truss_path = lighting + (("trusses", tour),)
+    full_path = truss_path + (("group_objects", clamp),)
+    for stage, plot, raw in (("incoming", external, incoming), ("approved", saved, approved)):
+        if plot.paths[key] != full_path:
+            raise ValueError(f"Expected {stage} Rivale in its touring truss and clamp")
+        if any(path != original.paths[uid] for uid, path in plot.paths.items() if uid != key):
+            raise ValueError(f"Unexpected {stage} ancestry on another fixture")
+        if plot.supports.keys() != original.supports.keys() | {clamp}:
+            raise ValueError(f"Unexpected {stage} support inventory")
+        if _tour_mesh(raw, plot.supports[tour][0]) != mesh:
+            raise ValueError(f"Changed {stage} touring truss mesh")
+        # Counteracting local edits can preserve a fixture's world matrix
+        # while the carrier or clamp has moved. Test each node separately.
+        for uid, (previous_node, world, path) in original.supports.items():
+            current_node, current, ancestry = plot.supports[uid]
+            same_type = uid == tour or type(previous_node) is type(current_node)
+            if not same_type or not _near(current, world) or ancestry != (lighting if uid == tour else path):
+                raise ValueError(f"Unexpected {stage} support transform or parent on {uid}")
+        if (plot.supports[clamp][2] != truss_path
+                or not _near(plot.supports[clamp][1], at(250, -2600, 12592))):
+            raise ValueError(f"Unexpected {stage} clamp transform or parent")
+    owners = _supports(base, original.mounts.keys(), 1)
     if owners[key] != house:
         raise ValueError("Unexpected house support")
     del owners[retired]
     owners[key] = tour
-    if _supports(approved, saved.mounts.keys()) != owners:
+    if _supports(approved, saved.mounts.keys(), 2) != owners:
         raise ValueError("Unexpected approved support assignments")
     return dict(readers={p: version(p) for p in ("pymvr", "pygdtf")},
                 fixtures=[len(p.mounts) for p in (original, external, saved)],
                 slots=[sum(width for _, _, width in p.rows.values()) for p in (original, external, saved)],
                 unchangedMounts=len(saved.mounts) - 1, movedMm=[250, 3800, -658], focusXmm=[0, 450, 450],
                 firstAddress="U1.001", footprint=[65, 42, 42], publicParent="Truss / GroupObject",
-                approvedSupport="Studio manifest", tolerance=1e-6)
+                approvedSupport="Public Truss / GroupObject and Studio manifest v2",
+                unchangedSceneryTransforms=len(original.supports), touringMeshBytes=len(mesh),
+                tolerance=1e-6)
 
 
 def compare(path):

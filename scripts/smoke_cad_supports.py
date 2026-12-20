@@ -81,6 +81,13 @@ def run(page, base):
     new = next(p for p in expected['set'] if p is not old and p['kind'] == 'truss' and p.get('hung'))
     old['hung'].remove(head)
     new['hung'].append(head)
+    namespace = UUID('c8d45c25-46c2-4968-a3b1-9de50b74290a')
+    truss_id = str(uuid5(namespace, 'piece/' + new['id']))
+    identity = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+    expected['fixtures'][0].setdefault('mvr', {'sourceId': head})['rigging'] = [
+        dict(kind='GroupObject', name='Touring pod', uuid='07b3984c-3673-45e7-b038-6a992798aab4', world=identity),
+        dict(kind='Truss', name=new['name'], uuid=truss_id, world=identity),
+    ]
     delivery = download('[data-act=files]:visible', 'exportMvr')
     incoming = reparent(delivery, new['name'])
     field = q('[data-cad=hang]')
@@ -232,7 +239,7 @@ def run(page, base):
     approved = save()
     assert approved == expected, 'Redo changed the approved production'
     assert not errors and not writes, (errors, writes)
-    print(f"PASS {old['name']} to {new['name']}, 400 unchanged fixtures, 32 unchanged cues, "
+    print(f"PASS {old['name']} to {new['name']}, 400 unchanged fixture poses, 32 unchanged cues, "
           'desktop and mobile review, exact undo and redo, zero network writes.')
 
     # Return to the old local hang so reusing current links cannot pass this test.
@@ -247,20 +254,30 @@ def run(page, base):
     expect(q('[data-mi=both]')).to_have_attribute('aria-pressed', 'true')
     # Imported mesh names and local IDs change. Match by public scenery UUID
     # and compare ordered members, including pieces with no attached fixtures.
-    namespace = UUID('c8d45c25-46c2-4968-a3b1-9de50b74290a')
-    assignments = {'mvr-' + str(uuid5(namespace, 'piece/' + p['id'])): p.get('hung', [])
-                   for p in approved['set']}
+    def identity_of(piece):
+        return piece['id'] if piece.get('kinetic') else 'mvr-' + str(uuid5(namespace, 'piece/' + piece['id']))
+    assignments = {identity_of(p): p.get('hung', []) for p in approved['set']}
     members = [head_id for ids in assignments.values() for head_id in ids]
     assert sorted(members) == sorted(f['id'] for f in approved['fixtures'])
     count = len(members)
     expect(q('#mi-summary')).to_contain_text(f'{count} support links restored')
+    expect(q('#mi-summary')).to_contain_text('4 motion or wall supports matched by UUID')
     expect(q('#mi-summary')).not_to_contain_text('unresolved support links')
     expect(apply).to_be_enabled()
     apply.click()
     expect(q('#dialog')).to_be_hidden()
     reopened = save()
+    assert reopened['fixtures'][0]['mvr']['rigging'] == approved['fixtures'][0]['mvr']['rigging']
     assert [f['id'] for f in reopened['fixtures']] == [f['id'] for f in approved['fixtures']]
     assert len(reopened['set']) == len(assignments)
+    assert [p['id'] for p in reopened['set']] == list(assignments)
+    for left, right in zip(approved['cues'], reopened['cues'], strict=True):
+        assert right['kinetic'] == left['kinetic']
+        assert right.get('program') == left.get('program')
+    assert {p['id']: p['kinetic'] for p in reopened['set'] if 'kinetic' in p} == {
+        p['id']: p['kinetic'] for p in approved['set'] if 'kinetic' in p}
+    assert {w['id']: w['parentPieceId'] for w in reopened['wallSurfaces'] if 'parentPieceId' in w} == {
+        w['id']: w['parentPieceId'] for w in approved['wallSurfaces'] if 'parentPieceId' in w}
     assert {p['id']: p.get('hung', []) for p in reopened['set']} == assignments, (
         'Rig + scenery changed support assignments or fixture order')
     q('#undo').click()

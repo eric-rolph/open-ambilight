@@ -102,7 +102,7 @@ To review the generated material yourself, use a disconnected workspace.
 2. Inspect the focus conflict, new support, Rivale mode and retired apron unit. Prepare the revision. Cue 12 should keep its original lighting. The other 31 looks change. Switch the virtual replacement on to inspect the new wheel address. The protected pan and tilt stay fixed even though the mount moved. Check where the beam lands.
 3. Apply once and compare a saved show with `approved.show.json`. Undo should restore the local file. Redo should restore the approved show. The replacement stays muted. The package does not authorize output.
 
-The drawings are synthetic. The incoming fixture is inside a public MVR truss and clamp group. Studio records the returned support in its own export metadata. Test the receiving editor before relying on that association. The rehearsal checks wall animation parameters, never the rendered picture or a physical LED processor.
+The drawings are synthetic. Studio writes the approved truss and clamp to the public MVR hierarchy. The rehearsal strips Studio metadata, checks the public IDs and verifies that a deliberately misplaced head requires an explicit support correction. Test the receiving editor before relying on that association. The rehearsal checks wall animation parameters, never the rendered picture or a physical LED processor.
 
 ## Repeat from the command line
 
@@ -128,6 +128,8 @@ npm run lab -- --rig extended --prepare --strict-music --strict-timing --baselin
 Even a failed timing run writes its evidence. The CLI defaults to cold startup. Without options the CLI runs the strip and theatre. The CLI uses a clock for arbitrary project files unless the show matches the packaged recording. Keep the signal source and patch identical when comparing runs. A changed cue time or addressed DMX fingerprint fails the baseline check. These 32-bit FNV-style regression fingerprints include network addresses and exclude the local hold directory. Collisions are possible. They are unsuitable for authenticating files or proving stream identity.
 
 Receiver discrepancies, missing cues, blackout differences, failed vectors, reference model drift, failed rejoin and evidence discrepancies fail the CLI. `--strict-music` requires markers and enforces the musical checks. `--strict-timing` fails on even a single cycle over 25 ms. Other observations such as unused slots and unexercised faults remain visible for review.
+
+Add `--telemetry` to `npm run lab --` or `npm run lab:transfer --` with the same options to investigate a missed deadline. The report records all counts, the first 128 late frames and both peak frames. Compare phase timings with garbage collection intervals, memory, thread CPU time where available and process CPU time. CPU counters can be coarse. An overlapping collection can include waiting and does not establish the cause of a delay. These probes can perturb timing. Repeat without them and keep the strict gate enabled.
 
 The Pages build repeats the small rigs on each push or pull request. The **Touring rig laboratory** workflow runs the five presets, compares prepared Nightfall with the cold run, and includes a full simulated dual-protocol replay and the TLS paired-player drill on relevant main-branch pushes, weekly and on demand. It retains reports for 14 days. Hosted CPU times are useful for finding regressions, with separate timing runs needed on intended playback machines.
 
