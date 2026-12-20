@@ -37,7 +37,7 @@ def run(page):
     page.goto(base + '?show=nightfall&mix=redrocks&panel=exchange&at=42', wait_until='domcontentloaded')
     expect(q('#fe-summary')).to_contain_text('7 profiles · 40,440', timeout=25000)
     expect(q('#fe-limit')).to_contain_text('696')
-    expect(q('.fe-summary')).to_contain_text('400 fixtures · 101 universes · 21 set pieces · 32 cues')
+    expect(q('.fe-summary')).to_contain_text('400 fixtures · 101 universes · 33 set pieces · 32 cues')
     for width in [320, 390, 1280, 1440]:
         page.set_viewport_size({'width': width, 'height': 920})
         for tab in [1, 2, 3, 0]:
@@ -84,7 +84,10 @@ def run(page):
     with ZipFile(BytesIO(plot['buffer'])) as archive:
         assert archive.testzip() is None
         assert sum(n.endswith('.gdtf') for n in archive.namelist()) == 7
-        assert sum(n.endswith('.glb') for n in archive.namelist()) == 21
+        assert sum(n.endswith('.glb') for n in archive.namelist()) == 33
+        scene = ET.fromstring(archive.read('GeneralSceneDescription.xml'))
+        objects = {obj.get('uuid') for obj in scene.findall('.//SceneObject')}
+        assert len(objects) == 33 and None not in objects
         assert archive.read(profile['name']) == profile['buffer']
     with ZipFile(BytesIO(profile['buffer'])) as archive:
         assert archive.testzip() is None
@@ -124,7 +127,7 @@ def run(page):
     expect(q('#mi-apply')).to_be_disabled()
     q('[data-mi=both]').click()
     expect(q('#mi-summary')).to_contain_text('400 fixtures with 400')
-    expect(q('#mi-summary')).to_contain_text('21 objects')
+    expect(q('#mi-summary')).to_contain_text('33 objects')
     expect(q('#mi-apply')).to_be_enabled()
     exchange()
     review(profile)
@@ -133,7 +136,7 @@ def run(page):
     exchange()
     review(pack)
     expect(q('#pkg-result')).to_contain_text('400 fixtures · 32 cues')
-    expect(q('#pkg-result')).to_contain_text('12 FX · 21 objects')
+    expect(q('#pkg-result')).to_contain_text('12 FX · 33 objects')
     expect(q('#pkg-apply')).to_be_enabled()
     q('#pkg-apply').click()
     expect(q('#dialog')).not_to_be_visible()
@@ -215,7 +218,8 @@ def run(page):
         assert first.get('uuid').lower() == uuid
         assert first.findtext('Function') == 'truss'
         assert json.loads(after.findtext('UserData/Data'))['units'][uuid]['enabled'] is False
-        assert len(after.findall('.//Fixture')) == 400 and len(after.findall('.//SceneObject')) == 21
+        assert len(after.findall('.//Fixture')) == 400 and len(after.findall('.//SceneObject')) == 33
+        assert {obj.get('uuid') for obj in after.findall('.//SceneObject')} == objects
     expect(q('.fe-summary')).to_contain_text('32 cues')
     review(cad)
     expect(q('#mi-summary')).to_contain_text('0 to update')
