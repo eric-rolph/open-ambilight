@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { fxKinds, fxLimit, fxPatterns, makeFx, type EffectClip, type EffectKind } from '../fx';
+import { fxKinds, fxLevel, fxLimit, fxPatterns, makeFx, type EffectClip, type EffectKind } from '../fx';
 import { FxPlan, fxStride } from '../gpu/fx';
+import { nightfallShowcase } from '../nightfallShowcase';
+import { cueAt } from '../model';
+import { proposeProjection } from '../projection';
 import { createShow } from '../presets';
 
 function source(kind: EffectKind, patch: Partial<EffectClip> = {}): EffectClip {
@@ -24,6 +27,85 @@ function stage(...effects: EffectClip[]) {
 }
 
 describe('GPU timeline source packing', () => {
+  it('mutes the entire virtual laser lane on a dark cue and restores scoped projection and independent rows on seek', () => {
+    const row = source('laser', { count: 3, pattern: 'sheet' });
+    const clip = source('laser');
+    const show = stage(clip, row, source('fog'), source('jet'), source('confetti'));
+    show.cues[0].projection = { enabled: false };
+    const plan = new FxPlan();
+    expect(plan.populate(show, 4, false)).toBe(3);
+    expect([...plan.counts]).toEqual([1, 1, 0, 1]);
+    show.projection = proposeProjection(show, 'line', 'wave', 8);
+    show.projection.clipIds = [clip.id];
+    show.cues[1].time = 5;
+    show.cues[1].projection = { enabled: true, count: 2 };
+    for (const t of [5, 4, 6]) {
+      plan.populate(show, t, false);
+      expect([...plan.counts]).toEqual([1, 1, t < 5 ? 0 : 5, 1]);
+      expect(plan.artLength).toBe(t < 5 ? 0 : 19);
+      if (t >= 5) {
+        expect(plan.data[plan.first(2) + 12]).toBe(8);
+        expect(plan.data[plan.first(2) + 2 * fxStride + 12]).toBe(2);
+      }
+    }
+  });
+
+  it('keeps Nightfall quiet acts dark even while unbound laser clips have a nonzero envelope', () => {
+    const show = nightfallShowcase();
+    const plan = new FxPlan();
+    expect(show.projection?.clipIds).toEqual(['night-fx-3', 'night-fx-5', 'night-fx-9', 'night-fx-11']);
+    for (const [id, count] of [[2, 0], [3, 8], [4, 2], [5, 8], [7, 0], [9, 8], [10, 3], [11, 10]] as const) {
+      const clip = show.effects!.find((f) => f.id === 'night-fx-' + id)!;
+      const time = clip.start + 0.5 * clip.duration;
+      expect(fxLevel(clip, time)).toBeGreaterThan(0);
+      expect(show.cues[cueAt(show.cues, time)].projection?.enabled).toBe(count > 0);
+      plan.populate(show, time, false);
+      expect(plan.counts[2], clip.name).toBe(count);
+      expect(plan.artLength > 0).toBe(show.projection!.clipIds.includes(clip.id));
+    }
+  });
+
+  it('refreshes a same-count design after replacement or edits in place, including inherited paths and clip routing', () => {
+    const clip = source('laser', { count: 1, pattern: 'fan' });
+    const show = stage(clip);
+    const plan = new FxPlan();
+    const j = plan.first(2);
+    show.cues[0].projection = { count: 3 };
+    show.projection = proposeProjection(show, 'line', 'wave', 2);
+    plan.populate(show, 4, false);
+    expect(plan.artLength).toBe(19);
+    show.projection = proposeProjection(show, 'wings', 'star', 2);
+    plan.populate(show, 4, false);
+    expect(plan.artLength).toBe(10);
+    const base = show.projection;
+    base.depth = 0.6;
+    base.radius = 0.4;
+    base.path = [{ x: 0.3, y: 0.7 }];
+    base.projectors[0].x = 0.2;
+    base.projectors[1] = { ...base.projectors[1], x: 0.6 };
+    plan.populate(show, 4, false);
+    expect(plan.data[j + 2 * fxStride]).toBeCloseTo(0.4 * show.venue.width);
+    expect(plan.scans[0]).toBeCloseTo(0.3 * show.venue.width);
+    expect(plan.scans[2]).toBeCloseTo(0.6 * show.venue.depth);
+    expect(plan.art[1]).toBeCloseTo(-0.4 * show.venue.height);
+    base.projectors[0].x = 0.4;
+    plan.populate(show, 4, false);
+    expect(plan.data[j + 2 * fxStride]).toBeCloseTo(0.5 * show.venue.width);
+    base.depth = 0.2;
+    plan.populate(show, 4, false);
+    expect(plan.scans[2]).toBeCloseTo(0.2 * show.venue.depth);
+    base.clipIds = ['other'];
+    plan.populate(show, 4, false);
+    expect(plan.counts[2]).toBe(1);
+    expect(plan.data[j + 12]).toBe(0);
+    base.clipIds = [];
+    show.cues[0].projection.count = 4;
+    show.cues[0].projection.motif = 'diamond';
+    plan.populate(show, 4, false);
+    expect(plan.counts[2]).toBe(4);
+    expect(plan.artLength).toBe(4);
+  });
+
   it('packs laser parameters per source and keeps the settings aligned across the bank limit', () => {
     const p = new FxPlan();
     const s = stage(source('laser', { count: 32, pattern: 'tunnel', rays: 17, opening: .5 }),

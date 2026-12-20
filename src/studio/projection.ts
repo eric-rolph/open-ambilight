@@ -111,6 +111,32 @@ export function validateProjection(d: ProjectionDesign) {
 export function projectionFor(d: ProjectionDesign | undefined, c: EffectClip) {
   return d && c.kind === 'laser' && (!d.clipIds.length || d.clipIds.includes(c.id)) ? d : undefined;
 }
+
+// Count alone keeps the operator's projector order. Additional virtual
+// projectors interpolate between mounts, leaving the authored bank untouched.
+function resizeBank(bank: Projector[], count: number) {
+  if (count === bank.length) return bank;
+  const active = bank.slice(0, count);
+  const extra = count - bank.length;
+  const spans = Math.max(1, bank.length - 1);
+  for (let i = 0; i < extra; i++) {
+    const span = i % spans;
+    const a = bank[span];
+    // A single mount has no span. Extend a virtual row toward the farther wing.
+    const b = bank[span + 1] ?? { ...a, x: a.x < 0.5 ? 0.9 : 0.1 };
+    const steps = Math.ceil((extra - span) / spans);
+    const t = (1 + Math.floor(i / spans)) / (steps + 1);
+    active.push({
+      name: 'Virtual ' + (active.length + 1),
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t,
+      z: a.z + (b.z - a.z) * t,
+      phase: a.phase + (b.phase - a.phase) * t,
+    });
+  }
+  return active;
+}
+
 /** Resolve the effective 3D laser projection design at a cue's override (if any). */
 export function resolveCueProjection(
   base: ProjectionDesign | undefined,
@@ -121,7 +147,7 @@ export function resolveCueProjection(
   const count = override.count ?? base?.projectors.length ?? 8;
   const projectors = override.formation
     ? makeFormation(override.formation, count)
-    : base?.projectors ?? makeFormation('ring', count);
+    : base ? resizeBank(base.projectors, count) : makeFormation('ring', count);
   const motif = override.motif ? makeMotif(override.motif) : undefined;
   return {
     projectors,

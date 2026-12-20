@@ -1,5 +1,8 @@
 import { cueAt, type Show } from '../model';
-import { projectionFor, projectionCenter, projectionLimits, resolveCueProjection, type ProjectionDesign } from '../projection';
+import {
+  projectionFor, projectionCenter, projectionLimits, resolveCueProjection,
+  type CueProjection, type ProjectionDesign, type Projector,
+} from '../projection';
 import { fxLevel, fxSourcePosition, laserControls, laserPreviewLimit, type EffectClip } from '../fx';
 import type { Camera } from './camera';
 import { attributes, Pass, type Shadows, type Target } from './gl';
@@ -47,6 +50,15 @@ const offsets = limits.map((_, i) => limits.slice(0, i).reduce((sum, n) => sum +
 const budget = [4096, 6144, 12288, 18432];
 const lane = (k: number) => (k < 2 ? 0 : k < 4 ? 1 : k === 4 ? 2 : 3);
 
+function sameMounts(snapshot: Projector[], current?: Projector[]) {
+  if (snapshot.length !== current?.length) return false;
+  for (let i = 0; i < snapshot.length; i++) {
+    const p = snapshot[i], q = current[i];
+    if (p.x !== q.x || p.y !== q.y || p.z !== q.z || p.phase !== q.phase || p.name !== q.name) return false;
+  }
+  return true;
+}
+
 export class FxPlan {
   readonly art = new Float32Array(projectionLimits.points * 2);
   artLength = 0;
@@ -65,31 +77,56 @@ export class FxPlan {
     if (group === 2) return 49; // 24 curved sectors, 24 individual rays and the aperture
     return Math.min(maxQuads, Math.floor(budget[tier] / Math.max(1, this.counts[3])));
   }
-  private projCacheKey = '';
-  private projCacheVal?: ProjectionDesign;
-  private activeProjection(show: Show, time: number): ProjectionDesign | undefined {
-    const cue = show.cues.length ? show.cues[cueAt(show.cues, time)] : undefined;
-    if (!cue?.projection) return show.projection;
-    const key = cue.id + ':' + JSON.stringify(cue.projection) + ':' + (show.projection?.projectors.length ?? 0);
-    if (key !== this.projCacheKey) {
-      this.projCacheKey = key;
-      this.projCacheVal = resolveCueProjection(show.projection, cue.projection);
-    }
-    return this.projCacheVal;
+  private cached?: {
+    override: CueProjection;
+    base?: ProjectionDesign;
+    count?: number;
+    mounts?: Projector[];
+    design?: ProjectionDesign;
+  };
+  private activeProjection(base: ProjectionDesign | undefined, override: CueProjection | undefined) {
+    if (!override) return base;
+    const prev = this.cached;
+    const o = prev?.override, b = prev?.base;
+    // Copy scalar settings only on changes. Inherited art, paths and routing
+    // remain live through shared arrays, including in-place point edits.
+    if (prev && o &&
+      o.enabled === override.enabled && o.formation === override.formation && o.motif === override.motif &&
+      o.count === override.count && o.depth === override.depth && o.radius === override.radius && o.beats === override.beats &&
+      prev.count === base?.projectors.length && b?.projectors === base?.projectors && b?.zones === base?.zones &&
+      b?.clipIds === base?.clipIds && b?.art === base?.art && b?.closed === base?.closed && b?.path === base?.path &&
+      b?.depth === base?.depth && b?.radius === base?.radius && b?.beats === base?.beats &&
+      (!prev.mounts || sameMounts(prev.mounts, base?.projectors))
+    ) return prev.design;
+    // Count-only resizes derive new coordinates from existing mounts. Track
+    // those few inputs separately so dragging a mount updates the extra rows.
+    const resize = base && !override.formation && override.count !== undefined && override.count !== base.projectors.length;
+    const design = resolveCueProjection(base, override);
+    this.cached = {
+      override: { ...override }, base: base && { ...base }, count: base?.projectors.length,
+      mounts: resize ? base.projectors.map((p) => ({ ...p })) : undefined, design,
+    };
+    return design;
   }
   populate(show: Show, time: number | undefined, black: boolean) {
     const { effects, venue, master } = show;
     this.counts.fill(0);
     this.artLength = 0;
     if (black || !(master > 0) || !effects?.length || time === undefined || !Number.isFinite(time)) return 0;
-    const effectiveProjection = this.activeProjection(show, time);
+    // No design means ordinary pattern rows. Explicit cue OFF instead mutes
+    // the entire simulated laser lane, even clips outside the custom design.
+    const override = show.cues[cueAt(show.cues, time)]?.projection;
+    const lasersOff = override?.enabled === false;
+    const effectiveProjection = lasersOff ? undefined : this.activeProjection(show.projection, override);
     this.demand.fill(0);
     this.seen.fill(0);
     for (const f of effects) {
+      if (lasersOff && f.kind === 'laser') continue;
       if (fxLevel(f, time) > 0) this.demand[lane(kind[f.kind])] += projectionFor(effectiveProjection, f)?.projectors.length ?? f.count;
     }
     let total = 0;
     for (const f of effects) {
+      if (lasersOff && f.kind === 'laser') continue;
       const gain = master * fxLevel(f, time);
       if (!(gain > 0)) continue;
       const k = kind[f.kind],

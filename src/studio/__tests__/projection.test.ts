@@ -10,6 +10,8 @@ import {
   projectionConflicts,
   projectionCenter,
   projectionReview,
+  resolveCueProjection,
+  makeFormation,
   validateProjection,
 } from '../projection';
 
@@ -26,6 +28,32 @@ function rig() {
 }
 
 describe('Virtual projector design', () => {
+  it('uses the authored bank in order for a count override, preserving its geometry, artwork and clip scope', () => {
+    const base = rig().projection!;
+    const original = structuredClone(base);
+    const smaller = resolveCueProjection(base, { count: 2 })!;
+    expect(smaller.projectors).toEqual(base.projectors.slice(0, 2));
+    expect(smaller.clipIds).toEqual(base.clipIds);
+    expect(smaller.art).toEqual(base.art);
+    const expanded = resolveCueProjection(base, { count: 5 })!;
+    expect(expanded.projectors).toHaveLength(5);
+    expect(expanded.projectors.slice(0, 3)).toEqual(base.projectors);
+    expect(expanded.projectors[3].x).toBeCloseTo((base.projectors[0].x + base.projectors[1].x) / 2);
+    expect(expanded.projectors[4].z).toBeCloseTo((base.projectors[1].z + base.projectors[2].z) / 2);
+    expect(() => validateProjection(expanded)).not.toThrow();
+    expect(resolveCueProjection(base, { formation: 'line', count: 2 })?.projectors).toEqual(makeFormation('line', 2));
+    expect(base).toEqual(original);
+  });
+
+  it('allows a count-only expansion from one projector without coincident virtual sources', () => {
+    const base = rig().projection!;
+    base.projectors = base.projectors.slice(0, 1);
+    const expanded = resolveCueProjection(base, { count: 32 })!;
+    expect(() => validateProjection(expanded)).not.toThrow();
+    expect(expanded.projectors[0]).toEqual(base.projectors[0]);
+    expect(new Set(expanded.projectors.map((p) => p.x)).size).toBe(32);
+  });
+
   it('keeps projector hardware registered with the simulated origin between cues', () => {
     const s = rig();
     const p = s.projection!.projectors[0];
